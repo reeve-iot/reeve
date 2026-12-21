@@ -22,7 +22,6 @@ internal sealed class PluginInstallWorkloadGates(
     Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService networkAttachmentEnumeration,
     Reeve.Workloads.Abstractions.Providers.IWorkloadProviderRegistry providerRegistry,
     IHostBuildConsensus hostBuilds,
-    IPluginRollFleetGate rollFleet,
     Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsService? workloadOrchestratorSettings)
 {
     internal async Task EnforceDeploymentFeasibilityGateAsync(
@@ -96,15 +95,6 @@ internal sealed class PluginInstallWorkloadGates(
             || string.Equals(installation.InstalledVersion, release.Version, StringComparison.Ordinal))
         {
             return;
-        }
-
-        if (rollFleet.TryRefuse(out var unset))
-        {
-            await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, PluginRepositoryService.InstallFailedAction, PluginRepositoryService.RepositoryReleaseEntityType, release.Id,
-                    new { repo.Slug, release.Version, manifest.PluginTypeId, reason = PluginInstallFailedException.FleetSizeUnsetReason }),
-                cancellationToken);
-            throw new PluginInstallFailedException(PluginInstallFailedException.FleetSizeUnsetReason, unset);
         }
 
         if (await hostBuilds.FindSplitAsync(cancellationToken) is not { } split)

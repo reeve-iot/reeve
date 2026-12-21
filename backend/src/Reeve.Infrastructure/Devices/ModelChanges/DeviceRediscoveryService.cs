@@ -20,7 +20,6 @@ public sealed class DeviceRediscoveryService(
     ICurrentUserAccessor currentUser,
     IAuthorizationService authorization,
     IOptions<DeviceModelOptions> modelOptions,
-    IOptions<CoordinationOptions> coordination,
     IOptions<ClusterOptions> cluster) : IDeviceRediscoveryService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -50,7 +49,7 @@ public sealed class DeviceRediscoveryService(
     }
 
     private TimeSpan Deadline() => modelOptions.Value.RedescribeCallTimeout
-        + (coordination.Value.Clustered == true ? cluster.Value.LeaseTtl : TimeSpan.Zero);
+        + cluster.Value.LeaseTtl;
 
     private async Task<Guid> RequirePermissionAsync(string code, CancellationToken cancellationToken)
     {

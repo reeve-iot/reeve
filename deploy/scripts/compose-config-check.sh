@@ -104,7 +104,7 @@ if env -u DOCKER_GID docker compose --env-file .env.example -f docker-compose.ym
   exit 1
 fi
 
-printf 'Checking no clustered replica gets the docker socket, and the provider overlay still mounts its CA\n'
+printf 'Checking no multi-replica backend gets the docker socket, and the provider overlay still mounts its CA\n'
 docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.secret-providers.yml \
   -f docker-compose.multi.yml -f docker-compose.multi.secret-providers.yml --profile '*' config --format json \
   | python3 -c "$DOCKER_SOCKET_CHECK" absent 'Multi provider' backend backend2 backend3

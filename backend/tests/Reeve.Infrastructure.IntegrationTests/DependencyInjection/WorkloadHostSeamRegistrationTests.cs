@@ -51,6 +51,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(NSubstitute.Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         return services.BuildServiceProvider();
     }
@@ -101,6 +102,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton<IConfiguration>(Configuration());
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
 
         Implementations<IWorkloadClusterBus>(services).Should().Equal(
             typeof(InProcessWorkloadClusterBus), typeof(WorkloadClusterBus));
@@ -172,6 +174,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
@@ -188,6 +191,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
@@ -205,6 +209,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(NSubstitute.Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         await using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
@@ -223,6 +228,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton<IConfiguration>(Configuration());
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
 
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType).ToList();
         hosted.Should().ContainSingle(t => t == typeof(PluginRollTurnDrain));
@@ -300,6 +306,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddScoped<ICurrentUserAccessor, StubCurrentUser>();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(Configuration());
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -314,6 +321,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         var services = BaseServices();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(Configuration());
         services.AddScoped<ICurrentUserAccessor, StubCurrentUser>();
         using var provider = services.BuildServiceProvider();
@@ -420,6 +428,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton<IConfiguration>(Configuration());
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
 
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType).ToList();
         hosted.Should().ContainSingle(t => t == typeof(ModuleSwapBootAnnouncer));
@@ -471,6 +480,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         var services = BaseServices();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         var report = Report(services);
 
         foreach (var port in report.Defaulted.Except(report.OnLibraryDefaults))
@@ -491,6 +501,7 @@ public sealed class WorkloadHostSeamRegistrationTests
             services = BaseServices();
             services.AddInfrastructure(Configuration(), new StubEnvironment());
             services.AddPermissivePluginGenerationGuard();
+            services.WithFixedBackendSilos();
         }
 
         return (Reeve.Infrastructure.Workloads.WorkloadDefaultedPortsReport)services
@@ -504,6 +515,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         var services = BaseServices();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
 
         services.Should().Contain(
             d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)

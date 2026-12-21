@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -18,6 +18,8 @@ public interface IActivePluginUpdates
     Task<Guid?> ForRepositoryAsync(Guid repositoryId, CancellationToken cancellationToken);
 
     Task<ActivePluginUpdate?> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken);
+
+    Task<TimeSpan> PhaseBudgetAsync(CancellationToken cancellationToken);
 
     Task<PluginUpdateOutcome?> RolloutOutcomeAsync(
         string pluginTypeId, string version, DateTimeOffset since, CancellationToken cancellationToken);
@@ -43,18 +45,17 @@ public sealed record PluginIntentTarget(string PluginTypeId, string ToVersion);
 
 public sealed record PluginUpdateOutcome(PluginUpdateOutcomeState State, string? FromVersion, string ToVersion, string? Detail);
 
-public sealed record ActivePluginUpdate(
-    Guid IntentId, string ToVersion, DateTimeOffset LastProgressUtc, TimeSpan PhaseBudget)
+public sealed record ActivePluginUpdate(Guid IntentId, string ToVersion, DateTimeOffset LastProgressUtc)
 {
-    public bool IsProgressing(DateTimeOffset now) => now - LastProgressUtc <= PhaseBudget;
+    public bool IsProgressing(DateTimeOffset now, TimeSpan phaseBudget) => now - LastProgressUtc <= phaseBudget;
 }
 
 public sealed class ActivePluginUpdates(
     WorkloadsDbContext workloads,
     IActiveWorkloadIntentProvider intents,
+    IBackendSilos silos,
     IOptions<PluginRollOptions>? roll = null,
-    WorkloadUpdateOrchestratorOptions? orchestrator = null,
-    IOwnershipCoordinationMode? coordination = null) : IActivePluginUpdates
+    WorkloadUpdateOrchestratorOptions? orchestrator = null) : IActivePluginUpdates
 {
     public Task<Guid?> ForInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
         => intents.GetActiveIntentIdAsync(instanceId, cancellationToken);
@@ -150,9 +151,9 @@ public sealed class ActivePluginUpdates(
             .Select(intent => intent.ToVersion)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
-    internal static TimeSpan PhaseBudget(PluginRollOptions turns, WorkloadUpdateOrchestratorOptions timeouts, bool clustered)
+    internal static TimeSpan PhaseBudget(PluginRollOptions turns, WorkloadUpdateOrchestratorOptions timeouts, int activeSilos)
     {
-        var rollingSeconds = (double)turns.TurnBudgetSeconds * PluginRollFleet.SizeOf(turns, clustered);
+        var rollingSeconds = (double)turns.TurnBudgetSeconds * activeSilos;
         var rolling = rollingSeconds >= TimeSpan.MaxValue.TotalSeconds
             ? TimeSpan.MaxValue
             : TimeSpan.FromSeconds(rollingSeconds);
@@ -190,11 +191,13 @@ public sealed class ActivePluginUpdates(
         }
 
         var newest = open.OrderByDescending(i => i.PhaseEnteredAtUtc).ThenBy(i => i.Id).First();
-        var budget = PhaseBudget(
-            roll?.Value ?? new PluginRollOptions(), orchestrator ?? new WorkloadUpdateOrchestratorOptions(),
-            coordination?.IsClustered ?? false);
-        return new ActivePluginUpdate(newest.Id, newest.ToVersion, newest.PhaseEnteredAtUtc, budget);
+        return new ActivePluginUpdate(newest.Id, newest.ToVersion, newest.PhaseEnteredAtUtc);
     }
+
+    public async Task<TimeSpan> PhaseBudgetAsync(CancellationToken cancellationToken)
+        => PhaseBudget(
+            roll?.Value ?? new PluginRollOptions(), orchestrator ?? new WorkloadUpdateOrchestratorOptions(),
+            await silos.CountActiveAsync(cancellationToken).ConfigureAwait(false));
 
     public async Task<Guid?> ForRepositoryAsync(Guid repositoryId, CancellationToken cancellationToken)
     {

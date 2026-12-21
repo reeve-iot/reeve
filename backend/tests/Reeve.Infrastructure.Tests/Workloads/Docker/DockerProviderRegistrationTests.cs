@@ -26,7 +26,7 @@ namespace Reeve.Infrastructure.Tests.Workloads.Docker;
 
 public sealed class DockerProviderRegistrationTests
 {
-    private static ServiceProvider BuildFocusedContainer(bool clustered = false)
+    private static ServiceProvider BuildFocusedContainer()
     {
         var services = new ServiceCollection();
 
@@ -43,11 +43,6 @@ public sealed class DockerProviderRegistrationTests
             .AddReeveWorkloads(configuration)
             .AddEngine()
             .AddDockerProvider();
-
-        if (clustered)
-        {
-            services.RemoveDockerAutoDetect();
-        }
 
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
@@ -102,18 +97,6 @@ public sealed class DockerProviderRegistrationTests
         provider.GetServices<IWorkloadProviderAutoDetect>()
             .Should().ContainSingle(
                 d => d.Provider == DockerProvider.Id && d.GetType().Assembly == typeof(DockerProvider).Assembly);
-    }
-
-    [Fact]
-    public void A_clustered_host_has_no_docker_auto_detect_arm_but_still_runs_an_explicit_docker_selection()
-    {
-        using var provider = BuildFocusedContainer(clustered: true);
-
-        provider.GetServices<IWorkloadProviderAutoDetect>()
-            .Should().NotContain(d => d.GetType().Assembly == typeof(DockerProvider).Assembly);
-        provider.GetServices<IWorkloadProvider>().Should().ContainSingle(p => p.Provider == DockerProvider.Id);
-        provider.GetServices<IWorkloadProviderProbe>().Should().ContainSingle(p => p.Provider == DockerProvider.Id);
-        provider.GetRequiredService<ICompiledProviderCatalog>().IsCompiledIn(DockerProvider.Id).Should().BeTrue();
     }
 
     [Fact]

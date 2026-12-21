@@ -219,7 +219,7 @@ public sealed class PluginRollLocalTurnQueueTests : IDisposable
         using var coordinator = new ModuleSwapCoordinator(
             bus, Identity(), reporter, Substitute.For<IWorkloadUpdateWalkTrigger>(), Substitute.For<IWorkloadClock>(),
             Substitute.For<IServiceScopeFactory>(), NullLogger<ModuleSwapCoordinator>.Instance,
-            Substitute.For<IPluginRollCensus>(), Substitute.For<IOwnershipCoordinationMode>());
+            Substitute.For<IPluginRollCensus>());
         ActivateWith(_ =>
         {
             RunTypeAt(records, Target);

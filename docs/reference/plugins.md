@@ -397,8 +397,7 @@ where they are not (the list ends with it):
    never its live getter. A Faulted report from any replica wins (a load failure is that replica's fact); otherwise
    the report of the replica holding the instance's adapter session; with no owner, the worst (Unhealthy, Degraded,
    NotConfigured, Healthy, then Unknown), a tie going to the lowest replica id. No report at all reads Unknown. A host
-   with `Coordination:Clustered` unset reads its own live report (an instance it does not run is no report), and so
-   does a clustered one whose roster read fails.
+   whose roster read fails reads its own live report (an instance it does not run is no report).
 2. **Workload state**, folded across the instance's workloads, which leaves a suspended workload out: `Failed` makes it Unhealthy with the redeploy route in the message; `Degraded`, `VersionSkew` and
    `Unknown` Degraded; `PendingConfiguration` and `AdoptionPending` NotConfigured; every workload suspended Degraded.
    `Deploying` and `Switching` add their name to the message only.
@@ -407,8 +406,7 @@ where they are not (the list ends with it):
    parameters or adoption, suspended or terminating, or no replica reports the instance at all within two minutes
    of its last change (a plugin start and a status interval). A plugin's own Unknown explains nothing. An
    unreadable session adds nothing.
-4. **The pool of a pooled instance.** On a host that reads its own live report (a host with `Coordination:Clustered`
-   unset, and a clustered one whose roster read fails) the pool is read from this replica's own pool clients: when the
+4. **The pool of a pooled instance.** On a host that reads its own live report (one whose roster read fails) the pool is read from this replica's own pool clients: when the
    instance's plugin type is pooled and this replica's client of the pool the type is assigned to is not connected, and
    the picked report is Faulted, Unhealthy or Unknown, unless the instance has a standing fault that does not carry that
    pool ([a pool that is not connected raises one
@@ -460,9 +458,9 @@ The plugin instance response includes `replicaId`, identifying the replica that 
 in-memory assembly hashes, restart flags and other local plugin state. Diagnostics also names the
 serving replica. These values can differ between requests routed to different replicas.
 
-A plugin update uses `Workloads:PluginRoll:FleetSize` from the current leader's configuration; replicas that may
-lead should use the same value because the target is not stored in the roll row. An unclustered host uses one; a
-clustered host without the setting refuses to start an update (`fleet_size_unset`). Below the target, it waits for enough live members; a member stops counting
+A plugin update waits for as many live replicas as the backend cluster has active silos, counted on every call; the
+target is not stored in the roll row. When the silos cannot be counted the roll waits and says the backend cluster is not
+readable. Below the target, it waits for enough live members; a member stops counting
 when its cluster lease runs out, but there is no overall wait timeout. It processes every member in the current
 census.
 See [running multiple replicas](../operations/running-multiple-replicas.md#a-plugin-update-reloads-one-replica-at-a-time).

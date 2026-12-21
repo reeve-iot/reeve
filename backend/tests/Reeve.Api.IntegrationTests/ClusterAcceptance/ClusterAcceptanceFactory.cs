@@ -11,6 +11,7 @@ using Reeve.Api.IntegrationTests.ClusterHost.Helpers;
 using Reeve.Application.Helpers;
 using Reeve.Cluster;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster.Units;
@@ -21,7 +22,7 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
 public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, IClusterTestServices
 {
-    internal const int FleetSize = 4;
+    internal const int ReplicaCount = 4;
 
     private static readonly TimeSpan FleetServing = TimeSpan.FromMinutes(3);
 
@@ -47,8 +48,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         builder.UseSetting("Cluster:RejoinBackoff", "00:00:30");
         builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"acc-a-{Guid.NewGuid():N}");
-        builder.UseSetting("Coordination:Clustered", "true");
-        builder.UseSetting("Workloads:PluginRoll:FleetSize", FleetSize.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.UseSetting("Workloads:PluginRoll:NudgeRetrySeconds", "1");
         builder.UseSetting("Plugins:CustomPluginsDirectory", pluginDirectoryOfA ??= NewPluginDirectory("a"));
         linkOfA ??= new DatabaseLink(PostgresConnectionString);
@@ -56,6 +55,8 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         builder.UseSetting("Redis:ConnectionString", FleetRedisLink.ConnectionString);
         builder.ConfigureServices(services =>
         {
+            services.AddSingleton<IBackendSilos>(
+                provider => new ClusterStatusSilos(provider.GetRequiredService<IClusterStatus>()));
             ReconcilerFaults.Install(services);
             Mutexes.Install(services);
             ArmedTriggers.Install(services);

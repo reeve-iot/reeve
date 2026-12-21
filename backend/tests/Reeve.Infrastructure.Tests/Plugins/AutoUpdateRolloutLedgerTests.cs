@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
@@ -256,12 +257,46 @@ public sealed class AutoUpdateRolloutLedgerTests
         await StageAsync(ledger);
         Outcome(PluginUpdateOutcomeState.InProgress);
         updates.ForTypeAsync(Type, Arg.Any<CancellationToken>()).Returns(
-            new ActivePluginUpdate(Guid.NewGuid(), Candidate, Now - TimeSpan.FromHours(3), TimeSpan.FromMinutes(10)));
+            new ActivePluginUpdate(Guid.NewGuid(), Candidate, Now - TimeSpan.FromHours(3)));
+        updates.PhaseBudgetAsync(Arg.Any<CancellationToken>()).Returns(TimeSpan.FromMinutes(10));
 
         (await ledger.SettleAsync(sub, Installed, CancellationToken.None)).Should().BeFalse();
         (await ledger.SettleAsync(sub, Installed, CancellationToken.None)).Should().BeFalse();
 
         audited.Where(e => AuditMetadataReader.Reason(e) == "update_stalled").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_backend_cluster_that_cannot_be_read_skips_the_stall_check_and_leaves_the_rollout_open()
+    {
+        var ledger = Ledger();
+        await StageAsync(ledger);
+        Outcome(PluginUpdateOutcomeState.InProgress);
+        updates.ForTypeAsync(Type, Arg.Any<CancellationToken>()).Returns(
+            new ActivePluginUpdate(Guid.NewGuid(), Candidate, Now - TimeSpan.FromHours(3)));
+        updates.PhaseBudgetAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(new Reeve.Application.Workflows.WorkflowHostStartingException("starting"));
+
+        (await ledger.SettleAsync(sub, Installed, CancellationToken.None)).Should().BeFalse();
+
+        audited.Should().BeEmpty();
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("skips its stall check");
+    }
+
+    [Fact]
+    public async Task A_fault_that_is_not_an_unreadable_backend_cluster_is_not_swallowed_by_the_stall_check()
+    {
+        var ledger = Ledger();
+        await StageAsync(ledger);
+        Outcome(PluginUpdateOutcomeState.InProgress);
+        updates.ForTypeAsync(Type, Arg.Any<CancellationToken>()).Returns(
+            new ActivePluginUpdate(Guid.NewGuid(), Candidate, Now - TimeSpan.FromHours(3)));
+        updates.PhaseBudgetAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("unexpected"));
+
+        var settle = () => ledger.SettleAsync(sub, Installed, CancellationToken.None);
+
+        await settle.Should().ThrowAsync<InvalidOperationException>();
+        audited.Should().BeEmpty();
     }
 
     [Fact]
@@ -271,7 +306,8 @@ public sealed class AutoUpdateRolloutLedgerTests
         await StageAsync(ledger);
         Outcome(PluginUpdateOutcomeState.InProgress);
         updates.ForTypeAsync(Type, Arg.Any<CancellationToken>()).Returns(
-            new ActivePluginUpdate(Guid.NewGuid(), Candidate, Now - TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(10)));
+            new ActivePluginUpdate(Guid.NewGuid(), Candidate, Now - TimeSpan.FromMinutes(1)));
+        updates.PhaseBudgetAsync(Arg.Any<CancellationToken>()).Returns(TimeSpan.FromMinutes(10));
 
         await ledger.SettleAsync(sub, Installed, CancellationToken.None);
 

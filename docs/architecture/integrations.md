@@ -171,8 +171,8 @@ candidates are ephemeral and time-limited.
 
 **mDNS multicast does not traverse a pod-network overlay, and mDNS-typed candidates are not accepted
 from a remote forwarder**: the forwarded-candidate validator accepts only the non-multicast types.
-Where multicast does not propagate, protocol discovery silently finds nothing; on a clustered
-deployment discovery either uses the per-node workload or the operator configures instances by hand.
+Where multicast does not propagate, protocol discovery silently finds nothing; on a
+multi-replica deployment discovery either uses the per-node workload or the operator configures instances by hand.
 Plugins for such protocols carry a static host-and-port list as the escape hatch, and a
 controller-backed discovery source is the other way to seed candidates.
 

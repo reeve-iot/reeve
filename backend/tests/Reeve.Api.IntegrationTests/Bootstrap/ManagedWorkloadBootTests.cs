@@ -5,10 +5,10 @@ using Microsoft.AspNetCore.Hosting;
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 
 [Collection("IntegrationTests")]
-public sealed class ManagedWorkloadClusteredBootTests(ReeveApiFactory factory)
+public sealed class ManagedWorkloadBootTests(ReeveApiFactory factory)
 {
     [Fact]
-    public async Task A_clustered_replica_that_declares_both_workload_sections_boots_on_version_0_and_serves()
+    public async Task A_replica_that_declares_both_workload_sections_boots_on_version_0_and_serves()
     {
         await factory.ResetDatabaseAsync();
         try
@@ -29,7 +29,6 @@ public sealed class ManagedWorkloadClusteredBootTests(ReeveApiFactory factory)
 
     private static void Declaring(IWebHostBuilder builder)
     {
-        builder.UseSetting("Coordination:Clustered", "true");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"managed-workload-boot-{Guid.NewGuid():N}");
         builder.UseSetting("Managed:WorkloadProviders:Kubernetes:Namespace", "reeve-workloads");
         builder.UseSetting("Managed:WorkloadProviders:Kubernetes:ConnectionMode", "inCluster");

@@ -2365,14 +2365,13 @@ answers `capability_missing`, and with the instance's binding ended the proxies 
 without a call. The proxies never log, print or put into an error an observation's payload or a checkpoint: the records
 print the lengths, and an observation prints its other members, none of which is a secret.
 
-An instance has a single copy when the installation is clustered and its type is placed in a pool
+An instance has a single copy when its type is placed in a pool
 (`IPooledCopyRule.SingleCopyFor`). The pool's supervisor runs the one copy for the whole cluster.
 Observation replication lets several copies see one session, so for a single copy it resolves Off on every backend: the
 opt-in is Off, the session builds no chain writer, checkpointer or dispatch gate, and the follow set does not want the
 instance's workloads. The plugin gets no `plugin.adapter.observe`, `plugin.adapter.gap` or checkpoint call, though
 `adapter.observation` is still listed and its facts still cross. The manager answers the question through the type's
-assigned pool, for an instance it runs and for one a proxy hands out, and an in-process instance and an installation of
-one backend are never a single copy. The answer follows the type's placement, so a type placed in a pool is a single
+assigned pool, for an instance it runs and for one a proxy hands out, and an in-process instance is never a single copy. The answer follows the type's placement, so a type placed in a pool is a single
 copy on a replica that did not load the type too.
 
 Two answers that read where a session is held follow it, and both are decided at the backend, never in the pool.
@@ -3550,13 +3549,13 @@ A binding a pool holds for a backend replica ends when the registry no longer li
 
 The instances of a pooled type do not depend on a backend replica. They run in the pool's cluster under its supervisor, which any replica reaches ([who drives the supervisor](#who-drives-the-supervisor)), and a lost replica restarts none of them. An instance whose pool is not reachable from a replica reads Unknown with "pool unreachable" on that replica and does not count as running there.
 
-While the pool a pooled instance is assigned to is not connected (on one replica, while its client holds no connection; on a clustered backend, while every serving replica reports a fault of its client of the pool), the health composed for the
+While the pool a pooled instance is assigned to is not connected (on one replica, while its client holds no connection; on a multi-replica backend, while every serving replica reports a fault of its client of the pool), the health composed for the
 instance is `Faulted` with the cause `Pool` and the text "The pool '{id}' that runs this plugin is not connected.",
 whatever the plugin's own report or a failed workload says, unless the instance has a standing fault that does not carry
 that pool ([a pool that is not connected](#a-pool-that-is-not-connected-raises-one-alert)). A fault the
 replica reports for the instance is listed in the system status's plugins box as an unhealthy instance with that cause,
 not as a fault. The cause is composed only from the live report of the replica that answers: the report a replica
-publishes to its peers carries a status and a text and no cause, so on a clustered host a peer composes the instance
+publishes to its peers carries a status and a text and no cause, so a peer composes the instance
 from that report as for any other plugin. The other causes are `Plugin`, `Workload` and `Session`.
 
 ### The pool process reports why it ended in its exit code
@@ -4189,7 +4188,7 @@ The alert kind `plugin.pool_not_connected` has the fingerprint `poolId`, the sev
 the box `plugins` and the route `/app/admin/plugin-pools`. `ReplicaStatusAlertReconciler` raises it from one input, the
 report member `PoolClientFaults` of each replica ([the backend's pool clients](#the-backends-pool-clients)): a pool whose
 client on that replica has been faulted for two minutes, while the pool's required process count is 1. The kinds of fault are classified by `PoolClientFaultReach` into whether the client stays connected: a `BuildMismatch` does, every other kind does not, and a kind this build does not know counts as not connected. Only a fault that leaves the client not connected counts for `lostEverywhere`, for the health cause `Pool` and for everything that follows from them; a build mismatch is carried by the alert's text alone, from its first sighting (more than 10 minutes old, so it never waits for the two minutes). It needs no
-waiting instance and works on a single-node install as on a clustered one. The alert names the replicas that report the
+waiting instance and works on a single-replica install as on a multi-replica one. The alert names the replicas that report the
 fault, and its metadata `lostEverywhere` is true when every replica that serves (a replica in safe mode does not) reports a
 fault for the pool, which is the case that opens the gate of [a type moved to another pool](#a-type-moved-to-another-pool-waits-for-the-copy-it-left).
 The text is the sentences of the faults, one per replica. A pool whose count is 0 raises nothing, a build mismatch of it included (only the log names it). The alert clears at the
@@ -4250,11 +4249,11 @@ accessors](constraints.md#a-running-plugin-is-dispatched-to-through-the-checked-
 
 - **The start rule.** The pool's supervisor starts an instance on the instance's own desired set, and the reconciler of
   every replica sends the set it computes; a replica starts nothing itself.
-- **Network egress.** A clustered host takes `Plugins:Pools:EgressProxy` like any other, and each replica advertises its
-  own address. A type whose effective grant includes `http.outbound` therefore runs in a pool on a clustered host. A
+- **Network egress.** A host takes `Plugins:Pools:EgressProxy` like any other, and each replica advertises its
+  own address. A type whose effective grant includes `http.outbound` therefore runs in a pool. A
   replica without the section refuses the assignment of such a type to a pool, and its instances cannot start in one,
   with `egress_proxy_not_configured`.
-- **Outages.** The outage recorder records an outage for a failed start of an instance of a pool, on a clustered host;
+- **Outages.** The outage recorder records an outage on a disable, and for a failed start only of an instance of a type that runs in a pool;
   a start that succeeds lifts it ([devices](device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
 
 ### Pools are not managed

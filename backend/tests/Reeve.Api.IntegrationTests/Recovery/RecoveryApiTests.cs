@@ -313,7 +313,6 @@ public sealed class RecoveryApiTests : IDisposable
         await SeedBootRowAsync(silentId, consecutiveFailures: 0);
         using var peerFactory = factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Coordination:Clustered", "true");
             builder.UseSetting("Workflow:Engine:ReplicaId", "recovery-status-host");
             builder.ConfigureServices(services =>
             {

@@ -19,15 +19,13 @@ public sealed class ReplicaRosterReaderTests
 
     private readonly IReplicaBootStateStore bootState = Substitute.For<IReplicaBootStateStore>();
     private readonly IClusterStatus status = Substitute.For<IClusterStatus>();
-    private readonly IOwnershipCoordinationMode mode = Substitute.For<IOwnershipCoordinationMode>();
     private readonly FakeTimeProvider time = new(Now);
 
-    private ReplicaRosterReader Reader(bool clustered)
+    private ReplicaRosterReader Reader()
     {
-        mode.IsClustered.Returns(clustered);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        return new ReplicaRosterReader(bootState, status, time, new RecoveryReplicaIdentity("reeve-0"), mode,
+        return new ReplicaRosterReader(bootState, status, time, new RecoveryReplicaIdentity("reeve-0"),
             Options.Create(new CoordinationOptions()), clock, NullLogger<ReplicaRosterReader>.Instance);
     }
 
@@ -77,13 +75,121 @@ public sealed class ReplicaRosterReaderTests
     private static ClusterMemberStatus Fenced(string id, TimeSpan leaseEndedAgo) =>
         Member(id, "fenced", false) with { LeaseExpiresAt = Now - leaseEndedAgo };
 
+    private static ReplicaBootStateRow SeenMinutesAgo(string id, int minutes) =>
+        new(id, 0, Now.AddDays(-99), null, null, Now.AddMinutes(-minutes));
+
+    private static ClusterMemberStatus Drained(string id, TimeSpan leaseEndedAgo) =>
+        Member(id, "draining", false) with { LeaseExpiresAt = Now - leaseEndedAgo };
+
+    private static ReplicaBootStateRow Reporting(string id) => new(id, 0, Now.AddMinutes(-5), null, null, Now);
+
+    [Fact]
+    public async Task A_replica_that_drained_within_the_grace_is_still_expected_and_silent_so_nothing_clears()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Drained("reeve-old", TimeSpan.FromMinutes(4)));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeTrue();
+        roster.Silent.Should().Equal("reeve-old");
+    }
+
+    [Fact]
+    public async Task A_replica_that_drained_with_its_lease_still_valid_is_still_expected()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Member("reeve-old", "draining", leaseValid: true));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.Silent.Should().Equal("reeve-old");
+    }
+
+    [Fact]
+    public async Task A_replica_that_drained_exactly_at_the_grace_is_still_expected()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Drained("reeve-old", ReplicaRunning.DepartureGrace));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeTrue();
+        roster.Silent.Should().Equal("reeve-old");
+    }
+
+    [Fact]
+    public async Task The_grace_is_measured_on_the_database_clock_of_the_read_not_the_local_clock()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        var drained = Drained("reeve-old", TimeSpan.FromMinutes(1));
+        status.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(new ClusterStatusRead
+        {
+            ReadAt = Now.AddMinutes(10),
+            Members = [Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), drained],
+        }));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeFalse();
+        roster.History.Should().Contain("reeve-old");
+    }
+
+    [Fact]
+    public async Task A_replica_that_drained_past_the_grace_is_history()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Drained("reeve-old", TimeSpan.FromMinutes(6)));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeFalse();
+        roster.History.Should().Contain("reeve-old");
+        roster.Silent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_replica_whose_own_row_reads_draining_under_the_same_id_is_expected()
+    {
+        Rows(Reporting("reeve-0"));
+        Members(Drained("reeve-0", TimeSpan.FromMinutes(30)));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-0").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_replica_that_crashed_with_an_expired_lease_is_still_missing()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Member("reeve-old", "active", leaseValid: false));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeTrue();
+        roster.Silent.Should().Equal("reeve-old");
+    }
+
+    [Fact]
+    public async Task A_fenced_replica_stays_missing_however_long_its_lease_has_ended()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Fenced("reeve-old", TimeSpan.FromMinutes(30)));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeTrue();
+        roster.Silent.Should().Equal("reeve-old");
+    }
+
     [Fact]
     public async Task An_old_fenced_row_is_running_and_a_member_but_does_not_agree()
     {
         Rows(Old("reeve-0"));
         Members(Member("reeve-0"), Fenced("ghost", TimeSpan.FromHours(2)));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Running.Should().BeEquivalentTo(["reeve-0", "ghost"]);
         roster.Members.Select(member => member.ReplicaId).Should().BeEquivalentTo(["reeve-0", "ghost"]);
@@ -96,7 +202,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"));
         Members(Member("reeve-0"), Fenced("ghost", TimeSpan.FromMinutes(4)));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Running.Should().BeEquivalentTo(["reeve-0", "ghost"]);
         roster.Agreeing.Should().BeEquivalentTo(["reeve-0", "ghost"]);
@@ -108,7 +214,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"));
         Members(Member("reeve-0"), Member("ghost", "joining") with { Epoch = 2 });
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Agreeing.Should().BeEquivalentTo(["reeve-0", "ghost"]);
     }
@@ -119,7 +225,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"), Old("reeve-1"), Old("reeve-dead"));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(2))), Member("reeve-1", sections: Reeve(TimeSpan.FromSeconds(2), safeMode: true, reason: "boot loop")));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Expected.Should().BeEquivalentTo("reeve-0", "reeve-1");
         roster.History.Should().Equal("reeve-dead");
@@ -139,7 +245,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.Zero)), Member("reeve-3", sections: Reeve(TimeSpan.Zero)));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Expected.Should().BeEquivalentTo("reeve-0", "reeve-3");
     }
@@ -150,7 +256,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"), Old("reeve-1"));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.Zero)), Member("reeve-1", sections: Reeve(TimeSpan.FromSeconds(46))));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Silent.Should().Equal("reeve-1");
         roster.Reports.Keys.Should().BeEquivalentTo("reeve-0");
@@ -162,7 +268,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(45))));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Silent.Should().BeEmpty();
     }
@@ -173,7 +279,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"), Old("reeve-1"));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.Zero)), Member("reeve-1"));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Silent.Should().Equal("reeve-1");
     }
@@ -185,7 +291,7 @@ public sealed class ReplicaRosterReaderTests
         var broken = new ClusterStatusSection { Name = "reeve", Age = TimeSpan.Zero, Values = JsonSerializer.SerializeToElement(new { safeMode = "yes" }) };
         Members(Member("reeve-0", sections: broken));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Silent.Should().Equal("reeve-0");
     }
@@ -196,7 +302,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"), Old("reeve-1"));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.Zero)), Member("reeve-1", "fenced", leaseValid: false, Reeve(TimeSpan.FromSeconds(20), safeMode: true)));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Running.Should().Contain("reeve-1");
         roster.Reports["reeve-1"].SafeMode.Should().BeTrue();
@@ -209,7 +315,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"), Old("reeve-1"), Old("reeve-2"));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.Zero)), Member("reeve-1", "draining", leaseValid: false), Member("reeve-2", leaseValid: false));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Running.Should().BeEquivalentTo("reeve-0");
         roster.History.Should().BeEquivalentTo("reeve-1", "reeve-2");
@@ -222,7 +328,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.Zero)), Member("removed-pod", "draining", leaseValid: false, Reeve(TimeSpan.FromSeconds(5))));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Candidates.Should().BeEquivalentTo("reeve-0");
         roster.Reports.Keys.Should().BeEquivalentTo("reeve-0");
@@ -234,7 +340,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"));
         status.ReadAsync(default).ReturnsForAnyArgs(Task.FromException<ClusterStatusRead>(new InvalidOperationException("database down")));
 
-        var read = async () => await Reader(clustered: true).ReadAsync();
+        var read = async () => await Reader().ReadAsync();
 
         await read.Should().ThrowAsync<InvalidOperationException>();
     }
@@ -248,7 +354,7 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"), Refused("reeve-1", TimeSpan.FromMinutes(1)), Refused("reeve-2", TimeSpan.FromHours(2)));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.Zero)));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.RefusalOf("reeve-1").Should().BeEquivalentTo(new ReplicaRefusal("reeve-1", "another build holds a lease", Now.AddMinutes(-1), true));
         roster.RefusalOf("reeve-2")!.Recent.Should().BeFalse();
@@ -264,20 +370,8 @@ public sealed class ReplicaRosterReaderTests
         Rows(Old("reeve-0"), booted, failed);
         Members(Member("reeve-0", sections: Reeve(TimeSpan.Zero)));
 
-        var roster = await Reader(clustered: true).ReadAsync();
+        var roster = await Reader().ReadAsync();
 
         roster.Refusals.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_single_node_lists_only_itself_and_its_own_report()
-    {
-        Rows(Old("reeve-0"), Old("old-container"));
-        Members(Member("reeve-0", sections: Reeve(TimeSpan.Zero)), Member("old-container", sections: Reeve(TimeSpan.Zero)));
-
-        var roster = await Reader(clustered: false).ReadAsync();
-
-        roster.Expected.Should().BeEquivalentTo("reeve-0");
-        roster.Reports.Keys.Should().BeEquivalentTo("reeve-0");
     }
 }

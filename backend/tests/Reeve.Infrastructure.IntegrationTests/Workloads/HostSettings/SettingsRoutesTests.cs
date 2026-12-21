@@ -168,15 +168,4 @@ public sealed class SettingsRoutesTests
         credentials[0].GetProperty("token").GetString().Should().Be(DockerToken);
         credentials[1].GetProperty("token").GetString().Should().Be($"second-{DockerToken}");
     }
-
-    [Fact]
-    public async Task A_selection_naming_a_target_the_host_cannot_run_is_refused_as_a_bad_request()
-    {
-        var harness = await ServingDockerAsync("workload_routes_clustered");
-        var clustered = harness.OrchestratorWriter(clustered: true);
-
-        var refused = async () => await clustered.SaveSelectionAsync(new WorkloadOrchestratorConfig { Provider = D });
-
-        (await refused.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Contain("clustered");
-    }
 }

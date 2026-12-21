@@ -21,15 +21,14 @@ namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 public sealed class CooldownGateRegistrationTests
 {
     internal static ServiceProvider BuildProvider(
-        bool clustered, IRedisClaims claims, IHostApplicationLifetime? lifetime = null) =>
-        BuildServices(clustered, claims, lifetime).BuildServiceProvider();
+        IRedisClaims claims, IHostApplicationLifetime? lifetime = null) =>
+        BuildServices(claims, lifetime).BuildServiceProvider();
 
     internal static ServiceCollection BuildServices(
-        bool clustered, IRedisClaims claims, IHostApplicationLifetime? lifetime = null)
+        IRedisClaims claims, IHostApplicationLifetime? lifetime = null)
     {
         var settings = new Dictionary<string, string?>
         {
-            ["Coordination:Clustered"] = clustered ? "true" : "false",
             ["Workflow:Engine:ReplicaId"] = "registration-test-replica",
             ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
             ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
@@ -46,8 +45,10 @@ public sealed class CooldownGateRegistrationTests
         services.AddSingleton(lifetime ?? Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         services.AddSingleton(claims);
+        services.AddSingleton(Substitute.For<Reeve.Infrastructure.BackendCluster.IBackendSilos>());
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 
         return services;
@@ -74,7 +75,7 @@ public sealed class CooldownGateRegistrationTests
     [Fact]
     public async Task ICooldownGate_resolves_to_the_cluster_gate_and_admits_when_redis_cannot_be_reached()
     {
-        using var provider = BuildProvider(clustered: false, UnreachableRedis());
+        using var provider = BuildProvider(UnreachableRedis());
 
         var gate = provider.GetService<ICooldownGate>();
         gate.Should().BeOfType<ClusterCooldownGate>(
@@ -89,7 +90,7 @@ public sealed class CooldownGateRegistrationTests
     [Fact]
     public void The_same_gate_instance_serves_every_caller()
     {
-        using var provider = BuildProvider(clustered: false, UnreachableRedis());
+        using var provider = BuildProvider(UnreachableRedis());
 
         provider.GetRequiredService<ICooldownGate>()
             .Should().BeSameAs(provider.GetRequiredService<ICooldownGate>(),
@@ -100,7 +101,7 @@ public sealed class CooldownGateRegistrationTests
     [Fact]
     public async Task Plugin_repository_and_broadcaster_share_the_registered_install_gate()
     {
-        await using var provider = BuildProvider(clustered: false, UnreachableRedis());
+        await using var provider = BuildProvider(UnreachableRedis());
         await using var scope = provider.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<PluginRepositoryService>();
         var broadcaster = provider.GetRequiredService<PluginInstallBroadcaster>();
@@ -112,22 +113,10 @@ public sealed class CooldownGateRegistrationTests
     [Fact]
     public void The_gate_is_not_the_fire_dedup_gate_wearing_another_name()
     {
-        using var provider = BuildProvider(clustered: false, UnreachableRedis());
+        using var provider = BuildProvider(UnreachableRedis());
 
         provider.GetRequiredService<ICooldownGate>()
             .Should().NotBeSameAs(provider.GetRequiredService<ReeveWorkflow.Core.Execution.IWorkflowFireDedup>(),
                 "the two primitives answer different questions and must not share a claim");
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void The_registration_is_identical_on_every_topology(bool clustered)
-    {
-        using var provider = BuildProvider(clustered, UnreachableRedis());
-
-        provider.GetRequiredService<ICooldownGate>().Should().BeOfType<ClusterCooldownGate>(
-            "unlike the fire-dedup gate, the cooldown is not conditional on being a cluster — a "
-            + "single-replica install wants its minimum interval enforced just as much");
     }
 }

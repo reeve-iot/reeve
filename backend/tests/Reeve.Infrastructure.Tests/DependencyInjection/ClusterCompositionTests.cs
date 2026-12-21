@@ -18,12 +18,10 @@ using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Tests.DependencyInjection;
 
-public sealed class OwnershipCoordinationCompositionTests
+public sealed class ClusterCompositionTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Matter_bridge_live_state_forwarder_is_composed_only_for_clustered_mode(bool clustered)
+    [Fact]
+    public async Task Matter_bridge_always_composes_the_cluster_relays_and_the_live_state_forwarder()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -33,13 +31,13 @@ public sealed class OwnershipCoordinationCompositionTests
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
             ["Redis:ConnectionString"] = "127.0.0.1:1",
-            ["Coordination:Clustered"] = clustered.ToString().ToLowerInvariant(),
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.RemoveAll<ObservationRedisConnection>();
@@ -52,18 +50,9 @@ public sealed class OwnershipCoordinationCompositionTests
         var forwarderRegistered = services.Any(descriptor =>
             descriptor.ServiceType == typeof(IHostedService)
             && descriptor.ImplementationType == typeof(MatterBridgeLiveStateForwarder));
-        if (clustered)
-        {
-            relay.Should().BeOfType<MatterBridgeLiveStateRelay>();
-            pressRelay.Should().BeOfType<MatterBridgeButtonPressRelay>();
-            forwarderRegistered.Should().BeTrue();
-        }
-        else
-        {
-            relay.Should().BeOfType<LocalMatterBridgeLiveStateRelay>();
-            pressRelay.Should().BeOfType<LocalMatterBridgeButtonPressRelay>();
-            forwarderRegistered.Should().BeFalse();
-        }
+        relay.Should().BeOfType<MatterBridgeLiveStateRelay>();
+        pressRelay.Should().BeOfType<MatterBridgeButtonPressRelay>();
+        forwarderRegistered.Should().BeTrue();
     }
 
     [Fact]
@@ -77,7 +66,6 @@ public sealed class OwnershipCoordinationCompositionTests
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
             ["Redis:ConnectionString"] = "127.0.0.1:1",
-            ["Coordination:Clustered"] = "false",
             ["Workloads:ObservationReplication:Enabled"] = "true",
         }).Build();
         var services = new ServiceCollection();
@@ -85,6 +73,7 @@ public sealed class OwnershipCoordinationCompositionTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         services.WithoutNativeBootLoad();
         services.RemoveAll<IConnectionMultiplexer>();
@@ -93,10 +82,6 @@ public sealed class OwnershipCoordinationCompositionTests
         services.AddSingleton(new ObservationRedisConnection(Substitute.For<IConnectionMultiplexer>()));
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         await using var provider = services.BuildServiceProvider();
-
-        var mode = provider.GetRequiredService<IOwnershipCoordinationMode>();
-        mode.IsClustered.Should().BeFalse();
-        provider.GetRequiredService<IOwnershipCoordinationMode>().Should().BeSameAs(mode);
 
         var observationMode = provider.GetRequiredService<IObservationReplicationMode>();
         observationMode.Enabled.Should().BeTrue();
@@ -109,35 +94,6 @@ public sealed class OwnershipCoordinationCompositionTests
             .ReplicationMode.Should().BeSameAs(observationMode);
         provider.GetRequiredService<ObservationSweeper>().ReplicationMode.Should().BeSameAs(observationMode);
         provider.GetRequiredService<ObservationReplicationHealthCheck>().ReplicationMode.Should().BeSameAs(observationMode);
-
-        var monitor = new CoordinationPeerMonitor(mode, Substitute.For<Reeve.Cluster.IClusterStatus>(),
-            Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
-            Microsoft.Extensions.Options.Options.Create(new CoordinationOptions()), TimeProvider.System,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<CoordinationPeerMonitor>.Instance);
-        var hostedFactories = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                && descriptor.ImplementationFactory is not null)
-            .Select(descriptor => descriptor.ImplementationFactory!)
-            .ToArray();
-        hostedFactories.Should().Contain(factory => ResolvesMonitor(factory, monitor));
-    }
-
-    private static bool ResolvesMonitor(Func<IServiceProvider, object?> factory, CoordinationPeerMonitor monitor)
-    {
-        try
-        {
-            return ReferenceEquals(factory(new MonitorOnlyProvider(monitor)), monitor);
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
-    }
-
-    private sealed class MonitorOnlyProvider(CoordinationPeerMonitor monitor) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => serviceType == typeof(CoordinationPeerMonitor)
-            ? monitor
-            : throw new InvalidOperationException("Unexpected hosted service dependency.");
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

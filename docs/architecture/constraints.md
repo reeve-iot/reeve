@@ -933,7 +933,7 @@ Window claims (fire de-duplication, trigger cooldowns, the baby monitor's sound 
 
 Some short-lived state lives only in Redis and expires by itself. The baby monitor keeps its sessions, claims, command stream and episode state there (see [the baby monitor](baby-monitor.md)), and a loss makes the phone alarm rather than treat the evaluator as alive. The camera motion gate keeps its motion stretches and pan-tilt-zoom quiet windows there and reports no motion while Redis is unreachable. A plugin flow's state, owner and end are Redis state: a step write and the end it causes commit in one transaction conditioned on the stored owner, and `SET … NX` claims on `configflow:tombstone:{flowId}` and `configflow:hookinvoked:{flowId}` decide which end wins and who calls the plugin.
 
-`Coordination:Clustered` alone switches on coordination only a fleet needs (the Matter live-state relay, the plugin roll's census, the host-build comparison, the observation-replication default, the device-model job recovery scope and the replica-id conflict check). Unset means off, and no declared replica count implies it.
+The app always runs as a cluster, with one replica or many: the Matter live-state relay, the plugin roll's census, the host-build comparison, the observation-replication default and the replica-id conflict check run at every replica count, and no setting switches any of them off. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
 Rate limits are not a cluster primitive. The named policies and the failed-login gate count in Redis on every replica count and fail closed. The workload handshake limiter is per replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget, fire de-duplication or run lock unfilled refuses to start.
 
@@ -1057,7 +1057,7 @@ The window is the exact build unless the build stamps `ReeveRollFrom` in `backen
 
 The check runs before the first migration, in the migration job too. A refusal exits with code 76 and records its reason in the replica's boot-state row behind the prefix `[window] ` without counting a failure.
 
-The chart's `cluster.fullStopUpgrade` (default off) renders `RollingUpdate` on the StatefulSet and on a clustered Deployment. On, it renders `Recreate` on the Deployment and `OnDelete` on the StatefulSet. The migration Job is a hook that runs before the pods are replaced, so with the Job on the operator scales the backend to 0 first. Known gaps of the exact window are in [upgrading](../operations/upgrading.md). Compose or a custom manifest is the operator's procedure.
+The chart's `cluster.fullStopUpgrade` (default off) renders `RollingUpdate` on the StatefulSet and on the Deployment. On, it renders `Recreate` on the Deployment and `OnDelete` on the StatefulSet. The migration Job is a hook that runs before the pods are replaced, so with the Job on the operator scales the backend to 0 first. Known gaps of the exact window are in [upgrading](../operations/upgrading.md). Compose or a custom manifest is the operator's procedure.
 
 ### A change is measured against every build in the window
 

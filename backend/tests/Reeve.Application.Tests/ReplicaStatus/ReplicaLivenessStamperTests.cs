@@ -26,7 +26,7 @@ public sealed class ReplicaLivenessStamperTests
     public async Task One_statement_stamps_this_replica_the_live_members_and_the_running_processes_but_not_history()
     {
         var old = new ReplicaBootStateRow("old-pod", 0, Now.AddDays(-99), null, null);
-        rosterReader.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, [old],
+        rosterReader.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", [old],
             [new ReplicaMember("reeve-1", "1.0.0", Now), new ReplicaMember("reeve-2", "1.0.0", Now)],
             new Dictionary<string, ReplicaStatusReport>(), Now, TimeSpan.FromHours(24))));
 
@@ -41,7 +41,7 @@ public sealed class ReplicaLivenessStamperTests
     public async Task A_silent_replica_still_inside_the_window_is_expected_but_is_not_stamped_as_live()
     {
         var silent = new ReplicaBootStateRow("reeve-3", 0, Now.AddDays(-9), null, null, Now.AddMinutes(-10));
-        var roster = ReplicaRoster.Compose("reeve-0", true, [silent], [], new Dictionary<string, ReplicaStatusReport>(), Now, TimeSpan.FromHours(24));
+        var roster = ReplicaRoster.Compose("reeve-0", [silent], [], new Dictionary<string, ReplicaStatusReport>(), Now, TimeSpan.FromHours(24));
         rosterReader.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(roster));
 
         await stamper.StampAsync(CancellationToken.None);

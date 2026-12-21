@@ -200,8 +200,8 @@ docker compose up -d
   and start the stack again.
 - One stack per host can use the overlay. The `reeve-workloads` network has a fixed name, so a second stack
   with the overlay joins the same network and both backends answer to `reeve-backend` there.
-- The Docker provider runs on a single backend instance only. Do not combine the overlay with the
-  multi-replica overlay: a clustered backend refuses Docker; see [Workload providers](#workload-providers).
+- The Docker provider drives the one daemon its backend reaches. The multi-replica overlay mounts no socket on its
+  replicas, so do not combine the two; see [Workload providers](#workload-providers).
 - The demo's simulator is itself a Docker workload, so a demo install needs the overlay as well.
 
 ### Supplying secrets from files
@@ -282,15 +282,14 @@ it). Docker's default of 10 s is shorter than the host's stop window, so a stack
 part-way through stopping. A backend you add or a compose file you write keeps the pair together: a walk
 that starts saving at the host's deadline has to land before the container is killed.
 
-### Single-node coordination costs
+### Single-replica coordination costs
 
-A single-node installation leaves `Coordination:Clustered` unset or false, which keeps off the
-coordination only a fleet needs (the Matter bridge's live-state relay, the plugin roll's census). The
+A single-replica installation runs as a cluster like any other. The
 cluster library's lease, its unit kinds and its held mutexes run at every replica count: a single node
 starts its unit kinds one placement pass after it serves, grants no mutex before it serves or while it is
 fenced, and a PostgreSQL outage long enough to fence it stops its unit kinds. A plugin connection lease is
 therefore refused while the replica is not serving, and plugins retry. Read
-[Running multiple replicas](running-multiple-replicas.md) before enabling coordination or scaling out.
+[Running multiple replicas](running-multiple-replicas.md) before scaling out.
 
 ## Kubernetes and Helm
 
@@ -887,7 +886,7 @@ per installation, overridable per instance, and all three consume the same typed
 | Provider | Scope | Notes | User namespace |
 |---|---|---|---|
 | `kubernetes` | In-cluster or a remote kubeconfig | The only multi-node provider. Server-side apply, never forced outside evidence-verified adoption | Yes (`hostUsers: false`, Kubernetes 1.33+) |
-| `docker` | One local socket, a single backend instance | Host-local volumes; a clustered backend refuses it | No |
+| `docker` | One local socket, no replicas | Host-local volumes | No |
 | `manual` | Reeve renders artifacts, you run them | Needs an externally reachable gateway address, preflighted for a WebSocket upgrade | No |
 
 A manifest feature the provider lacks does not block the workload: it runs with a fallback, the workload's panel lists
@@ -898,12 +897,10 @@ list each provider's feature support. Managed providers pull by immutable digest
 the apply, and one that does not keep the previous release's digests makes rollback impossible.
 
 The Docker provider manages the one daemon its backend reaches and has no identity for that daemon, so a
-second backend, or a leader that moves machine, would talk to another daemon and fork the containers and
-their gateway sessions. A clustered backend (`Coordination:Clustered=true`) therefore refuses to start
-while the stored provider is Docker or a live workload is managed on it, and refuses a save that selects
-Docker; on a clustered backend Automatic resolves to Kubernetes in a cluster and to Manual elsewhere. A
-remote daemon over the network is not supported; Podman works best-effort through its Docker-compatible
-socket. Moving off Docker before clustering is in [Troubleshooting](troubleshooting.md).
+leader that moves to another machine would talk to another daemon and fork the containers and their gateway
+sessions: run it where every backend replica reaches the same daemon. Docker has no replicas, so a plugin pool on
+Docker runs one process. A remote daemon over the network is not supported; Podman works best-effort through its
+Docker-compatible socket.
 
 ### What the workload controls do
 

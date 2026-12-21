@@ -69,8 +69,6 @@ id, not a health response.
 | `postgresql-replica` | `degraded` | Open a connection to `ReplicaDatabase` and check `pg_is_in_recovery()`; healthy when none is configured | Replica-safe reads fall back to the primary |
 | `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the realtime backplane and the session store degrade meanwhile |
 | `discovery` | `degraded` | The last discovery scan completed within twice its `IntervalSeconds` | A stuck scan only delays new devices |
-| `coordination` | `degraded` | Another live replica has been present for longer than `Coordination:PeerGrace` while `Coordination:Clustered` is off | It names a configuration error the operator fixes on every replica |
-| `plugin-roll-fleet` | `degraded` | The plugin roll's fleet configuration is usable | Plugin updates are refused until it is configured |
 | `secret-provider-<id>` | `degraded` | Authenticated provider health request | A provider outage affects references, not the whole instance |
 | `backend-silo` | `degraded`, never unhealthy | The silo of the backend cluster is up; degraded while it starts or restarts and, with a description that says so, in safe mode, where it never starts ([the backend cluster](../architecture/cluster.md#the-backend-cluster)) | Work that runs on the backend cluster answers 503 `workflow_host_starting` meanwhile, and the replica serves the rest |
 | `observation-replication` | `degraded`, never unhealthy | In-process state only, never Redis ([details](running-multiple-replicas.md#health-sweep-and-diagnostics)) | Without replication, plugins do what they do on a single replica |
@@ -80,9 +78,8 @@ Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or 
 
 No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
 replica whose pool is
-not connected stays ready; its signals are the `Faulted` instances (on a host with `Coordination:Clustered` unset, or a
-clustered host whose roster read fails, the system status line of each pooled instance that found the pool away when it
-started, with the cause `Pool`, linking to the Pools tab; on a clustered host the cause `Pool` is read from the roster's
+not connected stays ready; its signals are the `Faulted` instances (on a host whose roster read fails, the system status line of each pooled instance that found the pool away when it
+started, with the cause `Pool`, linking to the Pools tab; otherwise the cause `Pool` is read from the roster's
 reports instead, for an instance of a pool that every serving replica reports a client fault of; an instance whose own
 call was running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which instances the pool's alert
 counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the alert

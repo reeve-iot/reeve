@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Workloads;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -24,7 +25,7 @@ public sealed class PluginRollStage(
     IHostBuildConsensus hostBuilds,
     IPluginRuntimeState runtimeState,
     ReplicaProcessIdentity process,
-    IOwnershipCoordinationMode coordinationMode,
+    IBackendSilos silos,
     IReplicaIdentity identity,
     IHostApplicationLifetime lifetime,
     IPluginInstallPublisher publisher,
@@ -41,7 +42,6 @@ public sealed class PluginRollStage(
 
     private readonly RollMemory _memory = new();
     private readonly ConcurrentDictionary<Guid, RaisedLag> _raisedLag = new();
-    private int _warnedUnclusteredFleetSize;
 
     public string Id => StageId;
 
@@ -159,19 +159,12 @@ public sealed class PluginRollStage(
             SelfId = identity.ReplicaId,
             SelfIncarnation = process.Local.ProcessId,
             Stopping = lifetime.ApplicationStopping.IsCancellationRequested,
-            MultiReplica = coordinationMode.IsClustered,
-            FleetSize = 1,
         };
         if (facts.Stopping)
         {
             return facts;
         }
 
-        if (!coordinationMode.IsClustered && roll.FleetSize is > 1
-            && Interlocked.Exchange(ref _warnedUnclusteredFleetSize, 1) == 0)
-            logger.LogWarning("{Setting} is greater than one on an unclustered host; plugin rolls use a fleet of one.",
-                $"{PluginRollOptions.SectionName}:FleetSize");
-        facts = facts with { FleetSize = PluginRollFleet.SizeOf(roll, coordinationMode.IsClustered) };
         facts = await AdoptAsync(facts, pluginTypeId, cancellationToken).ConfigureAwait(false);
         if (facts.Row is null || facts.OwnedByAnother is not null)
         {
@@ -208,6 +201,17 @@ public sealed class PluginRollStage(
         catch (Exception ex) when (NotCancelled(ex, cancellationToken))
         {
             censusFault = ex.Message;
+        }
+
+        int? activeSilos = null;
+        string? silosFault = null;
+        try
+        {
+            activeSilos = await silos.CountActiveAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (BackendClusterFaults.IsUnreadable(ex))
+        {
+            silosFault = ex.Message;
         }
 
         TypeRuntimeState? own = null;
@@ -248,7 +252,8 @@ public sealed class PluginRollStage(
             Split = split,
             Census = members,
             CensusFault = censusFault,
-            FleetSize = facts.FleetSize,
+            ActiveSilos = activeSilos,
+            SilosFault = silosFault,
             Own = own,
             OwnFault = ownFault,
             Reports = reports,
@@ -503,8 +508,11 @@ public sealed class PluginRollStage(
             "The walk waits while the replicas run different host builds. Finish the host rollout, or Give up to end "
             + "the update where it stands.",
         RollFixHint.WaitingFleet =>
-            "The walk waits until as many replicas are live as the fleet size. Let the missing replicas come up, Give up "
-            + "to end the update where it stands, or correct the fleet size and restart the leader if it is wrong.",
+            "The walk waits until as many replicas are live as the backend cluster has active silos. Let the missing "
+            + "replicas come up, or Give up to end the update where it stands.",
+        RollFixHint.WaitingBackendCluster =>
+            "The leader cannot count the active silos of the backend cluster. Check the backend-silo health check of "
+            + "the replica that leads the update, or Give up to end the update where it stands.",
         _ => "The fleet reloads one replica at a time and goes on by itself. If it stays here, check the named "
             + "replica's plugin host logs.",
     };

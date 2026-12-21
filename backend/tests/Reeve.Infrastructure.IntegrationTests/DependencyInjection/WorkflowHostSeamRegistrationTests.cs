@@ -25,7 +25,7 @@ namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 
 public sealed class WorkflowHostSeamRegistrationTests
 {
-    private static IServiceCollection Collection(bool clustered = false, params (string Key, string Value)[] settings)
+    private static IServiceCollection Collection(params (string Key, string Value)[] settings)
     {
         var values = new Dictionary<string, string?>
         {
@@ -34,7 +34,6 @@ public sealed class WorkflowHostSeamRegistrationTests
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
             ["Redis:ConnectionString"] = LaneRedis.CompositionConnectionString,
-            ["Coordination:Clustered"] = clustered ? "true" : "false",
             ["Workflow:Engine:ReplicaId"] = $"seam-{Guid.NewGuid():N}",
         };
         foreach (var (key, value) in settings)
@@ -50,6 +49,7 @@ public sealed class WorkflowHostSeamRegistrationTests
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         services.AddClusterLibraryStandIns();
         return services;
@@ -312,12 +312,10 @@ public sealed class WorkflowHostSeamRegistrationTests
             "the recovery sweep re-enters persisted runs through the resolved engine");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_host_starts_at_any_replica_count_because_every_cluster_seam_is_answered(bool clustered)
+    [Fact]
+    public async Task A_host_starts_because_every_cluster_seam_is_answered()
     {
-        await using var provider = Collection(clustered).BuildServiceProvider();
+        await using var provider = Collection().BuildServiceProvider();
 
         provider.GetRequiredService<IWorkflowRunSlotGate>()
             .Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveRunSlotGate>();

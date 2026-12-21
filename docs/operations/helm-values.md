@@ -334,8 +334,7 @@ library and rendered as the `/api` Ingress `proxy-read-timeout`. The render fail
 the frontend nginx and the Compose balancer, and when `ingress.annotations` sets a `proxy-read-timeout` below it.
 
 `cluster.fullStopUpgrade` (default `false`) controls how a release rolls. Off, the backend Deployment uses `strategy:
-RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1` (a clustered backend only, a single replica always renders
-`Recreate`), and the backend StatefulSet (`persistence.plugins.mode: perReplica`) uses `updateStrategy: RollingUpdate`.
+RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1` (at every replica count), and the backend StatefulSet (`persistence.plugins.mode: perReplica`) uses `updateStrategy: RollingUpdate`.
 A release inside the running build's window then rolls replica by replica with no full stop, see
 [Upgrading](upgrading.md#upgrading-a-release-rolls-replica-by-replica). The controller replaces the next StatefulSet pod
 only after the new one is ready, and readiness is the cluster library's serving state. `cluster.rollingUpdate.partition` (default `0`) becomes the
@@ -419,7 +418,7 @@ rendered. Every number is a default you may override, not a fixed limit. The def
 
 | Value | Default | Meaning |
 |---|---|---|
-| `enabled` | `null` | Follows `Coordination__Clustered`. Set `true` or `false` to override, including on one replica |
+| `enabled` | `null` | On when unset. Set `false` to turn it off |
 | `perStreamBudgetBytes` | `8388608` (8 MiB) | Most history one adapter stream keeps |
 | `totalBudgetBytes` | `null` | All streams together. `null` derives it from Redis maxmemory (capped at 64 MiB) |
 | `totalBudgetPercentOfMaxmemory` | `20` | Share of Redis maxmemory the derived total may use |
@@ -446,10 +445,9 @@ maxmemory. An explicit `redisMaxmemoryBytes` always wins. Options the chart does
 
 ## Plugin roll target
 
-On a clustered host the chart emits `Workloads__PluginRoll__FleetSize` from `replicaCount`. A roll needs a fixed fleet
-size, so the chart supports no autoscaling. Membership below the target
-delays the roll, while every current census member is processed. Set `workloads.pluginRoll.fleetSize` when the fleet
-is not `replicaCount`.
+The chart sets no roll target. A plugin roll waits for as many live replicas as the backend cluster has active silos, so
+the chart supports no autoscaling. Membership below that count delays the roll, while every current census member is
+processed.
 
 ## MQTT integrations
 
@@ -750,9 +748,8 @@ cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the po
 replicaCount: 3
 ```
 
-The chart renders no HorizontalPodAutoscaler: a plugin roll waits for a fixed fleet size, so you scale by changing
-`replicaCount`. `coordination.clustered` is on above one replica; set it only to override that.
-`workloads.pluginRoll.fleetSize` defaults to `replicaCount`; set it if the fleet is a different size. Rate-limit
+The chart renders no HorizontalPodAutoscaler: a plugin roll waits for the active silos of the backend cluster, so you scale by changing
+`replicaCount`. Rate-limit
 counters live in Redis, so a per-user limit holds across replicas with no setting.
 
 `replicaCount` controls the backend and is also the frontend default. Set `frontend.replicaCount` to scale the
@@ -797,7 +794,7 @@ The chart refuses to render when:
 - `pools` is set, even as an empty list: the chart runs no pool, so remove the block and deploy each pool in
   Settings > Plugins > Pools ([upgrading](upgrading.md#plugin-pools-are-reeve-applications));
 - `defaultPool` is set: the Pools tab chooses the default pool;
-- `backend.poolEgressProxy.port` is not a port or is 8080, the backend's own HTTP port; on the clustered render too;
+- `backend.poolEgressProxy.port` is not a port or is 8080, the backend's own HTTP port; on a multi-replica render too;
 - `backend.silo.port` is not a port, is 8080, or equals `backend.poolEgressProxy.port`;
 - `backend.extraEnv` sets a `BackendCluster__*` variable: the chart sets the silo's port and advertised address (the pod
   address, from `REEVE_POD_IP`) and `backend.extraEnv` renders last and wins;
@@ -823,8 +820,7 @@ Built-in plugins ship in the image. Only installed (marketplace) plugins need a 
 its plugin root. With `persistence.plugins.enabled: true`, choose a mode:
 
 - `persistence.plugins.mode: perReplica` renders the backend as a StatefulSet in which every replica gets its own
-  `ReadWriteOnce` PVC (`size`, `storageClassName`). Installed plugins survive a restart. More than one replica needs
-  `coordination.clustered=true`.
+  `ReadWriteOnce` PVC (`size`, `storageClassName`). Installed plugins survive a restart.
 - `persistence.plugins.mode: ephemeral` gives each replica its own `emptyDir`. On boot the backend restores the
   installed plugin set recorded in the database from the cluster's copy in object storage, and from each plugin's
   source for any artifact that copy cannot supply. An unreachable source never blocks the boot: the plugin is

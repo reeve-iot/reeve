@@ -54,7 +54,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
     private static IReplicaRosterReader Roster(params (string Replica, ReplicaStatusReport? Report)[] replicas)
     {
         var roster = ReplicaRoster.Compose(
-            replicas[0].Replica, true, [], replicas.Select(item => new ReplicaMember(item.Replica, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
+            replicas[0].Replica, [], replicas.Select(item => new ReplicaMember(item.Replica, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
             replicas.Where(item => item.Report is not null).ToDictionary(item => item.Replica, item => item.Report!), DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1));
         var reader = Substitute.For<IReplicaRosterReader>();
         reader.ReadAsync(Arg.Any<CancellationToken>()).Returns(roster);
@@ -64,7 +64,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
     private static IReplicaRosterReader RosterWithLeases(string[] leaseLive, params (string Replica, ReplicaStatusReport? Report)[] replicas)
     {
         var roster = ReplicaRoster.Compose(
-            replicas[0].Replica, true, [], replicas.Select(item => new ReplicaMember(item.Replica, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
+            replicas[0].Replica, [], replicas.Select(item => new ReplicaMember(item.Replica, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
             replicas.Where(item => item.Report is not null).ToDictionary(item => item.Replica, item => item.Report!), DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1),
             leaseLive: leaseLive.ToHashSet(StringComparer.Ordinal));
         var reader = Substitute.For<IReplicaRosterReader>();

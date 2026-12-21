@@ -61,8 +61,6 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 
     public const string HostMembershipUnconfirmedReason = "host_membership_unconfirmed";
 
-    public const string FleetSizeUnsetReason = "fleet_size_unset";
-
     public const string InstanceDeletedReason = "instance_deleted";
 
     public const string InstanceNotNamedReason = "instance_not_named";

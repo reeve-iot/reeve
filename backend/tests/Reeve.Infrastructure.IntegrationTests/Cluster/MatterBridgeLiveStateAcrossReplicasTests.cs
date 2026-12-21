@@ -71,7 +71,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
         resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Guid.Parse(BridgeSystemUser));
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var forwarder = new MatterBridgeLiveStateForwarder(
-            ingestFeed, NewEventFeed(), ingestLiveRelay, new LocalMatterBridgeButtonPressRelay(), NewIdentity("ingest"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ingestClient, ingestRead.Generations,
+            ingestFeed, NewEventFeed(), ingestLiveRelay, new InertMatterBridgeButtonPressRelay(), NewIdentity("ingest"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ingestClient, ingestRead.Generations,
             Substitute.For<IClusterScopeAccessor>(), new MatterBridgeStateSignal(), factory, resolver, time,
             NullLogger<MatterBridgeLiveStateForwarder>.Instance);
         await forwarder.StartAsync(CancellationToken.None);
@@ -132,7 +132,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
         var resolver = Substitute.For<IPluginSystemUserResolver>();
         resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Guid.Parse(BridgeSystemUser));
         await using var forwarder = new MatterBridgeLiveStateForwarder(
-            ingestFeed, NewEventFeed(), ingestLiveRelay, new LocalMatterBridgeButtonPressRelay(), NewIdentity("ingest"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ingestClient, ingestRead.Generations,
+            ingestFeed, NewEventFeed(), ingestLiveRelay, new InertMatterBridgeButtonPressRelay(), NewIdentity("ingest"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ingestClient, ingestRead.Generations,
             Substitute.For<IClusterScopeAccessor>(), new MatterBridgeStateSignal(), HostServicesFactory(ingestRead.Access), resolver,
             new FakeTimeProvider(DateTimeOffset.UtcNow), NullLogger<MatterBridgeLiveStateForwarder>.Instance);
         await forwarder.StartAsync(CancellationToken.None);
@@ -167,7 +167,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
         var resolver = Substitute.For<IPluginSystemUserResolver>();
         resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Guid.Parse(BridgeSystemUser));
         await using var forwarder = new MatterBridgeLiveStateForwarder(feed, NewEventFeed(), new MatterBridgeLiveStateRelay(bus, NullLogger<MatterBridgeLiveStateRelay>.Instance),
-            new LocalMatterBridgeButtonPressRelay(), NewIdentity("idle"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ClientAnswering(MatterBridgeLinkHolder.None), read.Generations,
+            new InertMatterBridgeButtonPressRelay(), NewIdentity("idle"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ClientAnswering(MatterBridgeLinkHolder.None), read.Generations,
             Substitute.For<IClusterScopeAccessor>(), new MatterBridgeStateSignal(), HostServicesFactory(read.Access), resolver, new FakeTimeProvider(DateTimeOffset.UtcNow),
             NullLogger<MatterBridgeLiveStateForwarder>.Instance);
         await forwarder.StartAsync(CancellationToken.None);
@@ -275,8 +275,8 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
         var owner = ReadFor(deviceId, exposed: true, deviceType: "SceneController");
         var ownerEvents = NewEventFeed();
         var ownerLink = BuildLink(owner.Access, owner.Generations, new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new LocalMatterBridgeLiveStateRelay(), new MatterBridgeButtonPressRelay(ownerBus, NullLogger<MatterBridgeButtonPressRelay>.Instance),
-            clustered: true, ownerEvents);
+            new InertMatterBridgeLiveStateRelay(), new MatterBridgeButtonPressRelay(ownerBus, NullLogger<MatterBridgeButtonPressRelay>.Instance),
+            ownerEvents);
         var frames = new List<MatterBridgeStateMessage>();
         var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ownerLink.SetPublishObserverForTest((kind, payload) =>
@@ -294,7 +294,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
         var ingestEvents = NewEventFeed();
         var forwarder = new MatterBridgeLiveStateForwarder(
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), ingestEvents,
-            new LocalMatterBridgeLiveStateRelay(), new MatterBridgeButtonPressRelay(ingestBus, NullLogger<MatterBridgeButtonPressRelay>.Instance),
+            new InertMatterBridgeLiveStateRelay(), new MatterBridgeButtonPressRelay(ingestBus, NullLogger<MatterBridgeButtonPressRelay>.Instance),
             NewIdentity("ingest"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(),
             ClientAnswering(new MatterBridgeLinkHolder(holder, holder == MatterBridgeHolderKind.None ? null : "owner")), ingest.Generations,
             Substitute.For<IClusterScopeAccessor>(), new MatterBridgeStateSignal(), HostServicesFactory(ingest.Access), resolver,
@@ -356,7 +356,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
 
     private static MatterBridgeIntegrationHost.RunningLink BuildLink(IDeviceReadAccess read, IClusterGenerations generations,
         InfrastructureTypedDeviceStateFeed feed, IMatterBridgeLiveStateRelay relay, IMatterBridgeButtonPressRelay? pressRelay = null,
-        bool clustered = false, InfrastructureDeviceEventFeed? eventFeed = null)
+        InfrastructureDeviceEventFeed? eventFeed = null)
     {
         var events = eventFeed ?? new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance);
         var clock = Substitute.For<ISystemClock>();
@@ -366,9 +366,9 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
             .Returns(_ => Task.FromResult<IReadOnlyCollection<Reeve.Contracts.Scenes.SceneSummary>>([]));
         return new MatterBridgeIntegrationHost.RunningLink(
             new MatterBridgeOptions(true, "integration", Guid.Parse(BridgeSystemUser)), new TestHostServices(read, scenes),
-            Substitute.For<IServiceScopeFactory>(), clock, null!, events, feed, relay, pressRelay ?? new LocalMatterBridgeButtonPressRelay(),
+            Substitute.For<IServiceScopeFactory>(), clock, null!, events, feed, relay, pressRelay ?? new InertMatterBridgeButtonPressRelay(),
             Substitute.For<IMatterBridgeLiveStateReader>(), generations, Substitute.For<IClusterScopeAccessor>(),
-            clustered, () => { }, () => true, TestDomainMetrics.Create(), _ => Task.CompletedTask,
+            () => { }, () => true, TestDomainMetrics.Create(), _ => Task.CompletedTask,
             new RecordingSession(), NullLogger<MatterBridgeIntegrationHost.RunningLink>.Instance);
     }
 

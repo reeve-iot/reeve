@@ -34,7 +34,9 @@ public sealed record RollFacts
 
     public string? CensusFault { get; init; }
 
-    public bool MultiReplica { get; init; }
+    public int? ActiveSilos { get; init; }
+
+    public string? SilosFault { get; init; }
 
     public TypeRuntimeState? Own { get; init; }
 
@@ -45,8 +47,6 @@ public sealed record RollFacts
     public string? ReportFault { get; init; }
 
     public RollFaultWriteResult FaultWrite { get; init; } = RollFaultWriteResult.NotAttempted;
-
-    public required int FleetSize { get; init; }
 }
 
 public enum RollFaultWriteKind
@@ -93,6 +93,7 @@ public enum RollFixHint
     WaitingDidNotRun,
     WaitingHostRollout,
     WaitingFleet,
+    WaitingBackendCluster,
     Halted,
     HaltedDidNotFinish,
     HaltedRepeatingFault,
@@ -160,10 +161,17 @@ public static class RollTable
             return new RollStep.Working($"{row.ReplicaId}'s turn, {age}", Waiting(row.ReplicaId), AlertDetail: $"{row.ReplicaId}'s turn is running");
         }
 
-        var census = facts.Census!;
-        if (census.Count < facts.FleetSize)
+        if (facts.SilosFault is not null || facts.ActiveSilos is null)
         {
-            return Wait($"waiting for the fleet: {census.Count} of {facts.FleetSize} replicas live; restore the missing replica or Give up",
+            return Wait(
+                $"the backend cluster is not readable: {facts.SilosFault ?? "its active silos were not counted"}",
+                hint: RollFixHint.WaitingBackendCluster);
+        }
+
+        var census = facts.Census!;
+        if (census.Count < facts.ActiveSilos.Value)
+        {
+            return Wait($"waiting for the fleet: {census.Count} of {facts.ActiveSilos} replicas live; restore the missing replica or Give up",
                 hint: RollFixHint.WaitingFleet);
         }
 
@@ -203,7 +211,7 @@ public static class RollTable
         facts.Reports is { } reports && reports.TryGetValue(member.ReplicaId, out var report) ? report : null;
 
     private static bool StatesRead(RollFacts facts) =>
-        facts.Census is { } census && facts.CensusFault is null && !(facts.MultiReplica && census.Count == 0)
+        facts.Census is { Count: > 0 } && facts.CensusFault is null
         && facts.Own is not null && facts.OwnFault is null
         && facts.Reports is not null && facts.ReportFault is null;
 
@@ -224,9 +232,9 @@ public static class RollTable
             return $"the census could not be read: {facts.CensusFault ?? "it was not read"}";
         }
 
-        if (facts.MultiReplica && facts.Census.Count == 0)
+        if (facts.Census.Count == 0)
         {
-            return "the census is empty on a multi-replica topology";
+            return "the census is empty";
         }
 
         if (facts.OwnFault is not null || facts.Own is null)

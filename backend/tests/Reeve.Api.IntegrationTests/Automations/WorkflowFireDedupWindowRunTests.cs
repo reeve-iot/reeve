@@ -28,7 +28,7 @@ public sealed class WorkflowFireDedupWindowRunTests : IDisposable
     [Fact]
     public async Task A_repeat_of_one_event_after_the_window_the_deployment_set_starts_a_new_run()
     {
-        using var host = Clustered(windowSeconds: "1");
+        using var host = Host(windowSeconds: "1");
 
         var runs = await RunsOfAnEventRepeatedAfterAsync(host, TimeSpan.FromSeconds(2));
 
@@ -38,7 +38,7 @@ public sealed class WorkflowFireDedupWindowRunTests : IDisposable
     [Fact]
     public async Task On_a_deployment_that_says_nothing_a_repeat_six_seconds_later_starts_a_new_run()
     {
-        using var host = Clustered(windowSeconds: null);
+        using var host = Host(windowSeconds: null);
 
         var runs = await RunsOfAnEventRepeatedAfterAsync(host, TimeSpan.FromSeconds(6));
 
@@ -46,10 +46,9 @@ public sealed class WorkflowFireDedupWindowRunTests : IDisposable
             "the host's documented window is five seconds, and the package's ten would swallow this repeat");
     }
 
-    private WebApplicationFactory<Program> Clustered(string? windowSeconds) =>
+    private WebApplicationFactory<Program> Host(string? windowSeconds) =>
         factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Coordination:Clustered", "true");
             builder.UseSetting("Workflow:Engine:ReplicaId", "fire-dedup-host");
             if (windowSeconds is not null)
             {

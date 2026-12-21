@@ -333,7 +333,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),
-            rollFleet: Substitute.For<Reeve.Application.Abstractions.IPluginRollFleetGate>(),
             activeUpdates: activeUpdates,
             typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,

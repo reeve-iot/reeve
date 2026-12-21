@@ -42,10 +42,10 @@ database clock. Reeve builds on these primitives:
 The `reeve_cluster` schema belongs to the library. Reeve reads it for diagnosis and through the library's API, and writes
 it only through the library. The one direct read is the start-up window check ([rolling upgrades](#rolling-upgrades)).
 
-`Coordination:Clustered` (unset means off) turns on only the coordination a fleet needs beside the library: the Matter
-bridge's live-state relay, the plugin roll's census, observation replication's default and a few defaults that follow.
-Owned work, held mutexes, fire de-duplication, the host-build check, requests between replicas and configuration writes
-run through the library at every replica count.
+The app always runs as a cluster, with one replica or many. Owned work, held mutexes, fire de-duplication, the
+host-build check, requests between replicas, configuration writes, the Matter bridge's live-state relay, the plugin
+roll's census and observation replication (on by default) run at every replica count. Only observation replication has an off switch,
+and no setting declares a replica count: the replicas that count are the active silos of the backend cluster.
 
 ### PostgreSQL decides, Redis hints
 
@@ -206,7 +206,13 @@ runs out (`Cluster:LeaseTtl`).
 
 A replica is **running** while its member row reads `joining` or `active` with a valid lease, or `fenced`. A `draining`
 row, an expired lease and an id with no row are not running. The library never deletes a member row, so "has a row" is not
-"running".
+"running". A replica has **left** when its row reads `draining`, its lease is no longer valid and it ended more than 5 minutes
+ago on the database clock; only then does the status roster stop expecting a cleanly stopped replica. A replica that
+restarts under the same id is the same replica. Under Helm a replaced pod is a new replica, and its old id stops being
+expected 5 minutes after its lease ended. A crashed replica (an expired lease on a row that does not read `draining`)
+stays expected until its id joins again or `Coordination:MissingReplicaWindow` ends. A fenced replica stays expected
+until its id joins again; the window does not end it, and the operator step is in
+[running multiple replicas](../operations/running-multiple-replicas.md).
 
 A fenced replica's process lives and is readmitted, so its flows wait rather than being adopted. A replica that exits
 while fenced keeps its `fenced` row and reads as running until the same id joins again. Its flows wait, its removal is
@@ -634,7 +640,7 @@ Safe mode starts the host without plugins so an operator can recover from a plug
 
 While a replica runs in safe mode, `/health/ready` answers 503 (the `safe-mode` check) and `/health/live` stays 200. A
 middleware answers every request whose endpoint is not marked `AllowWhenFenced` with 503 `replica_not_serving` and
-`Retry-After: 1`, whether or not `Coordination:Clustered` is set. What stays open is what a fenced member serves, which
+`Retry-After: 1`. What stays open is what a fenced member serves, which
 includes the Cluster tab. OIDC answers 503 and advertises no providers, so the login screen shows the local form recovery
 needs. With `DisableLocalLogin` set, only accounts holding the Administrator role may sign in locally there
 ([authentication](security/authentication.md)).
@@ -794,7 +800,7 @@ new version exports exists only on replicas that swapped or restarted.
 
 **The walk keeps no position.** Each call of the stage recomputes from the row, the census and the states the replicas
 report, so a new leader, a new turn or a retry starts empty. The walk answers done only after it has asked the fleet for
-fresh reports and a fleet of at least `FleetSize` live replicas has answered at the new version. After every live replica
+fresh reports and every active silo of the backend cluster has a live replica that has answered at the new version. After every live replica
 runs the target, superseded artifacts in the shared store are pruned once. The stage's id and placement are a cross-build
 key ([constraint](constraints.md#the-plugin-roll)).
 
@@ -823,13 +829,16 @@ new version. Manual safe mode stays outside the walk. Deleting the instance unde
 loads from, is refused. The operator side is in [upgrading](../operations/upgrading.md).
 
 **Safety gates.** A plugin update does not start while live replicas run different host builds. The gate reports versions
-and replica counts. A clustered host refuses a plugin update (`fleet_size_unset`, 409) unless
-`Workloads:PluginRoll:FleetSize` is set, because the walk target comes from configuration alone. With `FleetSize` 1 a turn
-may fence the only replica serving.
+and replica counts. With one replica a turn may fence the only replica serving.
 
-**A fixed fleet size, no autoscaling.** The Helm chart renders no HorizontalPodAutoscaler. A count an autoscaler moves
-gives the roll no value to wait for: below the target the walk stalls, above it a replica joins mid-roll. Backend replicas
-and `FleetSize` follow `replicaCount`. Frontend replicas follow it unless `frontend.replicaCount` is set.
+**The fleet is the active silos, no autoscaling.** The roll counts the active silos of the backend cluster on every
+call and waits until as many replicas are live. When the silos cannot be counted, the walk waits and says so; it never
+answers done on a count it could not read. A replica that stops gracefully leaves the census and the silos, so the roll
+does not wait for it and the replica loads the pinned version at its next boot. The roll waits only for a replica whose
+silo is still active but which the census does not count, such as a fenced one, or a crashed one until Orleans declares
+it dead. The Helm chart renders no HorizontalPodAutoscaler. A count an autoscaler moves
+makes the walk stall below it and a replica join mid-roll above it. Frontend replicas follow `replicaCount`
+unless `frontend.replicaCount` is set.
 
 ## Rolling upgrades
 

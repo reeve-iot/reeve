@@ -1050,31 +1050,10 @@ printf '%s\n' "$o_def" | grep -A1 'Workloads__ObservationReplication__' | grep -
 
 o_one="$(obsrender)"
 obsis "(obs-10) default one-replica enablement remains absent" "$o_one" Enabled "$K_ABSENT"
-envis Coordination__Clustered "$o_one" false \
-  && ok "(obs-10) one replica resolves replication off by default" \
-  || bad "(obs-10) single replica should disable coordination"
 o_single_on="$(obsrender --set workloads.observationReplication.enabled=true)"
 obsis "(obs-10) explicit enablement on one replica" "$o_single_on" Enabled true
-o_two="$(obsrender --set replicaCount=2)"
-envis Coordination__Clustered "$o_two" true \
-  && ok "(obs-10) two replicas enable the inherited replication setting" \
-  || bad "(obs-10) multi-replica coordination should be enabled"
 o_two_off="$(obsrender --set replicaCount=2 --set workloads.observationReplication.enabled=false)"
 obsis "(obs-10) explicit off survives scaling" "$o_two_off" Enabled false
-
-envis Workloads__PluginRoll__FleetSize "$o_one" 1 \
-  && ok "(roll-1) one replica, a fleet of one" || bad "(roll-1) FleetSize should be 1 by default"
-o_three="$(obsrender --set replicaCount=3)"
-envis Workloads__PluginRoll__FleetSize "$o_three" 3 \
-  && ok "(roll-1) a fixed replicaCount is the fleet" || bad "(roll-1) FleetSize should be 3 at replicaCount=3"
-o_roll_override="$(obsrender --set replicaCount=3 --set workloads.pluginRoll.fleetSize=2)"
-envis Workloads__PluginRoll__FleetSize "$o_roll_override" 2 \
-  && ok "(roll-1) an explicit plugin roll target overrides the chart derivation" \
-  || bad "(roll-1) FleetSize should honor workloads.pluginRoll.fleetSize"
-o_unclustered_three="$(obsrender --set replicaCount=3 --set coordination.clustered=false)"
-envis Workloads__PluginRoll__FleetSize "$o_unclustered_three" 1 \
-  && ok "(roll-1) explicitly unclustered hosts use a fleet of one" \
-  || bad "(roll-1) unclustered FleetSize should be one"
 
 o_on="$(obsrender --set redis.builtin.enabled=true)"
 obsis "(obs-2) feature on, built-in Redis at its 256mb default" "$o_on" RedisMaxmemoryBytes 268435456
@@ -1465,28 +1444,28 @@ printf '%s\n' "$fe_default" | grep -q 'mountPath: /etc/nginx/conf.d' \
   && bad "(fe-7) a conf.d mount shadows the image's config" || ok "(fe-7) conf.d is left to the image"
 fi
 
-echo "== (coord) explicit ownership mode follows replicaCount and operator override =="
+echo "== (coord) the backend always runs as a cluster =="
 coord_one="$(tmpl backend-deployment.yaml --set replicaCount=1)"
 coord_two="$(tmpl backend-deployment.yaml --set replicaCount=2)"
-coord_override_off="$(tmpl backend-deployment.yaml --set replicaCount=3 --set coordination.clustered=false)"
-coord_override_on="$(tmpl backend-deployment.yaml --set replicaCount=1 --set coordination.clustered=true)"
-coord_prod="$(tmpl backend-deployment.yaml --set replicaCount=2 --set coordination.clustered=true --set workloads.pluginRoll.fleetSize=2)"
-envis Coordination__Clustered "$coord_one" false && ok "(coord) one replica disables coordination by default" || bad "(coord) one replica should disable coordination"
+coord_stop="$(tmpl backend-deployment.yaml --set replicaCount=2 --set cluster.fullStopUpgrade=true)"
+for coord_render in "$coord_one" "$coord_two"; do
+  grep -q 'Coordination__Clustered\|Workloads__PluginRoll__FleetSize' <<<"$coord_render" \
+    && bad "(coord) the chart must not export a coordination mode or a plugin roll fleet size" \
+    || ok "(coord) no coordination mode and no plugin roll fleet size is exported"
+done
 if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_one" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_one" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) one replica derives REPLICA_ID from pod name"; else bad "(coord) one replica must derive REPLICA_ID from pod name"; fi
-if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_two" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_two" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) clustered Deployment derives REPLICA_ID from pod name"; else bad "(coord) clustered Deployment must derive REPLICA_ID from pod name"; fi
-if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_override_off" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_override_off" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) explicit unclustered mode still derives REPLICA_ID from pod name"; else bad "(coord) explicit unclustered mode must derive REPLICA_ID from pod name"; fi
+if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_two" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_two" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) the Deployment derives REPLICA_ID from pod name"; else bad "(coord) the Deployment must derive REPLICA_ID from pod name"; fi
 coord_stateful="$(tmpl backend-statefulset.yaml --set replicaCount=2 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica)"
-if grep -q 'kind: StatefulSet' <<<"$coord_stateful" && grep -q "$K_REPLICA_ID_NAME" <<<"$coord_stateful" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_stateful" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) clustered StatefulSet derives REPLICA_ID from pod name"; else bad "(coord) clustered StatefulSet must derive REPLICA_ID from pod name"; fi
-echo "$coord_one" | grep -q "$K_STRATEGY_RECREATE" && ok "(coord) non-clustered Deployment prevents backend overlap" || bad "(coord) non-clustered Deployment must use Recreate"
-envis Coordination__Clustered "$coord_two" true && ok "(coord) two replicas enable coordination by default" || bad "(coord) two replicas should enable coordination"
-envis Coordination__Clustered "$coord_override_off" false && ok "(coord) explicit false wins at three replicas" || bad "(coord) explicit false should win"
-envis Coordination__Clustered "$coord_override_on" true && ok "(coord) explicit true wins at one replica" || bad "(coord) explicit true should win"
-if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_override_on" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_override_on" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) explicitly clustered single replica gets REPLICA_ID"; else bad "(coord) explicitly clustered single replica must get REPLICA_ID"; fi
-envis Coordination__Clustered "$coord_prod" true && envis Workloads__PluginRoll__FleetSize "$coord_prod" 2 && ! rlstorage "$coord_prod" \
-  && ok "(coord) replicaCount=2 with clustering and a fleet of two renders clustered, fleet of two, no storage key" \
-  || bad "(coord) the production-shaped values should render clustered, fleet of two, no storage key"
-refuses "(coord) multi-replica perReplica refuses unclustered overlapping upgrades" "requires coordination.clustered=true" \
-  "${SETS[@]}" --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set replicaCount=2 --set coordination.clustered=false
+if grep -q 'kind: StatefulSet' <<<"$coord_stateful" && grep -q "$K_REPLICA_ID_NAME" <<<"$coord_stateful" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_stateful" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) the StatefulSet derives REPLICA_ID from pod name"; else bad "(coord) the StatefulSet must derive REPLICA_ID from pod name"; fi
+grep -q 'type: RollingUpdate' <<<"$coord_one" && ! grep -q "$K_STRATEGY_RECREATE" <<<"$coord_one" \
+  && ok "(coord) a single replica rolls like any other" || bad "(coord) a single replica must render RollingUpdate by default"
+grep -q "$K_STRATEGY_RECREATE" <<<"$coord_stop" \
+  && ok "(coord) fullStopUpgrade renders Recreate" || bad "(coord) fullStopUpgrade must render Recreate"
+! rlstorage "$coord_two" \
+  && ok "(coord) replicaCount=2 renders no rate limiting storage key" || bad "(coord) replicaCount=2 must render no rate limiting storage key"
+coord_per_replica="$(helm template rel "$CHART" "${SETS[@]}" --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set replicaCount=2 2>&1)"
+grep -q 'kind: StatefulSet' <<<"$coord_per_replica" \
+  && ok "(coord) perReplica with several replicas renders" || bad "(coord) perReplica with several replicas must render"
 echo "== (mig) the db-migrate Job carries the secrets --migrate-only needs and none of the serving-only ones =="
 file_env_map() {
   awk '$1 == "-" && $2 == "name:" && $3 ~ /_(FILE|REF)$/ { n = $3; next }
@@ -1831,19 +1810,19 @@ fi
 cl_three_stop="$(tmpl backend-deployment.yaml --set replicaCount=3 --set cluster.fullStopUpgrade=true)"
 clroll() { grep -q 'type: RollingUpdate' <<<"$1" && grep -q 'maxSurge: 0' <<<"$1" && grep -q 'maxUnavailable: 1' <<<"$1"; }
 clroll "$cl_three" && ! grep -q "$K_STRATEGY_RECREATE" <<<"$cl_three" \
-  && ok "(cl-3) by default a clustered Deployment rolls one pod at a time with no spare" \
-  || bad "(cl-3) a clustered Deployment must render RollingUpdate with maxSurge 0 and maxUnavailable 1 by default"
+  && ok "(cl-3) by default the Deployment rolls one pod at a time with no spare" \
+  || bad "(cl-3) the Deployment must render RollingUpdate with maxSurge 0 and maxUnavailable 1 by default"
 grep -q "$K_STRATEGY_RECREATE" <<<"$cl_three_stop" && ! grep -q 'type: RollingUpdate' <<<"$cl_three_stop" \
-  && ok "(cl-3) with fullStopUpgrade on a clustered Deployment stops every replica before the new release starts" \
-  || bad "(cl-3) fullStopUpgrade=true must render a clustered Deployment as Recreate"
+  && ok "(cl-3) with fullStopUpgrade on the Deployment stops every replica before the new release starts" \
+  || bad "(cl-3) fullStopUpgrade=true must render the Deployment as Recreate"
 cl_roll="$(tmpl backend-deployment.yaml --set replicaCount=3 --set cluster.fullStopUpgrade=false)"
 clroll "$cl_roll" \
   && ok "(cl-3) an explicit fullStopUpgrade=false renders the same strategy as the default" \
   || bad "(cl-3) fullStopUpgrade=false must render RollingUpdate with maxSurge 0 and maxUnavailable 1"
 cl_roll_one="$(tmpl backend-deployment.yaml --set replicaCount=1 --set cluster.fullStopUpgrade=false)"
-grep -q "$K_STRATEGY_RECREATE" <<<"$cl_roll_one" && ! grep -q 'type: RollingUpdate' <<<"$cl_roll_one" \
-  && ok "(cl-3) a single replica still never overlaps its replacement" \
-  || bad "(cl-3) an unclustered Deployment must stay Recreate whatever fullStopUpgrade says"
+clroll "$cl_roll_one" \
+  && ok "(cl-3) a single replica rolls with no spare, so it never overlaps its replacement" \
+  || bad "(cl-3) a single replica must render RollingUpdate with maxSurge 0 and maxUnavailable 1"
 
 clstrategy() { awk '$1 == "updateStrategy:" { getline; print $2; exit }' <<<"$1"; }
 cl_sts_stop="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set cluster.fullStopUpgrade=true)"
@@ -2163,7 +2142,7 @@ refuses "(pool-2) the refusal names the Pools tab" "Settings > Plugins > Pools" 
   "${SETS[@]}" --set-json 'pools=[]'
 refuses "(pool-2) defaultPool is refused and names where the pool goes" "defaultPool is not a setting of this chart" \
   "${SETS[@]}" --set defaultPool.mode=sidecar
-refuses "(pool-2) defaultPool is refused on a clustered render" "defaultPool is not a setting of this chart" \
+refuses "(pool-2) defaultPool is refused on a multi-replica render" "defaultPool is not a setting of this chart" \
   "${SETS[@]}" --set replicaCount=2 --set defaultPool.mode=sidecar
 
 if po_egress_ok "$po_backend" 1080 && [[ "$(grep -c 'name: REEVE_POD_IP$' <<<"$po_backend")" -eq 1 ]] \
@@ -2173,9 +2152,9 @@ if po_egress_ok "$po_backend" 1080 && [[ "$(grep -c 'name: REEVE_POD_IP$' <<<"$p
 else
   bad "(pool-3) the proxy must listen on 0.0.0.0:1080 and be advertised as \$(REEVE_POD_IP), defined once and before it"
 fi
-po_clustered="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 2>&1)" Deployment "$K_RE_REL_BACKEND")"
+po_multi="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 2>&1)" Deployment "$K_RE_REL_BACKEND")"
 po_per_replica="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica 2>&1)" StatefulSet "$K_RE_REL_BACKEND")"
-if [[ -n "$po_clustered" ]] && po_egress_ok "$po_clustered" 1080 && [[ -n "$po_per_replica" ]] && po_egress_ok "$po_per_replica" 1080; then
+if [[ -n "$po_multi" ]] && po_egress_ok "$po_multi" 1080 && [[ -n "$po_per_replica" ]] && po_egress_ok "$po_per_replica" 1080; then
   ok "(pool-3) with several replicas and with per-replica storage every backend advertises its own pod address"
 else
   bad "(pool-3) every backend replica must advertise its own pod address"
@@ -2197,7 +2176,7 @@ refuses "(pool-5) a proxy port that is not a port is refused" "backend.poolEgres
   "${SETS[@]}" --set backend.poolEgressProxy.port=70000
 refuses "(pool-5) the proxy on the backend's HTTP port is refused" "must not be 8080" \
   "${SETS[@]}" --set backend.poolEgressProxy.port=8080
-refuses "(pool-5) the proxy on the backend's HTTP port is refused on a clustered render too" "must not be 8080" \
+refuses "(pool-5) the proxy on the backend's HTTP port is refused on a multi-replica render too" "must not be 8080" \
   "${SETS[@]}" --set replicaCount=2 --set backend.poolEgressProxy.port=8080
 
 po_env_default='[{"name":"Plugins__Pools__Default__Token_FILE","value":"/operator/token"}]'
@@ -2206,7 +2185,7 @@ refuses "(pool-6) backend.extraEnv with a pool setting of the chart is refused, 
   "${SETS[@]}" --set-json "backend.extraEnv=$po_env_default"
 refuses "(pool-6) backend.extraEnv with a proxy setting is refused in any letter case" "a setting the chart owns or the backend refuses" \
   "${SETS[@]}" --set-json "backend.extraEnv=$po_env_proxy"
-refuses "(pool-6) backend.extraEnv with a proxy setting is refused on a clustered backend too" "a setting the chart owns or the backend refuses" \
+refuses "(pool-6) backend.extraEnv with a proxy setting is refused on a multi-replica backend too" "a setting the chart owns or the backend refuses" \
   "${SETS[@]}" --set replicaCount=2 --set-json "backend.extraEnv=$po_env_proxy"
 
 if po_pkg="$(sh "$CHART/../package-chart.sh" v0.0.1 "$TMP/pool-package" 2>/dev/null)" && [[ -f "$po_pkg" ]]; then
@@ -2232,12 +2211,12 @@ if [[ -n "$si_backend" ]] && si_ok "$si_backend" 11111; then
 else
   bad "(silo-1) the backend must declare the port silo (11111) and set BackendCluster__SiloPort and BackendCluster__AdvertisedAddress=\$(REEVE_POD_IP) after REEVE_POD_IP"
 fi
-si_clustered="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 2>&1)" Deployment "$K_RE_REL_BACKEND")"
+si_multi="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 2>&1)" Deployment "$K_RE_REL_BACKEND")"
 si_per_replica="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica 2>&1)" StatefulSet "$K_RE_REL_BACKEND")"
-if [[ -n "$si_clustered" ]] && si_ok "$si_clustered" 11111 && [[ -n "$si_per_replica" ]] && si_ok "$si_per_replica" 11111; then
+if [[ -n "$si_multi" ]] && si_ok "$si_multi" 11111 && [[ -n "$si_per_replica" ]] && si_ok "$si_per_replica" 11111; then
   ok "(silo-2) with several replicas and with per-replica storage every backend pod is a silo"
 else
-  bad "(silo-2) the clustered Deployment and the per-replica StatefulSet must declare the silo port and its address"
+  bad "(silo-2) the multi-replica Deployment and the per-replica StatefulSet must declare the silo port and its address"
 fi
 si_port="$(helm template rel "$CHART" "${SETS[@]}" --set backend.silo.port=11200 2>&1)"
 if si_ok "$(doc "$si_port" Deployment "$K_RE_REL_BACKEND")" 11200 && ! grep -qE '11111|11200' <<<"$(doc "$si_port" Service "$K_RE_REL_BACKEND")"; then
@@ -2291,7 +2270,7 @@ refuses "(mp-2) the refusal names where the media plane is deployed" "Integratio
   "${SETS[@]}" -f "$TMP"/mp-enabled.yaml
 refuses "(mp-2) the refusal names where the viewer's STUN URLs move" "cameras.viewerStunUrls" \
   "${SETS[@]}" -f "$TMP"/mp-empty.yaml
-refuses "(mp-2) cameras.mediaPlane is refused on a clustered render" "$MP_REFUSAL" \
+refuses "(mp-2) cameras.mediaPlane is refused on a multi-replica render" "$MP_REFUSAL" \
   "${SETS[@]}" --set replicaCount=2 -f "$TMP"/mp-enabled.yaml
 refuses "(mp-3) backend.extraEnv with Cameras__MediaPlane__Password is refused" "extraEnv\[0\] sets Cameras__MediaPlane__Password, $MP_ENV_REFUSAL" \
   "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Cameras__MediaPlane__Password","value":"placeholder"}]'
@@ -2299,7 +2278,7 @@ refuses "(mp-3) backend.extraEnv with a _FILE variant is refused" "sets Cameras_
   "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"TZ","value":"UTC"},{"name":"Cameras__MediaPlane__IngestSecret_FILE","value":"/operator/ingest"}]'
 refuses "(mp-3) backend.extraEnv with a _REF variant in another case is refused" "sets CAMERAS__MEDIAPLANE__PASSWORD_REF, $MP_ENV_REFUSAL" \
   "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"CAMERAS__MEDIAPLANE__PASSWORD_REF","value":"vault:reeve/plane"}]'
-refuses "(mp-3) backend.extraEnv with a plane address is refused on a clustered backend too" "sets Cameras__MediaPlane__ControlAddress, $MP_ENV_REFUSAL" \
+refuses "(mp-3) backend.extraEnv with a plane address is refused on a multi-replica backend too" "sets Cameras__MediaPlane__ControlAddress, $MP_ENV_REFUSAL" \
   "${SETS[@]}" --set replicaCount=2 --set-json 'backend.extraEnv=[{"name":"Cameras__MediaPlane__ControlAddress","value":"http://plane.example.com/"}]'
 if helm template rel "$CHART" "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Cameras__MediaPlane__PathReadyWait","value":"00:00:20"}]' >/dev/null 2>"$TMP"/mp-kept.txt; then
   ok "(mp-3) backend.extraEnv with a media plane setting the backend still reads renders"

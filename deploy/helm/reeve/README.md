@@ -188,7 +188,7 @@ values most installs set:
 | `postgresql.external.*` | A PostgreSQL other than the default CloudNativePG cluster |
 | `redis.builtin.enabled`, `redis.external.*` | The built-in Redis or your own |
 | `secrets.*`, `database.password.*` | Where the signing keys and the passwords come from |
-| `replicaCount`, `coordination.clustered` | More than one backend replica |
+| `replicaCount` | More than one backend replica |
 | `persistence.plugins.mode` | Where installed plugins are stored |
 | `backend.silo.port` | The port of the backend cluster's silo, which the replicas reach on each other (default 11111) |
 | `backend.poolEgressProxy.port` | The port of the proxy the plugin pools reach the network through |

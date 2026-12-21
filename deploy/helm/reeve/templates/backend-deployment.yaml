@@ -16,11 +16,10 @@ metadata:
     "argocd.argoproj.io/sync-wave": "0"
   {{- end }}
 spec:
-  {{- $clustered := not (empty (include "reeve.backend.clustered" .)) }}
   {{- /* Recreate never overlaps a replacement; rolling replaces one pod at a time with no spare.
          The null drops the defaulted rollingUpdate block when a client-side apply goes back to Recreate. */}}
   strategy:
-    {{- if or (not $clustered) .Values.cluster.fullStopUpgrade }}
+    {{- if .Values.cluster.fullStopUpgrade }}
     type: Recreate
     rollingUpdate: null
     {{- else }}

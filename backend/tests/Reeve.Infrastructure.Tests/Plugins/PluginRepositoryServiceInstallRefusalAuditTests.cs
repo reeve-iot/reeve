@@ -231,7 +231,6 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<IHostBuildConsensus>(),
-            rollFleet: Substitute.For<IPluginRollFleetGate>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,

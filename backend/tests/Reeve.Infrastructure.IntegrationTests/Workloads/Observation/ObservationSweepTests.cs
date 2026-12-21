@@ -513,7 +513,7 @@ public sealed class ObservationSweepTests(RedisContainerFixture redis) : Observa
     {
         options ??= Tuned();
         store ??= Store;
-        var mode = ObservationReplicationTestMode.Create(options.Enabled ?? multiReplica, clustered: multiReplica);
+        var mode = ObservationReplicationTestMode.Create(options.Enabled ?? multiReplica);
         var shares = new ObservationShareProvider(ct => store.CountInstancesAsync(ct), Options.Create(options),
             _time, _probe.Metrics,
             NullLogger<ObservationShareProvider>.Instance);

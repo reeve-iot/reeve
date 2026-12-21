@@ -84,6 +84,7 @@ public sealed class TriggerRunDispatcherRegistrationTests
         services.AddSingleton<IHostApplicationLifetime, StubLifetime>();
         services.AddInfrastructure(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         return services;
     }
 

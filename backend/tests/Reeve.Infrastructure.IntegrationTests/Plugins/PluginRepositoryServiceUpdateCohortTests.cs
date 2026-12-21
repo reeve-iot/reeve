@@ -470,7 +470,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             attachmentEnumeration ?? Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(), new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            hostBuilds ?? Substitute.For<IHostBuildConsensus>(), Substitute.For<IPluginRollFleetGate>(),
+            hostBuilds ?? Substitute.For<IHostBuildConsensus>(),
             Substitute.For<IActivePluginUpdates>(), new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(), null, requirements, null, null,
             NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),

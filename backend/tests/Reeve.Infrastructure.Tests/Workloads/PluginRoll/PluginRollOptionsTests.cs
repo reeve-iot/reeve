@@ -29,36 +29,6 @@ public sealed class PluginRollOptionsTests
         Validate(new PluginRollOptions()).Succeeded.Should().BeTrue();
     }
 
-    [Fact]
-    public void The_target_is_the_configured_fleet_size_on_a_clustered_host()
-    {
-        PluginRollFleet.SizeOf(new PluginRollOptions { FleetSize = 3 }, clustered: true).Should().Be(3);
-    }
-
-    [Fact]
-    public void An_unclustered_host_is_a_fleet_of_one_even_when_a_larger_target_is_configured()
-    {
-        PluginRollFleet.SizeOf(new PluginRollOptions { FleetSize = 3 }, clustered: false).Should().Be(1);
-    }
-
-    [Fact]
-    public void A_roll_in_flight_on_a_clustered_host_without_a_fleet_size_falls_back_to_one()
-    {
-        PluginRollFleet.SizeOf(new PluginRollOptions(), clustered: true).Should().Be(1);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void A_fleet_size_below_one_is_refused(int size)
-    {
-        var result = Validate(new PluginRollOptions { FleetSize = size });
-
-        result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain("FleetSize");
-        Validate(new PluginRollOptions { FleetSize = 1 }).Succeeded.Should().BeTrue();
-    }
-
     [Theory]
     [InlineData(30, 30)]
     [InlineData(20, 30)]
@@ -119,7 +89,6 @@ public sealed class PluginRollOptionsTests
             ["Workloads:PluginRoll:TurnLeaseSeconds"] = "45",
             ["Workloads:PluginRoll:ReplicaLivenessSeconds"] = "40",
             ["Workloads:PluginRoll:TurnDrainSeconds"] = "12",
-            ["Workloads:PluginRoll:FleetSize"] = "3",
         }).GetRequiredService<IOptions<PluginRollOptions>>().Value;
 
         options.TurnBudget.Should().Be(TimeSpan.FromSeconds(600));
@@ -127,23 +96,22 @@ public sealed class PluginRollOptionsTests
         options.TurnLease.Should().Be(TimeSpan.FromSeconds(45));
         options.ReplicaLiveness.Should().Be(TimeSpan.FromSeconds(40));
         options.TurnDrain.Should().Be(TimeSpan.FromSeconds(12));
-        options.FleetSize.Should().Be(3);
     }
 
     [Fact]
     public async Task The_section_validates_on_start()
     {
-        using var provider = Provider(new() { ["Workloads:PluginRoll:FleetSize"] = "0" });
+        using var provider = Provider(new() { ["Workloads:PluginRoll:TurnBudgetSeconds"] = "0" });
 
         var act = () => StartupOptionsValidation.ValidateAsync(provider);
 
-        (await act.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should().Contain("FleetSize");
+        (await act.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should().Contain("TurnBudgetSeconds");
     }
 
     [Fact]
     public async Task A_valid_section_passes_the_start_check()
     {
-        using var provider = Provider(new() { ["Workloads:PluginRoll:FleetSize"] = "2" });
+        using var provider = Provider(new() { ["Workloads:PluginRoll:TurnBudgetSeconds"] = "600" });
 
         var act = () => StartupOptionsValidation.ValidateAsync(provider);
 

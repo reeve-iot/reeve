@@ -40,7 +40,7 @@ public sealed class ModuleSwapCoordinatorTests
     private readonly CountedTime _time = new(T0);
 
     private ModuleSwapCoordinator NewCoordinator(
-        IPluginRollCensus? census = null, IOwnershipCoordinationMode? coordinationMode = null)
+        IPluginRollCensus? census = null)
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns(LeaderReplica);
@@ -49,7 +49,7 @@ public sealed class ModuleSwapCoordinatorTests
         return new ModuleSwapCoordinator(
             _bus, identity, _reporter, _walk, _clock,
             _scopes, NullLogger<ModuleSwapCoordinator>.Instance,
-            census ?? Substitute.For<IPluginRollCensus>(), coordinationMode ?? Substitute.For<IOwnershipCoordinationMode>(),
+            census ?? Substitute.For<IPluginRollCensus>(),
             Options.Create(new PluginRollOptions()), _time);
     }
 
@@ -283,15 +283,13 @@ public sealed class ModuleSwapCoordinatorTests
     }
 
     [Fact]
-    public async Task A_clustered_coordinator_with_no_roll_walking_forgets_a_departed_peer_on_its_own_timer()
+    public async Task A_coordinator_with_no_roll_walking_forgets_a_departed_peer_on_its_own_timer()
     {
         var census = Substitute.For<IPluginRollCensus>();
         census.ReadAsync(Arg.Any<CancellationToken>()).Returns(
             Task.FromResult<IReadOnlyList<RollCensusMember>>(
                 [new RollCensusMember(LeaderReplica, _leaderIncarnation), new RollCensusMember("peer-live", IncarnationOf("peer-live"))]));
-        var mode = Substitute.For<IOwnershipCoordinationMode>();
-        mode.IsClustered.Returns(true);
-        using var coord = NewCoordinator(census, mode);
+        using var coord = NewCoordinator(census);
         await ReportAsync("peer-live", Target);
         await ReportAsync("peer-gone", Target);
 
@@ -310,9 +308,7 @@ public sealed class ModuleSwapCoordinatorTests
         var census = Substitute.For<IPluginRollCensus>();
         census.ReadAsync(Arg.Any<CancellationToken>())
             .Returns<IReadOnlyList<RollCensusMember>>(_ => throw new InvalidOperationException("cluster members unreachable"));
-        var mode = Substitute.For<IOwnershipCoordinationMode>();
-        mode.IsClustered.Returns(true);
-        using var coord = NewCoordinator(census, mode);
+        using var coord = NewCoordinator(census);
         await ReportAsync("peer", Target);
 
         for (var tick = 1; tick <= 4; tick++)
@@ -321,20 +317,6 @@ public sealed class ModuleSwapCoordinatorTests
         }
 
         coord.ReadReport("peer", Plugin, IncarnationOf("peer")).Should().NotBeNull();
-    }
-
-    [Fact]
-    public void An_unclustered_coordinator_reads_no_census_on_a_timer()
-    {
-        var census = Substitute.For<IPluginRollCensus>();
-        var mode = Substitute.For<IOwnershipCoordinationMode>();
-        mode.IsClustered.Returns(false);
-        using var coord = NewCoordinator(census, mode);
-
-        _time.Advance(Liveness * 5);
-
-        _time.Timers.Should().Be(0, "no timer exists that could read the census");
-        census.ReceivedCalls().Should().BeEmpty();
     }
 
     private async Task TickAsync(IPluginRollCensus census, int expectedReads, Func<bool> expectedState)

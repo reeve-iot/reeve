@@ -277,12 +277,12 @@ An alert is raised on known-present evidence from any live report. It is cleared
 - The reference alert follows the most recent completed scan among the reports that know a count. It clears only when every live report knows its count and one shows zero from a scan newer than the moment the alert was raised.
 - A safe-mode alert clears when its replica's report no longer shows safe mode.
 - A `plugin.pool_degraded` alert depends on no report: it clears at the first pass in which every replica of the pool is active or the pool is no longer judged.
-- Every clear, except that of `plugin.pool_degraded` and `cluster.start_refused`, also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours).
+- Every clear, except that of `plugin.pool_degraded` and `cluster.start_refused`, also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours). A replica that stopped cleanly (its member row reads `draining`) stops being expected 5 minutes after its lease ended, so the old id of a replaced pod holds the clears for about the lease TTL plus 5 minutes and not for the window; a restart under the same id is the same replica. A crashed replica (an expired lease on a row that does not read `draining`) stays expected until its id joins again or the window ends. A fenced replica stays expected until its id joins again, whatever the window says.
 - A replica with no fresh report holds every clear but those of `plugin.pool_degraded` and `cluster.start_refused` until it reports again, so a rolling restart does not clear and re-raise alerts.
-- A replica that exited while fenced keeps a running-looking member row. It stays expected until its id joins again, and removing it from the list is refused meanwhile.
+- A replica that exited while fenced keeps a running-looking member row. It stays expected until its id joins again, and `Coordination:MissingReplicaWindow` does not end that. Removing it from the list is refused meanwhile. Once its pod is gone, delete its member row as described in [running multiple replicas](../operations/running-multiple-replicas.md).
 - A boot-state row of a replica last seen longer ago is history and holds nothing.
 
-Every process requires an explicit `REPLICA_ID` or `Workflow:Engine:ReplicaId`. Without `Coordination:Clustered`, only the replica's own report is read. A replica whose boot-state row could not be written is not read until it restarts.
+Every process requires an explicit `REPLICA_ID` or `Workflow:Engine:ReplicaId`. A replica whose boot-state row could not be written is not read until it restarts.
 
 ### The reconcile pass
 
@@ -306,7 +306,7 @@ The same kind, keyed by feature and replica, also reports a declaration that a r
 
 ## Replica id conflicts
 
-Each clustered replica writes a nonce to Redis every `Coordination:HeartbeatInterval` under `cluster:replica-id-claim:{replicaId}`. A foreign nonce counts as progressing only while its `lastSeen` value keeps changing.
+Each replica writes a nonce to Redis every `Coordination:HeartbeatInterval` under `cluster:replica-id-claim:{replicaId}`. A foreign nonce counts as progressing only while its `lastSeen` value keeps changing.
 
 - An observer raises `cluster.replica_id_conflict` after more than `Coordination:PeerGrace` of sustained progress, measured on its own monotonic clock. A short overlap during a rolling restart does not raise it.
 - A graceful stop removes the process's nonce.

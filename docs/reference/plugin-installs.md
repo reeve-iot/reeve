@@ -158,8 +158,7 @@ The unattended auto-update sweep never reaches that refusal for a type with an o
 open intent of the type (a cohort has one per member) and judges the newest phase start among them: a member
 waiting its turn, or waiting at the commit barrier, keeps an old stamp while another member moves. While the
 newest start is within the time a healthy phase is expected to take, the sweep waits quietly at information
-level. That time is the larger of the roll's turn budget for each replica of the fleet (one on an unclustered
-host) and the orchestrator's sidecar and health-gate timeouts. Past it the update is stalled: every pass logs a
+level. That time is the larger of the roll's turn budget for each active silo of the backend cluster and the orchestrator's sidecar and health-gate timeouts. Past it the update is stalled: every pass logs a
 warning and writes a failed `plugin.autoupdate.applied` audit row (`update_stalled`), and takes no candidate
 behind it. A candidate equal to the version already rolling is not waited behind; the install joins it.
 
@@ -310,7 +309,6 @@ endpoints.
 | `artifact_not_stored` | 422 | The write returned successfully, but reading the object back found nothing, or the wrong size | Check the object-storage backend's health, then install again |
 | `artifact_store_migrating` | 503 | An object-storage backend migration is running, and a migration blocks writes for as long as it runs | Wait for the migration to finish, then install again. Nothing is wrong with the plugin |
 | `host_builds_mixed` | 409 | A workload update was requested while live replicas report different host builds | Wait for the host rollout to finish, then install again |
-| `fleet_size_unset` | 409 | A workload update was requested on a clustered host where `Workloads:PluginRoll:FleetSize` is not set; nothing was installed, pinned or adopted | Set `Workloads:PluginRoll:FleetSize` to the replica count on every replica, restart them, then install again |
 | `host_membership_unconfirmed` | 503 | Live membership does not contain this replica, so install safety cannot be confirmed | Check cluster membership and retry after this replica appears |
 | `no_plugin_pool` | 409 | No plugin pool exists, so no plugin can be installed or updated | Deploy a pool in Settings > Plugins > Pools and make it the default, then install again |
 | `install_pool_required` | 409 | A native type with no placement was installed and no pool is the default, and the request names none | Name a pool in `poolId`, or make a pool the default in Settings > Plugins > Pools |
@@ -323,8 +321,8 @@ clears when the switch finishes, and storage availability can recover when pool 
 The pool refusals above (`no_plugin_pool`, `install_pool_required`, `install_pool_differs`, `install_pool_unknown`) apply to
 an install and to an update, manual or automatic, and are decided before anything is installed. The request's optional
 `poolId` names the pool a type is placed in when it has no placement; without it the default pool takes the type.
-A type that already runs in a pool keeps it. The artifact-installation errors above are separate from workload update refusals: `host_builds_mixed`,
-`fleet_size_unset` and `host_membership_unconfirmed` refuse before installation begins because the host state is
+A type that already runs in a pool keeps it. The artifact-installation errors above are separate from workload update refusals: `host_builds_mixed`
+and `host_membership_unconfirmed` refuse before installation begins because the host state is
 uncertain or unconfigured.
 
 ### Two size caps, and they are not the same setting

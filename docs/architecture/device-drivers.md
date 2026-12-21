@@ -304,7 +304,7 @@ A plugin may re-read a source's current model through `RedescribeDeviceAsync`, a
 overriding `SupportsRedescribe` to `true`. It is a replica-level call: a replica that does not hold the
 source's connection lease returns `NotOwner`, so the host can ask the owner. A plugin never returns
 `Unreachable` for a peer-owned connection; a plugin without a per-source lease never returns
-`NotOwner`, and a non-clustered host reads `NotOwner` as `Unreachable`. Returned descriptors follow
+`NotOwner`. Returned descriptors follow
 the ordinary discovery validation and application path, and the result runs through the model change
 pipeline ([device-model.md](device-model.md#device-model-changes)).
 

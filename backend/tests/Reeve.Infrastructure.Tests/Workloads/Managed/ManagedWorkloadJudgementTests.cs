@@ -21,7 +21,7 @@ public sealed class ManagedWorkloadJudgementTests
         Doc("""{ "provider": "kubernetes", "providers": { "docker": {}, "kubernetes": {} } }""");
 
     private static ManagedWorkloadJudgement Judgement(
-        WorkloadOrchestratorSettings served, IReadOnlyList<WorkloadInstance>? instances = null, bool clustered = false,
+        WorkloadOrchestratorSettings served, IReadOnlyList<WorkloadInstance>? instances = null,
         IReadOnlyList<RetainedVolume>? volumes = null)
     {
         var services = new ServiceCollection();
@@ -32,9 +32,7 @@ public sealed class ManagedWorkloadJudgementTests
         services.AddScoped(_ => Rules());
         var source = Substitute.For<IWorkloadOrchestratorSettingsSource>();
         source.GetAsync(Arg.Any<CancellationToken>()).Returns(served);
-        var mode = Substitute.For<IOwnershipCoordinationMode>();
-        mode.IsClustered.Returns(clustered);
-        return new ManagedWorkloadJudgement(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), source, mode);
+        return new ManagedWorkloadJudgement(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), source);
     }
 
     [Fact]
@@ -142,14 +140,11 @@ public sealed class ManagedWorkloadJudgementTests
     }
 
     [Fact]
-    public async Task Docker_cannot_be_the_selected_target_while_the_backend_is_clustered()
+    public async Task Docker_can_be_the_selected_target()
     {
-        var solo = await Judgement(ServedOnKubernetes).JudgeSelectionAsync(ManagedWorkloadKit.Selection("docker"), CancellationToken.None);
-        var clustered = await Judgement(ServedOnKubernetes, clustered: true)
-            .JudgeSelectionAsync(ManagedWorkloadKit.Selection("docker"), CancellationToken.None);
+        var verdict = await Judgement(ServedOnKubernetes).JudgeSelectionAsync(ManagedWorkloadKit.Selection("docker"), CancellationToken.None);
 
-        solo.IsApplicable.Should().BeTrue();
-        clustered.Code.Should().Be(WorkloadSettingsBlockCodes.TargetNotConfigured);
+        verdict.IsApplicable.Should().BeTrue();
     }
 
     [Fact]

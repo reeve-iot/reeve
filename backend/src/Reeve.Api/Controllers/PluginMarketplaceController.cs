@@ -233,7 +233,6 @@ public sealed class PluginAutoUpdateController(
         PluginInstallFailedException.PendingVersionChangedReason => StatusCodes.Status409Conflict,
         PluginInstallFailedException.InstallInProgressReason => StatusCodes.Status409Conflict,
         PluginInstallFailedException.HostBuildsMixedReason => StatusCodes.Status409Conflict,
-        PluginInstallFailedException.FleetSizeUnsetReason => StatusCodes.Status409Conflict,
         PluginInstallFailedException.HostMembershipUnconfirmedReason => StatusCodes.Status503ServiceUnavailable,
         PluginInstallFailedException.InstanceDeletedReason => StatusCodes.Status409Conflict,
         PluginArtifactStoreMigratingException.ArtifactStoreMigratingReason => StatusCodes.Status503ServiceUnavailable,

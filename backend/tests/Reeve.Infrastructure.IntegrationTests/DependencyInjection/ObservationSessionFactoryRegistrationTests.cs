@@ -17,11 +17,10 @@ namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 
 public sealed class ObservationSessionFactoryRegistrationTests
 {
-    private static ServiceProvider BuildProvider(bool clustered)
+    private static ServiceProvider BuildProvider()
     {
         var settings = new Dictionary<string, string?>
         {
-            ["Coordination:Clustered"] = clustered ? "true" : "false",
             ["Workflow:Engine:ReplicaId"] = "registration-test-replica",
             ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
             ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
@@ -37,6 +36,7 @@ public sealed class ObservationSessionFactoryRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddClusterCapture(configuration);
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
@@ -47,23 +47,9 @@ public sealed class ObservationSessionFactoryRegistrationTests
             _ => Task.FromResult(true), _ => Task.CompletedTask, CancellationToken.None);
 
     [Fact]
-    public async Task A_single_replica_host_gets_the_no_op_session_and_never_creates_the_observation_connection()
+    public async Task A_host_composes_a_session_that_takes_part_in_the_chain()
     {
-        await using var provider = BuildProvider(clustered: false);
-
-        var registration = await provider.GetRequiredService<IObservationSessionFactory>()
-            .ReserveAsync(Guid.NewGuid(), Guid.NewGuid(), TimeProvider.System.GetTimestamp(), CancellationToken.None);
-        var session = await CreateAsync(provider);
-
-        registration.Generation.Should().BeNull();
-        session.Should().BeSameAs(NoObservationSession.Instance);
-        provider.GetRequiredService<ObservationRedisConnection>().IsConnectionCreated.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_multi_replica_host_composes_a_session_that_takes_part_in_the_chain()
-    {
-        await using var provider = BuildProvider(clustered: true);
+        await using var provider = BuildProvider();
 
         await using var session = await CreateAsync(provider);
 

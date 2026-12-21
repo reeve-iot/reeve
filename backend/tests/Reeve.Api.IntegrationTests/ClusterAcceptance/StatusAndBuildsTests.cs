@@ -319,7 +319,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         Exception? failure = null;
         try
         {
-            const int fleet = ClusterAcceptanceFactory.FleetSize;
+            const int fleet = ClusterAcceptanceFactory.ReplicaCount;
             var id = $"aaa-roll-{Guid.NewGuid():N}";
             var first = new RecordingActivator();
             restarted = await factory.StartReplicaAsync("st-roll", first.Install, replicaId: id);
@@ -344,10 +344,14 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
 
             await factory.StopReplicaAsync(restarted);
             restarted = null;
+            await UntilReportingAsync(
+                async note => await CensusOrNullAsync(census, note) is { } members && members.Count == fleet - 1 && !members.Any(member => member.ReplicaId == id),
+                "a stopped replica leaves the census");
             await Waits.UntilAsync(
                 async () => (await stage.UpAsync(context, CancellationToken.None)).Detail is { } detail
-                    && detail.Contains($"waiting for the fleet: {fleet - 1} of {fleet}", StringComparison.Ordinal),
-                "a stopped replica leaves the census and the roll holds");
+                    && detail.Contains("'s turn", StringComparison.Ordinal)
+                    && !detail.Contains(id, StringComparison.Ordinal),
+                "the roll moves on to the turn of a replica that is still running, without waiting for the stopped one");
             await PageWhenAsync(
                 page => ReplicasOf(page).TryGetValue(id, out var row) && row.GetProperty("bootState").GetString() == "Stopped",
                 "A lists the cleanly stopped replica as stopped, not running");

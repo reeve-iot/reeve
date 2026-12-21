@@ -100,7 +100,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         IPluginArtifactStore artifactStore,
         Reeve.Workloads.Abstractions.Providers.IWorkloadProviderRegistry providerRegistry,
         IHostBuildConsensus hostBuilds,
-        IPluginRollFleetGate rollFleet,
         IActivePluginUpdates activeUpdates,
         PluginTypeActivationGate typeActivationGate,
         Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? consentEnforcer,
@@ -138,7 +137,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         locks = new PluginInstallLocks(
             db, lockProvider, logger, options);
         var workloadGates = new PluginInstallWorkloadGates(
-            db, consentStore, auditWriter, workloadInstanceRepository, logger, networkAttachmentEvaluator, networkAttachmentEnumeration, providerRegistry, hostBuilds, rollFleet, workloadOrchestratorSettings);
+            db, consentStore, auditWriter, workloadInstanceRepository, logger, networkAttachmentEvaluator, networkAttachmentEnumeration, providerRegistry, hostBuilds, workloadOrchestratorSettings);
         snapshots = new PluginUpdateSnapshots(
             db, trustedKeysSource, logger, options);
         stager = new PluginWorkloadUpdateStager(
@@ -160,7 +159,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
                 auditWriter, pluginInstanceManager, sensitiveConfigMigration, nativePluginTypeRegistrar, workloadInstanceRepository, logger, consentEnforcer, runtimeRecords, safeModeState, workloadLifecycle, workloadGates),
             installCounts);
         autoUpdates = new PluginAutoUpdateProcessor(
-            db, auditWriter, clock, logger, hostBuilds, rollFleet, activeUpdates, hostRuntime, options, installer, snapshots, stager);
+            db, auditWriter, clock, logger, hostBuilds, activeUpdates, hostRuntime, options, installer, snapshots, stager);
         synchronizer = new PluginRepositorySynchronizer(
             db, auditWriter, lockProvider, clock, ociClient, credentialStore, logger, rejectedOciTags, replicaPhase, options, time, downloader, autoUpdates);
         repositories = new PluginRepositoryAdministration(

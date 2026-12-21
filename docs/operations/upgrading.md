@@ -233,18 +233,26 @@ native install names its pool (`install_pool_required`). A plugin type stays in 
 is the default later ([plugin pools](plugin-pools.md#a-type-that-is-in-no-pool)). A network policy of your own has to let
 the pool workloads reach the backend and its egress proxy port ([Network policy](deployment.md#network-policy)).
 
-### A clustered install accepts plugin pools
+### The app always runs as a cluster
 
-A clustered install (`Coordination:Clustered`) accepts [plugin pools](plugin-pools.md): every backend replica is a
-client of every pool's cluster, and no replica hosts a pool ([a pool on a clustered
-backend](plugin-pools.md#a-pool-on-a-clustered-backend)). Two things follow:
+A single replica runs as a cluster, like every replica of a fleet. `Coordination:Clustered` and
+`Workloads:PluginRoll:FleetSize` are removed: a value left in your configuration, in a Helm values file (`coordination.clustered`,
+`workloads.pluginRoll.fleetSize`) or in a Compose `.env` (`COORDINATION_CLUSTERED`, `WORKLOADS_PLUGINROLL_FLEETSIZE`) is no longer read.
+Remove it when convenient. A plugin roll waits for as many live replicas as the backend cluster has active silos, so
+no value says how many replicas to expect. The backend no longer exits at boot when the workload provider is Docker.
+
+### A multi-replica install accepts plugin pools
+
+A multi-replica install accepts [plugin pools](plugin-pools.md): every backend replica is a
+client of every pool's cluster, and no replica hosts a pool ([a pool on a multi-replica
+backend](plugin-pools.md#a-pool-on-a-multi-replica-backend)). Two things follow:
 
 - The alert `plugin.pool_not_connected` is raised while a replica's client of a required pool has been faulted for two
   minutes, whether or not an instance waits. It is marked as lost everywhere when every serving replica reports the
   fault, and it clears at the first check after the clients are connected.
 - The migration adds the column `plugin_pools.required_processes`, 1 for every pool.
 
-A clustered install takes [`Plugins:Pools:EgressProxy`](configuration.md) on every replica, each advertising its own
+A multi-replica install takes [`Plugins:Pools:EgressProxy`](configuration.md) on every replica, each advertising its own
 address, so a type that holds `http.outbound` runs in a pool there.
 
 ### The Matter bridge is a Reeve application
@@ -525,7 +533,7 @@ A database outside the recognised schema states of the cluster library is refuse
 | `statement_timeout` | 0 for the cluster library's role, the application's role, the database and the session. |
 | `transaction_timeout` | 0 as well. |
 | Redis `maxmemory-policy` | `noeviction` on an external Redis. The bundled Compose and Helm Redis do. A `volatile-*` policy refuses the start, because the host registers Redis claims. |
-| Replica id | A distinct one on every process, clustered or not: `REPLICA_ID` or `Workflow:Engine:ReplicaId`, including the migration Job (the chart uses `reeve-migrate`). A host without one exits before it is built, naming both settings. The chart derives one per pod name. The Compose base service defaults to `reeve-backend`, and the multi-replica overlay assigns one per service. |
+| Replica id | A distinct one on every process: `REPLICA_ID` or `Workflow:Engine:ReplicaId`, including the migration Job (the chart uses `reeve-migrate`). A host without one exits before it is built, naming both settings. The chart derives one per pod name. The Compose base service defaults to `reeve-backend`, and the multi-replica overlay assigns one per service. |
 | `Redis:ConnectionString` | Required outside Development and E2E. The migration Job needs no Redis. |
 | `ForwardedHeaders` | Unparseable entries fail the boot: a hostname, a bad prefix, a CIDR in `KnownProxies` or a bare address in `KnownNetworks`. |
 
@@ -539,7 +547,7 @@ Deployment-managed sections (`Managed:*`, see [managed configuration](managed-co
 
 A multi-replica installation upgrades inside the window by a rolling update. The replicas of the old build are replaced one at a time, and both builds run side by side until the last old one is gone. A single replica has nothing to roll beside and restarts.
 
-The chart's `cluster.fullStopUpgrade` defaults to `false`, which renders the rolling strategies. A plugin roll waits for a fixed fleet size, so `replicaCount` (or an explicit `workloads.pluginRoll.fleetSize`) is the fleet. `coordination.clustered` derives from it and is true above one replica.
+The chart's `cluster.fullStopUpgrade` defaults to `false`, which renders the rolling strategies. A plugin roll waits for as many live replicas as the backend cluster has active silos. A replica that stopped gracefully leaves the silos, so the roll does not wait for it; it waits for a replica whose silo is still active but which the census does not count, such as a fenced one or a crashed one until Orleans declares it dead.
 
 In this page `<fullname>` is the release name, or `<release>-reeve` when the release name does not contain `reeve`.
 
@@ -562,7 +570,7 @@ The chart's migration Job runs before any pod is replaced and meets the old flee
 
 ### Helm, Deployment
 
-A clustered Deployment (`persistence.plugins.mode` not `perReplica`, `replicaCount` above 1) renders `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1`. One pod is stopped, its replacement starts and must be ready, then the next pod follows. No spare pod starts, so the fleet never exceeds `replicaCount`. A single replica renders `Recreate`.
+A Deployment (`persistence.plugins.mode` not `perReplica`) renders `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1`. One pod is stopped, its replacement starts and must be ready, then the next pod follows. No spare pod starts, so the fleet never exceeds `replicaCount`. With `cluster.fullStopUpgrade` it renders `Recreate`.
 
 The PodDisruptionBudget is rendered when `replicaCount` is above 1 (`podDisruptionBudget.enabled` overrides). It guards evictions only. Scaling to 0 and deleting pods, which the full stop does, ignore it.
 
@@ -679,7 +687,7 @@ Before it migrates anything, a replica reads `reeve_cluster.member` directly, ju
 - The Cluster tab and the Overview's cluster box list the replica as `Refused` with `Refused to start <time>: <reason>`.
 - The alert `cluster.start_refused` (Warning, one per replica) is raised while the replica's latest boot-state record is a refusal younger than 10 minutes. It clears when the replica starts, when a boot failure replaces the reason, or when retries stop for 10 minutes.
 - While the latest record is a refusal, `cluster.boot_failing` is not raised for that replica.
-- A refused replica is not in the cluster registry, so like any silent replica it holds the clears of the other status alerts until it starts or leaves the missing-replica window.
+- A refused replica is not in the cluster registry, so like any silent replica it holds the clears of the other status alerts until it starts or leaves the missing-replica window. A replica that stopped cleanly leaves the expected replicas 5 minutes after its lease ended. Until then its old id holds the clears, and a new pod is counted when it reports.
 
 **Retries.** The orchestrator retries: Kubernetes restarts the container, and Compose's `restart: unless-stopped` starts it again. A retry is admitted once the old replicas' leases have ended (`Cluster:LeaseTtl`, 30 s, after the last of them stopped). A refusal that does not clear means a replica of another build is still running. Stop it.
 
@@ -830,7 +838,7 @@ An update's plugin roll reloads one replica at a time. It halts at a turn that f
 
 While it is halted, no replica starts a turn, and the replicas the walk has not reached keep running the old version until they restart or something reloads the instance. The update cannot be abandoned. The version is already committed, so a replica that restarts loads the new version, and a restart does not clear the halt. Retry or Give up ends it.
 
-The calls need `integrations.manage` and `workloads.approve`. The update's id comes from `GET /api/workloads/updates?pluginInstanceId={instanceId}`. The roll's settings (`FleetSize`, `TurnBudgetSeconds`, `TurnDrainSeconds`, `NudgeRetrySeconds`) are in [configuration](workloads-configuration.md#the-plugin-roll).
+The calls need `integrations.manage` and `workloads.approve`. The update's id comes from `GET /api/workloads/updates?pluginInstanceId={instanceId}`. The roll's settings (`TurnBudgetSeconds`, `TurnDrainSeconds`, `NudgeRetrySeconds`) are in [configuration](workloads-configuration.md#the-plugin-roll).
 
 ### Reading where the walk stands
 
@@ -842,12 +850,16 @@ The System status Alerts tab shows the `plugin.roll_incomplete` alert (Plugin up
 | `waiting for {replica}` | The replica was sent its turn and has not claimed it yet | Wait |
 | `{replica} did not run its turn: {reason}` | The replica's reload answered that it could not run, for example an invalid manifest. It is sent the turn again `NudgeRetrySeconds` after each such answer | Fix the reason, or Give up |
 | `{replica} has not started its turn` | The replica has been sent turns for a turn budget without claiming one. It does not hear them, or an earlier hung turn still holds its install lock | Restart that replica, or Give up |
-| `waiting for the fleet: {k} of {n} replicas live` | Fewer live replicas than `FleetSize` | Let the missing pod come up, or Give up |
+| `waiting for the fleet: {k} of {n} replicas live; restore the missing replica or Give up` | Fewer live replicas than the backend cluster has active silos | Let the missing pod come up, or Give up |
+| `the backend cluster is not readable: {reason}` | The leader cannot count the active silos. It never finishes on a count it could not read | Check the backend-silo health check of the replica that leads the update, or Give up |
 | `asking the fleet for fresh reports`, `waiting for fresh reports from {…}` | Every replica is at the new version and the roll is confirming it | Wait. A replica that never answers holds it here |
 | `the live replicas run different host builds; waiting for the host rollout (…)` | A host rollout is in progress or stalled | Finish the rollout, or Give up |
 | `the row belongs to update {id}: {why}` | Another update of the same plugin type still holds the roll | Let that update end |
 | `this replica is stopping; the next leader carries on` | The leader is shutting down | Wait |
 | `… could not be read: …`, `the pin could not be committed: …`, `the faults at {version} could not be written: …` | A read or write the walk needs failed. It retries on its next tick | Fix the named cause; for `has no release with an artifact digest`, sync the plugin repository so the release row returns |
+| `the halt changed; deciding again` | Another replica changed the halt while this one was writing it | Wait. The next tick decides again |
+| `the census is empty` | No replica reported itself to the roll | Wait. It retries on its next tick; if it persists, check that the replicas run |
+| `a fault at {version} is not recorded yet: {replica} {reason}; deciding again` | A replica reported a fault the roll has not written down yet | Wait. The next tick records it and decides |
 | `halted: {replica} {reason}[; and n more faults at {version}]; halt {haltId}` | Halted | Retry or Give up |
 
 `GET /api/workloads/updates/{intentId}/roll` returns the roll as the walk reads it:

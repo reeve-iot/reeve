@@ -212,7 +212,7 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
 
             var identity = Substitute.For<IReplicaIdentity>();
             identity.ReplicaId.Returns(replicaId);
-            var mode = ObservationReplicationTestMode.Create(enabled, clustered: true);
+            var mode = ObservationReplicationTestMode.Create(enabled);
             _redisBus = new RedisClusterBus(app, identity, new DomainMetrics(new NoOpMeterFactory()),
                 NullLogger<RedisClusterBus>.Instance);
             var bus = new LossyBus(new WorkloadClusterBus(new Lazy<IClusterBus>(() => _redisBus)), Nudges);

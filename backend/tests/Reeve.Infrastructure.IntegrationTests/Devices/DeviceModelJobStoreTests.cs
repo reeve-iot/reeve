@@ -418,13 +418,12 @@ public sealed class DeviceModelJobStoreTests
     [Theory]
     [InlineData(DeviceModelJobKinds.Revalidate)]
     [InlineData(DeviceModelJobKinds.Settle)]
-    public async Task Startup_recovery_with_a_queued_sibling_expires_the_running_lease_and_violates_nothing(string kind)
+    public async Task A_lapsed_running_job_with_a_queued_sibling_is_claimed_again_and_violates_nothing(string kind)
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var store = new EfDeviceModelJobStore(db, new DeviceModelJobSignal(), TimeProvider.System);
         var (runningId, siblingId) = await RunningWithQueuedSiblingAsync(store, db, kind, "host:old");
-
-        (await store.RecoverOnStartupAsync("host:", false, CancellationToken.None)).Should().Be(1);
+        await db.Database.ExecuteSqlRawAsync("UPDATE core.device_model_jobs SET lease_until = now() - interval '1 second' WHERE state = 'running'");
 
         var claimed = new[]
         {
@@ -572,7 +571,7 @@ public sealed class DeviceModelJobStoreTests
     }
 
     [Fact]
-    public async Task Clustered_startup_recovery_leaves_another_hosts_live_claim_alone()
+    public async Task A_live_claim_of_another_host_is_not_taken()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var job = Job();
@@ -581,9 +580,9 @@ public sealed class DeviceModelJobStoreTests
         var store = new EfDeviceModelJobStore(db, new DeviceModelJobSignal(), TimeProvider.System);
         await store.TryClaimAsync("other-host:worker", TimeSpan.FromMinutes(1), CancellationToken.None);
 
-        await store.RecoverOnStartupAsync("this-host:", true, CancellationToken.None);
+        (await store.TryClaimAsync("this-host:worker", TimeSpan.FromMinutes(1), CancellationToken.None)).Should().BeNull();
 
-        (await db.DeviceModelJobs.AsNoTracking().SingleAsync()).State.Should().Be(DeviceModelJobStates.Running);
+        (await db.DeviceModelJobs.AsNoTracking().SingleAsync()).ClaimedBy.Should().Be("other-host:worker");
     }
 
     [Fact]
@@ -670,7 +669,7 @@ public sealed class DeviceModelJobStoreTests
     }
 
     [Fact]
-    public async Task Startup_recovery_requeues_a_predecessors_running_job()
+    public async Task A_job_whose_lease_lapsed_in_a_previous_process_is_claimed_again()
     {
         var name = Guid.NewGuid().ToString("N");
         var job = Job();
@@ -680,9 +679,9 @@ public sealed class DeviceModelJobStoreTests
             await firstProcess.SaveChangesAsync();
             await new EfDeviceModelJobStore(firstProcess, new DeviceModelJobSignal(), TimeProvider.System).TryClaimAsync("host:old",
                 TimeSpan.FromHours(1), CancellationToken.None);
+            await firstProcess.Database.ExecuteSqlRawAsync("UPDATE core.device_model_jobs SET lease_until = now() - interval '1 second'");
         }
         await using var restarted = await TestDbContextFactory.CreateAsync(name, ensureFresh: false);
-            await new EfDeviceModelJobStore(restarted, new DeviceModelJobSignal(), TimeProvider.System).RecoverOnStartupAsync("host:", false, CancellationToken.None);
         var claimed = await new EfDeviceModelJobStore(restarted, new DeviceModelJobSignal(), TimeProvider.System).TryClaimAsync("host:new",
             TimeSpan.FromMinutes(1), CancellationToken.None);
         claimed!.Id.Should().Be(job.Id);

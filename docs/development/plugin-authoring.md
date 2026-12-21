@@ -819,8 +819,7 @@ checks the contract.
 
 A copy beside the owner's hears nothing of those frames. If your plugin builds state from them (a registry of devices,
 an attribute cache, the key a peer announced), that copy does not have it. Observation replication hands it the frames
-you ask for. It runs when `Workloads:ObservationReplication:Enabled` is true. When unset, it follows
-`Coordination:Clustered`. It is never on for a plugin with one copy on a cluster.
+you ask for. It runs when `Workloads:ObservationReplication:Enabled` is true. When unset, it is on. It is never on for a plugin with one copy in a pool.
 
 ### Opting in: `IAdapterObservationConsumer`
 

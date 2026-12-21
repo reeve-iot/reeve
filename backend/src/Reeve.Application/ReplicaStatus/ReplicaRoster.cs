@@ -12,25 +12,26 @@ public sealed record ReplicaMember(string ReplicaId, string Version, DateTimeOff
 
 public sealed class ReplicaRoster
 {
-    private ReplicaRoster(string self, bool clustered, IReadOnlyList<ReplicaBootStateRow> bootRows,
+    private ReplicaRoster(string self, IReadOnlyList<ReplicaBootStateRow> bootRows,
         IReadOnlyList<ReplicaMember> members, IReadOnlyDictionary<string, ReplicaStatusReport> reports,
-        DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive, IReadOnlySet<string>? agreeing)
+        DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive, IReadOnlySet<string>? agreeing,
+        IReadOnlySet<string>? departed)
     {
         Self = self;
         LeaseLive = leaseLive ?? new HashSet<string>(StringComparer.Ordinal);
-        Clustered = clustered;
         BootRows = bootRows;
         Members = members;
-        Running = clustered
-            ? members.Select(member => member.ReplicaId).ToHashSet(StringComparer.Ordinal)
-            : new HashSet<string>(StringComparer.Ordinal) { self };
-        Agreeing = clustered ? agreeing ?? Running : Running;
+        Running = members.Select(member => member.ReplicaId).ToHashSet(StringComparer.Ordinal);
+        Agreeing = agreeing ?? Running;
         var liveNow = new HashSet<string>(Running, StringComparer.Ordinal) { self };
         LiveNow = liveNow;
         var expected = new HashSet<string>(liveNow, StringComparer.Ordinal);
-        expected.UnionWith(bootRows.Where(row => LastSeenLive(row) is { } seen && seen >= now - window).Select(row => row.ReplicaId));
+        Departed = departed ?? new HashSet<string>(StringComparer.Ordinal);
+        expected.UnionWith(bootRows
+            .Where(row => !Departed.Contains(row.ReplicaId) && LastSeenLive(row) is { } seen && seen >= now - window)
+            .Select(row => row.ReplicaId));
         Expected = expected;
-        Candidates = LookupIds(self, clustered, bootRows).Union(Running, StringComparer.Ordinal).ToArray();
+        Candidates = LookupIds(self, bootRows).Union(Running, StringComparer.Ordinal).ToArray();
         Reports = reports.Where(pair => Candidates.Contains(pair.Key, StringComparer.Ordinal))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         Refusals = bootRows.Select(row => BootRefusal.Latest(row, now)).OfType<ReplicaRefusal>().Where(refusal => !liveNow.Contains(refusal.ReplicaId))
@@ -38,8 +39,6 @@ public sealed class ReplicaRoster
     }
 
     public string Self { get; }
-
-    public bool Clustered { get; }
 
     public IReadOnlyList<ReplicaBootStateRow> BootRows { get; }
 
@@ -52,6 +51,8 @@ public sealed class ReplicaRoster
     public IReadOnlySet<string> LiveNow { get; }
 
     public IReadOnlySet<string> LeaseLive { get; }
+
+    public IReadOnlySet<string> Departed { get; }
 
     public IReadOnlySet<string> Expected { get; }
 
@@ -79,21 +80,12 @@ public sealed class ReplicaRoster
 
     private static DateTimeOffset? Latest(DateTimeOffset? a, DateTimeOffset? b) => a is { } x && b is { } y ? (x > y ? x : y) : a ?? b;
 
-    public static IReadOnlyCollection<string> LookupIds(string self, bool clustered, IReadOnlyList<ReplicaBootStateRow> bootRows) =>
-        !clustered
-            ? [self]
-            : bootRows.Select(row => row.ReplicaId).Append(self).Distinct(StringComparer.Ordinal).ToArray();
+    public static IReadOnlyCollection<string> LookupIds(string self, IReadOnlyList<ReplicaBootStateRow> bootRows) =>
+        bootRows.Select(row => row.ReplicaId).Append(self).Distinct(StringComparer.Ordinal).ToArray();
 
-    public static ReplicaRoster Compose(string self, bool clustered, IReadOnlyList<ReplicaBootStateRow> bootRows,
+    public static ReplicaRoster Compose(string self, IReadOnlyList<ReplicaBootStateRow> bootRows,
         IReadOnlyList<ReplicaMember> members, IReadOnlyDictionary<string, ReplicaStatusReport> reports,
         DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive = null,
-        IReadOnlySet<string>? agreeing = null)
-    {
-        if (clustered)
-            return new ReplicaRoster(self, true, bootRows, members, reports, now, window, leaseLive, agreeing);
-
-        return new ReplicaRoster(self, false, bootRows.Where(row => string.Equals(row.ReplicaId, self, StringComparison.Ordinal)).ToArray(),
-            members.Where(member => string.Equals(member.ReplicaId, self, StringComparison.Ordinal)).ToArray(), reports, now, window,
-            leaseLive?.Where(id => string.Equals(id, self, StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal), null);
-    }
+        IReadOnlySet<string>? agreeing = null, IReadOnlySet<string>? departed = null)
+        => new(self, bootRows, members, reports, now, window, leaseLive, agreeing, departed);
 }

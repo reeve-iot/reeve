@@ -124,11 +124,11 @@ public sealed class PluginHealthViewTests
     }
 
     [Fact]
-    public async Task A_live_read_on_a_replica_that_is_not_clustered_carries_no_report_time()
+    public async Task A_roster_that_cannot_be_read_answers_with_this_replicas_own_report_and_no_report_time()
     {
         Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Present);
 
-        var health = (await View("reeve-0", PluginHealthStatus.Healthy, "Ready.", clustered: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
+        var health = await ReadLiveAsync(PluginHealthStatus.Healthy, "Ready.");
 
         (health.ReplicaId, health.ReportedAtUtc).Should().Be(("reeve-0", null));
     }
@@ -270,16 +270,6 @@ public sealed class PluginHealthViewTests
     }
 
     [Fact]
-    public async Task A_single_node_that_does_not_run_the_instance_yet_has_no_report_rather_than_an_unknown_one()
-    {
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Absent);
-
-        var health = (await View("reeve-0", PluginHealthStatus.Unknown, "Instance is not running.", clustered: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
-
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unknown, PluginHealthComposition.NoReportMessage, null));
-    }
-
-    [Fact]
     public async Task A_presence_fault_reads_as_no_finding_rather_than_a_lost_session()
     {
         var simulator = Workload(WorkloadInstanceState.Healthy);
@@ -298,21 +288,10 @@ public sealed class PluginHealthViewTests
     {
         var disabled = new PluginInstance(Guid.NewGuid(), "reeve.virtual-devices", "Off", false, Now);
 
-        var health = (await View("backend-0", PluginHealthStatus.Healthy, "Still stopping.", clustered: true).ReadAsync([disabled], CancellationToken.None))[disabled.Id];
+        var health = (await View("backend-0", PluginHealthStatus.Healthy, "Still stopping.").ReadAsync([disabled], CancellationToken.None))[disabled.Id];
 
         health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unknown, PluginHealthView.DisabledMessage, null));
         await workloads.DidNotReceiveWithAnyArgs().ListByPluginInstanceAsync(default, default);
-    }
-
-    [Fact]
-    public async Task A_single_node_answers_with_its_live_report_and_reads_no_roster()
-    {
-        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
-
-        var health = (await View("reeve-0", PluginHealthStatus.Healthy, "Ready; 3 frames.", clustered: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
-
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready; 3 frames.", "reeve-0"));
-        await roster.DidNotReceiveWithAnyArgs().ReadAsync(default);
     }
 
     [Fact]
@@ -323,7 +302,7 @@ public sealed class PluginHealthViewTests
         sessions.ReadRowsAsync(Arg.Any<IReadOnlyList<WorkloadInstance>>(), Arg.Any<CancellationToken>())
             .Returns(call => new AdapterSessionRead(AdapterSessionReading.Present, call.Arg<IReadOnlyList<WorkloadInstance>>()));
 
-        var health = await View("backend-0", PluginHealthStatus.Healthy, "Ready.", clustered: true).ReadAsync([Instance, second], CancellationToken.None);
+        var health = await View("backend-0", PluginHealthStatus.Healthy, "Ready.").ReadAsync([Instance, second], CancellationToken.None);
 
         health.Should().ContainKeys(Instance.Id, second.Id);
         await workloads.Received(1).ListAllAsync(Arg.Any<CancellationToken>());
@@ -448,7 +427,7 @@ public sealed class PluginHealthViewTests
     }
 
     [Fact]
-    public async Task On_a_clustered_backend_an_instance_of_a_pool_whose_client_every_serving_replica_reports_faulted_has_the_cause_Pool()
+    public async Task On_a_backend_an_instance_of_a_pool_whose_client_every_serving_replica_reports_faulted_has_the_cause_Pool()
     {
         RegisterPooledType();
         Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-0", AdapterSessionReading.Present);
@@ -463,7 +442,7 @@ public sealed class PluginHealthViewTests
     }
 
     [Fact]
-    public async Task On_a_clustered_backend_a_pool_that_only_some_serving_replicas_report_faulted_leaves_the_plugins_own_health()
+    public async Task On_a_backend_a_pool_that_only_some_serving_replicas_report_faulted_leaves_the_plugins_own_health()
     {
         RegisterPooledType();
         Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-0", AdapterSessionReading.Present);
@@ -518,7 +497,7 @@ public sealed class PluginHealthViewTests
     }
 
     private async Task<ComposedPluginHealth> ReadLiveAsync(PluginHealthStatus own, string ownMessage) =>
-        (await View("reeve-0", own, ownMessage, clustered: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
+        (await View("reeve-0", own, ownMessage, rosterReadable: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
 
 
     private static WorkloadInstance Workload(WorkloadInstanceState state, string? message = null, string workloadId = "simulator")
@@ -561,9 +540,9 @@ public sealed class PluginHealthViewTests
             PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, status.ToString(), message)]);
 
     private async Task<ComposedPluginHealth> ReadAsync(string replicaId, PluginHealthStatus own, string ownMessage) =>
-        (await View(replicaId, own, ownMessage, clustered: true).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
+        (await View(replicaId, own, ownMessage).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
 
-    private PluginHealthView View(string replicaId, PluginHealthStatus own, string ownMessage, bool clustered)
+    private PluginHealthView View(string replicaId, PluginHealthStatus own, string ownMessage, bool rosterReadable = true)
     {
         var plugins = Substitute.For<IPluginFaultSnapshot>();
         plugins.StandingFaults().Returns(_ => standingFaults.ToArray());
@@ -571,12 +550,18 @@ public sealed class PluginHealthViewTests
             own == PluginHealthStatus.Unknown
                 ? []
                 : call.Arg<IReadOnlyCollection<Guid>>().Select(id => new PluginInstanceHealthStatus(id, own.ToString(), ownMessage)).ToArray());
-        var coordination = Substitute.For<IOwnershipCoordinationMode>();
-        coordination.IsClustered.Returns(clustered);
-        roster.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => ReplicaRoster.Compose(replicaId, true, [],
-            published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
-            new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
-        return new PluginHealthView(plugins, new ReplicaIdentity(replicaId), coordination, roster, workloads, sessions, presence, time,
+        if (rosterReadable)
+        {
+            roster.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => ReplicaRoster.Compose(replicaId, [],
+                published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
+                new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
+        }
+        else
+        {
+            roster.ReadAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("the cluster status is unreadable"));
+        }
+
+        return new PluginHealthView(plugins, new ReplicaIdentity(replicaId), roster, workloads, sessions, presence, time,
             new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, () => new Reeve.Tests.Shared.NoPoolClients()), new PoolFailures(), NullLogger<PluginHealthView>.Instance);
     }
 }

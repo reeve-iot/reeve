@@ -32,14 +32,13 @@ public sealed class RollMemoryTests
         Stopping = false,
         Row = new PluginRollRow { IntentId = Intent, TurnId = Turn, TargetVersion = "2.6.0", SinceRelease = TimeSpan.FromSeconds(5) },
         Census = [new(Peer, PeerInc), new(Self, SelfInc)],
-        MultiReplica = true,
         Own = new("zwave", ReplicaTypeState.LoadedAt, "2.5.0", SafeModeCause.Off, []),
         Reports = new Dictionary<string, ReplicaTypeReport?>
         {
             [Peer] = new(Peer, "zwave", PeerInc, 10, ReplicaTypeState.LoadedAt, "2.5.0", SafeModeCause.Off, []),
         },
         FaultWrite = RollFaultWriteResult.NothingToWrite,
-        FleetSize = 2,
+        ActiveSilos = 2,
     };
 
     private static void Remember(RollMemory.Entry entry)

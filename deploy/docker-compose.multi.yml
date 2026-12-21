@@ -28,10 +28,7 @@ services:
       CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
       Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
-      Coordination__Clustered: 'true'
       REPLICA_ID: reeve-backend
-      Workloads__PluginRoll__FleetSize: ${WORKLOADS_PLUGINROLL_FLEETSIZE:-3}
-      Workloads__ObservationReplication__Enabled: ${WORKLOADS_OBSERVATION_ENABLED:-true}
       ForwardedHeaders__Enabled: 'true'
       ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-2}
       ForwardedHeaders__TrustedNetworks: ${TRUST_SUBNETS:-}
@@ -107,8 +104,6 @@ services:
       Cameras__MediaPlane__ViewerStunUrls__0: ${CAMERAS_VIEWER_STUN_URL_0:-}
       Cameras__MediaPlane__ViewerStunUrls__1: ${CAMERAS_VIEWER_STUN_URL_1:-}
       Cameras__MediaPlane__IngestAddress: http://backend2:8080/
-      Coordination__Clustered: 'true'
-      Workloads__ObservationReplication__Enabled: ${WORKLOADS_OBSERVATION_ENABLED:-true}
       Workloads__ObservationReplication__ReaderMode: Polling
       ForwardedHeaders__Enabled: "true"
       ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-2}
@@ -174,8 +169,6 @@ services:
       Cameras__MediaPlane__ViewerStunUrls__0: ${CAMERAS_VIEWER_STUN_URL_0:-}
       Cameras__MediaPlane__ViewerStunUrls__1: ${CAMERAS_VIEWER_STUN_URL_1:-}
       Cameras__MediaPlane__IngestAddress: http://backend3:8080/
-      Coordination__Clustered: 'true'
-      Workloads__ObservationReplication__Enabled: ${WORKLOADS_OBSERVATION_ENABLED:-true}
       Workloads__ObservationReplication__ReaderMode: Polling
       ForwardedHeaders__Enabled: "true"
       ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-2}
