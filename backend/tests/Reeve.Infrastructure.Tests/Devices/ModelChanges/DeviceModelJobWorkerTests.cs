@@ -115,29 +115,6 @@ public sealed class DeviceModelJobWorkerTests
     }
 
     [Fact]
-    public async Task Startup_recovery_runs_before_first_claim()
-    {
-        var store = Substitute.For<IDeviceModelJobStore>();
-        var recoveryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        store.RecoverOnStartupAsync(Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                recoveryStarted.TrySetResult();
-                return Task.FromResult(0);
-            });
-        store.TryClaimAsync(Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<DeviceModelJob?>(null));
-        var worker = Create(store, Substitute.For<IDeviceModelRevalidator>());
-        using var stopping = new CancellationTokenSource();
-
-        await worker.StartAsync(stopping.Token);
-        await recoveryStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await store.Received(1).RecoverOnStartupAsync(Arg.Any<CancellationToken>());
-        stopping.Cancel();
-        await worker.StopAsync(CancellationToken.None);
-    }
-
-    [Fact]
     public async Task Claim_error_is_logged_and_worker_retries_loop()
     {
         var store = Substitute.For<IDeviceModelJobStore>();

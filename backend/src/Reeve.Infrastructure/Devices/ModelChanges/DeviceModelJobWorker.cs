@@ -29,19 +29,11 @@ public sealed class DeviceModelJobWorker(
     {
         try
         {
-            var recovered = false;
             var loopFailures = 0;
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
-                    if (!recovered)
-                    {
-                        await using var startup = scopeFactory.CreateAsyncScope();
-                        await startup.ServiceProvider.GetRequiredService<IDeviceModelJobStore>()
-                            .RecoverOnStartupAsync(stoppingToken).ConfigureAwait(false);
-                        recovered = true;
-                    }
                     var worked = await RunOneAsync(stoppingToken).ConfigureAwait(false);
                     if (worked) { loopFailures = 0; continue; }
                     await WaitForWorkAsync(stoppingToken).ConfigureAwait(false);

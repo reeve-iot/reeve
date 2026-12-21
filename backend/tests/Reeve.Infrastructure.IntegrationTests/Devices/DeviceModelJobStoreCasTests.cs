@@ -236,26 +236,6 @@ public sealed class DeviceModelJobStoreCasTests
     }
 
     [Fact]
-    public async Task Startup_recovery_frees_only_lapsed_claims_and_leaves_live_ones_and_other_states_alone()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var live = await SeedAsync(db, claimedBy: "host:1");
-        var lapsed = await SeedAsync(db, claimedBy: "other:1", leaseSeconds: -5);
-        var queued = await SeedAsync(db, state: DeviceModelJobStates.Queued, claimedBy: "host:3");
-        var done = await SeedAsync(db, state: DeviceModelJobStates.Done, claimedBy: "host:4");
-        var liveBefore = await ReadAsync(db, live);
-        var queuedBefore = await ReadAsync(db, queued);
-        var doneBefore = await ReadAsync(db, done);
-
-        (await Store(db).RecoverOnStartupAsync(CancellationToken.None)).Should().Be(1);
-
-        (await ReadAsync(db, lapsed)).ClaimedBy.Should().BeNull();
-        (await ReadAsync(db, live)).Should().BeEquivalentTo(liveBefore);
-        (await ReadAsync(db, queued)).Should().BeEquivalentTo(queuedBefore);
-        (await ReadAsync(db, done)).Should().BeEquivalentTo(doneBefore);
-    }
-
-    [Fact]
     public async Task Deadline_sweep_fails_only_open_redescribes_and_clears_a_running_claim()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
