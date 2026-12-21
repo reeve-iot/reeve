@@ -1,3 +1,4 @@
+using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Application.Devices.ModelChanges;
@@ -27,7 +28,7 @@ public sealed record CollapsePlan(Guid NewDeviceId, string? NewChannelCapability
     {
         if (NewChannelCapabilityKey is not { } channelKey || !channelKey.EndsWith(ChannelsSuffix, StringComparison.Ordinal)) return null;
         var path = channelKey[..^ChannelsSuffix.Length];
-        if (CanonicalPropertyKey.TryParse(key, out _, out var oldNumber, out var member))
+        if (ChannelMemberKeys.TryParse(key, out _, out var oldNumber, out var member))
             return Find(oldDeviceId, oldNumber) is { } byChannel ? CanonicalPropertyKey.Format(path, byChannel, member) : null;
         return key.EndsWith(".isOn", StringComparison.Ordinal) && Find(oldDeviceId, null) is { } whole
             ? CanonicalPropertyKey.Format(path, whole, "isOn")

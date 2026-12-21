@@ -33,6 +33,7 @@ public static class PoolCanonicalStates
         [DeviceType.Chime] = PoolPluginJson.Default.ChimeDevice,
         [DeviceType.Appliance] = PoolPluginJson.Default.ApplianceDevice,
         [DeviceType.AirPurifier] = PoolPluginJson.Default.AirPurifierDevice,
+        [DeviceType.EvCharger] = PoolPluginJson.Default.EvChargerDevice,
     }.ToFrozenDictionary();
 
     public static PoolCanonicalState ToWire(CanonicalDevice state)

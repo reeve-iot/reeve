@@ -105,7 +105,7 @@ public sealed class DeviceModelRevalidator(
         if (changedKeys.Contains("*")) return true;
         if (reference.CapabilityKey is { } key)
         {
-            if (Reeve.Contracts.Devices.Canonical.CanonicalPropertyKey.TryParse(key, out var path, out _, out _))
+            if (Reeve.Application.Devices.Canonical.ChannelMemberKeys.TryParse(key, out var path, out _, out _))
                 key = $"{path}.channels";
             if (changedKeys.Contains(key)) return true;
         }

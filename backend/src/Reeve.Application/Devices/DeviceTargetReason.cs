@@ -1,3 +1,4 @@
+using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical.Generated;
@@ -20,8 +21,8 @@ public static class DeviceTargetReason
         ArgumentNullException.ThrowIfNull(key);
         var capabilities = descriptor?.Capabilities ?? [];
 
-        if (CanonicalPropertyKey.TryParse(key, out var path, out var number, out _))
-            return ForChannel(Find(capabilities, $"{path}.channels"), number, write);
+        if (ChannelMemberKeys.TryParse(key, out var path, out var number, out var member))
+            return ForChannel(Find(capabilities, ChannelMemberKeys.ListKey(path)), number, write, member);
 
         var capability = Find(capabilities, key);
         if (capability is null) return DeviceModelFindingCodes.CapabilityMissing;
@@ -33,15 +34,15 @@ public static class DeviceTargetReason
         return valueFits is null || valueFits(capability) ? null : DeviceModelFindingCodes.CapabilityValueDomainChanged;
     }
 
-    public static string? ForChannel(CapabilityAvailability? list, int number, bool write)
+    public static string? ForChannel(CapabilityAvailability? list, int number, bool write, string member = ChannelMemberDeclarations.IsOnMember)
     {
         if (list is null || list.Kind != CapabilityKind.Channel
             || DeclaredChannelNumbersHelper.GetDeclaredNumbers(list)?.Contains(number) != true)
             return DeviceModelFindingCodes.ChannelMissing;
 
+        if (!ChannelMemberDeclarations.IsDeclared(list, number, member)) return DeviceModelFindingCodes.CapabilityMissing;
         if (!write) return null;
-        var channel = list.Channels?.FirstOrDefault(item => item.Number == number);
-        return list.Controllable && channel?.Controllable != false ? null : DeviceModelFindingCodes.CapabilityControllabilityLost;
+        return ChannelMemberDeclarations.IsControllable(list, number, member) ? null : DeviceModelFindingCodes.CapabilityControllabilityLost;
     }
 
     public static string Closest(IReadOnlyCollection<string> reasons) => Precedence.First(reasons.Contains);

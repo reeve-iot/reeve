@@ -20,6 +20,7 @@ internal sealed class ChannelDeclarationWarnings(Guid instanceId, ILogger logger
         {
             CanonicalContracts.SwitchDevice device => ("switch.channels", device.Channels.Select(channel => channel.Index)),
             CanonicalContracts.OutletDevice device => ("outlet.channels", device.Channels.Select(channel => channel.Index)),
+            CanonicalContracts.ApplianceDevice device => ("appliance.channels", (device.Channels ?? []).Select(channel => channel.Index)),
             CanonicalContracts.SceneControllerDevice device => ("scenecontroller.channels", (device.Buttons ?? Array.Empty<CanonicalContracts.ButtonChannel>()).Select(channel => channel.Index)),
             _ => (null, Enumerable.Empty<int>()),
         };

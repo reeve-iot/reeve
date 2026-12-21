@@ -1,3 +1,4 @@
+using Reeve.Application.Devices.Canonical;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Utility;
@@ -45,5 +46,5 @@ public sealed class UtilityMeterReferenceSource(ReeveDbContext db) : IDeviceRefe
         }).ToArray();
 
     private static bool IsScannedMetric(string deviceType, string key) =>
-        !CanonicalPropertyKey.TryParse(key, out _, out _, out _) && SceneActionReferenceSource.IsCanonicalKey(deviceType, key);
+        !ChannelMemberKeys.TryParse(key, out _, out _, out _) && SceneActionReferenceSource.IsCanonicalKey(deviceType, key);
 }

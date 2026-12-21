@@ -369,7 +369,7 @@ public sealed class HouseholdService(
     {
         root = string.Empty;
         index = 0;
-        if (!CanonicalPropertyKey.TryParse(key, out var deviceTypePath, out index, out _))
+        if (!ChannelMemberKeys.TryParse(key, out var deviceTypePath, out index, out _))
             return false;
         if (deviceTypePath.Length + ".channels".Length > MaxGangRootLength)
         {

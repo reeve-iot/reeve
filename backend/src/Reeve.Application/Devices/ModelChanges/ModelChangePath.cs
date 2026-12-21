@@ -27,8 +27,17 @@ public static class ModelChangePath
         return new(ModelChangePathKind.Structural, Keys(diff));
     }
 
-    private static HashSet<string> Keys(DescriptorDiffResult diff) => diff.Deltas.Where(x => x.Key is not null)
-        .Select(x => x.Key!).ToHashSet(StringComparer.Ordinal);
+    private static HashSet<string> Keys(DescriptorDiffResult diff)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var key in diff.Deltas.Where(x => x.Key is not null).Select(x => x.Key!))
+        {
+            keys.Add(key);
+            if (Reeve.Application.Devices.Canonical.ChannelMemberKeys.TryParse(key, out var root, out _, out _)) keys.Add(Reeve.Application.Devices.Canonical.ChannelMemberKeys.ListKey(root));
+        }
+
+        return keys;
+    }
 
     private static bool HasDelta(DescriptorDiffResult diff, DescriptorDeltaKind kind) => diff.Deltas.Any(x => x.Kind == kind);
 }

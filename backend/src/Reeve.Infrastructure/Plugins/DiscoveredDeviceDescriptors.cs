@@ -35,6 +35,7 @@ internal static class DiscoveredDeviceDescriptors
         DiscoveredChimeDevice chime => Chime(chime),
         DiscoveredApplianceDevice appliance => Appliance(appliance),
         DiscoveredAirPurifierDevice airPurifier => AirPurifier(airPurifier),
+        DiscoveredEvChargerDevice evCharger => EvCharger(evCharger),
         _ => null,
     };
 
@@ -242,6 +243,7 @@ internal static class DiscoveredDeviceDescriptors
             .ReadOnlyNumber("appliance.remainingTime", appliance.RemainingTime)
             .ReadOnlyText("appliance.error", appliance.Error)
             .Toggle("appliance.isOn", appliance.IsOn)
+            .ApplianceChannels("appliance.channels", appliance.Channels)
             .Build();
 
     private static CapabilityAvailabilityDescriptor AirPurifier(DiscoveredAirPurifierDevice airPurifier) =>
@@ -269,6 +271,21 @@ internal static class DiscoveredDeviceDescriptors
             .Enum("airpurifier.command", airPurifier.Command)
             .Build();
 
+    private static CapabilityAvailabilityDescriptor EvCharger(DiscoveredEvChargerDevice evCharger) =>
+        new DiscoveredFeatureDeclarations(CanonicalDeviceType.EvCharger)
+            .ReadOnlyEnum("evcharger.state", evCharger.State)
+            .Toggle("evcharger.chargingEnabled", evCharger.ChargingEnabled)
+            .Number("evcharger.maximumChargeCurrent", evCharger.MaximumChargeCurrent)
+            .ReadOnlyNumber("evcharger.circuitCapacity", evCharger.CircuitCapacity)
+            .ReadOnlyNumber("evcharger.sessionEnergy", evCharger.SessionEnergy)
+            .ReadOnlyNumber("evcharger.sessionDuration", evCharger.SessionDuration)
+            .ReadOnlyNumber("evcharger.power", evCharger.Power)
+            .ReadOnlyNumber("evcharger.energy", evCharger.Energy)
+            .OpenEnum("evcharger.mode", evCharger.Mode)
+            .ReadOnlyText("evcharger.fault", evCharger.Fault)
+            .ReadOnlyNumber("evcharger.stateOfCharge", evCharger.StateOfCharge)
+            .Build();
+
     private static CapabilityAvailabilityDescriptor Humidifier(DiscoveredHumidifierDevice humidifier) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.Humidifier)
             .RequiredToggle("humidifier.isOn", humidifier.IsOn)
@@ -286,6 +303,8 @@ internal static class DiscoveredDeviceDescriptors
             .Number("waterheater.targetTemperature", waterHeater.TargetTemperature)
             .OpenEnum("waterheater.mode", waterHeater.Mode)
             .Toggle("waterheater.awayMode", waterHeater.AwayMode)
+            .Toggle("waterheater.boost", waterHeater.Boost)
+            .Number("waterheater.boostDuration", waterHeater.BoostDuration)
             .Build();
 
     private static CapabilityAvailabilityDescriptor Vacuum(DiscoveredVacuumDevice vacuum, ICollection<string>? droppedOptionMetadata)
@@ -303,6 +322,7 @@ internal static class DiscoveredDeviceDescriptors
 
     private static CapabilityAvailabilityDescriptor MediaPlayer(DiscoveredMediaPlayerDevice media) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.MediaPlayer)
+            .Toggle("mediaplayer.isOn", media.IsOn)
             .Enum("mediaplayer.state", media.State)
             .Number("mediaplayer.volume", media.Volume)
             .Toggle("mediaplayer.isMuted", media.IsMuted)
@@ -361,5 +381,7 @@ internal static class DiscoveredDeviceDescriptors
             .Enum("camera.statusLightBrightness", camera.StatusLightBrightness)
             .Toggle("camera.chimeEnabled", camera.ChimeEnabled)
             .OpenEnum("camera.chimeSound", camera.ChimeSound)
+            .Toggle("camera.light", camera.Light)
+            .Number("camera.lightBrightness", camera.LightBrightness)
             .Build();
 }

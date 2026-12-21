@@ -25,6 +25,7 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Abstractions;
 using CanonicalCapabilityCatalog = Reeve.Contracts.Devices.Canonical.Generated.CanonicalCapabilityCatalog;
 using CanonicalPropertyKey = Reeve.Contracts.Devices.Canonical.CanonicalPropertyKey;
+using CanonicalChannelMembers = Reeve.Contracts.Devices.Canonical.CanonicalChannelMembers;
 using CanonicalDeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using CapabilityAvailabilityDescriptor = Reeve.Contracts.Devices.Canonical.CapabilityAvailabilityDescriptor;
 using CapabilityKind = Reeve.Contracts.Devices.Canonical.CapabilityKind;
@@ -835,35 +836,30 @@ public sealed class AutomationService(
     private static void ValidateChannelCapabilityKey(
         string capabilityKey, LogicalDevice device, CapabilityAvailabilityDescriptor? descriptor, string parameterName)
     {
-        if (!CanonicalPropertyKey.TryParse(capabilityKey, out var channelRoot, out var channelNumber, out _))
+        if (!ChannelMemberKeys.TryParse(capabilityKey, out var channelRoot, out var channelNumber, out var channelMember))
         {
             throw InvalidCanonicalChannelKey(capabilityKey, parameterName);
         }
 
-        var expectedDeviceType = channelRoot switch
-        {
-            "switch" => CanonicalDeviceType.Switch,
-            "outlet" => CanonicalDeviceType.Outlet,
-            _ => (CanonicalDeviceType?)null,
-        };
-        if (expectedDeviceType is null
-            || descriptor is null
+        var channelsKey = ChannelMemberKeys.ListKey(channelRoot);
+        if (descriptor is null
             || !Enum.TryParse<CanonicalDeviceType>(device.DeviceType, ignoreCase: true, out var deviceType)
-            || deviceType != expectedDeviceType.Value
             || descriptor.DeviceType != deviceType
+            || CanonicalChannelMembers.For(deviceType).Count == 0
             || !CanonicalCapabilityCatalog.All.TryGetValue(deviceType, out var supportedCapabilities)
             || !supportedCapabilities.Any(capability =>
                 capability.Kind == CapabilityKind.Channel
-                && string.Equals(capability.Key, $"{channelRoot}.channels", StringComparison.Ordinal)))
+                && string.Equals(capability.Key, channelsKey, StringComparison.Ordinal)))
         {
             throw InvalidCanonicalChannelKey(capabilityKey, parameterName);
         }
 
         var declaration = descriptor.Capabilities.FirstOrDefault(capability =>
             capability.Kind == CapabilityKind.Channel
-            && string.Equals(capability.Key, $"{channelRoot}.channels", StringComparison.Ordinal));
+            && string.Equals(capability.Key, channelsKey, StringComparison.Ordinal));
         if (declaration is null
-            || DeclaredChannelNumbersHelper.GetDeclaredNumbers(declaration)?.Contains(channelNumber) != true)
+            || DeclaredChannelNumbersHelper.GetDeclaredNumbers(declaration)?.Contains(channelNumber) != true
+            || !ChannelMemberDeclarations.IsDeclared(declaration, channelNumber, channelMember))
         {
             throw InvalidCanonicalChannelKey(capabilityKey, parameterName);
         }
