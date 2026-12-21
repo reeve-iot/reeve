@@ -115,6 +115,9 @@ export type FilterChangeIndicationToken = z.infer<typeof filterChangeIndicationT
 export const airPurifierCommandTokenSchema = z.enum(['reset_hepa_filter', 'reset_carbon_filter'])
 export type AirPurifierCommandToken = z.infer<typeof airPurifierCommandTokenSchema>
 
+export const evChargerStateTokenSchema = z.enum(['not_plugged_in', 'plugged_in_no_demand', 'plugged_in_demand', 'plugged_in_charging', 'plugged_in_discharging', 'session_ending', 'fault'])
+export type EvChargerStateToken = z.infer<typeof evChargerStateTokenSchema>
+
 export const ColorModel = {
   Rgb: 0,
   HueSaturation: 1,
@@ -493,6 +496,8 @@ export const waterHeaterDeviceSchema = z.object({
   targetTemperature: z.number().nullable().optional(),
   mode: z.string().nullable().optional(),
   awayMode: z.boolean().nullable().optional(),
+  boost: z.boolean().nullable().optional(),
+  boostDuration: z.number().nullable().optional(),
   unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
 }).passthrough()
 export type WaterHeaterDevice = z.infer<typeof waterHeaterDeviceSchema>
@@ -545,6 +550,7 @@ export const mediaPlayerDeviceSchema = z.object({
   command: mediaPlayerCommandTokenSchema.nullable().optional(),
   position: z.number().nullable().optional(),
   duration: z.number().nullable().optional(),
+  isOn: z.boolean().nullable().optional(),
   unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
 }).passthrough()
 export type MediaPlayerDevice = z.infer<typeof mediaPlayerDeviceSchema>
@@ -600,6 +606,8 @@ export const cameraDeviceSchema = z.object({
   statusLightBrightness: threeLevelAutoTokenSchema.nullable().optional(),
   chimeEnabled: z.boolean().nullable().optional(),
   chimeSound: z.string().nullable().optional(),
+  light: z.boolean().nullable().optional(),
+  lightBrightness: z.number().nullable().optional(),
   unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
 }).passthrough()
 export type CameraDevice = z.infer<typeof cameraDeviceSchema>
@@ -633,6 +641,7 @@ export const applianceDeviceSchema = z.object({
   remainingTime: z.number().nullable().optional(),
   error: z.string().nullable().optional(),
   isOn: z.boolean().nullable().optional(),
+  channels: z.array(applianceChannelSchema).nullable().optional(),
   unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
 }).passthrough()
 export type ApplianceDevice = z.infer<typeof applianceDeviceSchema>
@@ -668,6 +677,28 @@ export const airPurifierDeviceSchema = z.object({
   unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
 }).passthrough()
 export type AirPurifierDevice = z.infer<typeof airPurifierDeviceSchema>
+
+export const evChargerDeviceSchema = z.object({
+  id: guidSchema,
+  sourceId: z.string(),
+  friendlyName: z.string(),
+  type: z.literal('EvCharger'),
+  online: z.boolean(),
+  lastUpdateUtc: isoDateTimeSchema.nullable(),
+  state: evChargerStateTokenSchema.nullable().optional(),
+  chargingEnabled: z.boolean().nullable().optional(),
+  maximumChargeCurrent: z.number().nullable().optional(),
+  circuitCapacity: z.number().nullable().optional(),
+  sessionEnergy: z.number().nullable().optional(),
+  sessionDuration: z.number().nullable().optional(),
+  power: z.number().nullable().optional(),
+  energy: z.number().nullable().optional(),
+  mode: z.string().nullable().optional(),
+  fault: z.string().nullable().optional(),
+  stateOfCharge: z.number().nullable().optional(),
+  unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
+}).passthrough()
+export type EvChargerDevice = z.infer<typeof evChargerDeviceSchema>
 
 export interface CanonicalCapabilityDescriptor {
   key: string
@@ -870,6 +901,8 @@ export const canonicalCapabilityCatalog = {
     { key: 'waterheater.targetTemperature', kind: 'Number', label: 'Target temperature', unit: 'celsius' },
     { key: 'waterheater.mode', kind: 'OpenEnum', label: 'Mode' },
     { key: 'waterheater.awayMode', kind: 'Toggle', label: 'Away mode' },
+    { key: 'waterheater.boost', kind: 'Toggle', label: 'Boost' },
+    { key: 'waterheater.boostDuration', kind: 'Number', label: 'Boost duration', unit: 'second', min: 1, max: 4294967295, role: 'Setting' },
   ],
   Vacuum: [
     { key: 'vacuum.activity', kind: 'Enum', label: 'Activity', allowedTokens: ['cleaning', 'docked', 'idle', 'paused', 'returning', 'error'] },
@@ -895,6 +928,7 @@ export const canonicalCapabilityCatalog = {
     { key: 'mediaplayer.command', kind: 'Enum', label: 'Command', allowedTokens: ['play', 'pause', 'stop', 'next', 'previous'], isCommand: true },
     { key: 'mediaplayer.position', kind: 'Number', label: 'Position', unit: 'second' },
     { key: 'mediaplayer.duration', kind: 'Number', label: 'Duration', unit: 'second' },
+    { key: 'mediaplayer.isOn', kind: 'Toggle', label: 'Is on' },
   ],
   AlarmControlPanel: [
     { key: 'alarmcontrolpanel.state', kind: 'Enum', label: 'State', allowedTokens: ['disarmed', 'armed_home', 'armed_away', 'armed_night', 'armed_vacation', 'armed_custom_bypass', 'pending', 'arming', 'disarming', 'triggered'] },
@@ -932,6 +966,8 @@ export const canonicalCapabilityCatalog = {
     { key: 'camera.statusLightBrightness', kind: 'Enum', label: 'Status light brightness', allowedTokens: ['auto', 'low', 'medium', 'high'], role: 'Setting' },
     { key: 'camera.chimeEnabled', kind: 'Toggle', label: 'Chime enabled', role: 'Setting' },
     { key: 'camera.chimeSound', kind: 'OpenEnum', label: 'Chime sound', role: 'Setting' },
+    { key: 'camera.light', kind: 'Toggle', label: 'Light' },
+    { key: 'camera.lightBrightness', kind: 'Number', label: 'Light brightness', unit: 'percent', min: 0, max: 100 },
   ],
   Chime: [
     { key: 'chime.command', kind: 'Enum', label: 'Command', allowedTokens: ['play'], isCommand: true },
@@ -947,6 +983,7 @@ export const canonicalCapabilityCatalog = {
     { key: 'appliance.remainingTime', kind: 'Number', label: 'Remaining time', unit: 'second', min: 0, max: 259200 },
     { key: 'appliance.error', kind: 'Text', label: 'Error' },
     { key: 'appliance.isOn', kind: 'Toggle', label: 'Is on' },
+    { key: 'appliance.channels', kind: 'Channel', label: 'Channels' },
   ],
   AirPurifier: [
     { key: 'airpurifier.isOn', kind: 'Toggle', label: 'Is on' },
@@ -970,6 +1007,19 @@ export const canonicalCapabilityCatalog = {
     { key: 'airpurifier.hepaFilterChange', kind: 'Enum', label: 'Hepa filter change', allowedTokens: ['ok', 'warning', 'critical'] },
     { key: 'airpurifier.carbonFilterChange', kind: 'Enum', label: 'Carbon filter change', allowedTokens: ['ok', 'warning', 'critical'] },
     { key: 'airpurifier.command', kind: 'Enum', label: 'Command', allowedTokens: ['reset_hepa_filter', 'reset_carbon_filter'], isCommand: true },
+  ],
+  EvCharger: [
+    { key: 'evcharger.state', kind: 'Enum', label: 'State', allowedTokens: ['not_plugged_in', 'plugged_in_no_demand', 'plugged_in_demand', 'plugged_in_charging', 'plugged_in_discharging', 'session_ending', 'fault'] },
+    { key: 'evcharger.chargingEnabled', kind: 'Toggle', label: 'Charging enabled' },
+    { key: 'evcharger.maximumChargeCurrent', kind: 'Number', label: 'Maximum charge current', unit: 'ampere', role: 'Setting' },
+    { key: 'evcharger.circuitCapacity', kind: 'Number', label: 'Circuit capacity', unit: 'ampere', role: 'Diagnostic' },
+    { key: 'evcharger.sessionEnergy', kind: 'Number', label: 'Session energy', unit: 'watt_hour' },
+    { key: 'evcharger.sessionDuration', kind: 'Number', label: 'Session duration', unit: 'second' },
+    { key: 'evcharger.power', kind: 'Number', label: 'Power', unit: 'watt' },
+    { key: 'evcharger.energy', kind: 'Number', label: 'Energy', unit: 'watt_hour' },
+    { key: 'evcharger.mode', kind: 'OpenEnum', label: 'Mode' },
+    { key: 'evcharger.fault', kind: 'Text', label: 'Fault' },
+    { key: 'evcharger.stateOfCharge', kind: 'Number', label: 'State of charge', unit: 'percent', min: 0, max: 100 },
   ],
 } as const satisfies Record<string, readonly CanonicalCapabilityDescriptor[]>
 

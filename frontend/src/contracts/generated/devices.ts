@@ -69,7 +69,7 @@ export const canonicalCommandByValueRequestSchema = z.object({
 })
 export type CanonicalCommandByValueRequest = z.infer<typeof canonicalCommandByValueRequestSchema>
 
-export const canonicalDeviceTypeSchema = z.enum(['Switch', 'Light', 'Outlet', 'Sensor', 'Climate', 'Cover', 'Lock', 'Fan', 'SmokeCoDetector', 'GasDetector', 'Valve', 'Coordinator', 'Siren', 'Humidifier', 'WaterHeater', 'Vacuum', 'SceneController', 'MediaPlayer', 'AlarmControlPanel', 'Unknown', 'Camera', 'Chime', 'Appliance', 'AirPurifier'])
+export const canonicalDeviceTypeSchema = z.enum(['Switch', 'Light', 'Outlet', 'Sensor', 'Climate', 'Cover', 'Lock', 'Fan', 'SmokeCoDetector', 'GasDetector', 'Valve', 'Coordinator', 'Siren', 'Humidifier', 'WaterHeater', 'Vacuum', 'SceneController', 'MediaPlayer', 'AlarmControlPanel', 'Unknown', 'Camera', 'Chime', 'Appliance', 'AirPurifier', 'EvCharger'])
 export type CanonicalDeviceType = z.infer<typeof canonicalDeviceTypeSchema>
 
 export const deviceCommandValueSchema = z.object({
@@ -96,11 +96,22 @@ export const channelLabelSchema = z.object({
 })
 export type ChannelLabel = z.infer<typeof channelLabelSchema>
 
+export const channelMemberDeclarationSchema = z.object({
+  member: z.string(),
+  controllable: z.boolean(),
+  min: z.number().nullable().optional(),
+  max: z.number().nullable().optional(),
+  step: z.number().nullable().optional(),
+  allowedTokens: z.array(z.string()).nullable().optional(),
+})
+export type ChannelMemberDeclaration = z.infer<typeof channelMemberDeclarationSchema>
+
 export const channelDeclarationSchema = z.object({
   number: z.number().int(),
   sourceId: z.string().nullable().optional(),
   label: z.string(),
   controllable: z.boolean().default(true),
+  members: z.array(channelMemberDeclarationSchema).nullable().optional(),
 })
 export type ChannelDeclaration = z.infer<typeof channelDeclarationSchema>
 
@@ -429,7 +440,7 @@ export const deviceStateChangedEventSchema = z.object({
 })
 export type DeviceStateChangedEvent = z.infer<typeof deviceStateChangedEventSchema>
 
-export const deviceTypeTokenSchema = z.enum(['Light', 'Switch', 'Outlet', 'Sensor', 'Climate', 'Cover', 'Lock', 'Fan', 'SmokeCoDetector', 'GasDetector', 'Valve', 'SceneController', 'Coordinator', 'Siren', 'Humidifier', 'WaterHeater', 'Vacuum', 'MediaPlayer', 'AlarmControlPanel', 'Camera', 'Chime', 'Appliance', 'AirPurifier'])
+export const deviceTypeTokenSchema = z.enum(['Light', 'Switch', 'Outlet', 'Sensor', 'Climate', 'Cover', 'Lock', 'Fan', 'SmokeCoDetector', 'GasDetector', 'Valve', 'SceneController', 'Coordinator', 'Siren', 'Humidifier', 'WaterHeater', 'Vacuum', 'MediaPlayer', 'AlarmControlPanel', 'Camera', 'Chime', 'Appliance', 'AirPurifier', 'EvCharger'])
 export type DeviceTypeToken = z.infer<typeof deviceTypeTokenSchema>
 
 export const failoverPolicySchema = z.enum(['PreferPrimary', 'Sticky'])
