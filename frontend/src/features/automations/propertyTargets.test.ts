@@ -40,3 +40,24 @@ describe('channel atoms as Property<Boolean> sites', () => {
     expect(propertyChoices(capabilities, { argument: 'Boolean' }).map((c) => c.key)).toContain('light.isOn')
   })
 })
+
+describe('property choices for a set-property block', () => {
+  const num = (key: string): CapabilityAvailability => ({ key, kind: CapabilityKind.Number, controllable: true, label: 'N' })
+
+  it('offers a declared channel member of any kind, not only isOn', () => {
+    const outlet: CapabilityAvailability = {
+      ...channels('outlet.channels'),
+      channels: [{ number: 1, sourceId: 'one', label: 'Lamp', controllable: true, members: [{ member: 'isOn', controllable: true }, { member: 'brightness', controllable: true }] }],
+    } as CapabilityAvailability
+
+    expect(propertyChoices([outlet], { controllableOnly: true }).map((c) => c.key))
+      .toEqual(['outlet.channels[1].isOn', 'outlet.channels[1].brightness'])
+  })
+
+  it('never offers the water heater boost or its duration as a write, but still as a trigger source', () => {
+    const capabilities = [toggle('waterheater.boost'), num('waterheater.boostDuration'), num('waterheater.targetTemperature')]
+
+    expect(propertyChoices(capabilities, { controllableOnly: true }).map((c) => c.key)).toEqual(['waterheater.targetTemperature'])
+    expect(propertyChoices(capabilities).map((c) => c.key)).toContain('waterheater.boost')
+  })
+})

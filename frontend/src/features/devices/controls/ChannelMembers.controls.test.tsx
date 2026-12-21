@@ -93,7 +93,7 @@ describe('outlet channel brightness', () => {
   it('draws a slider under the channel that declares brightness and none under a channel that does not', () => {
     render(<PlugDeviceControl device={outlet(dimmable, state)} canControl />, { wrapper })
 
-    expect(within(screen.getByTestId('channel-members-0')).getByRole('slider', { name: 'Brightness' })).toBeInTheDocument()
+    expect(within(screen.getByTestId('channel-members-0')).getByRole('slider', { name: 'Floor lamp · Brightness' })).toBeInTheDocument()
     expect(screen.queryByTestId('channel-members-1')).toBeNull()
     expect(screen.getAllByRole('slider')).toHaveLength(1)
   })
@@ -101,7 +101,7 @@ describe('outlet channel brightness', () => {
   it('sends the level on the key of the channel whose slider moved, within the declared range', async () => {
     render(<PlugDeviceControl device={outlet(dimmable, state)} canControl />, { wrapper })
 
-    fireEvent.keyDown(screen.getByRole('slider', { name: 'Brightness' }), { key: 'ArrowRight' })
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Floor lamp · Brightness' }), { key: 'ArrowRight' })
 
     await waitFor(() => {
       expect(send).toHaveBeenCalledWith('strip', {
@@ -109,7 +109,7 @@ describe('outlet channel brightness', () => {
         values: [{ key: 'outlet.channels[0].brightness', kind: CapabilityKind.Number, numberValue: 61 }],
       })
     })
-    expect(screen.getByRole('slider', { name: 'Brightness' })).toHaveAttribute('aria-valuemin', '1')
+    expect(screen.getByRole('slider', { name: 'Floor lamp · Brightness' })).toHaveAttribute('aria-valuemin', '1')
   })
 
   it('leaves the slider disabled when the channel declares brightness as not controllable', () => {

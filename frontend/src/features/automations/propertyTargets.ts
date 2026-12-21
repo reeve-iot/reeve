@@ -1,8 +1,8 @@
 import { formatPortTerm, parsePortTerm } from '@reeve-iot/workflow-core'
 import { CapabilityKind, type CapabilityAvailability } from '../../contracts/capabilityAvailability'
-import { canonicalCapabilityCatalog } from '../../contracts/generated/canonicalDevices'
+import { canonicalCapabilityCatalog, canonicalChannelMembers } from '../../contracts/generated/canonicalDevices'
 import { DeviceTypes, type DeviceType } from '../../contracts/deviceTypes'
-import { canonicalCapabilityChoices, expandChannelCapabilities } from '../devices/controls/capabilityRendering'
+import { canonicalCapabilityChoices, expandChannelCapabilities, isPairedCommandKey } from '../devices/controls/capabilityRendering'
 
 export const PROPERTY_ARGUMENTS = ['Boolean', 'Number', 'String', 'Collection<String>'] as const
 export type PropertyArgument = (typeof PROPERTY_ARGUMENTS)[number]
@@ -95,7 +95,7 @@ const CATALOGUE: ReadonlyMap<string, { type: string; kind: CapabilityKind }> = n
     entries.map((entry) => [entry.key, { type, kind: entry.kind as CapabilityKind }] as const)),
 )
 
-const CHANNEL_MEMBER = /^(.+)\.channels\[(0|[1-9]\d*)\]\.isOn$/
+const CHANNEL_MEMBER = /^(.+)\.channels\[(0|[1-9]\d*)\]\.([A-Za-z]+)$/
 
 export function resolvePropertyKey(key: string): PropertyKeyEntry | null {
   const listed = CATALOGUE.get(key)
@@ -105,9 +105,11 @@ export function resolvePropertyKey(key: string): PropertyKeyEntry | null {
   }
   const member = CHANNEL_MEMBER.exec(key)
   const channels = member === null ? undefined : CATALOGUE.get(`${member[1]}.channels`)
-  return channels?.kind === CapabilityKind.Channel && channels.type !== 'SceneController'
-    ? { kind: CapabilityKind.Toggle, argument: 'Boolean' }
-    : null
+  if (member === null || channels?.kind !== CapabilityKind.Channel || channels.type === 'SceneController') return null
+  const members: readonly { key: string; kind: string }[] = canonicalChannelMembers[channels.type as keyof typeof canonicalChannelMembers] ?? []
+  const declared = members.find((candidate) => candidate.key === `${member[1]}.channels[].${member[3]}`)
+  const argument = declared === undefined ? null : propertyArgumentOfKind(declared.kind as CapabilityKind)
+  return declared === undefined || argument === null ? null : { kind: declared.kind as CapabilityKind, argument }
 }
 
 export function propertyChoices(
@@ -119,7 +121,7 @@ export function propertyChoices(
     const labelled = canonicalCapabilityChoices([capability])
     return expandChannelCapabilities([capability]).flatMap((member, position) => {
       const given = resolvePropertyKey(member.key)?.argument ?? null
-      if (given === null || (argument !== null && given !== argument) || (controllableOnly && !member.controllable)) return []
+      if (given === null || (argument !== null && given !== argument) || (controllableOnly && (!member.controllable || isPairedCommandKey(member.key)))) return []
       if (channelPath !== null && CHANNEL_MEMBER.exec(member.key)?.[1] !== channelPath) return []
       return [{ key: member.key, label: labelled[position]?.label ?? member.label, argument: given }]
     })

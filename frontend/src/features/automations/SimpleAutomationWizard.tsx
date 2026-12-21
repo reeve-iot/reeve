@@ -45,6 +45,7 @@ import { areaTextFor, VACUUM_SELECTED_AREAS_KEY } from '../devices/areaNames'
 import { CapabilityKind, type CapabilityAvailability } from '../../contracts/capabilityAvailability'
 import {
   expandChannelCapabilities,
+  isPairedCommandKey,
   formatCanonicalToken,
   formatCanonicalUnit,
 } from '../devices/controls/capabilityRendering'
@@ -91,7 +92,7 @@ function ActionConfigForm({ config, onChange, disabled }: { config: ActionConfig
   const selectedDevice = devices.find((d) => d.id === config.deviceId)
   const capabilities = expandChannelCapabilities(selectedDevice?.availabilityDescriptor?.capabilities ?? []).flatMap((c) => {
     const entry = resolvePropertyKey(c.key)
-    return c.controllable && entry !== null ? [{ ...c, kind: entry.kind }] : []
+    return c.controllable && !isPairedCommandKey(c.key) && entry !== null ? [{ ...c, kind: entry.kind }] : []
   })
   const selectedCapability = capabilities.find((c) => c.key === config.capabilityKey)
 

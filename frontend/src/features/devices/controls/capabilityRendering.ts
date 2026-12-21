@@ -183,6 +183,12 @@ export function getDeclaredCanonicalChannels(
   }, null)
 }
 
+const PAIRED_COMMAND_KEYS: ReadonlySet<string> = new Set(['waterheater.boost', 'waterheater.boostDuration'])
+
+export function isPairedCommandKey(key: string): boolean {
+  return PAIRED_COMMAND_KEYS.has(key)
+}
+
 export function expandChannelCapabilities(
   capabilities: readonly CapabilityAvailability[],
 ): CapabilityAvailability[] {

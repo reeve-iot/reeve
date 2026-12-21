@@ -584,14 +584,14 @@ function isStructuralOnlySpec(spec: TargetSpec | undefined): boolean {
 
 const catalogTypes = Object.keys(fixture.catalog) as DeviceType[];
 
+const BRIDGED_CHANNEL_MEMBERS: readonly string[] = ["outlet.channels[].isOn", "switch.channels[].isOn"];
+
 const NOT_BRIDGED_CHANNEL_MEMBERS: readonly string[] = [
   "appliance.channels[].currentTemperature",
   "appliance.channels[].isOn",
   "appliance.channels[].targetTemperature",
   "appliance.channels[].temperatureLevel",
   "outlet.channels[].brightness",
-  "outlet.channels[].isOn",
-  "switch.channels[].isOn",
 ];
 
 describe("Matter mapping coverage gate (computed from the conformance fixture)", () => {
@@ -605,9 +605,9 @@ describe("Matter mapping coverage gate (computed from the conformance fixture)",
     expect(new Set(CLEAN_MODE_SEMANTIC_TAGS.values()).size).toBe(CLEAN_MODE_SEMANTIC_TAGS.size);
   });
 
-  it("every channel member of the catalogue is classified as not bridged", () => {
+  it("every channel member of the catalogue is classified as bridged or not bridged, never both", () => {
     const members = Object.values(fixture.channelMembers).flatMap((entries) => entries.map((entry) => entry.key));
-    expect([...members].sort()).toEqual([...NOT_BRIDGED_CHANNEL_MEMBERS].sort());
+    expect([...members].sort()).toEqual([...BRIDGED_CHANNEL_MEMBERS, ...NOT_BRIDGED_CHANNEL_MEMBERS].sort());
   });
 
   it("the fixture's distinctKeyCount is the actual number of distinct keys across the catalog", () => {

@@ -24,6 +24,7 @@ import { formatOpenEnumLabel } from '../../../lib/enumLabel'
 import { getCategoryIcon } from '../deviceCategory'
 import { useCommandErrorMeta } from './commandErrorCopy'
 import { useServerSyncedState } from './useServerSyncedState'
+import { useState } from 'react'
 import {
   CanonicalDeviceType,
   canonicalToggle,
@@ -61,8 +62,8 @@ function readWaterHeaterView(device: TypedWaterHeaterDevice, canControl: boolean
 
   const boostEntry = getCapability(model, WaterHeaterCapabilityKeys.boost)
   const boostDurationEntry = getCapability(model, WaterHeaterCapabilityKeys.boostDuration)
-  const boostDurationMin = boostDurationEntry?.min ?? 60
-  const boostDurationMax = boostDurationEntry?.max ?? 86400
+  const boostDurationMin = boostDurationEntry?.min ?? 1
+  const boostDurationMax = boostDurationEntry?.max ?? Number.POSITIVE_INFINITY
 
   const availableModes = modeEntry?.allowedTokens ?? null
 
@@ -84,13 +85,10 @@ function readWaterHeaterView(device: TypedWaterHeaterDevice, canControl: boolean
     boostEntry,
     boostDurationEntry,
     boost: toggleValue(boostEntry) ?? false,
-    boostDuration: numberValue(boostDurationEntry),
     boostDurationMin,
     boostDurationMax,
-    boostDurationStep: boostDurationEntry?.step ?? 60,
     showBoost: boostEntry !== undefined && boostDurationEntry !== undefined,
-    canBoost: canControl && (boostEntry?.controllable ?? false),
-    canSetBoostDuration: canControl && (boostDurationEntry?.controllable ?? false),
+    canBoost: canControl && (boostEntry?.controllable ?? false) && (boostDurationEntry?.controllable ?? false),
     targetMin: targetTempEntry?.min ?? 30,
     targetMax: targetTempEntry?.max ?? 80,
     targetStep: targetTempEntry?.step ?? 0.5,
@@ -121,19 +119,15 @@ function createWaterHeaterHandlers(view: WaterHeaterView, mutation: WaterHeaterM
       if (!canSetMode) return
       mutation.mutate([canonicalOpenEnum(WaterHeaterCapabilityKeys.mode, value)])
     },
-    handleBoostChange(checked: boolean) {
+    handleBoostChange(checked: boolean, durationSeconds: number | null) {
       if (!view.canBoost) return
-      const duration = view.boostDuration ?? view.boostDurationMin
       const boostCommand = canonicalToggle(WaterHeaterCapabilityKeys.boost, checked)
-      mutation.mutate(
-        checked
-          ? [canonicalNumber(WaterHeaterCapabilityKeys.boostDuration, duration), boostCommand]
-          : [boostCommand],
-      )
-    },
-    handleBoostDurationCommit(_: Event | React.SyntheticEvent, value: number | number[]) {
-      if (!view.canSetBoostDuration) return
-      mutation.mutate([canonicalNumber(WaterHeaterCapabilityKeys.boostDuration, Array.isArray(value) ? value[0] : value)])
+      if (!checked) {
+        mutation.mutate([boostCommand])
+        return
+      }
+      if (durationSeconds === null) return
+      mutation.mutate([canonicalNumber(WaterHeaterCapabilityKeys.boostDuration, durationSeconds), boostCommand])
     },
     handleAwayModeChange(checked: boolean) {
       if (!canSetAwayMode) return
@@ -148,7 +142,7 @@ function useWaterHeaterControl(device: TypedWaterHeaterDevice, canControl: boole
   const view = readWaterHeaterView(device, canControl)
 
   const [targetTempDraft, setTargetTempDraft] = useServerSyncedState(view.targetTemperature, view.targetMin)
-  const [boostDurationDraft, setBoostDurationDraft] = useServerSyncedState(view.boostDuration, view.boostDurationMin)
+  const [boostMinutes, setBoostMinutes] = useState('')
 
   const commandErrorMeta = useCommandErrorMeta()
   const commands = useDeviceCommandTarget()
@@ -167,8 +161,8 @@ function useWaterHeaterControl(device: TypedWaterHeaterDevice, canControl: boole
     isCommandPending: canonicalCommandMutation.isPending,
     targetTempDraft,
     setTargetTempDraft,
-    boostDurationDraft,
-    setBoostDurationDraft,
+    boostMinutes,
+    setBoostMinutes,
   }
 }
 
@@ -319,54 +313,62 @@ function renderMode(c: WaterHeaterContext) {
   )
 }
 
+function parseBoostSeconds(minutes: string, min: number, max: number): number | null {
+  if (minutes.trim() === '') return null
+  const seconds = Math.round(Number(minutes) * 60)
+  if (!Number.isFinite(seconds) || seconds < min || seconds > max) return null
+  return seconds
+}
+
 function renderBoost(c: WaterHeaterContext) {
   const {
     boost,
-    boostDurationDraft,
     boostDurationEntry,
     boostDurationMax,
     boostDurationMin,
-    boostDurationStep,
     boostEntry,
+    boostMinutes,
     canBoost,
-    canSetBoostDuration,
     handleBoostChange,
-    handleBoostDurationCommit,
     isCommandPending,
-    setBoostDurationDraft,
+    setBoostMinutes,
     showBoost,
   } = c
   if (!showBoost) return null
-  const durationLabel = boostDurationEntry?.label ?? 'Boost duration'
+  const durationLabel = `${boostDurationEntry?.label ?? 'Boost duration'} (minutes)`
+  const seconds = parseBoostSeconds(boostMinutes, boostDurationMin, boostDurationMax)
+  const invalid = boostMinutes.trim() !== '' && seconds === null
+  const boundsHint = Number.isFinite(boostDurationMax)
+    ? `Between ${formatRemainingTime(boostDurationMin)} and ${formatRemainingTime(boostDurationMax)}`
+    : `At least ${formatRemainingTime(boostDurationMin)}`
   return (
     <Box sx={{ px: 1 }}>
+      {!boost && (
+        <TextField
+          type="number"
+          size="small"
+          fullWidth
+          label={durationLabel}
+          value={boostMinutes}
+          onChange={(e) => setBoostMinutes(e.target.value)}
+          disabled={!canBoost || isCommandPending}
+          error={invalid}
+          helperText={invalid ? boundsHint : 'Enter how long the boost runs before turning it on'}
+          slotProps={{ htmlInput: { min: boostDurationMin / 60, step: 'any', 'aria-label': durationLabel } }}
+          data-testid="waterheater-boost-duration-input"
+        />
+      )}
       <FormControlLabel
         control={
           <Switch
             checked={boost}
-            onChange={(e) => handleBoostChange(e.target.checked)}
-            disabled={!canBoost || isCommandPending}
+            onChange={(e) => handleBoostChange(e.target.checked, seconds)}
+            disabled={!canBoost || isCommandPending || (!boost && seconds === null)}
             slotProps={{ input: { 'aria-label': boostEntry?.label ?? 'Boost', role: 'switch' } }}
             data-testid="waterheater-boost-switch"
           />
         }
         label={boostEntry?.label ?? 'Boost'}
-      />
-      <Typography variant="body2" sx={{ fontWeight: 600, mt: 1 }}>
-        {`${durationLabel} — ${formatRemainingTime(boostDurationDraft)}`}
-      </Typography>
-      <Slider
-        value={boostDurationDraft}
-        min={boostDurationMin}
-        max={boostDurationMax}
-        step={boostDurationStep}
-        onChange={(_, v) => setBoostDurationDraft(v as number)}
-        onChangeCommitted={handleBoostDurationCommit}
-        disabled={!canSetBoostDuration || isCommandPending}
-        valueLabelDisplay="auto"
-        valueLabelFormat={(v) => formatRemainingTime(v)}
-        aria-label={durationLabel}
-        data-testid="waterheater-boost-duration-slider"
       />
     </Box>
   )

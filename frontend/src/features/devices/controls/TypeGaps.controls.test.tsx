@@ -185,131 +185,79 @@ describe('EvChargerDeviceControl', () => {
 
 describe('WaterHeaterDeviceControl boost', () => {
   const boost = toggleCap('waterheater.boost', 'Boost')
-  const duration = numberCap('waterheater.boostDuration', 'Boost duration', 'second', { controllable: true, min: 60, max: 86400, step: 60 })
+  const duration = numberCap('waterheater.boostDuration', 'Boost duration', 'second', { controllable: true, min: 1, max: 4294967295, step: 1 })
+  const idle = { 'waterheater.boost': on(false) }
+
+  function renderHeater(capabilities: CapabilityAvailability[], state: Record<string, CanonicalCapabilityStateValue | null>) {
+    return render(<WaterHeaterDeviceControl device={device<TypedWaterHeaterDevice>('WaterHeater', capabilities, state)} canControl />, {
+      wrapper,
+    })
+  }
 
   it('offers boost only when the heater also declares a duration', () => {
-    render(
-      <WaterHeaterDeviceControl
-        device={device<TypedWaterHeaterDevice>('WaterHeater', [boost], { 'waterheater.boost': on(false) })}
-        canControl
-      />,
-      { wrapper },
-    )
+    renderHeater([boost], idle)
 
     expect(screen.queryByTestId('waterheater-boost-switch')).toBeNull()
   })
 
-  it('turns boost on together with the shown duration', async () => {
-    const user = setupUser()
-    render(
-      <WaterHeaterDeviceControl
-        device={device<TypedWaterHeaterDevice>('WaterHeater', [boost, duration], {
-          'waterheater.boost': on(false),
-          'waterheater.boostDuration': num(3600),
-        })}
-        canControl
-      />,
-      { wrapper },
-    )
+  it('does not start a boost until the user has entered a duration', () => {
+    renderHeater([boost, duration], idle)
 
+    expect(screen.getByTestId('waterheater-boost-switch').querySelector('input')).toBeDisabled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('turns boost on together with the entered duration in one command', async () => {
+    const user = setupUser()
+    renderHeater([boost, duration], idle)
+
+    await user.type(screen.getByRole('spinbutton', { name: 'Boost duration (minutes)' }), '90')
     await user.click(screen.getByTestId('waterheater-boost-switch'))
 
     await waitFor(() => {
+      expect(send).toHaveBeenCalledTimes(1)
       expect(send).toHaveBeenCalledWith('device-1', {
         deviceType: CanonicalDeviceType.WaterHeater,
         values: [
-          { key: 'waterheater.boostDuration', kind: CapabilityKind.Number, numberValue: 3600 },
+          { key: 'waterheater.boostDuration', kind: CapabilityKind.Number, numberValue: 5400 },
           { key: 'waterheater.boost', kind: CapabilityKind.Toggle, boolValue: true },
         ],
       })
     })
   })
 
-  it('falls back to the shortest declared duration when none has been reported', async () => {
+  it('refuses a duration outside the declared range', async () => {
     const user = setupUser()
-    render(
-      <WaterHeaterDeviceControl
-        device={device<TypedWaterHeaterDevice>('WaterHeater', [boost, duration], { 'waterheater.boost': on(false) })}
-        canControl
-      />,
-      { wrapper },
-    )
+    const bounded = { ...duration, min: 60, max: 7200 } as CapabilityAvailability
+    renderHeater([boost, bounded], idle)
 
-    await user.click(screen.getByTestId('waterheater-boost-switch'))
+    await user.type(screen.getByRole('spinbutton', { name: 'Boost duration (minutes)' }), '300')
 
-    await waitFor(() => {
-      expect(send.mock.calls[0][1].values[0]).toEqual({ key: 'waterheater.boostDuration', kind: CapabilityKind.Number, numberValue: 60 })
-    })
+    expect(screen.getByTestId('waterheater-boost-switch').querySelector('input')).toBeDisabled()
+    await user.clear(screen.getByRole('spinbutton', { name: 'Boost duration (minutes)' }))
+    await user.type(screen.getByRole('spinbutton', { name: 'Boost duration (minutes)' }), '30')
+    expect(screen.getByTestId('waterheater-boost-switch').querySelector('input')).toBeEnabled()
   })
 
-  it('carries the duration with boost-on even when the duration cannot be set', async () => {
-    const user = setupUser()
+  it('cannot start a boost when the duration cannot be set', async () => {
     const fixed = { ...duration, controllable: false } as CapabilityAvailability
-    render(
-      <WaterHeaterDeviceControl
-        device={device<TypedWaterHeaterDevice>('WaterHeater', [boost, fixed], {
-          'waterheater.boost': on(false),
-          'waterheater.boostDuration': num(1800),
-        })}
-        canControl
-      />,
-      { wrapper },
-    )
+    renderHeater([boost, fixed], idle)
 
-    await user.click(screen.getByTestId('waterheater-boost-switch'))
-
-    await waitFor(() => {
-      expect(send.mock.calls[0][1].values).toEqual([
-        { key: 'waterheater.boostDuration', kind: CapabilityKind.Number, numberValue: 1800 },
-        { key: 'waterheater.boost', kind: CapabilityKind.Toggle, boolValue: true },
-      ])
-    })
+    expect(screen.getByTestId('waterheater-boost-switch').querySelector('input')).toBeDisabled()
   })
 
-  it('cancels boost without sending a duration', async () => {
+  it('cancels boost without a duration and shows no duration input or slider while boosting', async () => {
     const user = setupUser()
-    render(
-      <WaterHeaterDeviceControl
-        device={device<TypedWaterHeaterDevice>('WaterHeater', [boost, duration], {
-          'waterheater.boost': on(true),
-          'waterheater.boostDuration': num(3600),
-        })}
-        canControl
-      />,
-      { wrapper },
-    )
+    renderHeater([boost, duration], { 'waterheater.boost': on(true) })
 
+    expect(screen.queryByRole('spinbutton')).toBeNull()
+    expect(screen.queryByRole('slider', { name: /duration/i })).toBeNull()
     await user.click(screen.getByTestId('waterheater-boost-switch'))
 
     await waitFor(() => {
       expect(send).toHaveBeenCalledWith('device-1', {
         deviceType: CanonicalDeviceType.WaterHeater,
         values: [{ key: 'waterheater.boost', kind: CapabilityKind.Toggle, boolValue: false }],
-      })
-    })
-  })
-
-  it('sends the duration on the duration key within the declared range', async () => {
-    render(
-      <WaterHeaterDeviceControl
-        device={device<TypedWaterHeaterDevice>('WaterHeater', [boost, duration], {
-          'waterheater.boost': on(false),
-          'waterheater.boostDuration': num(3600),
-        })}
-        canControl
-      />,
-      { wrapper },
-    )
-    const slider = screen.getByRole('slider', { name: 'Boost duration' })
-
-    expect(slider).toHaveAttribute('aria-valuemin', '60')
-    expect(slider).toHaveAttribute('aria-valuemax', '86400')
-    fireEvent.keyDown(slider, { key: 'ArrowRight' })
-
-    await waitFor(() => {
-      expect(send).toHaveBeenCalledWith('device-1', {
-        deviceType: CanonicalDeviceType.WaterHeater,
-        values: [{ key: 'waterheater.boostDuration', kind: CapabilityKind.Number, numberValue: 3660 }],
       })
     })
   })

@@ -376,7 +376,7 @@ function renderChannelRow(c: PlugContext, channel: PlugContext['channels'][numbe
       {channel.extraMembers.length > 0 && (
         <Stack spacing={1.5} sx={{ px: 2, pb: 2 }} data-testid={`channel-members-${channel.index}`}>
           {channel.extraMembers.map(([member, entry]) => (
-            <ChannelMemberControl key={entry.key} member={member} entry={entry} canControl={canControl} onSend={sendValues} />
+            <ChannelMemberControl key={entry.key} member={member} entry={entry} channelLabel={channel.label} canControl={canControl} onSend={sendValues} />
           ))}
         </Stack>
       )}

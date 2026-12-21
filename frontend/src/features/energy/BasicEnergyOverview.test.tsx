@@ -53,8 +53,10 @@ const WATT_KEYS = catalogNumberKeysWithUnit('watt')
 const WATT_HOUR_KEYS = catalogNumberKeysWithUnit('watt_hour')
 
 function deviceTypeForKey(key: string): string {
-  const prefix = key.split('.')[0] ?? ''
-  return prefix.charAt(0).toUpperCase() + prefix.slice(1)
+  const catalog = canonicalCapabilityCatalog as unknown as Record<string, readonly CatalogDescriptor[]>
+  const type = Object.keys(catalog).find((candidate) => catalog[candidate]?.some((descriptor) => descriptor.key === key))
+  if (type === undefined) throw new Error(`No device type lists ${key}`)
+  return type
 }
 
 let nextDeviceOrdinal = 0

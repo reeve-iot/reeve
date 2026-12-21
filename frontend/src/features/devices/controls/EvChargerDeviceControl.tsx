@@ -72,7 +72,7 @@ function readEvChargerView(device: TypedEvChargerDevice, canControl: boolean) {
 
   return {
     state,
-    stateWord: evChargerStateWord(state) ?? (stateEntry === undefined ? null : 'Online'),
+    stateWord: evChargerStateWord(state),
     modeEntry: entry(EvChargerCapabilityKeys.mode),
     enabledEntry,
     chargingEnabled: toggleValue(enabledEntry),
@@ -92,7 +92,7 @@ function readEvChargerView(device: TypedEvChargerDevice, canControl: boolean) {
 type EvChargerView = ReturnType<typeof readEvChargerView>
 
 function headline(view: EvChargerView): string {
-  return [view.stateWord, view.power].filter((part): part is string => part !== null && part !== '').join(' · ') || 'Online'
+  return [view.stateWord, view.power].filter((part): part is string => part !== null && part !== '').join(' · ') || 'No data'
 }
 
 function CompactEvCharger({ view }: { view: EvChargerView }) {
@@ -141,11 +141,6 @@ function EvChargerHeader({
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }} data-testid="ev-charger-state">
             {headline(view)}
           </Typography>
-          {view.modeEntry !== undefined && textValue(view.modeEntry) !== null && (
-            <Typography variant="body2" color="textSecondary">
-              {textValue(view.modeEntry)}
-            </Typography>
-          )}
         </Box>
       </Stack>
       {enabledEntry !== undefined && (

@@ -193,7 +193,7 @@ function ApplianceChannelCard({
           )}
         </Stack>
         {body.map(([member, entry]) => (
-          <ChannelMemberControl key={entry.key} member={member} entry={entry} canControl={canControl} onSend={onSend} />
+          <ChannelMemberControl key={entry.key} member={member} entry={entry} channelLabel={view.label} canControl={canControl} onSend={onSend} />
         ))}
       </Stack>
     </Box>

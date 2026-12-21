@@ -3,11 +3,12 @@ import { canonicalCommandForEntry } from './canonicalCommandForEntry'
 import type { CapabilityModelEntry } from './capabilityRendering'
 import { EnumChipGroupControl } from './ConfigCapabilityControls'
 import { CapabilityControl } from './GenericCapabilityControls'
-import { IS_ON_MEMBER } from './channelMembers'
+import { CHANNEL_MEMBER_LABEL_SEPARATOR, IS_ON_MEMBER } from './channelMembers'
 
 interface ChannelMemberControlProps {
   member: string
   entry: CapabilityModelEntry
+  channelLabel: string
   canControl: boolean
   onSend: (values: DeviceCommandValue[]) => void
 }
@@ -20,8 +21,9 @@ function hasTokens(entry: CapabilityModelEntry): boolean {
   return (entry.kind === CapabilityKind.Enum || entry.kind === CapabilityKind.OpenEnum) && (entry.allowedTokens ?? []).length > 0
 }
 
-export function ChannelMemberControl({ member, entry, canControl, onSend }: ChannelMemberControlProps) {
-  const labelled = MEMBER_LABELS[member] === undefined ? entry : { ...entry, label: MEMBER_LABELS[member] }
+export function ChannelMemberControl({ member, entry, channelLabel, canControl, onSend }: ChannelMemberControlProps) {
+  const memberLabel = MEMBER_LABELS[member] ?? entry.label
+  const labelled = { ...entry, label: `${channelLabel}${CHANNEL_MEMBER_LABEL_SEPARATOR}${memberLabel}` }
   if (hasTokens(labelled) && labelled.controllable) {
     return (
       <EnumChipGroupControl
