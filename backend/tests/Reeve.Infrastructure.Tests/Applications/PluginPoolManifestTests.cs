@@ -1,41 +1,137 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Applications;
+using Reeve.Infrastructure.Workloads.Consent;
+using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.Workloads.Abstractions.Domain;
+using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
+using Reeve.Workloads.Abstractions.Providers;
+using Reeve.Workloads.Domain;
+using Reeve.Workloads.Domain.DesiredSpec;
+using Reeve.Workloads.Providers.Docker;
+using Reeve.Workloads.Providers.Kubernetes;
+using Reeve.Workloads.Providers.Manual;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Applications;
 
 public sealed class PluginPoolManifestTests
 {
+    private const string ReplicasParameter = "workload.replicas";
+
+    public static TheoryData<string> ProviderNames => new() { "kubernetes", "manual", "docker" };
+
     private static WorkloadManifest PoolWorkload()
         => new ApplicationTypeCatalog("1.0.0").Find(PluginPoolApplication.TypeId)!.Deployment.Workloads.Should().ContainSingle().Subject;
 
-    [Fact]
-    public void The_pool_declares_no_persistent_volume_so_a_provider_can_run_several_replicas()
+    private static WorkloadProviderDescriptor Provider(string name) => name switch
     {
-        PoolWorkload().Volumes.Should().BeEmpty();
+        "kubernetes" => KubernetesProvider.Descriptor,
+        "manual" => ManualProvider.Descriptor,
+        "docker" => DockerProvider.Descriptor,
+        _ => throw new ArgumentOutOfRangeException(nameof(name)),
+    };
+
+    private static Dictionary<string, string?> Values(string replicas)
+        => new(StringComparer.Ordinal) { [ReplicasParameter] = replicas };
+
+    private static WorkloadDesiredSpec Compute(WorkloadManifest workload, WorkloadProviderDescriptor provider, string replicas)
+    {
+        var resolved = WorkloadParameterResolver.Resolve(workload, Values(replicas), provider);
+        return WorkloadDesiredSpecFactory.Compute(
+            workload,
+            new WorkloadOrchestratorSettings(),
+            resolved,
+            new WorkloadBootstrapContext { InstanceId = Guid.NewGuid(), SecretName = "reeve-wl-pool" },
+            provider,
+            DefaultWorkloadResourceNamer.Instance,
+            pluginInstanceId: Guid.Empty,
+            pluginTypeId: PluginPoolApplication.TypeId,
+            instanceId: Guid.NewGuid(),
+            installationId: "test");
+    }
+
+    private static WorkloadPrivilegeRequirements Requirements(WorkloadManifest workload, WorkloadProviderDescriptor provider)
+    {
+        var resolved = WorkloadParameterResolver.Resolve(workload, Values("1"), provider)
+            .Where(entry => entry.Value is not null)
+            .ToDictionary(entry => entry.Key, entry => entry.Value!, StringComparer.Ordinal);
+        return WorkloadPrivilegeRequirements.FromWorkload(workload, resolved, provider);
+    }
+
+    private static WorkloadManifest PreviousPoolWorkload() => PoolWorkload() with
+    {
+        Volumes =
+        [
+            new WorkloadVolume
+            {
+                Id = "files",
+                MountPath = "/var/lib/reeve",
+                Size = "2Gi",
+                Criticality = VolumeCriticality.Cache,
+            },
+        ],
+        Scratch = PoolWorkload().Scratch.Where(mount => mount.Medium != ScratchMedium.Disk).ToList(),
+        Health = new WorkloadHealth { Mode = WorkloadHealthMode.Container },
+    };
+
+    [Theory]
+    [InlineData("kubernetes")]
+    [InlineData("manual")]
+    public void Several_replicas_run_as_asked_on_a_provider_that_offers_them(string provider)
+    {
+        var spec = Compute(PoolWorkload(), Provider(provider), "3");
+
+        spec.Replicas.Should().Be(3);
+        spec.Degradations.Should().NotContain(degradation => degradation.Feature == WorkloadFeature.Replicas);
     }
 
     [Fact]
-    public void The_pool_keeps_its_plugin_files_on_node_disk_and_its_temporary_files_in_memory()
+    public void Docker_runs_one_replica_and_reports_that_it_does_not_support_several()
     {
-        var scratch = PoolWorkload().Scratch;
+        var spec = Compute(PoolWorkload(), Provider("docker"), "3");
 
-        scratch.Should().ContainSingle(mount => mount.MountPath == "/var/lib/reeve")
-            .Which.Should().Match<WorkloadScratchMount>(mount => mount.Medium == ScratchMedium.Disk && mount.Size == "2Gi");
-        scratch.Should().ContainSingle(mount => mount.MountPath == "/tmp")
-            .Which.Medium.Should().Be(ScratchMedium.Memory);
+        spec.Replicas.Should().Be(1);
+        spec.Degradations.Should().Contain(degradation =>
+            degradation.Feature == WorkloadFeature.Replicas && degradation.Reason == WorkloadDegradationReason.ProviderUnsupported);
     }
 
     [Fact]
-    public void The_provider_probes_the_health_endpoint_on_the_health_port_of_the_pool()
+    public void The_files_directory_of_the_pool_is_a_disk_scratch_mount()
     {
         var workload = PoolWorkload();
+        var filesDirectory = workload.Env.Should().ContainSingle(env => env.Name == "REEVE_POOL_FILES_DIR").Subject.From;
+
+        filesDirectory.Should().StartWith("literal:");
+        var path = filesDirectory["literal:".Length..];
+        workload.Volumes.Should().BeEmpty();
+        workload.Scratch.Should().ContainSingle(mount => mount.MountPath == path)
+            .Which.Medium.Should().Be(ScratchMedium.Disk);
+    }
+
+    [Fact]
+    public void The_readiness_probe_asks_the_health_port_the_pool_is_told_to_serve_and_there_is_no_liveness_probe()
+    {
+        var workload = PoolWorkload();
+        var healthPort = workload.Env.Should().ContainSingle(env => env.Name == "REEVE_POOL_HEALTH_PORT").Subject.From;
 
         workload.Health.Mode.Should().Be(WorkloadHealthMode.Http);
-        var probe = workload.Health.Http!;
-        probe.LivenessPath.Should().Be("/healthz");
-        probe.ReadinessPath.Should().Be("/healthz");
-        workload.Network!.Ports.Should().Contain(port => port.Name == "health" && port.Port == probe.Port);
+        var probe = workload.Health.Http.Should().NotBeNull().And.Subject.As<WorkloadHttpProbe>();
+        probe.ReadinessPath.Should().NotBeNullOrEmpty();
+        probe.LivenessPath.Should().BeNull();
+        healthPort.Should().Be($"literal:{probe.Port}");
+        workload.Network!.Ports.Should().Contain(port => port.Port == probe.Port);
+    }
+
+    [Theory]
+    [MemberData(nameof(ProviderNames))]
+    public void The_update_from_the_previous_manifest_needs_no_new_consent_and_no_privileged_install(string name)
+    {
+        var provider = Provider(name);
+        var consented = Requirements(PreviousPoolWorkload(), provider);
+        var required = Requirements(PoolWorkload(), provider);
+
+        consented.Covers(required, out var violations).Should().BeTrue(string.Join("; ", violations));
+        PrivilegedWideningJudge.Widens(required).Should().BeFalse();
     }
 }

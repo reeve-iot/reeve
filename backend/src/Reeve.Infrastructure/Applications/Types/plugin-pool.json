@@ -13,7 +13,6 @@
         "mode": "http",
         "http": {
           "port": 8081,
-          "livenessPath": "/healthz",
           "readinessPath": "/healthz"
         }
       },
