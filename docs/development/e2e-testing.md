@@ -240,7 +240,14 @@ Service with client-IP affinity, so the test clock and the other per-replica tes
 `kubectl` calls of the specs are in `frontend/e2e/support/kubernetes.ts`.
 
 The specs that only run here (`frontend/e2e/replicas.spec.ts`) skip themselves unless `E2E_WORKLOAD_PROVIDER=kubernetes`.
-They delete a pool pod and roll the pool, and assert that a pooled virtual device answers commands again.
+They delete the pool pod that hosts the virtual devices instance and assert that the instance runs on another silo and
+its device answers commands again, and they roll the pool.
+
+One spec runs an action flow of a pooled type while the type scope of its step and the instance are on different silos.
+The type is the probe fixture (`tools/roll-harness/plugins/RollProbe`), which the job builds with the fixtures'
+`build.sh` and pushes to the mirror with `deploy/e2e/push-probe-plugin.sh`. Its action `probe` does not answer until its
+action `release` has run on the same instance: a scope exists only while a step runs, so the spec reads where the pool
+holds both (`GET /api/test/pools/{poolId}/placement`) while the step is held.
 
 **A change whose behaviour depends on the number of pool or backend replicas tags its specs `@replicas`**, in the test
 title (`test('... @replicas', ...)`), and the spec must also pass on compose, which runs everything. A spec that merely
@@ -363,7 +370,8 @@ fixture's endpoint call to one of them.
 
 The fixtures are native plugins in `tools/roll-harness/plugins/`, built against the SDK packages of
 `Directory.Packages.props`, declared with `reeve-plugindev declare` and pushed unsigned with `oras` to the stack's
-`registry:3` service, all installed into the pool `roll`. `roll.switch-endpoint` reports the switch `endpoint-switch-1`
+`registry:3` service, all installed into the pool `roll`, except `roll.probe`, which only
+[the Kubernetes job](#the-kubernetes-job) installs. `roll.switch-endpoint` reports the switch `endpoint-switch-1`
 when `ON` or `OFF` is posted to `/api/plugins/roll.switch-endpoint/switch`; that post is the only simulated input. Three
 builds of `RollEcho` (`roll.echo-1` to `roll.echo-3`) each declare one workload with a password parameter and run
 nothing. Check 5 updates the first on the forward leg and the second on the way back, and never the third, so the
@@ -396,6 +404,7 @@ one before running.
 | `POST /api/test/reset` | Truncates application and auth data except the migration ledger, clears cached sessions, disables the preserved plugin instance rows (the platform-owned one aside) so the recovery sweep restarts nothing, stops running plugin instances so no stale loop writes device metadata, waits for the outage records those stops queue, and leaves each spec to enable the instance it needs. It takes every table's exclusive lock without waiting and, when one is held, releases the rest and waits for that one alone, so it never holds a table a concurrent reader needs next. It then re-runs the initializer to restore migration-seeded rows and the bootstrap administrator, and resets the clock |
 | `POST /api/test/clock` | Sets the clock to an absolute instant, body `{ "nowUtc": "…" }` |
 | `POST /api/test/time/advance?seconds=N` | Advances the clock |
+| `GET /api/test/pools/{poolId}/placement?instanceId=…&pluginTypeId=…` | Answers which silo of the pool holds the instance's activation (`instance`, null when it is not activated) and which silos hold type scopes of the type (`scopes`, empty when no step or other scope is open), each with its silo address and IP. 404 when the answering replica is not connected to the pool |
 
 `POST /api/workflows/{id}/execute` is not test-only. It runs a workflow without a trigger for any caller holding the
 automation-management permission, and defaults to debug mode so execution logs and step errors are available.
