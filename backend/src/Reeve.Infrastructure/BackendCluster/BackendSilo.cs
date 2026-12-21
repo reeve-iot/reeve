@@ -28,7 +28,7 @@ internal sealed partial class BackendSilo : IBackendSiloRun
 
     public static readonly IReadOnlyCollection<Assembly> GrainAssemblies = [];
 
-    private static readonly byte[] OrleansToken = typeof(Grain).Assembly.GetName().GetPublicKeyToken()!;
+    private static readonly Assembly OrleansRuntime = typeof(GrainTypeOptions).Assembly;
 
     public static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(30);
 
@@ -121,7 +121,7 @@ internal sealed partial class BackendSilo : IBackendSiloRun
 
     private static bool Admitted(Type grainClass, IReadOnlyCollection<Assembly> grainAssemblies) =>
         grainAssemblies.Contains(grainClass.Assembly)
-        || (OrleansToken.Length > 0 && OrleansToken.SequenceEqual(grainClass.Assembly.GetName().GetPublicKeyToken() ?? []));
+        || grainClass.Assembly == OrleansRuntime;
 
     private static async Task StopQuietlyAsync(IHost? host, BackendSiloPlan plan, ILogger logger)
     {

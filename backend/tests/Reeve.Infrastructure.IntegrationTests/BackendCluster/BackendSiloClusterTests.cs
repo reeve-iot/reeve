@@ -72,7 +72,7 @@ public sealed class BackendSiloClusterTests : IAsyncLifetime
 
         var call = async () => await factory.GetGrain<IHostRegistryGrain>("pool").Replicas();
 
-        await call.Should().ThrowAsync<Exception>().WithMessage("*Could not find an implementation for interface*");
+        await call.Should().ThrowAsync<ArgumentException>().WithMessage("*Could not find an implementation for interface*");
     }
 
     [Fact]

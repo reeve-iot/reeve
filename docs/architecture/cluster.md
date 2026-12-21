@@ -157,7 +157,7 @@ services of its own feature.
 ### Which grains a backend silo hosts
 
 A backend silo hosts the grain classes of an explicit allow-list of assemblies (`BackendSilo.GrainAssemblies`, empty until a
-feature adds its own) and the assemblies signed with the public key of Orleans' own (`Orleans.Runtime` and the like), and no others; a name that merely starts with `Orleans.` is not trusted. `Reeve.Api` references `Reeve.PluginHost`, whose Orleans
+feature adds its own) and the assembly of Orleans' runtime (`Orleans.Runtime`, which holds the system grains such as the management grain, and which the silo cannot start without), and no others. Orleans' assemblies are not signed, so no key identifies them and no name is trusted: the runtime assembly is the one `GrainTypeOptions` comes from. `Reeve.Api` references `Reeve.PluginHost`, whose Orleans
 assembly part would otherwise register the pool's grains (`PluginInstanceGrain`, `HostRegistryGrain`, `TypeScopeGrain`,
 `PoolSupervisorGrain`, `SiloTypeReleaseGrain`), and plugin-hosting grains must never be placeable on the backend cluster. A
 feature that adds a grain adds its assembly to the list.

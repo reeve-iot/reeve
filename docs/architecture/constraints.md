@@ -833,7 +833,7 @@ every method, and changing a grain interface or the Orleans package is a full st
 ### Grains reach the application only through the bridge
 
 A backend silo hosts only the grain classes of its explicit allow-list of assemblies (`BackendSilo.GrainAssemblies`) and
-the assemblies signed with Orleans' own key: the grains of `Reeve.PluginHost` are never placeable on it. A grain reaches a service of the main host only
+the assembly of Orleans' runtime: the grains of `Reeve.PluginHost` are never placeable on it. A grain reaches a service of the main host only
 through what the backend silo forwards: a singleton recorded with
 `AddBackendSiloService<T>()`, a main-host scope from `IApplicationScopes` for a scoped service, and the workflow clock from
 `IApplicationClock`. The main container registers no `IGrainFactory` and no `IClusterClient`; code in the main host reaches
