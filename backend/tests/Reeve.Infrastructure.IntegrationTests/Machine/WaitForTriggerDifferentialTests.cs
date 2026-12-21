@@ -71,7 +71,10 @@ public sealed class WaitForTriggerDifferentialTests
         referenceEffects.CanonicalCommandCount.Should().Be(commands);
         if (waitOutcome is null)
         {
-            reference.Outcome.Should().BeOfType<MachineOutcome.Failed>();
+            var message = reference.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure.Message;
+            message.Should().Be(kind == "foreign trigger"
+                ? $"Trigger '{foreign:D}' is not a trigger of this workflow owner's automations."
+                : "'TimeoutSeconds' must be > 0.");
             return;
         }
 

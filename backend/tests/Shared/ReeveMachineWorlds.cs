@@ -206,7 +206,6 @@ internal sealed record ReeveMachineWorldOptions
     public TriggerEnvelope? Envelope { get; init; }
 
     public ReeveWorkflow.Core.Model.WorkflowRetryPolicy? RunRetryPolicy { get; init; }
-
 }
 
 internal static class ReeveMachineWorlds
