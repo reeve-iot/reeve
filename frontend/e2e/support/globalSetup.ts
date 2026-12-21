@@ -1,5 +1,6 @@
 import { chromium, type FullConfig } from '@playwright/test'
 import { newApiContext } from './api'
+import { KUBERNETES_STACK } from './env'
 import { loginThroughUi } from './ui'
 import { ensureVirtualDevicesPlugin } from './virtual-devices'
 
@@ -25,6 +26,7 @@ export default async function globalSetup(config: FullConfig) {
   try {
     await ensureSimulatorDeployed()
   } catch (error) {
+    if (KUBERNETES_STACK) throw error
     console.warn(`[globalSetup] the simulator could not be deployed up front: ${String(error)}`)
   }
 
