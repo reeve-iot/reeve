@@ -355,7 +355,7 @@ template:
         {{- end }}
         env:
           - name: ASPNETCORE_ENVIRONMENT
-            value: Production
+            value: {{ .Values.backend.environment | quote }}
           - name: ASPNETCORE_URLS
             value: http://+:8080
           {{- if .Values.postgresql.external.useCnpgSecret }}
