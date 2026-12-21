@@ -28,7 +28,7 @@ internal sealed partial class BackendSilo : IBackendSiloRun
 
     public static readonly IReadOnlyCollection<Assembly> GrainAssemblies = [];
 
-    private static readonly Assembly OrleansRuntime = typeof(GrainTypeOptions).Assembly;
+    private static readonly Assembly OrleansRuntime = typeof(OrleansSiloGenericHostExtensions).Assembly;
 
     public static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(30);
 
