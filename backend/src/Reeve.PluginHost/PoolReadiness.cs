@@ -1,27 +1,15 @@
 namespace Reeve.PluginHost;
 
-internal sealed class PoolReadiness(PoolReadyMarker? marker)
+internal sealed class PoolReadiness
 {
-    private readonly Lock gate = new();
-    private IDisposable? raised;
+    private int active;
+
+    public bool IsActive => Volatile.Read(ref active) > 0;
 
     public IDisposable SiloActive()
     {
-        lock (gate)
-        {
-            raised ??= marker?.Raise();
-        }
-
+        Interlocked.Increment(ref active);
         return new Active(this);
-    }
-
-    private void Lower()
-    {
-        lock (gate)
-        {
-            raised?.Dispose();
-            raised = null;
-        }
     }
 
     private sealed class Active(PoolReadiness readiness) : IDisposable
@@ -32,7 +20,7 @@ internal sealed class PoolReadiness(PoolReadyMarker? marker)
         {
             if (Interlocked.Exchange(ref disposed, 1) == 0)
             {
-                readiness.Lower();
+                Interlocked.Decrement(ref readiness.active);
             }
         }
     }

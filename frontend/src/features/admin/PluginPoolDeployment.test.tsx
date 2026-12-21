@@ -29,16 +29,11 @@ const POOL_DEPLOYMENT_JSON = JSON.stringify({
       image: { component: 'plugin-pool' },
       kind: 'service',
       resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '2000m', memory: '1024Mi' } },
-      volumes: [
-        {
-          id: 'files',
-          mountPath: '/var/lib/reeve',
-          size: '2Gi',
-          criticality: 'cache',
-          description: 'The plugin files the pool fetches from the backend. The pool empties it at every start.',
-        },
+      health: { mode: 'http', http: { port: 8081, readinessPath: '/healthz' } },
+      scratch: [
+        { mountPath: '/var/lib/reeve', size: '2Gi', medium: 'disk' },
+        { mountPath: '/tmp', size: '1Gi' },
       ],
-      scratch: [{ mountPath: '/tmp', size: '1Gi' }],
       parameters: [
         {
           name: 'security.runAsUser',
@@ -53,8 +48,8 @@ const POOL_DEPLOYMENT_JSON = JSON.stringify({
           type: 'integer',
           required: true,
           default: 1654,
-          displayName: 'Volume group ID',
-          description: "The numeric group that owns the pool's files volume.",
+          displayName: 'File group ID',
+          description: "The numeric group that owns the pool's writable directories.",
         },
         {
           name: 'security.readOnlyRootFilesystem',
@@ -123,6 +118,8 @@ const GARAGE_POOL: PluginPoolResponse = {
   build: '1.0.0',
   types: [],
   requiredProcesses: 1,
+  replicas: 1,
+  activeReplicas: null,
   applicationId: GARAGE_APP_ID,
 }
 
@@ -313,7 +310,7 @@ describe('Deploying a plugin pool', () => {
     const dialog = await openDeployDialog(user)
 
     expect(await within(dialog).findByLabelText(/^User ID/)).toHaveValue(1654)
-    expect(within(dialog).getByLabelText(/^Volume group ID/)).toHaveValue(1654)
+    expect(within(dialog).getByLabelText(/^File group ID/)).toHaveValue(1654)
     await waitFor(() => expect(recorded.previews).toEqual([{}]))
   })
 
@@ -325,6 +322,39 @@ describe('Deploying a plugin pool', () => {
     await user.click(await within(dialog).findByRole('button', { name: 'Review deployment' }))
 
     expect(await within(dialog).findByText('The pool needs an id and a name.')).toBeInTheDocument()
+    expect(recorded.previews).toEqual([{}])
+    expect(within(dialog).queryByTestId('pool-deploy-review')).not.toBeInTheDocument()
+  })
+
+  it('deploys the pool with the replica count the admin chose', async () => {
+    const user = setupUser()
+    render(<PluginPoolsPage />)
+
+    const dialog = await openDeployDialog(user)
+    await fillIdentity(user, dialog, 'shed', 'Shed pool')
+    const replicas = within(dialog).getByLabelText('Replicas')
+    expect(replicas).toHaveValue(1)
+    await user.clear(replicas)
+    await user.type(replicas, '3')
+    await user.click(await within(dialog).findByRole('button', { name: 'Review deployment' }))
+    await user.click(await within(dialog).findByTestId('pool-deploy'))
+
+    await waitFor(() => expect(recorded.deploys).toHaveLength(1))
+    expect(recorded.deploys[0]).toMatchObject({ id: 'shed', replicas: 3 })
+  })
+
+  it.each(['0', '21', '', '2.5'])('refuses to review a deployment whose replica count is "%s"', async (text) => {
+    const user = setupUser()
+    render(<PluginPoolsPage />)
+
+    const dialog = await openDeployDialog(user)
+    await fillIdentity(user, dialog, 'shed', 'Shed pool')
+    const replicas = within(dialog).getByLabelText('Replicas')
+    await user.clear(replicas)
+    if (text !== '') await user.type(replicas, text)
+    await user.click(await within(dialog).findByRole('button', { name: 'Review deployment' }))
+
+    expect(within(dialog).getByText('The replica count is a whole number from 1 to 20.')).toBeInTheDocument()
     expect(recorded.previews).toEqual([{}])
     expect(within(dialog).queryByTestId('pool-deploy-review')).not.toBeInTheDocument()
   })
@@ -352,7 +382,7 @@ describe('Deploying a plugin pool', () => {
 
     const card = await screen.findByTestId('pool-shed')
     expect(recorded.deploys).toEqual([
-      { id: 'shed', name: 'Shed pool', parameters, requirementsFingerprint: 'fingerprint-1' },
+      { id: 'shed', name: 'Shed pool', replicas: 1, parameters, requirementsFingerprint: 'fingerprint-1' },
     ])
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /deploy a pool/i })).not.toBeInTheDocument())
     expect(await within(card).findByText('Deploying', { selector: '.MuiChip-label' })).toBeInTheDocument()
@@ -364,14 +394,14 @@ describe('Deploying a plugin pool', () => {
 
     const dialog = await openDeployDialog(user)
     await fillIdentity(user, dialog, 'shed', 'Shed pool')
-    const group = await within(dialog).findByLabelText(/^Volume group ID/)
+    const group = await within(dialog).findByLabelText(/^File group ID/)
     await user.clear(group)
     await user.type(group, '3000')
     await user.click(within(dialog).getByRole('button', { name: 'Review deployment' }))
     await within(dialog).findByTestId('pool-deploy-review')
     await user.click(within(dialog).getByRole('button', { name: 'Back' }))
 
-    expect(await within(dialog).findByLabelText(/^Volume group ID/)).toHaveValue(3000)
+    expect(await within(dialog).findByLabelText(/^File group ID/)).toHaveValue(3000)
     expect(within(dialog).getByLabelText(/pool id/i)).toHaveValue('shed')
     expect(within(dialog).getByLabelText(/pool name/i)).toHaveValue('Shed pool')
   })
@@ -701,5 +731,121 @@ describe("The pools' update", () => {
 
     expect(await screen.findByText('Start the pool Shed pool to update the pools.')).toBeInTheDocument()
     expect(screen.getByTestId('pools-update')).toBeDisabled()
+  })
+})
+
+describe('Replicas of a plugin pool', () => {
+  const patches: unknown[] = []
+
+  beforeEach(() => {
+    patches.length = 0
+  })
+
+  function servePools(list: PluginPoolResponse[]) {
+    pools = list
+  }
+
+  function servePatch(respond: () => Response) {
+    server.use(
+      http.patch('/api/plugins/pools/garage', async ({ request }) => {
+        patches.push(await request.json())
+        return respond()
+      }),
+    )
+  }
+
+  it('shows the configured count with the active count beside it', async () => {
+    servePools([{ ...GARAGE_POOL, replicas: 3, activeReplicas: 2 }])
+    render(<PluginPoolsPage />)
+
+    expect(await screen.findByTestId('pool-garage-replicas')).toHaveTextContent('3 replicas, 2 of 3 active')
+  })
+
+  it('shows only the configured count when the active count cannot be read', async () => {
+    servePools([{ ...GARAGE_POOL, replicas: 3, activeReplicas: null }])
+    render(<PluginPoolsPage />)
+
+    const line = await screen.findByTestId('pool-garage-replicas')
+    expect(line).toHaveTextContent(/^3 replicas$/)
+  })
+
+  it('does not offer a replica change without the workloads.approve permission', async () => {
+    servePools([{ ...GARAGE_POOL, replicas: 2, activeReplicas: 2 }])
+    signIn(['integrations.manage'])
+    render(<PluginPoolsPage />)
+
+    expect(await screen.findByRole('button', { name: 'Change replicas of Garage pool' })).toBeDisabled()
+  })
+
+  it('sends the new count in a PATCH and closes the dialog', async () => {
+    const user = setupUser()
+    servePools([{ ...GARAGE_POOL, replicas: 2, activeReplicas: 2 }])
+    servePatch(() => new HttpResponse(null, { status: 204 }))
+    render(<PluginPoolsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Change replicas of Garage pool' }))
+    const dialog = await screen.findByRole('dialog', { name: /replicas of garage pool/i })
+    const field = within(dialog).getByLabelText('Replicas')
+    expect(field).toHaveValue(2)
+    await user.clear(field)
+    await user.type(field, '5')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(patches).toEqual([{ replicas: 5 }]))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /replicas of garage pool/i })).not.toBeInTheDocument())
+  })
+
+  it.each(['0', '21', '', '1.5'])('does not send a count of "%s"', async (text) => {
+    const user = setupUser()
+    servePools([GARAGE_POOL])
+    servePatch(() => new HttpResponse(null, { status: 204 }))
+    render(<PluginPoolsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Change replicas of Garage pool' }))
+    const dialog = await screen.findByRole('dialog', { name: /replicas of garage pool/i })
+    const field = within(dialog).getByLabelText('Replicas')
+    await user.clear(field)
+    if (text !== '') await user.type(field, text)
+
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(within(dialog).getByText('The replica count is a whole number from 1 to 20.')).toBeInTheDocument()
+    expect(patches).toEqual([])
+  })
+
+  it('accepts the bounds 1 and 20', async () => {
+    const user = setupUser()
+    servePools([GARAGE_POOL])
+    render(<PluginPoolsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Change replicas of Garage pool' }))
+    const dialog = await screen.findByRole('dialog', { name: /replicas of garage pool/i })
+    const field = within(dialog).getByLabelText('Replicas')
+    await user.clear(field)
+    await user.type(field, '20')
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled()
+    await user.clear(field)
+    await user.type(field, '1')
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
+  it('shows the text of the refusal and keeps the dialog open', async () => {
+    const user = setupUser()
+    servePools([GARAGE_POOL])
+    servePatch(() =>
+      HttpResponse.json(
+        { title: 'Refused', detail: 'The Docker provider does not run more than one replica.', status: 409, errorCode: 'pool_replicas_unsupported' },
+        { status: 409 },
+      ))
+    render(<PluginPoolsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Change replicas of Garage pool' }))
+    const dialog = await screen.findByRole('dialog', { name: /replicas of garage pool/i })
+    const field = within(dialog).getByLabelText('Replicas')
+    await user.clear(field)
+    await user.type(field, '2')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The Docker provider does not run more than one replica.')
+    expect(screen.getByRole('dialog', { name: /replicas of garage pool/i })).toBeInTheDocument()
   })
 })

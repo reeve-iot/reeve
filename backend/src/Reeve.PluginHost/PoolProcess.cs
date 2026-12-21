@@ -60,7 +60,8 @@ internal sealed partial class PoolProcess
         var revocation = new PoolRevocation(exitBound, linked, logger);
         using var http = backendHandler is null ? new HttpClient { Timeout = BackendCallTimeout } : new HttpClient(backendHandler, disposeHandler: false) { Timeout = BackendCallTimeout };
         var backend = PoolBackendClient.ForSettings(settings, http, revocation.Request);
-        var readiness = new PoolReadiness(settings.ReadyMarker);
+        var readiness = new PoolReadiness();
+        await using var health = await PoolHealthServer.StartAsync(settings.Health.Port, readiness, linked.Token).ConfigureAwait(false);
         using var stopping = linked.Token.Register(() => exitBound.Arm(PoolHostExitCodes.Ok));
         var supervisor = new PoolSiloSupervisor(
             token => launcher(backend, token),

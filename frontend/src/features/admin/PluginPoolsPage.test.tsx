@@ -18,6 +18,8 @@ const defaultPool: PluginPoolResponse = {
   build: '1.0.0',
   types: [],
   requiredProcesses: 1,
+  replicas: 1,
+  activeReplicas: null,
   applicationId: 'aaaaaaaa-0000-4000-8000-00000000000d',
 }
 
@@ -30,6 +32,8 @@ const connectedPool: PluginPoolResponse = {
   build: '1.0.0',
   types: [],
   requiredProcesses: 1,
+  replicas: 1,
+  activeReplicas: null,
   applicationId: 'aaaaaaaa-0000-4000-8000-00000000000a',
 }
 
@@ -42,6 +46,8 @@ const awayPool: PluginPoolResponse = {
   build: null,
   types: [],
   requiredProcesses: 1,
+  replicas: 1,
+  activeReplicas: null,
   applicationId: 'aaaaaaaa-0000-4000-8000-00000000000b',
 }
 
@@ -54,6 +60,8 @@ const neverPool: PluginPoolResponse = {
   build: null,
   types: [],
   requiredProcesses: 1,
+  replicas: 1,
+  activeReplicas: null,
   applicationId: 'aaaaaaaa-0000-4000-8000-00000000000c',
 }
 

@@ -67,7 +67,7 @@ public sealed partial class PluginPoolsController(
     {
         try
         {
-            await poolService.UpdateAsync(CurrentUserId, id, request.RequiredProcesses, cancellationToken);
+            await poolService.UpdateAsync(CurrentUserId, id, request.RequiredProcesses, request.Replicas, cancellationToken);
             return NoContent();
         }
         catch (PluginPoolRefusedException exception)
@@ -231,7 +231,7 @@ public sealed partial class PluginPoolsController(
         new(
             view.Id, view.Name, view.Connected, view.Since, view.Build,
             [.. view.Types.Select(ToResponse)],
-            view.RequiredProcesses, view.IsDefault, view.ApplicationId);
+            view.RequiredProcesses, view.IsDefault, view.ApplicationId, view.Replicas, view.ActiveReplicas);
 
     private static PluginPoolTypeResponse ToResponse(PluginPoolTypeView type) =>
         new(
@@ -245,10 +245,12 @@ public sealed partial class PluginPoolsController(
         {
             PoolRequestRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
             PoolRequestRefusals.PoolIdInvalidCode or PoolRequestRefusals.PoolNameInvalidCode
-                or PoolRequestRefusals.RequiredProcessesInvalidCode => StatusCodes.Status400BadRequest,
+                or PoolRequestRefusals.RequiredProcessesInvalidCode or PoolRequestRefusals.ReplicasInvalidCode
+                or PoolRequestRefusals.UpdateEmptyCode => StatusCodes.Status400BadRequest,
             PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode
                 or PoolRequestRefusals.PoolDefaultChangedCode or PoolRequestRefusals.PoolNotDeployedCode
-                or PoolRequestRefusals.PoolClusterBusyCode or PoolRequestRefusals.PoolDeleteTimedOutCode => StatusCodes.Status409Conflict,
+                or PoolRequestRefusals.PoolClusterBusyCode or PoolRequestRefusals.PoolDeleteTimedOutCode
+                or PoolRequestRefusals.ReplicasUnsupportedCode => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));

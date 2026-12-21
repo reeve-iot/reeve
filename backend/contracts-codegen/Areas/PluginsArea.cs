@@ -58,7 +58,9 @@ internal sealed class PluginsArea : ContractArea
         area.Member<PluginPoolResponse>(nameof(PluginPoolResponse.Types)).DefaultEmpty(MayBeAbsent)
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.RequiredProcesses)).Default(1, MayBeAbsent)
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.IsDefault)).Default(false, MayBeAbsent)
-            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.ApplicationId)).Default(null, MayBeAbsent);
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.ApplicationId)).Default(null, MayBeAbsent)
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.Replicas)).Default(1, MayBeAbsent)
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.ActiveReplicas)).Default(null, MayBeAbsent);
 
         area.Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.SignatureStatus)).Default(0, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.LoadedAssemblySha256)).Optional(MayBeAbsent)

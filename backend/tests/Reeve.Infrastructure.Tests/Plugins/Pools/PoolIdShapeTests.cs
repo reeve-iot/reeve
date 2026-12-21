@@ -52,6 +52,7 @@ public sealed class PoolIdShapeTests
             [PoolConnectSettings.FilesDirectoryVariable] = Path.GetFullPath(Path.GetTempPath()),
             [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
             [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
+            [PoolHealthSettings.PortVariable] = "8080",
         };
 
         var read = PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error);

@@ -44,7 +44,7 @@ internal sealed record PoolSiloEndpointSettings(int SiloPort, int GatewayPort, I
         return true;
     }
 
-    private static bool TryReadPort(Func<string, string?> lookup, string variable, bool required, out int? port, [NotNullWhen(false)] out string? error)
+    internal static bool TryReadPort(Func<string, string?> lookup, string variable, bool required, out int? port, [NotNullWhen(false)] out string? error)
     {
         port = null;
         var value = lookup(variable);

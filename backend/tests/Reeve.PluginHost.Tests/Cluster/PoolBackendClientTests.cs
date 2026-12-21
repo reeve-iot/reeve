@@ -131,6 +131,7 @@ public sealed class PoolBackendClientTests
                 PoolConnectSettings.FilesDirectoryVariable => "/var/lib/reeve-pool",
                 PoolSiloEndpointSettings.SiloPortVariable => "11111",
                 PoolSiloEndpointSettings.GatewayPortVariable => "30000",
+                PoolHealthSettings.PortVariable => "8080",
                 _ => null,
             },
             _ => null,

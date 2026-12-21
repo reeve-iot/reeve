@@ -1,7 +1,9 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
+using Reeve.Workloads.Domain.DesiredSpec;
 
 namespace Reeve.Infrastructure.Applications;
 
@@ -17,8 +19,40 @@ public static class PluginPoolApplication
 
     public static readonly IReadOnlyList<ProvisionedCredential> Provisioned = [new(PoolTokenCredential, PoolTokenEnv)];
 
+    public static IReadOnlyDictionary<string, string?>? WithReplicas(
+        IReadOnlyDictionary<string, string?>? parameters, int replicas)
+    {
+        if (replicas == 1 && parameters?.ContainsKey(WorkloadParameterResolver.ReplicasParameterName) != true)
+        {
+            return parameters;
+        }
+
+        var merged = new Dictionary<string, string?>(parameters ?? new Dictionary<string, string?>(), StringComparer.Ordinal);
+        if (replicas == 1)
+        {
+            merged.Remove(WorkloadParameterResolver.ReplicasParameterName);
+        }
+        else
+        {
+            merged[WorkloadParameterResolver.ReplicasParameterName] = replicas.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return merged;
+    }
+
     public static ResolvedEnvVar PoolIdOf(string poolId) =>
         new() { Name = PoolIdEnv, Kind = ResolvedEnvKind.Literal, Value = poolId };
+}
+
+public abstract record PoolReplicaSupport
+{
+    private PoolReplicaSupport()
+    {
+    }
+
+    public sealed record Offered(string Provider) : PoolReplicaSupport;
+
+    public sealed record NotOffered(string Provider) : PoolReplicaSupport;
 }
 
 public sealed record PluginPoolOfWorkload(string PoolId, string ProtectedToken);

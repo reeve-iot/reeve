@@ -38,16 +38,19 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
   container has its own memory limit and environment. It has no init process, so a child process a plugin started and
   left behind is not reaped until the container restarts ([what a pool does not get from the backend][not-get]).
 - **It keeps its own copy of the plugin files.** The backend does not share its file system with the pool. It lists
-  a plugin's build, and the pool fetches the files from a backend replica into its files volume and loads from that copy.
+  a plugin's build, and the pool fetches the files from a backend replica into its files directory and loads from that
+  copy.
 - **No plugin writes files beside its assembly.** This is a rule of the platform for every pool. A pool
   refuses a build whose copy holds a file that is not one of the build's own files, with the text in
   [a pool's file refusals](troubleshooting.md#a-pool-refuses-a-plugins-files). Use a release of the plugin that
   does not write there.
 - **No pool is a security boundary between its types.** All the types of one pool share its process
   ([plugin trust](../architecture/security/plugin-trust.md)).
-- **One process for each pool.** A pool runs as one process, and what follows from that (the freeze of its membership
-  during a long backend outage, an instance that can briefly run twice while a silo is replaced, a revoked pool that
-  ends on its next call) is listed in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
+- **A pool has one process or several.** A pool has a replica count from 1 to 20. Kubernetes and the `kubernetes` and
+  `helm-values` artifacts of the Manual provider run that many processes, Docker and the Compose artifact run one
+  ([a pool's replicas](#a-pools-replicas)). What follows from a pool (the freeze of its membership during a long
+  backend outage, an instance that can briefly run twice while a silo is replaced, a revoked pool that ends on its next
+  call) is listed in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
 
 ## Deploy a pool in the panel
 
@@ -91,7 +94,7 @@ the marketplace and repository pages show the reason and offer no install or upd
 read they do the same. Uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
 install must name its pool and is refused with `install_pool_required` otherwise. A pool that still holds an installed plugin type cannot be deleted: move the types to another pool or
 uninstall them first (`pool_has_types`). The default pool can be deleted, and then no pool is the default. Deleting a
-pool revokes its token, erases its cluster and then tears down its workload, its files volume included, and
+pool revokes its token, erases its cluster and then tears down its workload, its files directory included, and
 removes the row: the backend marks the membership rows of the pool dead, drops its clients, deletes the rows and the
 grain state the pool stored in the cluster store (a pool created again under the same id starts empty), and every
 other replica drops its client and cached tables when it reads that the pool is gone. A delete refused as busy (another
@@ -178,8 +181,9 @@ the ones the deploy dialog and the pool's settings form show.
 | Setting | Value |
 |---|---|
 | Resources | requests 100m CPU and 256Mi memory, limits 2000m CPU and 1024Mi memory |
-| `files` volume at `/var/lib/reeve` | 2Gi, criticality cache. The pool keeps the plugin files it fetched below it. It is a volume because a `tmpfs` is mounted `noexec`, and loading an assembly needs mapped executables |
-| Scratch `/tmp` | 1Gi |
+| Scratch `/var/lib/reeve`, medium `disk` | 2Gi. The pool keeps the plugin files it fetched below it, in a directory of its own for each replica that starts empty with the pod. It is on disk because a `tmpfs` is mounted `noexec`, and loading an assembly needs mapped executables |
+| Scratch `/tmp`, medium `memory` | 1Gi |
+| Health | `http`, `GET /healthz` on port 8081 as readiness probe only |
 | `security.runAsUser`, `security.fsGroup` | 1654, the image's own user |
 | `security.readOnlyRootFilesystem` | `true` |
 
@@ -190,13 +194,14 @@ Reeve gives the workload its environment; none of it is a parameter.
 | `REEVE_POOL_ID` | The pool's id, set by the host for the pool's workload |
 | `REEVE_POOL_URL` | `bootstrap:backendBaseUrl`, the provider's gateway URL. The scheme is `http` or `https` |
 | `REEVE_POOL_TOKEN` | The pool's token, the provisioned credential `pool-token`. The provider writes it when it applies the workload: Docker into the container's environment, Kubernetes into the instance Secret, which the pod reads it from. The value is outside the workload's spec hash. A revealed `env`, `compose` or `helm-values` artifact holds it, and the `kubernetes` artifact's secret one-liner creates the Secret with it |
-| `REEVE_POOL_FILES_DIR` | `/var/lib/reeve`, the files volume |
+| `REEVE_POOL_FILES_DIR` | `/var/lib/reeve`, the disk scratch directory |
 | `REEVE_POOL_SILO_PORT` | `11111`, the port of the pool's Orleans silo. The workload exposes it |
 | `REEVE_POOL_GATEWAY_PORT` | `30000`, the port of the silo's gateway. The workload exposes it |
+| `REEVE_POOL_HEALTH_PORT` | `8081`, the port of the pool's health endpoint, which answers `GET /healthz` with 200 while the silo is active and 503 otherwise ([the health endpoint](#the-pools-health-endpoint)). The workload exposes it |
 | `XDG_CACHE_HOME` | `/tmp/.cache` |
 
 The pool process also reads the optional `REEVE_POOL_ADVERTISED_ADDRESS`, with `REEVE_POOL_ADVERTISED_SILO_PORT` and
-`REEVE_POOL_ADVERTISED_GATEWAY_PORT`, and `REEVE_POOL_READY_FILE`; no workload sets them. The pool process reads them once
+`REEVE_POOL_ADVERTISED_GATEWAY_PORT`; no workload sets them. The pool process reads them once
 at start. A setting that is wrong or missing ends the process with exit code 2 and a text on its standard error that
 names the variable and never the token. Every log line the pool writes starts with a UTC time. A call to the backend that is not
 answered within its deadline is a failed attempt and is retried ([the
@@ -222,8 +227,8 @@ Reeve does not check reachability in advance. Make sure that:
   The listen ports stay the two variables above.
 
 A host with no usable address and no `REEVE_POOL_ADVERTISED_ADDRESS` ends the pool at start with exit code 2 and a text
-that names the variable. A pool whose silo cannot start for another reason (the backend does not answer) logs a Warning with the reason and tries again with a growing delay; the container's ready file is not
-written meanwhile. A silo that the cluster declares dead is replaced by a new one in the same process. A pool whose
+that names the variable. A pool whose silo cannot start for another reason (the backend does not answer) logs a Warning with the reason and tries again with a growing delay; the health endpoint answers 503
+meanwhile. A silo that the cluster declares dead is replaced by a new one in the same process. A pool whose
 token was revoked ends with exit code 5 once, whichever call found out, and logs one Error line that says so.
 
 ### What the backend does with a pool's gateways
@@ -585,6 +590,59 @@ Every replica of the backend holds a client connection to every pool, and no rep
 - **A pool's outage and its devices.** When a pool is lost everywhere, the instances of its types stop there, and the
   replicas record an outage for their devices (the sources go Offline); the next start of an instance lifts it
   ([devices](../architecture/device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
+
+## The pool's health endpoint
+
+Every pool process serves a small HTTP endpoint on `REEVE_POOL_HEALTH_PORT`, on every interface. `GET /healthz` answers
+200 while the pool's Orleans silo is active and 503 while it is not: before the silo has joined, after it has stopped on
+its own and while it is started again, and from the moment the pool is told to stop. Any other path answers 404. The
+endpoint carries no data and needs no token.
+
+The manifest of the `plugin-pool` application sets `health.mode: http` with `/healthz` on this port as the readiness
+path and declares no liveness path. Kubernetes counts a pod as ready only once it answers 200, so a rollout waits for the
+new pods' silos and a pool with several replicas keeps serving while it updates. A pod that waits for the backend, whose
+silo cannot become active until the backend answers, is shown as NotReady by Kubernetes and as Degraded ("Health
+signal lost while running") by Reeve, and is not restarted: the pool process supervises its own silo and starts it
+again, trying at least every 30 seconds, so it rejoins on its next attempt, at most 30 seconds after a backend answers.
+The
+Manual provider's `kubernetes` and `helm-values` artifacts carry the same readiness probe. Docker has no HTTP probe: it
+judges the pool by its container and shows that as a degradation of the workload. An operator's own check on a pool run
+by hand, and the healthcheck of the end-to-end Compose stack, ask the endpoint.
+
+The port is a port of its own and must differ from `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT`; a pool that is
+started with the same port for two of them, or without one, ends with exit code 2 and names the variable.
+
+## A pool's replicas
+
+A pool row has a replica count from 1 to 20, 1 by default, and every pool has one, the default included. The count is
+set when a pool is deployed (`replicas` in the request) and changed with `PATCH api/plugins/pools/{id}` and the body
+`{ "replicas": 3 }`; the body may carry `requiredProcesses` as well, a field left out stays as it is, and a body with
+neither is refused with `pool_update_empty`. Reeve passes the count to the pool's workload as the parameter
+`workload.replicas` (a count of 1 passes no parameter). Changing it needs `workloads.approve` as well as
+`integrations.manage`, because it changes the workload's spec, and is an audited write of the pool's row
+(`plugin.pool.replicas-changed`). It is refused with `busy` (409) while an update of the pool runs, and a change that
+sets the count the row already has is passed to the workload again, so a workload that drifted from the row is set back.
+
+What a provider does with the count:
+
+- **Docker** runs one replica of a workload. A count above 1 is refused with `pool_replicas_unsupported` (409) at deploy
+  and at the change, and the text names the provider.
+- **Kubernetes** runs that many pods in one Deployment. A pool has no persistent volume: each pod keeps the plugin files
+  it fetched in an `emptyDir` of its own on the node's disk, which starts empty with the pod. A count of 1 rolls with
+  `Recreate`, a higher count with `RollingUpdate`, one pod more at a time and none fewer, so the pool keeps serving
+  while it updates.
+- **Manual** accepts a count above 1 as well. The `kubernetes` artifact renders that many replicas and the
+  `helm-values` artifact sets `replicaCount`, both with the readiness probe. The Compose artifact renders one, because
+  copies on one host would collide on the container name and the published ports, and says so in its notes.
+
+- **A count outside 1 to 20** is refused with `pool_replicas_invalid` (400).
+- **The pool list** answers `replicas` and `activeReplicas`, the number of silos of the pool's cluster whose membership
+  row is Active and has reported alive within the freshness bound of the supervisor's liveness check. A silo that was
+  killed stops counting once its last report is older than the bound, though its row still reads Active. The field is
+  absent when the membership could not be read, and the backend logs a warning. While a pool starts, restarts or loses a
+  replica, `activeReplicas` is below `replicas`.
+- **`requiredProcesses`** keeps its meaning and is not the replica count: it only decides whether the pool's absence
+  raises an alert.
 
 ## A pool's required process count
 
