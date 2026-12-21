@@ -25,7 +25,7 @@ test.describe('Suite 2: Complex Workflow Execution', () => {
     await api.dispose()
   })
 
-  test('Workflow execution with time condition (Then branch)', async ({ request: baseRequest }, testInfo) => {
+  test('Workflow execution with time condition (Then branch) @replicas', async ({ request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
     await setTestClock(api, '2026-05-10T23:00:00Z')
     const virtual = await newVirtualDevicesContext(baseRequest)
@@ -74,7 +74,7 @@ test.describe('Suite 2: Complex Workflow Execution', () => {
     await api.dispose()
   })
 
-  test('Workflow execution with time condition (Else branch)', async ({ request: baseRequest }, testInfo) => {
+  test('Workflow execution with time condition (Else branch) @replicas', async ({ request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
     await setTestClock(api, '2026-05-10T14:00:00Z')
     const virtual = await newVirtualDevicesContext(baseRequest)

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, request as playwrightRequest, test, type APIRequestContext, type APIResponse } from '@playwright/test'
-import { ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE_URL, VIRTUAL_DEVICES_BASE_URL } from './env'
+import { ADMIN_PASSWORD, ADMIN_USERNAME, API_BASE_URL, KUBERNETES_STACK, VIRTUAL_DEVICES_BASE_URL } from './env'
 import { isBootstrapAdmin, rememberAdminPassword, resetRememberedAdminPassword, resolveLoginCandidates, resolveNextBootstrapPassword } from './bootstrap-credentials'
 
 export type JsonObject = Record<string, unknown>
@@ -217,7 +217,9 @@ export async function resetDatabase(
 ) {
   const response = await api.post(`/api/test/reset${options.scope === 'all' ? '?scope=all' : ''}`, { data: {} })
   await expect(response, 'reset database').toBeOK()
-  await seedDefaultPool(api)
+  if (!KUBERNETES_STACK) {
+    await seedDefaultPool(api)
+  }
   resetRememberedAdminPassword()
 
   if (options.reauthenticate ?? true) {

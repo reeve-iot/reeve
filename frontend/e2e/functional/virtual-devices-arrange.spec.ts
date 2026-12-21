@@ -10,7 +10,7 @@ import {
 } from '../support/virtual-devices'
 
 test.describe('the arrange path against the deployed simulator', () => {
-  test('a device created in the simulator is discovered by the backend', async () => {
+  test('a device created in the simulator is discovered by the backend @replicas', async () => {
     test.setTimeout(180_000)
 
     const api = await newApiContext()

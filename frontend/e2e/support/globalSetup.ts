@@ -28,6 +28,8 @@ export default async function globalSetup(config: FullConfig) {
     console.warn(`[globalSetup] the simulator could not be deployed up front: ${String(error)}`)
   }
 
+  if (process.env.E2E_SKIP_WARMUP) return
+
   const baseURL = config.projects[0]?.use?.baseURL
   if (typeof baseURL !== 'string' || baseURL === '') return
 
