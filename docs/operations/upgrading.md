@@ -503,7 +503,7 @@ Deployment-managed sections (`Managed:*`, see [managed configuration](managed-co
 
 A multi-replica installation upgrades inside the window by a rolling update. The replicas of the old build are replaced one at a time, and both builds run side by side until the last old one is gone. A single replica has nothing to roll beside and restarts.
 
-The chart's `cluster.fullStopUpgrade` defaults to `false`, which renders the rolling strategies. A plugin roll waits for as many live replicas as the backend cluster has active silos, A replica that stopped gracefully leaves the silos, so the roll does not wait for it; it waits for a replica whose silo is still active but which the census does not count, such as a fenced one or a crashed one until Orleans declares it dead.
+The chart's `cluster.fullStopUpgrade` defaults to `false`, which renders the rolling strategies. A plugin roll waits for as many live replicas as the backend cluster has active silos. A replica that stopped gracefully leaves the silos, so the roll does not wait for it; it waits for a replica whose silo is still active but which the census does not count, such as a fenced one or a crashed one until Orleans declares it dead.
 
 In this page `<fullname>` is the release name, or `<release>-reeve` when the release name does not contain `reeve`.
 
@@ -643,7 +643,7 @@ Before it migrates anything, a replica reads `reeve_cluster.member` directly, ju
 - The Cluster tab and the Overview's cluster box list the replica as `Refused` with `Refused to start <time>: <reason>`.
 - The alert `cluster.start_refused` (Warning, one per replica) is raised while the replica's latest boot-state record is a refusal younger than 10 minutes. It clears when the replica starts, when a boot failure replaces the reason, or when retries stop for 10 minutes.
 - While the latest record is a refusal, `cluster.boot_failing` is not raised for that replica.
-- A refused replica is not in the cluster registry, so like any silent replica it holds the clears of the other status alerts until it starts or leaves the missing-replica window.
+- A refused replica is not in the cluster registry, so like any silent replica it holds the clears of the other status alerts until it starts or leaves the missing-replica window. A replica that stopped cleanly leaves the expected replicas 5 minutes after its lease ended, so a restart holds the clears and a replaced pod does not.
 
 **Retries.** The orchestrator retries: Kubernetes restarts the container, and Compose's `restart: unless-stopped` starts it again. A retry is admitted once the old replicas' leases have ended (`Cluster:LeaseTtl`, 30 s, after the last of them stopped). A refusal that does not clear means a replica of another build is still running. Stop it.
 
@@ -806,7 +806,8 @@ The System status Alerts tab shows the `plugin.roll_incomplete` alert (Plugin up
 | `waiting for {replica}` | The replica was sent its turn and has not claimed it yet | Wait |
 | `{replica} did not run its turn: {reason}` | The replica's reload answered that it could not run, for example an invalid manifest. It is sent the turn again `NudgeRetrySeconds` after each such answer | Fix the reason, or Give up |
 | `{replica} has not started its turn` | The replica has been sent turns for a turn budget without claiming one. It does not hear them, or an earlier hung turn still holds its install lock | Restart that replica, or Give up |
-| `waiting for the fleet: {k} of {n} replicas live` | Fewer live replicas than the backend cluster has active silos | Let the missing pod come up, or Give up |
+| `waiting for the fleet: {k} of {n} replicas live; restore the missing replica or Give up` | Fewer live replicas than the backend cluster has active silos | Let the missing pod come up, or Give up |
+| `the backend cluster is not readable: {reason}` | The leader cannot count the active silos. It never finishes on a count it could not read | Check the backend-silo health check of the replica that leads the update, or Give up |
 | `asking the fleet for fresh reports`, `waiting for fresh reports from {…}` | Every replica is at the new version and the roll is confirming it | Wait. A replica that never answers holds it here |
 | `the live replicas run different host builds; waiting for the host rollout (…)` | A host rollout is in progress or stalled | Finish the rollout, or Give up |
 | `the row belongs to update {id}: {why}` | Another update of the same plugin type still holds the roll | Let that update end |

@@ -8,7 +8,6 @@ The backend always runs as a cluster, whether it has one replica or many. No set
 - the plugin roll's census of live replicas, and its fleet, which is the active silos of the backend cluster
 - the membership reads behind the status page
 - observation replication, on unless you turn it off
-- the device-model job worker's start-up recovery of leases that ran out
 - the `Cluster:LeaseTtl` allowance in the redescribe deadline
 - the replica-id conflict check
 - host-build comparison, owned work, held mutexes, [requests between replicas](#requests-between-replicas) and [how configuration reaches every replica](#how-configuration-reaches-every-replica)

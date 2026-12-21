@@ -318,8 +318,8 @@ The time values are positive whole seconds.
 replicas take part, and the chart supports no autoscaling.
 
 - If the silos cannot be counted, the roll waits with "the backend cluster is not readable" and never finishes on a count it could not read.
-- If fewer replicas than active silos are live, the roll waits for the fleet. A member stops counting when its lease runs out (`Cluster:LeaseTtl`). There is no overall timeout: the roll stays at "waiting for the fleet" until enough members return, or Give up ends it.
-- If more replicas are live, the target does not grow. The roll still processes each member of its current census.
+- The roll waits for the fleet only for a replica whose silo is active but which the census does not count, such as a fenced one, or a crashed one until Orleans declares it dead. A replica that stopped gracefully leaves the silos and the census, so the roll does not wait for it. There is no overall timeout: the roll stays at "waiting for the fleet" until enough members return, or Give up ends it.
+- The target follows the active silos, so it grows when a replica joins.
 - With one replica, a turn may fence the only replica serving.
 
 The fence bound also reads `Workloads:Gateway:InstallFenceMaxHoldSeconds` (120 s). Keep it the same on every replica.
