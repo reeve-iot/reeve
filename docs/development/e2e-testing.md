@@ -405,15 +405,18 @@ one before running.
 | Endpoint | Effect |
 | --- | --- |
 | `POST /api/test/reset` | Truncates application and auth data except the migration ledger, clears cached sessions, disables the preserved plugin instance rows (the platform-owned one aside) so the recovery sweep restarts nothing, stops running plugin instances so no stale loop writes device metadata, waits for the outage records those stops queue, and leaves each spec to enable the instance it needs. It takes every table's exclusive lock without waiting and, when one is held, releases the rest and waits for that one alone, so it never holds a table a concurrent reader needs next. It then re-runs the initializer to restore migration-seeded rows and the bootstrap administrator, and resets the clock |
-| `POST /api/test/clock` | Sets the clock to an absolute instant, body `{ "nowUtc": "…" }` |
-| `POST /api/test/time/advance?seconds=N` | Advances the clock |
+| `POST /api/test/clock` | Stops the clock at an absolute instant, body `{ "nowUtc": "…" }` |
+| `POST /api/test/clock/reset` | Makes the clock follow the real time again |
+| `POST /api/test/time/advance?seconds=N` | Stops the clock at its current answer plus `N` seconds |
 | `GET /api/test/pools/{poolId}/placement?instanceId=…&pluginTypeId=…` | Answers which silo of the pool holds the instance's activation (`instance`, null when it is not activated) and which silos hold type scopes of the type (`scopes`, empty when no step or other scope is open), each with its silo address and IP. 404 when the answering replica is not connected to the pool |
 
 `POST /api/workflows/{id}/execute` is not test-only. It runs a workflow without a trigger for any caller holding the
 automation-management permission, and defaults to debug mode so execution logs and step errors are available.
 
-The test clock is frozen by default, so the session-outage pass never marks a source in an end-to-end run: every
-`LastSeenAtUtc` equals the pass's read instant and the bound is strict.
+The test clock follows the real time until a spec sets or advances it, and again after a reset. While it stands still
+the session-outage pass never marks a source: every `LastSeenAtUtc` equals the pass's read instant and the bound is
+strict. Each backend replica has its own clock, so while a spec holds the clock of the replica it reaches, the others
+keep the real time and refuse that replica's requests when the two differ by more than the allowed skew.
 
 The workload gateway reads the same clock. Moving it forward past the 90-second heartbeat liveness window evicts the
 simulator's session from presence while its socket stays open. The next spec's plugin start asks that socket to
