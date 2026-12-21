@@ -281,12 +281,10 @@ public sealed class GrainPoolCallerTests
         rig.Grains.Calls.Should().BeEmpty();
     }
 
-    [Theory]
-    [InlineData(typeof(PoolClientResult.BuildMismatch))]
-    [InlineData(typeof(PoolClientResult.Unknown))]
-    public async Task A_pool_of_another_build_or_without_a_client_is_a_session_that_ended(Type result)
+    [Fact]
+    public async Task A_pool_without_a_client_is_a_session_that_ended()
     {
-        var rig = new Rig { Result = result == typeof(PoolClientResult.Unknown) ? new PoolClientResult.Unknown() : new PoolClientResult.BuildMismatch("1", "2") };
+        var rig = new Rig { Result = new PoolClientResult.Unknown() };
         var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
 
         var call = () => rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);

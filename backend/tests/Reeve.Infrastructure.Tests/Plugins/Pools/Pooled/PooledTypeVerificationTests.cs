@@ -404,6 +404,85 @@ public sealed class PooledTypeVerificationTests
         records.Occurrences.ForType(TypeId).Should().BeEmpty();
     }
 
+    private static readonly PoolBuildDifference Difference = new("1.6.0+new", "1.5.0+old");
+
+    private PoolClientResult Connected(PoolBuildSpread builds) =>
+        new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>(), lost.Token) { Builds = builds };
+
+    private static CallResult Malformed() =>
+        new CallResult.Failed(new Fault(PoolCallCodes.MalformedResponse, "The pool answered with a record that does not fit.", new Dictionary<string, string>()));
+
+    public static TheoryData<bool> MixedKinds => new() { false, true };
+
+    private static PoolBuildSpread Mixed(bool lasting) => lasting
+        ? new PoolBuildSpread.LastingMismatch(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero), Difference)
+        : new PoolBuildSpread.MixedSince(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero), Difference);
+
+    [Theory]
+    [MemberData(nameof(MixedKinds))]
+    public async Task A_malformed_answer_while_the_pool_runs_two_builds_is_no_verdict_and_a_later_describe_in_a_uniform_pool_succeeds(bool lasting)
+    {
+        clientResult = Connected(Mixed(lasting));
+        grains.Fail(Malformed());
+
+        var failure = await Refusal(Installed).GuardedAsync("the describe between builds");
+        clientResult = Connected(new PoolBuildSpread.Uniform());
+        grains.Answer(Described(Installed));
+        await Ensure(Installed).GuardedAsync("the describe in a uniform pool");
+
+        failure.Code.Should().Be(PoolCallCodes.MalformedResponse);
+        failure.IsVerificationVerdict.Should().BeFalse();
+        failure.Message.Should().NotContain(KeptSentence).And.NotContain("Reinstall")
+            .And.Contain("runs a build other than this replica's").And.Contain("next ensure repeats it");
+        grains.Requests.Should().HaveCount(2);
+        raised.Should().BeEmpty();
+        records.Occurrences.ForType(TypeId).Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(MixedKinds))]
+    public async Task A_declaration_that_differs_while_the_pool_runs_two_builds_is_no_verdict_and_a_later_describe_in_a_uniform_pool_succeeds(bool lasting)
+    {
+        clientResult = Connected(Mixed(lasting));
+        grains.Answer(Described(Changed));
+
+        var failure = await Refusal(Installed).GuardedAsync("the describe between builds");
+        clientResult = Connected(new PoolBuildSpread.Uniform());
+        grains.Answer(Described(Installed));
+        await Ensure(Installed).GuardedAsync("the describe in a uniform pool");
+
+        failure.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
+        failure.IsVerificationVerdict.Should().BeFalse();
+        failure.Message.Should().NotContain("Reinstall").And.Contain("its declaration differs at").And.Contain("runs a build other than this replica's").And.Contain("next ensure repeats it");
+        grains.Requests.Should().HaveCount(2);
+        raised.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_malformed_answer_from_a_uniform_pool_is_kept_as_before()
+    {
+        clientResult = Connected(new PoolBuildSpread.Uniform());
+        grains.Fail(Malformed());
+
+        var first = await Refusal(Installed).GuardedAsync("the first refusal");
+        var again = await Refusal(Installed).GuardedAsync("the second refusal");
+
+        first.IsVerificationVerdict.Should().BeTrue();
+        again.Message.Should().Contain(KeptSentence);
+        grains.Requests.Should().ContainSingle();
+        raised.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void A_pool_with_one_build_is_not_between_builds_and_a_mixed_pool_is()
+    {
+        clientResult = Connected(new PoolBuildSpread.Uniform());
+        verification.IsBetweenBuilds(PoolId).Should().BeFalse();
+
+        clientResult = Connected(Mixed(false));
+        verification.IsBetweenBuilds(PoolId).Should().BeTrue();
+    }
+
     private PooledTypeVerification BuildWith(Registrations other, FakeFileLists fileLists)
     {
         var clients = Substitute.For<IPoolClients>();

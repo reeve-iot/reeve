@@ -226,8 +226,7 @@ public sealed partial class PoolClients(IPoolClientFactory factory, PoolClientSe
 
     private static PoolClientResult ResultOf(IPoolClient client) => client.Status.State switch
     {
-        PoolClientState.Connected => new PoolClientResult.Connected(client.Client, client.Lost),
-        PoolClientState.BuildMismatch mismatch => new PoolClientResult.BuildMismatch(mismatch.Expected, mismatch.Actual),
+        PoolClientState.Connected connected => new PoolClientResult.Connected(client.Client, client.Lost) { Builds = connected.Builds },
         var state => new PoolClientResult.NotConnected(state.Describe()),
     };
 

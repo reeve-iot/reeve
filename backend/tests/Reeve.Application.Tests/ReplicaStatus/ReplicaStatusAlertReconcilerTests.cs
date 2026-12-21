@@ -925,6 +925,75 @@ public sealed class ReplicaStatusAlertReconcilerTests
         PoolAlert("garage")!.Payload.Message.Should().Be("The gateway 10.0.0.7:30000 of pool 'garage' cannot be reached from replica reeve-0.");
     }
 
+    [Fact]
+    public async Task A_pool_beside_another_build_for_more_than_ten_minutes_raises_the_pool_alert_with_the_named_mismatch()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        var fault = new PoolClientFaultStatus("garage", PoolClientFaultKind.BuildMismatch, T0, [], null, "1.6.0+new", "1.5.0+old");
+        reports.Set(Report(Own, clientFaults: [fault]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.Message.Should().Contain("Pool 'garage' runs build 1.5.0+old beside this replica's build 1.6.0+new for more than 10 minutes");
+    }
+
+    private static PoolClientFaultStatus Mismatch(string pool) =>
+        new(pool, PoolClientFaultKind.BuildMismatch, T0, [], null, "1.6.0+new", "1.5.0+old");
+
+    private static PoolClientFaultStatus NoGateway(string pool) =>
+        new(pool, PoolClientFaultKind.NoGateway, T0, []);
+
+    [Fact]
+    public async Task A_build_mismatch_on_every_serving_replica_is_no_loss_and_still_raises_the_alert_with_the_text()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own, clientFaults: [Mismatch("garage")]));
+        reports.Set(Report("reeve-1", clientFaults: [Mismatch("garage")]));
+
+        await PassAfterTheClientGrace();
+
+        var alert = PoolAlert("garage")!;
+        alert.Payload.MetadataJson.Should().NotContain("lostEverywhere");
+        alert.Payload.Message.Should().Contain("Pool 'garage' runs build 1.5.0+old");
+    }
+
+    [Fact]
+    public async Task A_pool_that_every_serving_replica_cannot_reach_is_lost_everywhere()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own, clientFaults: [NoGateway("garage")]));
+        reports.Set(Report("reeve-1", clientFaults: [NoGateway("garage")]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.MetadataJson.Should().Contain("\"lostEverywhere\":true");
+    }
+
+    [Fact]
+    public async Task A_mismatch_on_one_replica_and_a_loss_on_the_other_is_not_lost_everywhere_and_the_alert_carries_both_texts()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own, clientFaults: [Mismatch("garage")]));
+        reports.Set(Report("reeve-1", clientFaults: [NoGateway("garage")]));
+
+        await PassAfterTheClientGrace();
+
+        var alert = PoolAlert("garage")!;
+        alert.Payload.MetadataJson.Should().NotContain("lostEverywhere");
+        alert.Payload.Message.Should().Contain("runs build 1.5.0+old").And.Contain("finds no active gateway");
+    }
+
+    [Fact]
+    public async Task A_pool_that_needs_no_process_raises_no_mismatch_alert()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", required: 0));
+        reports.Set(Report(Own, clientFaults: [Mismatch("garage")]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage").Should().BeNull();
+    }
+
     private sealed class FakeReports
     {
         private readonly Dictionary<string, ReplicaStatusReport> live = new(StringComparer.Ordinal);

@@ -746,12 +746,29 @@ replica. The program takes no argument and reads its settings from the environme
 settings](../operations/plugin-pools.md#settings-of-the-pool)); the image build starts the published pool executable once
 without settings and fails unless it exits with 2.
 
-### Both sides are one build
+### Builds that meet in a pool
 
-The pool's silo carries its build in its name, and a backend replica's client compares it ordinally with its own. A
-different build is not connected: the pool's state for that replica is a build mismatch, which raises the replica's pool
-client fault. `Reeve.PluginHost.dll` ships beside the backend, in the same image and the same publish output, so the two
-are the same build.
+The pool's silo carries its build in its name. A backend replica's client connects to every active silo of the pool
+whatever its build, so during a rolling update the two adjacent builds meet in one pool; there is no version negotiation
+and no shim, and a call between two builds may fail like any call the other side cannot read (`malformed_request`,
+`malformed_response`, a refused call) and is repeated by the next ensure or by the caller. A pool that has had an active
+silo of another build than the replica's for more than 10 minutes is named by the replica's pool client fault
+(`BuildMismatch`), which the pool alert carries. `Reeve.PluginHost.dll` ships beside the backend, in the same image and
+the same publish output, so a backend and the pool of its own image are the same build.
+
+While the pool runs a build other than this replica's (the client's build spread is not `Uniform`, whether the mismatch is younger or older than 10 minutes), a failure that would
+judge a type's build is no verdict: a `malformed_response`, a `response_too_large`, a declaration that differs, an
+assembly the pool cannot load, a type it does not find, a factory or plugin failure, whether the backend's own describe
+met it (`PooledTypeVerification`), the describe of a type's first scope (`GrainTypeScopes`) or the description that a
+pool's instance reports with its start (`SpecVerification`). It is not kept, raises no type refusal, no audit entry and
+no halt of a plugin roll, and the next ensure repeats it; a failure from a pool of one build is kept as before. The
+backend learns the spread from its own client of the pool (`PoolClientResult.Connected.Builds`), not from a second
+reading of the membership. The pool side needs no such rule: an instance grain describes its type on its own silo with
+the host code that silo runs, and the files come from the backend, so no judging code of another silo's build reaches it;
+what crosses builds is the description it reports, which the backend judges under the rule above. The rule rests on the
+client's view of the membership, which is refreshed every 10 seconds, so a describe answered by a silo of another build
+can still be judged as from a uniform pool, at the start of a rollout and at its end; the kept verdict is an accepted gap
+([pool replicas](security/known-limitations.md#pool-replicas)).
 
 The build is the informational version, a `+`, and the source identity of the protocol assembly, stamped into it as a
 constant at compile time. The identity is a 16-character hash over the source files of the protocol project, then `.sdk`
@@ -761,10 +778,9 @@ contracts and the adapter protocol enter the identity through the SDK version al
 project of the host, the pool process's own code included, is part of the identity. When the informational version
 already has a `+` part, the identity follows it after a `.`. A change to a record that crosses the envelope in the
 protocol project, or a change of the SDK version the host takes, gives a different build, so a pool and a backend built
-from different protocol sources or against different SDK versions refuse each other. The hash covers source text with
+from different protocol sources or against different SDK versions are different builds, which the clients name when the difference lasts. The hash covers source text with
 line endings normalised, never a path, a time or a machine name, so the two ends of one build agree; builds made on
-other machines or operating systems are not promised to agree. A peer that reports only the version number is refused.
-The backend and the pool process load the protocol assembly of the same build.
+other machines or operating systems are not promised to agree. The backend and the pool process load the protocol assembly of the same build.
 
 A payload record that the pool deserializes is checked against its type: every member of a record of the protocol
 library is required, even when it is nullable (then it is present as `null`), and a member that is not nullable does not
@@ -3771,8 +3787,8 @@ revoked token goes through the bound, and a fatal error of the silo goes through
 
 Every backend replica that serves holds one Orleans `IClusterClient` per pool, each in a small host of its own
 (`OrleansPoolClient`, built by `OrleansPoolClientFactory`). `IPoolClients.For(pool id)` is the lookup that later code
-uses to get a grain reference. It answers a closed `PoolClientResult`: `Connected(client)`, `NotConnected(reason)`,
-`BuildMismatch(expected, actual)` or `Unknown` (no pool of that id is live on this replica).
+uses to get a grain reference. It answers a closed `PoolClientResult`: `Connected(client)`, `NotConnected(reason)`
+or `Unknown` (no pool of that id is live on this replica). No result is a refusal because of a build.
 
 **Which clients exist.** The set follows the `plugin_pool` state, which every replica reads
 ([pools and the assignment of a type](#pools-and-the-assignment-of-a-type)). The deferred step of
@@ -3834,15 +3850,22 @@ carry their own `[ResponseTimeout]`. The client's gateways carry no silo generat
 gateway to it; the reconnection is what tells the backend. It makes the reconciler send the desired set at once, and
 the supervisor grain, activated on the new silo by that call, resumes from its stored state with the next epoch and
 starts its instances again. The Orleans categories of the client host log at Error; Reeve's own `PoolClientView` writes
-one Warning per change of the fault kind, with the reason, and one Information line when the pool connects again.
+one Warning per change of the fault kind, with the reason, and one Information line when the pool connects again. A lasting build mismatch is not a change of the fault kind that disconnects: it writes one Warning naming both builds when it becomes lasting (not again when the client reconnects during it) and one Information line, "runs the build of this backend again", when the builds agree again while the client is connected.
 
-**The build.** Each active row's silo name carries the pool's build. `PoolRows.Judge` compares it with
-`PoolBuild.Current`, the build the pool handshake compares. One active silo of another build refuses the pool: `For`
-answers `BuildMismatch`, and the provider lists no gateway until every active silo runs the replica's build.
+**The build.** Each active row's silo name carries the pool's build. `PoolRows.Judge` lists every active silo with a
+gateway, whatever its build, and when one of them runs another build than `PoolBuild.Current` it names the pair (the
+replica's build and, of the other builds, the first in ordinal order). `PoolBuildSpread.Of(rows, previous, now)` turns
+that into a closed state: `Uniform`, `MixedSince(since, difference)` or `LastingMismatch(since, difference)`, lasting
+once the first sighting is more than 10 minutes old. Rows that show the builds agree (gateways with no difference) and
+rows with no active silo end a mismatch, and the next one starts a new 10 minutes; a membership that could not be read
+tells nothing about builds, so the state is kept and keeps aging. The first sighting lives in memory in the pool's
+client view, so a restart of the replica and a rebuild of the client (a rotated pool token, the yearly renewal of the backend's certificate, a pool created again) restart the 10 minutes, which no routine event does within 10 minutes; it is judged when the gateway list is refreshed
+(every 10 seconds) or the link changes. A lasting mismatch does not stop the client: it stays `Connected`, carries the
+spread, and reports the fault `BuildMismatch` from the first sighting, with both builds.
 
-**One state machine.** `PoolClientState.Of(rows, link, refusal)` derives the state from what the rows say, what the
-link is and the last verdict of the certificate validator. A client whose start ended for good is `NotCreated`; then a
-mismatch wins; a gateway link makes the client `Connected` whatever the other rows say; otherwise the state is
+**One state machine.** `PoolClientState.Of(rows, link, refusal, builds)` derives the state from what the rows say, what the
+link is, the last verdict of the certificate validator and the build spread. A client whose start ended for good is `NotCreated`; a
+gateway link makes the client `Connected` (carrying the spread) whatever the other rows say; otherwise the state is
 `Connecting` (nothing read yet), `NoGateway`, `Refused(reason)` (a silo's certificate was refused, as a rotated-out
 token or an expired certificate), `Unreachable(gateways)` or `Unreadable(reason)`. `PoolClientLink` sets the link: it is
 connected when the gateway-count handler reports a connected gateway and the client has finished starting. Orleans reports
@@ -4077,8 +4100,8 @@ process (see [what a pool does not do](#what-a-pool-does-not-do)).
 
 ### The build identity
 
-The pool says its build in the hello and the backend compares it ordinally ([both sides are one
-build](#both-sides-are-one-build), which says what the identity covers). The sources of `Reeve.PluginHost` are not
+The pool says its build in its silo's name and the backend compares it ordinally ([builds that meet in a
+pool](#builds-that-meet-in-a-pool), which says what the identity covers). The sources of `Reeve.PluginHost` are not
 in it, so two pool processes of one version that differ only there are admitted as one build, and a hand-built pool process
 with stale host code runs against a backend of the same version string. A released image has its own version, which is
 what tells its builds apart.
@@ -4131,8 +4154,8 @@ of the request: the pool exists, the hash is replaced or the row is gone. The an
 ([configuration writes](cluster.md#configuration-writes)).
 
 The list answers, for each pool, whether it is connected, the build of a connected pool, `Since`
-and the types it holds. `Build` is the backend's build, which a connected pool shares by the exact match of the
-client ([both sides are one build](#both-sides-are-one-build)); `Since` is
+and the types it holds. `Build` is the backend's own build, not one read from the pool: a connected pool shares it except while a rolling update
+has two builds in the pool ([builds that meet in a pool](#builds-that-meet-in-a-pool)); `Since` is
 the time the pool's client connected on this replica, and is absent for a pool that has not connected
 since the backend started. `Types` holds the pooled types the list of plugin types answers (a `PooledPluginFactory` of
 the registry whose state offers the type) whose assignment row names the pool, and each row whose type is not such a type (not offered, or offered and not pooled), with no display name
@@ -4160,11 +4183,11 @@ follows the backend's version at every reconcile, so the update is needed only w
 The alert kind `plugin.pool_not_connected` has the fingerprint `poolId`, the severity Error, the lifecycle Condition,
 the box `plugins` and the route `/app/admin/plugin-pools`. `ReplicaStatusAlertReconciler` raises it from one input, the
 report member `PoolClientFaults` of each replica ([the backend's pool clients](#the-backends-pool-clients)): a pool whose
-client on that replica has been faulted for two minutes, while the pool's required process count is 1. It needs no
+client on that replica has been faulted for two minutes, while the pool's required process count is 1. The kinds of fault are classified by `PoolClientFaultReach` into whether the client stays connected: a `BuildMismatch` does, every other kind does not, and a kind this build does not know counts as not connected. Only a fault that leaves the client not connected counts for `lostEverywhere`, for the health cause `Pool` and for everything that follows from them; a build mismatch is carried by the alert's text alone, from its first sighting (more than 10 minutes old, so it never waits for the two minutes). It needs no
 waiting instance and works on a single-node install as on a clustered one. The alert names the replicas that report the
 fault, and its metadata `lostEverywhere` is true when every replica that serves (a replica in safe mode does not) reports a
 fault for the pool, which is the case that opens the gate of [a type moved to another pool](#a-type-moved-to-another-pool-waits-for-the-copy-it-left).
-The text is the sentences of the faults, one per replica. A pool whose count is 0 raises nothing. The alert clears at the
+The text is the sentences of the faults, one per replica. A pool whose count is 0 raises nothing, a build mismatch of it included (only the log names it). The alert clears at the
 reconciler's first pass in which no replica reports a fault for the pool, under the rule that clears `plugin.load_fault`
 (no silent replica, faults known); the reconciler runs every 30 s, so it outlives the reconnect by up to that long. A
 report without the member raises nothing, and while one is present no pool alert clears.

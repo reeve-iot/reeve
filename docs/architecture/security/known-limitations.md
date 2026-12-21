@@ -150,8 +150,8 @@ that stops registering is rare and the values are only an export. Mitigation: re
 
 ### Two pool processes of one version can be different builds
 
-A pool process and the backend must be the same build, and the build identity is the informational version and the
-source identity described in [both sides are one build](../plugins.md#both-sides-are-one-build). The sources of
+A pool process and the backend should be the same build, and the build identity is the informational version and the
+source identity described in [builds that meet in a pool](../plugins.md#builds-that-meet-in-a-pool). The sources of
 `Reeve.PluginHost` are not in it, so two pool processes of one version that differ only there are admitted as one build, and
 a hand-built pool process with stale host code runs against a backend of the same version string. It is accepted because a
 released image has its own version, and hashing the host's sources into a project the host references would change the
@@ -178,9 +178,15 @@ mechanism:
   a backend replica, starts it again.
 - A scale-down of several replicas at once can leave instances stopped until the departure of the replica they arrived
   on starts a sweep, because a replica that is also stopping can be chosen as the target of a move.
+- During a rolling update, a describe of a plugin type answered by a silo of the new build can land up to 10 s before the
+  client's gateway refresh sees the mixed membership, and the end of a rollout has the mirror case: a describe answered by
+  the last silo of the old build can land after the refresh that made the pool uniform. A backend that judges the answer
+  as coming from a pool of one build keeps the verdict. It does harm only when the two builds judge the plugin
+  differently, and then the pooled instance stays Refused ("does not match its manifest") after the upgrade, until its
+  next configuration write or a restart.
 
-Mitigation: none that you have to do; the supervisor's sweep on a silo's death, or the backend's ensure, starts the
-instances again.
+Mitigation: none for the first three; the supervisor's sweep on a silo's death, or the backend's ensure, starts the
+instances again. For the last, restart the instance. Do not reinstall the plugin.
 
 ### Workflow scripts run with full trust
 

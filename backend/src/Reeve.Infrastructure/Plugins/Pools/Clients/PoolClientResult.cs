@@ -8,11 +8,12 @@ public abstract record PoolClientResult
     {
     }
 
-    public sealed record Connected(IClusterClient Client, CancellationToken Lost = default) : PoolClientResult;
+    public sealed record Connected(IClusterClient Client, CancellationToken Lost = default) : PoolClientResult
+    {
+        public PoolBuildSpread Builds { get; init; } = new PoolBuildSpread.Uniform();
+    }
 
     public sealed record NotConnected(string Reason) : PoolClientResult;
-
-    public sealed record BuildMismatch(string Expected, string Actual) : PoolClientResult;
 
     public sealed record Unknown : PoolClientResult;
 }

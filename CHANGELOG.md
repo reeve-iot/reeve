@@ -9,6 +9,15 @@ checked against.
 
 Upgrading:
 
+- **A backend connects to a pool of another build.** A replica's pool client connects to every active silo of the pool
+  whatever its build, so a rolling update no longer leaves a type unavailable on a replica whose build differs from the
+  pool's. There is no version negotiation: a call between two builds may fail and is repeated by the next ensure or by
+  the caller, and a type's describe that fails while the pool runs a build other than the replica's is not kept as a refusal. A pool that has had a silo of another build than the replica's for more than 10 minutes raises the pool
+  alert (the client stays connected, so the instances stay healthy) with the text "Pool 'garage' runs build X beside this replica's build Y for more than 10 minutes", which clears
+  when the builds agree; finish the rollout or remove the replica of the old build. The `build_mismatch` text of the
+  pool alert is gone
+  ([plugin pools](docs/operations/plugin-pools.md#updating-the-pools)).
+
 - **A pool's supervisor and the backend react at once when a replica dies.** The supervisor starts the instances of a
   silo that the membership shows Dead, and a backend replica registers its host observer again and asks for an ensure
   when the pool's membership shows a silo gone, so failover no longer waits for the 30 s ensure

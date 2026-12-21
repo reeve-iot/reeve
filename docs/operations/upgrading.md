@@ -517,8 +517,8 @@ The PodDisruptionBudget is rendered when `replicaCount` is above 1 (`podDisrupti
 
 A pool's image is tagged with the version of the backend that renders its workload, and the tag is computed again at
 every reconcile, so a pool moves to the new image without an update once a replica of the new build applies its
-workload. Until then it runs its old build, and a replica of the other build refuses its client with `build_mismatch`, so a type
-that runs in the pool is unavailable on that replica. A release whose built-in `plugin-pool` manifest changed also needs the
+workload. Until then it runs its old build, and a replica of the other build still connects to it, so a call between the two builds may fail until the pool runs the
+new image; a pool that keeps another build for more than 10 minutes is named in an alert. A release whose built-in `plugin-pool` manifest changed also needs the
 pools' update: Reeve starts it within a minute once every replica runs the new build when it widens no consent, and
 otherwise after you review it in the Pools tab ([updating the pools](plugin-pools.md#updating-the-pools)). The roll
 waits on backend readiness only, so no pool holds it.

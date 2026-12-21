@@ -198,7 +198,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
     {
         var serving = evidence.Reports.Where(report => !report.SafeMode).Select(report => report.ReplicaId).ToHashSet(StringComparer.Ordinal);
         var everywhere = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var group in AgedClientFaults(evidence, now).GroupBy(item => item.Fault.PoolId, StringComparer.Ordinal))
+        foreach (var group in AgedClientFaults(evidence, now).Where(item => item.Fault.Reach() == PoolClientReach.NotConnected).GroupBy(item => item.Fault.PoolId, StringComparer.Ordinal))
         {
             if (serving.Count > 0 && serving.IsSubsetOf(group.Select(item => item.ReplicaId)))
                 everywhere.Add(group.Key);
