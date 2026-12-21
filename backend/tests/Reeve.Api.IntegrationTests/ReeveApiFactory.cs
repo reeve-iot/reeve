@@ -703,7 +703,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 {
                     if (KeepsPoolAuthorityAcrossResets)
                     {
-                        poolAuthority ??= await ReadPoolAuthorityAsync();
+                        poolAuthority ??= await KeptPoolAuthorityAsync();
                     }
 
                     await TruncateAllApplicationTablesAsync();
@@ -757,6 +757,13 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     protected virtual bool KeepsPoolAuthorityAcrossResets => false;
+
+    private async Task<string> KeptPoolAuthorityAsync()
+    {
+        await Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore>().LoadOrCreateAsync(CancellationToken.None);
+        return await ReadPoolAuthorityAsync()
+            ?? throw new InvalidOperationException("The pool certificate authority was created but its row cannot be read back.");
+    }
 
     private async Task<string?> ReadPoolAuthorityAsync()
     {

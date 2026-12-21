@@ -272,9 +272,9 @@ internal sealed class PoolHostArrangement
         return (long)(await command.ExecuteScalarAsync())!;
     }
 
-    public async Task WaitConnectedEverywhereAsync(HostedPool pool)
+    public async Task WaitConnectedEverywhereAsync(HostedPool pool, params IServiceProvider[] alsoAt)
     {
-        await Task.WhenAll(new[] { B.Services, C.Services }.Select(host => Waits.UntilAsync(
+        await Task.WhenAll(new[] { B.Services, C.Services }.Concat(alsoAt).Distinct().Select(host => Waits.UntilAsync(
             () => host.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
             "a replica connects its client to the silo of the pool",
             PoolHostBounds.Admission)));

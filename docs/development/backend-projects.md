@@ -117,7 +117,10 @@ and the integration tests of `Reeve.Infrastructure.IntegrationTests` add the poo
 without a pool deletes the pool rows first.
 
 Run the cluster acceptance tests alone with `--filter FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.`.
-Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`.
+Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`. A reset between
+scenarios keeps the pool certificate authority: the first reset makes it if no replica has made it yet, and every later
+reset writes the same one back. A replica holds the authority it read for as long as it runs, so the long-lived replica
+of the factory and the replicas a scenario starts trust the same silos.
 
 The unit-test job and each integration job pass `--blame-hang-timeout 300s --blame-hang-dump-type none`: a test that
 hangs fails the run after five minutes and aborts the rest of its assembly.
