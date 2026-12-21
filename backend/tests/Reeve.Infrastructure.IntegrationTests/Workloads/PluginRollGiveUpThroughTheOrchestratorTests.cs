@@ -196,6 +196,7 @@ public sealed class PluginRollGiveUpThroughTheOrchestratorTests
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
 
         if (calls is not null)

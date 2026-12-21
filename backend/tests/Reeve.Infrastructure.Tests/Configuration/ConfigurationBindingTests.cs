@@ -224,6 +224,7 @@ public sealed class ConfigurationBindingTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         return services.BuildServiceProvider();
     }

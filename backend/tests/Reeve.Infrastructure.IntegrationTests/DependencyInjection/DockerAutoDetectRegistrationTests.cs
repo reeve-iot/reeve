@@ -42,6 +42,7 @@ public sealed class DockerAutoDetectRegistrationTests
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         return services.BuildServiceProvider();
     }

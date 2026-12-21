@@ -53,6 +53,7 @@ public sealed class SessionOutageRegistrationTests
         services.AddSingleton<Reeve.Application.Bootstrap.ISafeModeState>(new NotSafeMode());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         return services;
     }

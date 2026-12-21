@@ -7,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
-using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins;
@@ -37,6 +36,7 @@ public sealed class PluginUninstallWiringRegistrationTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         services.WithoutNativeBootLoad();
 
@@ -44,7 +44,6 @@ public sealed class PluginUninstallWiringRegistrationTests
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        services.AddSingleton(Substitute.For<IBackendSilos>());
         return services;
     }
 

@@ -52,6 +52,7 @@ public sealed class WorkflowExpressionNamespaceTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         return services;
     }
 
