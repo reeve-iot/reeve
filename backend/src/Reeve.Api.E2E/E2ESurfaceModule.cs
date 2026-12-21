@@ -15,8 +15,7 @@ public sealed class E2ESurfaceModule : IE2ESurfaceModule
     {
         services.AddMvcCore().AddApplicationPart(typeof(TestController).Assembly);
 
-        services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<TestableSystemClock>();
+        services.AddSingleton(_ => new TestableSystemClock(TimeProvider.System));
         services.RemoveAll<ISystemClock>();
         services.AddSingleton<ISystemClock>(sp => sp.GetRequiredService<TestableSystemClock>());
         services.AddScoped<E2ETestClock>();
