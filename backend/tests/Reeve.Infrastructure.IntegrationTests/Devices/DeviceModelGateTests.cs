@@ -574,7 +574,7 @@ public sealed class DeviceModelGateTests
         var pluginId = Guid.NewGuid();
         var deviceId = Guid.NewGuid();
         var stored = new CapabilityAvailabilityDescriptor(DeviceType.Switch,
-            [new CapabilityAvailability("light.channel", CapabilityKind.Channel, true, "Channel")
+            [new CapabilityAvailability("light.channels", CapabilityKind.Channel, true, "Channel")
             { Channels = [new ChannelDeclaration(0, "one", "One"), new ChannelDeclaration(1, "two", "Two")] },
              new CapabilityAvailability("switch.extra", CapabilityKind.Toggle, false, "Extra")]);
         var typeChange = stored with { DeviceType = DeviceType.Light };

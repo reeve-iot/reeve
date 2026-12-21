@@ -148,7 +148,7 @@ public static class DescriptorDiff
 
             if (member != ChannelMemberDeclarations.IsOnMember && old.Controllable != next.Controllable)
                 changes.Add(new(DescriptorDeltaKind.CapabilityControllabilityChanged, DescriptorDeltaCategory.Additive, memberKey, prior.Number, current.Number));
-            if (old.Min != next.Min || old.Max != next.Max || old.Step != next.Step)
+            if (!SameDeclaredValue(old.Min, next.Min) || !SameDeclaredValue(old.Max, next.Max) || !SameDeclaredValue(old.Step, next.Step))
                 changes.Add(new(DescriptorDeltaKind.ValueDomainChanged, DescriptorDeltaCategory.Breaking, memberKey, prior.Number, current.Number));
             var tokenDelta = TokenDelta(old.AllowedTokens, next.AllowedTokens);
             if (tokenDelta is not null)
@@ -159,6 +159,9 @@ public static class DescriptorDiff
             changes.Add(new(DescriptorDeltaKind.CapabilityAdded, DescriptorDeltaCategory.Additive,
                 CanonicalPropertyKey.Format(root, current.Number, member), prior.Number, current.Number));
     }
+
+    private static bool SameDeclaredValue(double? prior, double? current) =>
+        EqualityComparer<double?>.Default.Equals(prior, current);
 
     private static Dictionary<string, ChannelMemberDeclaration> MembersOf(ChannelDeclaration channel) =>
         channel.Members is { } members

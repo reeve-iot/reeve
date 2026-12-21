@@ -700,7 +700,7 @@ public sealed class SceneServiceTests
         var deviceId = Guid.NewGuid();
         deviceService.GetTypedDeviceAsync(userId, deviceId, Arg.Any<CancellationToken>())
             .Returns(MakeCanonicalDevice(deviceId, K.DeviceType.Outlet,
-                [Cap("outlet.channels", K.CapabilityKind.Channel), Cap("outlet.powerOnBehavior", K.CapabilityKind.Enum)],
+                [Cap("outlet.channels", K.CapabilityKind.Channel) with { Channels = [new K.ChannelDeclaration(1, "one", "One"), new K.ChannelDeclaration(2, "two", "Two")] }, Cap("outlet.powerOnBehavior", K.CapabilityKind.Enum)],
                 new()
                 {
                     ["outlet.channels"] = null,
