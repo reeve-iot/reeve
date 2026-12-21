@@ -31,9 +31,9 @@ For the full device model, the device API and the rules for drivers, see [device
 Device types, capabilities, value kinds, enum tokens and units are a closed set owned by Reeve. Every integration maps
 its vendor vocabulary onto that set in both directions, so no vendor field name reaches the core.
 
-There are 24 device types: `Switch`, `Light`, `Outlet`, `Sensor`, `Climate`, `Cover`, `Lock`, `Fan`,
+There are 25 device types: `Switch`, `Light`, `Outlet`, `Sensor`, `Climate`, `Cover`, `Lock`, `Fan`,
 `SmokeCoDetector`, `GasDetector`, `Valve`, `Coordinator`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`,
-`SceneController`, `MediaPlayer`, `AlarmControlPanel`, `Unknown`, `Camera`, `Chime`, `Appliance` and `AirPurifier`.
+`SceneController`, `MediaPlayer`, `AlarmControlPanel`, `Unknown`, `Camera`, `Chime`, `Appliance`, `AirPurifier` and `EvCharger`.
 
 Smoke and carbon monoxide detection share one type, and gas detection has its own. Each carries end-of-life, fault,
 muted, sensitivity and a unified alarm state. A `Sensor` carries home-relevant measurements and one named toggle per
@@ -54,6 +54,18 @@ reports its class, its programme state (stopped, running, paused or error), the 
 an error text, and it may have a power switch. Its start, pause, resume and stop verbs are a write-only command: the
 controls offer only the verbs the appliance declares and the state accepts, a scene never captures them and a
 state-change trigger refuses them. A `Sensor` can also report an energy price per kilowatt-hour and its currency.
+
+An `EvCharger` is an electric vehicle charger. It reports its state (`not_plugged_in`, `plugged_in_no_demand`,
+`plugged_in_demand`, `plugged_in_charging`, `plugged_in_discharging`, `session_ending`, `fault`) and, when the charger
+has them, a charging switch, the maximum charge current, the circuit capacity, the energy and duration of the session,
+power, lifetime energy, a mode, a fault text and the state of charge of the vehicle. A charger declares only the
+members it has.
+
+A channel of a switch, an outlet or an appliance can carry members beside its power switch: an outlet channel a
+brightness, an appliance channel (a cabinet or a cooking zone) a target temperature, a current temperature, a
+temperature level and a power switch. Each channel declares which members it has, which of them can be set, and the range
+of each, so one cabinet can take 2 to 8 degrees and another 16 to 22. A camera can have a light with a brightness, a
+water heater a boost with its duration, and a media player a power switch.
 
 ### Logical devices and sources
 
@@ -853,7 +865,7 @@ Several backend replicas can run behind a load balancer with no session affinity
 
 Reeve publishes its devices as a local Matter bridge node: a root node, an aggregator and one bridged endpoint
 per exposed device. Any Matter controller can commission it over the LAN, such as Apple Home, Google Home, Alexa
-or Home Assistant. Twenty-two of the twenty-four canonical device types are covered, appliances only as washers, dryers and dishwashers. Commissioning uses IP and mDNS
+or Home Assistant. Twenty-two of the twenty-five canonical device types are covered, appliances only as washers, dryers and dishwashers. Commissioning uses IP and mDNS
 only. The full description is in [Matter bridge](matter-bridge.md).
 
 ### What is exposed

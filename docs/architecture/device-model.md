@@ -166,7 +166,7 @@ vendor vocabulary onto that set and cannot invent a capability or a token. Addin
 
 `Switch`, `Light`, `Outlet`, `Sensor`, `Climate`, `Cover`, `Lock`, `Fan`, `SmokeCoDetector`, `GasDetector`, `Valve`,
 `Coordinator`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`, `SceneController`, `MediaPlayer`, `AlarmControlPanel`,
-`Unknown`, `Camera`, `Chime`, `Appliance`, `AirPurifier`, in ordinal order.
+`Unknown`, `Camera`, `Chime`, `Appliance`, `AirPurifier`, `EvCharger`, in ordinal order.
 
 - `SceneController` is stateless. `Unknown` is the absence of a classification.
 - Smoke and carbon monoxide share one record.
@@ -185,6 +185,15 @@ vendor vocabulary onto that set and cannot invent a capability or a token. Addin
   `hepaFilterLife` and `carbonFilterLife` are the percentage left, `hepaFilterChange` and `carbonFilterChange` the change
   indication (`ok`, `warning`, `critical`). `airpurifier.command` (`reset_hepa_filter`, `reset_carbon_filter`) is a
   write-only verb set, so a scene never captures it and a state-change trigger refuses it.
+- An `EvCharger` reports `evcharger.state` (`not_plugged_in`, `plugged_in_no_demand`, `plugged_in_demand`,
+  `plugged_in_charging`, `plugged_in_discharging`, `session_ending`, `fault`); a charger declares only the members it
+  has. `chargingEnabled` is a switch and `maximumChargeCurrent` a setting, `circuitCapacity`, `sessionEnergy`,
+  `sessionDuration`, `power`, `energy`, `fault` and `stateOfCharge` are readings, and `mode` is an open set. A charger has
+  no temperature, so it takes no part in room and home temperature averages. A scene captures `chargingEnabled` and
+  leaves the settings and the readings out.
+- A `Camera` can have a `light` and its `lightBrightness`. A `WaterHeater` can have a `boost` and its `boostDuration`
+  in seconds; turning the boost on is refused when the heater declares no duration. A `MediaPlayer` can have an `isOn`
+  power switch.
 
 `Sensor` is deliberately wide: one record with the curated set of home-relevant measurements plus one named typed toggle
 per binary meaning (`contactOpen`, `leakDetected`, `rainDetected`, `freezeDetected`, `occupancyDetected`, `presenceDetected`, `motionDetected`,
@@ -252,10 +261,19 @@ The bracketed number is the channel number the plugin assigned, verbatim, with n
 `channels[0]` may not exist. A display that needs an ordinal derives it from the channel's position in the list. The bare
 channel-list key is never settable, so command a specific member.
 
-The generated catalog has a single `Channel` entry with no per-channel leaf keys. A per-channel command key is therefore
-validated structurally: the base capability is present and controllable, the kind matches, and the number addresses a
-declared channel. Channel identity across re-description is in
-[device-drivers.md](device-drivers.md#re-description-and-channel-identity).
+The catalog has a single `Channel` entry for the list and lists the members a channel can carry per device type:
+`isOn` on a switch; `isOn` and `brightness` (percent) on an outlet; `targetTemperature`, `currentTemperature`,
+`temperatureLevel` and `isOn` on an appliance. A scene controller's buttons carry none. A per-channel command key is
+validated against the channel's own declaration: the member is one the type lists, the channel declares it and marks it
+controllable, the kind matches, and the value fits the range or tokens the channel declared. Channel identity across
+re-description is in [device-drivers.md](device-drivers.md#re-description-and-channel-identity).
+
+A channel's `members` list is the complete set of members of that channel. A channel without one has exactly `isOn`,
+governed by the channel's own controllable flag, so a payload from before members existed keeps its meaning. A channel
+with a list has `isOn` only when the list names it: a cabinet that declares no `isOn` exposes none, a state key for it is
+absent, a command to it is refused, and a trigger on it is refused. The ranges and tokens of a member are those of its
+channel and narrow the catalog's range; a change of a member's range, tokens or controllability, or its appearing or
+disappearing, is a change of the descriptor like any other and is reported with the member's key.
 
 ### Generated artefacts and append-only rules
 

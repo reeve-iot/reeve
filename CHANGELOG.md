@@ -72,8 +72,22 @@ Upgrading:
     instance can briefly run twice during a membership change, and a revoked pool ends on its next call
     ([known limitations](docs/architecture/security/known-limitations.md#operational-limitations)).
 
-- **Reeve SDK 1.10.0.** The host provides SDK 1.10.0, so a plugin whose manifest requires it installs. SDK 1.10.0 adds
-  the `AirPurifier` device type.
+- **Reeve SDK 1.12.0.** The host provides SDK 1.12.0, so a plugin whose manifest requires it installs. SDK 1.11.0 adds
+  the `EvCharger` device type, members on channels and several new members of existing types; SDK 1.12.0 removes the
+  WebAssembly loader from the SDK.
+- **EV chargers.** An `EvCharger` device reports the charger's state, a charging switch, the charge current limit, the
+  circuit capacity, the energy and duration of the session, power, lifetime energy, a mode, a fault and the state of
+  charge of the vehicle. A charger declares only the members it has. A scene captures the charging switch. The Matter
+  bridge does not expose it.
+- **Channel members.** A channel of a switch, outlet or appliance can carry members beside its power switch, each with
+  the range its channel declares: an outlet channel's `brightness`, and an appliance cabinet's or cooking zone's
+  `targetTemperature`, `currentTemperature`, `temperatureLevel` and `isOn`. A cabinet that declares no `isOn` has none.
+  A command is checked against the channel's own range, an automation can trigger on a member, a scene captures the
+  members that can be set, and a change of a member's range is reported like any other change of the descriptor.
+- **New members.** A `Camera` can have a `light` with a `lightBrightness`, a `WaterHeater` a `boost` with its
+  `boostDuration` (turning the boost on is refused when the heater declares no duration), and a `MediaPlayer` an
+  `isOn` power switch.
+- **Reeve SDK 1.10.0.** SDK 1.10.0 added the `AirPurifier` device type.
 - **Air purifiers.** An `AirPurifier` device reports its fan, air readings, air quality and the life left and change
   indication of its HEPA and activated carbon filters, and takes the write-only verbs `reset_hepa_filter` and
   `reset_carbon_filter`. The web application shows its fan controls, readings and filters with a reset for each filter,
