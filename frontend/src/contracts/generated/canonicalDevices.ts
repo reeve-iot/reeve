@@ -1035,3 +1035,19 @@ export const canonicalCapabilityCatalog = {
 } as const satisfies Record<string, readonly CanonicalCapabilityDescriptor[]>
 
 export type CanonicalDeviceTypeKey = keyof typeof canonicalCapabilityCatalog
+
+export const canonicalChannelMembers = {
+  Switch: [
+    { key: 'switch.channels[].isOn', kind: 'Toggle', label: 'Is on' },
+  ],
+  Outlet: [
+    { key: 'outlet.channels[].isOn', kind: 'Toggle', label: 'Is on' },
+    { key: 'outlet.channels[].brightness', kind: 'Number', label: 'Brightness', unit: 'percent', min: 0, max: 100 },
+  ],
+  Appliance: [
+    { key: 'appliance.channels[].targetTemperature', kind: 'Number', label: 'Target temperature', unit: 'celsius' },
+    { key: 'appliance.channels[].currentTemperature', kind: 'Number', label: 'Current temperature', unit: 'celsius', role: 'Reading' },
+    { key: 'appliance.channels[].temperatureLevel', kind: 'OpenEnum', label: 'Temperature level' },
+    { key: 'appliance.channels[].isOn', kind: 'Toggle', label: 'Is on' },
+  ],
+} as const satisfies Record<string, readonly CanonicalCapabilityDescriptor[]>

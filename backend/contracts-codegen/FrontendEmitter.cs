@@ -291,6 +291,22 @@ internal static class FrontendEmitter
         sb.Append("} as const satisfies Record<string, readonly CanonicalCapabilityDescriptor[]>\n");
         sb.Append('\n');
         sb.Append("export type CanonicalDeviceTypeKey = keyof typeof canonicalCapabilityCatalog\n");
+        sb.Append('\n');
+        sb.Append("export const canonicalChannelMembers = {\n");
+        foreach (var (deviceType, members) in Reeve.Contracts.Devices.Canonical.Generated.CanonicalCapabilityCatalog.ChannelMembers.OrderBy(entry => entry.Key))
+        {
+            sb.Append($"  {deviceType}: [\n");
+            foreach (var member in members)
+            {
+                sb.Append("    ");
+                sb.Append(EmitTsDescriptor(member));
+                sb.Append(",\n");
+            }
+
+            sb.Append("  ],\n");
+        }
+
+        sb.Append("} as const satisfies Record<string, readonly CanonicalCapabilityDescriptor[]>\n");
     }
 
     private static string EmitTsDescriptor(CanonicalCapabilityDescriptor d)
