@@ -29,16 +29,11 @@ const POOL_DEPLOYMENT_JSON = JSON.stringify({
       image: { component: 'plugin-pool' },
       kind: 'service',
       resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '2000m', memory: '1024Mi' } },
-      volumes: [
-        {
-          id: 'files',
-          mountPath: '/var/lib/reeve',
-          size: '2Gi',
-          criticality: 'cache',
-          description: 'The plugin files the pool fetches from the backend. The pool empties it at every start.',
-        },
+      health: { mode: 'http', http: { port: 8081, readinessPath: '/healthz' } },
+      scratch: [
+        { mountPath: '/var/lib/reeve', size: '2Gi', medium: 'disk' },
+        { mountPath: '/tmp', size: '1Gi' },
       ],
-      scratch: [{ mountPath: '/tmp', size: '1Gi' }],
       parameters: [
         {
           name: 'security.runAsUser',
@@ -53,8 +48,8 @@ const POOL_DEPLOYMENT_JSON = JSON.stringify({
           type: 'integer',
           required: true,
           default: 1654,
-          displayName: 'Volume group ID',
-          description: "The numeric group that owns the pool's files volume.",
+          displayName: 'File group ID',
+          description: "The numeric group that owns the pool's writable directories.",
         },
         {
           name: 'security.readOnlyRootFilesystem',
@@ -315,7 +310,7 @@ describe('Deploying a plugin pool', () => {
     const dialog = await openDeployDialog(user)
 
     expect(await within(dialog).findByLabelText(/^User ID/)).toHaveValue(1654)
-    expect(within(dialog).getByLabelText(/^Volume group ID/)).toHaveValue(1654)
+    expect(within(dialog).getByLabelText(/^File group ID/)).toHaveValue(1654)
     await waitFor(() => expect(recorded.previews).toEqual([{}]))
   })
 
@@ -399,14 +394,14 @@ describe('Deploying a plugin pool', () => {
 
     const dialog = await openDeployDialog(user)
     await fillIdentity(user, dialog, 'shed', 'Shed pool')
-    const group = await within(dialog).findByLabelText(/^Volume group ID/)
+    const group = await within(dialog).findByLabelText(/^File group ID/)
     await user.clear(group)
     await user.type(group, '3000')
     await user.click(within(dialog).getByRole('button', { name: 'Review deployment' }))
     await within(dialog).findByTestId('pool-deploy-review')
     await user.click(within(dialog).getByRole('button', { name: 'Back' }))
 
-    expect(await within(dialog).findByLabelText(/^Volume group ID/)).toHaveValue(3000)
+    expect(await within(dialog).findByLabelText(/^File group ID/)).toHaveValue(3000)
     expect(within(dialog).getByLabelText(/pool id/i)).toHaveValue('shed')
     expect(within(dialog).getByLabelText(/pool name/i)).toHaveValue('Shed pool')
   })

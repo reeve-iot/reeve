@@ -31,11 +31,13 @@ Upgrading:
 
 - **A pool has a replica count and a health port.** `PATCH api/plugins/pools/{id}` and the deploy request take
   `replicas` from 1 to 20 (1 for every existing pool), passed to the pool's workload as `workload.replicas`; changing it
-  needs `workloads.approve`. A count above 1 is refused with `pool_replicas_unsupported` on Docker. No provider runs a
-  pool at more than one replica yet: on Kubernetes the `files` volume holds the workload at one replica, and the Manual
-  provider's artifacts run one. The pool list answers `replicas` and `activeReplicas`. The pool process requires
-  `REEVE_POOL_HEALTH_PORT` and serves `GET /healthz` there (200 while its silo is active, 503 otherwise); no provider
-  probes it. The `plugin-pool` workload sets the variable, so every pool is updated to the new manifest.
+  needs `workloads.approve`. A count above 1 is refused with `pool_replicas_unsupported` on Docker; Kubernetes and the
+  `kubernetes` and `helm-values` artifacts of the Manual provider run it (its Compose artifact renders one replica).
+  The pool list answers `replicas` and `activeReplicas`. The pool process requires `REEVE_POOL_HEALTH_PORT` and serves
+  `GET /healthz` there (200 while its silo is active, 503 otherwise), which the provider uses as a readiness probe on
+  Kubernetes and in the `kubernetes` and `helm-values` artifacts, with no liveness probe. The `plugin-pool` workload
+  sets the variable, probes the endpoint for readiness and keeps its plugin files in a disk scratch directory instead of
+  the `files` volume, so every pool is updated to the new manifest and its old `files` volume is left for you to delete.
   `REEVE_POOL_READY_FILE` is removed
   ([upgrading](docs/operations/upgrading.md#plugin-pools-have-a-replica-count-and-a-health-port)).
 
@@ -109,6 +111,29 @@ Upgrading:
   `reset_carbon_filter`. The web application shows its fan controls, readings and filters with a reset for each filter,
   and the mobile companion shows its power and air quality on the tile. A scene does not capture the verbs. The Matter
   bridge exposes it as a Matter Air Purifier with filter monitoring and a sensor endpoint for its readings.
+- **Workloads library 1.13.0: providers degrade instead of refusing.** Docker mounts a disk scratch directory without a
+  size bound and runs a `scan-per-node` workload as one run-once container per scan; Kubernetes applies a pod without an
+  `unsupportedPodPatch` the installation does not allow or that would grant more than the spec, and fills small CPU and
+  memory defaults a namespace `ResourceQuota` requires. Each is reported as a degradation, not a refusal. The workload
+  panel and the install wizard show a degradation that costs nothing that matters (weight `none` or `performance`) as a
+  blue note that needs no action, and one that loses function or isolation as an amber warning; none blocks an install
+  ([three providers, one manifest](docs/architecture/workloads.md#three-providers-one-manifest)). The Kubernetes
+  provider also reads `limitranges` in the workload namespace: the Helm chart's workloads Role grants `get` and `list`
+  on it, and an installation that manages the Role itself adds it
+  ([enabling the workload provider](docs/operations/deployment.md#enabling-the-workload-provider),
+  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1130)).
+
+## [1.6.0-alpha.4] - 2026-12-21
+
+An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
+1.6.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-alpha.4/CHANGELOG.md#unreleased)
+  lists.
+- Fixed since 1.6.0-alpha.3: when a pool restarted a plugin instance and took its new spec from another replica, the
+  replica holding an adapter's session kept dropping every frame the adapter sent (camera answers, state reports,
+  storage requests), so a Matter camera showed no image until that replica restarted. A replica now lets the frames
+  through again once the pool reports the instance running.
 
 ## [1.6.0-alpha.3] - 2026-12-20
 

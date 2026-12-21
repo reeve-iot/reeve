@@ -195,8 +195,8 @@ After the start:
   with exit code 5; deleting a pool refuses first (a pool that holds types, a pool that is busy), then revokes the token, marks its
   membership dead, withdraws the clients on every replica, deletes the membership rows, purges the stored state, tears
   the workload down and removes the row ([plugin pools](plugin-pools.md)).
-- The accepted limits of the pool model, such as one process for each pool and a frozen membership while the backend is
-  away, are in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
+- The accepted limits of the pool model, such as a pool's processes sharing no work and a frozen membership while the
+  backend is away, are in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
 
 ### Plugin pools are Reeve applications
 
@@ -340,13 +340,34 @@ component.
 ### Plugin pools have a replica count and a health port
 
 Every existing pool gets a replica count of 1 by a migration, so a pool runs as before. A count above 1 is set when a
-pool is deployed or on its card ([a pool's replicas](plugin-pools.md#a-pools-replicas)); Docker refuses it, and on
-Kubernetes and in the Manual provider's artifacts the pool's `files` volume holds the workload at one replica, so no
-provider runs a pool at more than one replica yet.
+pool is deployed or on its card ([a pool's replicas](plugin-pools.md#a-pools-replicas)). Docker refuses a count above
+1; Kubernetes and the `kubernetes` and `helm-values` artifacts of the Manual provider run it, and the Compose artifact
+renders one replica.
 
 The `plugin-pool` workload now sets `REEVE_POOL_HEALTH_PORT` (8081) and exposes the port, and the pool process requires
 it: the health endpoint answers 200 while the silo is active ([the health endpoint](plugin-pools.md#the-pools-health-endpoint)).
-No provider probes it. The variable comes with the new manifest, which every pool is updated to as a cohort.
+The workload's health is `http` on `/healthz` of that port as a readiness probe only, which Kubernetes and the
+`kubernetes` and `helm-values` artifacts of the Manual provider use, and Docker shows as a degradation that leaves the
+pool judged by its container. A pool that waits for the backend is shown as Degraded in Reeve ("Health signal lost
+while running") and as NotReady by Kubernetes, and is not restarted. The variable comes with the new manifest, which
+every pool is updated to as a cohort.
+
+The new manifest also drops the pool's `files` volume. The pool's plugin files now live in a disk scratch directory at
+`/var/lib/reeve`, which starts empty with each pod, so a pool needs no persistent volume to run several replicas. The
+update of the pools needs no approval for it, because a dropped volume widens no consent. The update does not delete
+the old volume, and nothing deletes it before the pool is deleted:
+
+- **Kubernetes** keeps the pool's PersistentVolumeClaim `reeve-wl-plugin-pool-plugin-pool-files-<inst8>`, where
+  `<inst8>` is the first eight hexadecimal characters of the pool workload's instance id. The claim carries the label
+  `reeve-iot.dev/workload-instance=<instance id>`. It is unmounted and holds only plugin files the pool fetches again.
+  Delete exactly that claim with `kubectl delete pvc` once the pool runs on the new manifest, to give the storage back.
+- **Docker** keeps the named volume `reeve-plugin-pool-files-<inst8>` of the pool. Remove it with `docker volume rm`
+  once the pool's container runs on the new manifest. The new directory is an anonymous volume that a short-lived helper
+  container makes writable, with the helper image the pool's volume group already needed.
+- **Manual** has nothing of its own: apply the artifact again, and remove the leftover the earlier artifact created,
+  `reeve-plugin-pool-files-<inst8>`, which is a Compose volume or a Kubernetes claim of that name.
+
+Deleting the pool removes the old volume as well.
 
 Between the upgrade and that update a pool does not run. The image tag follows the backend and is computed again at every
 reconcile, so each pool's workload moves to the new image while it still carries the old manifest's environment; the new
@@ -360,10 +381,42 @@ from its revealed artifact, which carries the variable.
 `REEVE_POOL_READY_FILE` is gone. A pool no longer writes the file, and a variable of that name is ignored. A healthcheck
 that tests for the file asks the health endpoint instead.
 
-### The workloads library is 1.12.0
+### The workloads library is 1.13.0
 
-The library adds a soft spread over hostnames to a Kubernetes workload with more than one replica, and a disk-backed
-scratch directory. A single-replica workload keeps its spec hash, so no pool restarts for the library alone.
+Release 1.6.0 carries it and is [a full stop](#the-full-stop) already for the Orleans pools, so its `ReeveRollFrom` is
+1.6.0 and the one-time applies below happen while the fleet restarts on it.
+
+A provider that lacks what a workload asks for now degrades the workload instead of refusing it, and the workload shows
+what changed ([three providers, one manifest](../architecture/workloads.md#three-providers-one-manifest)). The library
+also adds replica spread, so some workloads are applied once after the upgrade:
+
+- **Multi-replica workloads roll once.** A `service` workload with more than one replica on Kubernetes gets a soft
+  topology spread over `kubernetes.io/hostname`, so it has a new spec hash and is applied again: a rolling update with
+  one surge pod and no unavailable one. On the Manual provider the rendered artifacts gain the spread; render the
+  artifact again and redeploy it. Nothing is pinned to a node. A single-replica, per-node or scan-per-node workload
+  keeps its spec hash.
+- **Disk scratch.** A scratch directory may use the `disk` medium. On Kubernetes it is an `emptyDir` bounded by its
+  size. On Docker it is an anonymous volume per container without a size bound, empty whatever the image has at that
+  path and writable by any user, which a short-lived helper container sets up before the workload starts. The daemon
+  needs the helper image or must be able to pull it; otherwise the apply is refused and names the image, so load it or
+  allow pulling. Removing a workload container now removes its anonymous volumes.
+- **Scans on Docker.** A `scan-per-node` workload and an operator-triggered scan now run once on Docker, as one
+  run-once container on the Docker host, which counts as every node. A run that exits non-zero, dies or outlives five
+  minutes records the host as a node that contributed no results.
+- **Pod patches on Kubernetes.** An `unsupportedPodPatch` that `allowUnsupportedOverrides` forbids, or that would grant
+  more than the workload's spec, is skipped and the workload shows a degradation; it no longer fails. A patch that is not
+  valid JSON Patch is still refused. A change of `allowUnsupportedOverrides` takes effect at the workload's next apply.
+- **Namespace quotas on Kubernetes.** When a namespace `ResourceQuota` requires CPU or memory values a workload lacks,
+  Reeve fills small ones, honouring the namespace's `LimitRange` defaults, and shows a degradation; only a quota with
+  too little room left rejects the workload, naming the quota. The provider reads `limitranges` in the workload
+  namespace: the chart grants `get` and `list` on it, and an install that manages the Role itself must add them, or a
+  LimitRange is treated as absent.
+- **Calmer degradations.** A degradation that costs nothing that matters shows as a blue note that needs no action.
+  Amber is for a workload where part does not run or it runs less isolated. No degradation blocks an install.
+
+Both library migrations, `WorkloadScratchMedium` and `WorkloadApplyDegradations`, only update the model snapshot and
+change no table. A stored update document without a medium reads as `memory`, and a stored degradations document
+without the `AtApply` flag reads as an entry of the spec, so no data is rewritten.
 
 ### The workloads library is 1.11.0
 

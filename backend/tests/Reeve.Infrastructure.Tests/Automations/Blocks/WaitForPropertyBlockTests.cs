@@ -36,7 +36,7 @@ public sealed class WaitForPropertyBlockTests
         var inputs = new Dictionary<string, object?>(Target(deviceId, key));
         if (withTimeout)
             inputs["TimeoutSeconds"] = timeoutSeconds;
-        return new WaitForPropertyBlock().ExecuteAsync(inputs, Context(db, expressions: expressions, types: types), CancellationToken.None);
+        return new WaitForPropertyBlock(TimeProvider.System).ExecuteAsync(inputs, Context(db, expressions: expressions, types: types), CancellationToken.None);
     }
 
     private static async Task<SuspendResult> Parks(Func<Task> run)
@@ -52,7 +52,7 @@ public sealed class WaitForPropertyBlockTests
         SeedDevice(db, deviceId, Light(isOn: false));
         var context = Context(db, expressions: expressions, hiddenFromOwner: [deviceId]);
 
-        var act = () => new WaitForPropertyBlock().ExecuteAsync(Target(deviceId, "light.isOn"), context, CancellationToken.None);
+        var act = () => new WaitForPropertyBlock(TimeProvider.System).ExecuteAsync(Target(deviceId, "light.isOn"), context, CancellationToken.None);
 
         (await act.Should().ThrowAsync<DeviceTargetException>()).Which.Code.Should().Be(WorkflowDeviceTargetCodes.DeviceNotFound);
         expressions.DidNotReceiveWithAnyArgs().Evaluate(default!, default!);
@@ -82,7 +82,7 @@ public sealed class WaitForPropertyBlockTests
             SelectedAreas = ["Kitchen"],
         });
         PredicateAnswers(true);
-        var types = TypesOf(new WaitForPropertyBlockFactory(), "Collection<String>", config: PredicateConfig);
+        var types = TypesOf(new WaitForPropertyBlockFactory(TimeProvider.System), "Collection<String>", config: PredicateConfig);
 
         var result = await Run(db, "vacuum.selectedAreas", types: types);
 
@@ -206,7 +206,7 @@ public sealed class WaitForPropertyBlockTests
     [InlineData("String", "\"locked\"", "locked")]
     public void A_satisfied_outcome_resumes_with_the_value_read_as_the_bound_term(string typeArgument, string valueJson, object expected)
     {
-        var types = TypesOf(new WaitForPropertyBlockFactory(), typeArgument, config: PredicateConfig);
+        var types = TypesOf(new WaitForPropertyBlockFactory(TimeProvider.System), typeArgument, config: PredicateConfig);
         using var outcome = JsonDocument.Parse($$"""{"outcome":"satisfied","value":{{valueJson}}}""");
 
         var outputs = Resumer().ResumedOutputs(outcome.RootElement, Context(CreateDb(), types: types));
@@ -218,7 +218,7 @@ public sealed class WaitForPropertyBlockTests
     [Fact]
     public void A_satisfied_token_set_resumes_as_its_list()
     {
-        var types = TypesOf(new WaitForPropertyBlockFactory(), "Collection<String>", config: PredicateConfig);
+        var types = TypesOf(new WaitForPropertyBlockFactory(TimeProvider.System), "Collection<String>", config: PredicateConfig);
         using var outcome = JsonDocument.Parse("""{"outcome":"satisfied","value":["Kitchen","Hall"]}""");
 
         var outputs = Resumer().ResumedOutputs(outcome.RootElement, Context(CreateDb(), types: types));
@@ -229,7 +229,7 @@ public sealed class WaitForPropertyBlockTests
     [Fact]
     public void A_timed_out_outcome_resumes_with_no_value()
     {
-        var types = TypesOf(new WaitForPropertyBlockFactory(), "Boolean", config: PredicateConfig);
+        var types = TypesOf(new WaitForPropertyBlockFactory(TimeProvider.System), "Boolean", config: PredicateConfig);
         using var outcome = JsonDocument.Parse("""{"outcome":"timed_out"}""");
 
         var outputs = Resumer().ResumedOutputs(outcome.RootElement, Context(CreateDb(), types: types));
@@ -245,7 +245,7 @@ public sealed class WaitForPropertyBlockTests
     [InlineData("Collection<String>")]
     public void A_node_with_a_literal_target_and_a_predicate_compiles_for_every_argument(string typeArgument)
     {
-        var result = Compile(new WaitForPropertyBlockFactory(), typeArgument, deviceId, "light.isOn", config: PredicateConfig);
+        var result = Compile(new WaitForPropertyBlockFactory(TimeProvider.System), typeArgument, deviceId, "light.isOn", config: PredicateConfig);
 
         result.Diagnostics.Should().BeEmpty();
         result.Succeeded.Should().BeTrue();
@@ -254,12 +254,12 @@ public sealed class WaitForPropertyBlockTests
     [Fact]
     public void The_block_parks_is_not_retried_blind_and_builds_its_resumed_outputs()
     {
-        var factory = new WaitForPropertyBlockFactory();
+        var factory = new WaitForPropertyBlockFactory(TimeProvider.System);
 
         factory.CanSuspend.Should().BeTrue();
         factory.IsIdempotent.Should().BeFalse();
         factory.Create().Should().BeAssignableTo<IWorkflowResumedOutputs>();
     }
 
-    private static IWorkflowResumedOutputs Resumer() => (IWorkflowResumedOutputs)new WaitForPropertyBlockFactory().Create();
+    private static IWorkflowResumedOutputs Resumer() => (IWorkflowResumedOutputs)new WaitForPropertyBlockFactory(TimeProvider.System).Create();
 }

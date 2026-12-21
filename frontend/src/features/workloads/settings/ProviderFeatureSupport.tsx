@@ -25,6 +25,8 @@ const featureLabels: Record<WorkloadFeature, string> = {
   'workload.replicas': 'Several replicas',
   'network.externalService': 'Publishing ports outside',
   'privileges.deviceResources': 'Device plugin resources',
+  'storage.diskScratch': 'Disk scratch size bound',
+  'resources.unbounded': 'Running without resource requests',
 }
 
 const groups: ReadonlyArray<{ support: WorkloadFeatureSupport; title: string; color: 'success' | 'warning' | 'default' }> = [

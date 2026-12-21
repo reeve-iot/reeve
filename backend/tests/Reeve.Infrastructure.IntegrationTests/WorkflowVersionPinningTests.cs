@@ -121,7 +121,7 @@ public sealed class WorkflowVersionPinningTests
         var alphaF = Substitute.For<IWorkflowBlockFactory>(); alphaF.BlockTypeId.Returns("alpha"); alphaF.Create().Returns(alpha);
         var betaF = Substitute.For<IWorkflowBlockFactory>(); betaF.BlockTypeId.Returns("beta"); betaF.Create().Returns(beta);
 
-        var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory(), alphaF, betaF], [], true);
+        var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory(TimeProvider.System), alphaF, betaF], [], true);
         var resumer = TestWorkflowEngine.Resumer(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 
@@ -504,7 +504,7 @@ public sealed class WorkflowVersionPinningTests
         childbetaF.Create().Returns(childbetaBlock);
 
         var registry = new WorkflowBlockRegistry(
-            [new WaitForTriggerBlockFactory(), new AuthorizingSubWorkflowBlockFactory(), childalphaF, childbetaF], [], true);
+            [new WaitForTriggerBlockFactory(TimeProvider.System), new AuthorizingSubWorkflowBlockFactory(), childalphaF, childbetaF], [], true);
         var resumer = TestWorkflowEngine.Resumer(_scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier,
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions()));
 

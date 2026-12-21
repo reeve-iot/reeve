@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+using System.Collections.Immutable;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -5,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
+using Reeve.Infrastructure.Automations.Scripting;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -140,6 +143,45 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
         recorded.Opened[1].Binding.Should().NotBe(first.Binding);
     }
 
+    [Fact]
+    public async Task A_script_trigger_from_a_block_of_a_machine_run_carries_the_start_chain_newest_first()
+    {
+        var running = await BackendAsync("replica-a");
+        var seen = CaptureTriggerChain(running);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+
+        await ExecuteAsync(running, plainText: "trigger", startChain: [first, second]);
+
+        seen.Single().Should().Equal(second, first);
+    }
+
+    [Fact]
+    public async Task A_script_trigger_from_a_block_of_a_one_x_run_carries_the_chain_of_the_calling_flow()
+    {
+        var running = await BackendAsync("replica-a");
+        var seen = CaptureTriggerChain(running);
+        var ambient = Guid.NewGuid();
+
+        await ScriptHostServices.WithTriggerChainAsync(
+            ImmutableStack.Create(ambient), () => ExecuteAsync(running, plainText: "trigger"));
+
+        seen.Single().Should().Equal(ambient);
+    }
+
+    private static List<ImmutableStack<Guid>> CaptureTriggerChain(Backend backend)
+    {
+        var seen = new List<ImmutableStack<Guid>>();
+        backend.Scripts.Host
+            .TriggerWorkflowAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                seen.Add(ScriptHostServices.CurrentTriggerChain);
+                return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
+            });
+        return seen;
+    }
+
     private async Task<IReadOnlyDictionary<string, object?>> ExecuteAfterAsync(Backend backend, WorkflowBlockFacadeScope facadeScope, Func<Task<IReadOnlyDictionary<string, object?>>> lost)
     {
         var failure = await lost.Should().ThrowAsync<PooledBlockPoolLostException>();
@@ -159,7 +201,8 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
                 var text = request.Inputs["Text"].GetString();
                 var result = request.RevealHandle is { } handle
                     ? await Reveal(host(), binding, subject, handle, cancellationToken)
-                    : text == "script" ? await ReadHome(host(), binding, subject, cancellationToken) : "plain:" + text;
+                    : text == "script" ? await ReadHome(host(), binding, subject, cancellationToken)
+                    : text == "trigger" ? await Trigger(host(), binding, subject, cancellationToken) : "plain:" + text;
                 return new BlockExecuteResponse(new Dictionary<string, JsonElement> { ["Result"] = JsonSerializer.SerializeToElement(result) });
             });
 
@@ -173,6 +216,18 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
             new PoolCallOptions(Route: new PoolRoute.Binding(binding)),
             cancellationToken);
         return "home";
+    }
+
+    private static async Task<string> Trigger(IPoolCaller host, Guid binding, Guid subject, CancellationToken cancellationToken)
+    {
+        await host.CallAsync(
+            ScriptHostTargets.WorkflowsTrigger,
+            new ScriptTriggerRequest(subject, Guid.NewGuid(), null),
+            PoolScriptJson.Default.ScriptTriggerRequest,
+            PoolScriptJson.Default.ScriptTriggerResponse,
+            new PoolCallOptions(Route: new PoolRoute.Binding(binding)),
+            cancellationToken);
+        return "triggered";
     }
 
     private static async Task<string> Reveal(IPoolCaller host, Guid binding, Guid subject, Guid handle, CancellationToken cancellationToken)
@@ -197,7 +252,7 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
         return run;
     }
 
-    private async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(Backend backend, string plainText, WorkflowBlockFacadeScope? facadeScope = null, bool secret = false)
+    private async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(Backend backend, string plainText, WorkflowBlockFacadeScope? facadeScope = null, bool secret = false, IReadOnlyList<Guid>? startChain = null)
     {
         facadeScope ??= NewRun(backend);
         var path = Path.Combine(Path.GetTempPath(), $"run-scope-{Guid.NewGuid():N}.dll");
@@ -219,6 +274,7 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
             Types = new Dictionary<string, ClosedPortType>(),
             DeclaredOutputs = ["Result"],
             Secrets = backend.Secrets,
+            StartChain = startChain,
         };
         var inputs = new Dictionary<string, object?> { ["Text"] = plainText };
         if (secret)
