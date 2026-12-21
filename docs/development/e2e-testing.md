@@ -232,8 +232,9 @@ environment through `backend.environment`.
 
 No pool container is written by hand. The support code (`frontend/e2e/support/pools.ts`) configures the Kubernetes
 provider through the API, deploys the pool `replicas` with three replicas the way an operator does (the `plugin-pool`
-preview, then `POST /api/plugins/pools`), waits until three silos are active, makes it the default and assigns every
-unplaced type to it. It does that after every reset, which keeps the pool, so only a reset with `scope=all` costs a new
+preview, then `POST /api/plugins/pools`, both with the required parameters of the application type at their defaults),
+waits until three silos are active, makes it the default and assigns every unplaced type to it. A pool or simulator
+workload held for its configuration ends the wait at once with the workload's state message. It does that after every reset, which keeps the pool, so only a reset with `scope=all` costs a new
 pool. The seed endpoint of the compose stack is not used here. The simulator is published by a NodePort Service the support
 code applies, because the Kubernetes provider offers no host port; the runner reaches the backend through a NodePort
 Service with client-IP affinity, so the test clock and the other per-replica test state stay on one replica. All

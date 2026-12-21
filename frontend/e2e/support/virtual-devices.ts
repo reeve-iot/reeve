@@ -1,6 +1,7 @@
 import { expect, type APIRequestContext } from '@playwright/test'
 import { KUBERNETES_STACK, VIRTUAL_DEVICES_BASE_URL } from './env'
 import { installRelease, json, saveWorkloadProviderEntry, saveWorkloadSelection, waitFor } from './api'
+import { refuseHeld } from './held-workload'
 import { exposeSimulator } from './kubernetes'
 import { ensureKubernetesSubstrate } from './pools'
 
@@ -244,7 +245,7 @@ async function publishSimulatorPort(api: APIRequestContext, portWaitMs = 120_000
     const response = await api.get('/api/workloads')
     if (!response.ok()) return null
     const body = (await response.json()) as {
-      instances: Array<{ id: string; workloadId: string; state?: string; stateMessage?: string; resolvedParameters?: Record<string, string> }>
+      instances: Array<{ id: string; pluginTypeId: string; workloadId: string; state: string; stateReason: string; stateMessage?: string; resolvedParameters?: Record<string, string> }>
     }
     return body.instances.find((instance) => instance.workloadId === 'simulator') ?? null
   }
@@ -267,7 +268,12 @@ async function publishSimulatorPort(api: APIRequestContext, portWaitMs = 120_000
     }
   }
 
-  const simulator = await waitFor('the simulator workload row', readSimulator, portWaitMs)
+  const simulator = await waitFor('the simulator workload row', async () => {
+    const current = await readSimulator()
+    if (!current || !KUBERNETES_STACK) return current
+    refuseHeld(current)
+    return current.state === 'PendingConfiguration' ? null : current
+  }, portWaitMs)
   if (KUBERNETES_STACK) {
     await exposeSimulator(simulator.id)
   }

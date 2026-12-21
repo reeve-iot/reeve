@@ -203,6 +203,8 @@ export async function setWorkloadGatewayUrls(
   return last
 }
 
+export class FatalWaitError extends Error {}
+
 export async function waitFor<T>(
   description: string,
   action: () => Promise<T | undefined | null | false>,
@@ -219,6 +221,9 @@ export async function waitFor<T>(
         return result
       }
     } catch (error) {
+      if (error instanceof FatalWaitError) {
+        throw error
+      }
       lastError = error
     }
 
