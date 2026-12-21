@@ -532,6 +532,10 @@ Each replica's status report is its `reeve` section of the library's status regi
 replica the status page expects is Silent while its section is absent, unreadable or older than 45 s. A replica fenced for
 longer than `LeaseTtl` reads Silent, and so does one that exited while fenced, until the same id joins again.
 
+A replica that serves the camera plane's ingest also writes a `media-plane` section holding its `IngestAddress`. A
+replica reads it to leave a camera path on the running replica that registered it
+([replicas share one path](camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
+
 `GET /api/admin/cluster/status` answers the library's whole read to `home.manage` only, on a fenced replica too. Using
 PostgreSQL rather than Redis keeps the status page and alerts working while Redis is down.
 

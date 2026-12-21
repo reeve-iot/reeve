@@ -1501,6 +1501,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Reeve.PluginAbstractions.Devices.IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
         services.AddScoped<Reeve.Infrastructure.Cameras.ICameraMediaAccess, Reeve.Infrastructure.Cameras.CameraMediaAccess>();
         services.AddScoped<Reeve.Infrastructure.Cameras.CameraMediaOriginResolver>();
+        services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestPeers>();
+        services.AddClusterStatusSection<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestStatusSection>();
         services.AddScoped<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraPaths>();
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraCodecs>();
         services.AddScoped<Reeve.Infrastructure.Cameras.ICameraTransportObstacles,

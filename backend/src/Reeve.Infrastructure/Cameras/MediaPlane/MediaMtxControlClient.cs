@@ -10,6 +10,8 @@ using Reeve.Infrastructure.Configuration;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
+public delegate Task<IReadOnlyList<MediaPlaneSource>> MediaPlanePeerSources(CancellationToken cancellationToken);
+
 public sealed partial class MediaMtxControlClient(
     HttpClient http,
     IMediaPlaneSettings mediaPlane,
@@ -30,7 +32,13 @@ public sealed partial class MediaMtxControlClient(
         Paused,
     }
 
-    public async Task<bool> EnsurePathAsync(string path, MediaPlaneSource source, CancellationToken cancellationToken)
+    public static readonly MediaPlanePeerSources NoPeers = static _ => Task.FromResult<IReadOnlyList<MediaPlaneSource>>([]);
+
+    public Task<bool> EnsurePathAsync(string path, MediaPlaneSource source, CancellationToken cancellationToken) =>
+        EnsurePathAsync(path, source, NoPeers, cancellationToken);
+
+    public async Task<bool> EnsurePathAsync(
+        string path, MediaPlaneSource source, MediaPlanePeerSources peers, CancellationToken cancellationToken)
     {
         var pullAddress = TryComposePullAddress(source);
         if (pullAddress is null)
@@ -72,7 +80,8 @@ public sealed partial class MediaMtxControlClient(
             }
         }
 
-        if (Holds(path, held.Source, pullAddress))
+        if (Holds(path, held.Source, pullAddress)
+            || await HeldByPeerAsync(path, held.Source, peers, cancellationToken).ConfigureAwait(false))
         {
             await AwaitReadyAsync(path, held.HeldOpen, cancellationToken).ConfigureAwait(false);
             return true;
@@ -83,10 +92,17 @@ public sealed partial class MediaMtxControlClient(
             return false;
         }
 
-        return await RecreatePathAsync(path, body, fingerprint, source, pullAddress, cancellationToken).ConfigureAwait(false);
+        return await RecreatePathAsync(path, body, fingerprint, source, pullAddress, peers, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<bool> RecreatePathAsync(string path, Dictionary<string, object> body, string fingerprint, MediaPlaneSource source, string pullAddress, CancellationToken cancellationToken)
+    private async Task<bool> RecreatePathAsync(
+        string path,
+        Dictionary<string, object> body,
+        string fingerprint,
+        MediaPlaneSource source,
+        string pullAddress,
+        MediaPlanePeerSources peers,
+        CancellationToken cancellationToken)
     {
         LogPathAddressDiffers(logger, source);
         if (!await RemovePathAsync(path, cancellationToken).ConfigureAwait(false))
@@ -107,7 +123,8 @@ public sealed partial class MediaMtxControlClient(
         }
 
         var after = await AfterRefusalAsync(path, fingerprint, source, cancellationToken).ConfigureAwait(false);
-        if (!Holds(path, after.Source, pullAddress))
+        if (!Holds(path, after.Source, pullAddress)
+            && !await HeldByPeerAsync(path, after.Source, peers, cancellationToken).ConfigureAwait(false))
         {
             return false;
         }
@@ -204,6 +221,29 @@ public sealed partial class MediaMtxControlClient(
 
         await AwaitReadyAsync(path, held.HeldOpen, cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    private async Task<bool> HeldByPeerAsync(
+        string path, string? held, MediaPlanePeerSources peers, CancellationToken cancellationToken)
+    {
+        if (held is null)
+        {
+            return false;
+        }
+
+        foreach (var peer in await peers(cancellationToken).ConfigureAwait(false))
+        {
+            if (TryComposePullAddress(peer) is { } peerAddress
+                && (string.Equals(held, peerAddress, StringComparison.Ordinal)
+                    || (MediaPlaneHeldAddress.HidesCredentials(held)
+                        && MediaPlaneHeldAddress.SameButForCredentials(held, peerAddress))))
+            {
+                LogPathHeldByPeer(logger, path, peer);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool Holds(string path, string? held, string pullAddress) =>
@@ -684,6 +724,9 @@ public sealed partial class MediaMtxControlClient(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The media plane holds a different address for {Source}; recreating its path.")]
     private static partial void LogPathAddressDiffers(ILogger logger, MediaPlaneSource source);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The media plane pulls {Path} from another running replica ({Peer}); leaving it there.")]
+    private static partial void LogPathHeldByPeer(ILogger logger, string path, MediaPlaneSource peer);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The media plane path {Path} was not ready within {Budget}.")]
     private static partial void LogPathNotReady(ILogger logger, string path, TimeSpan budget);

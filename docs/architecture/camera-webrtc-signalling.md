@@ -228,6 +228,26 @@ the plane dials the camera on demand and drops it when the last viewer goes; the
 only when the camera's address has changed. See [the media plane guide](../operations/media-plane.md) for
 deploying the plane and [the reference](../reference/media-plane.md#backend-settings) for the backend's settings.
 
+### Replicas share one path per camera
+
+Each replica builds the pulled path from its own `IngestAddress`, so two replicas build two sources for one camera,
+and a viewer's requests (snapshot, stream info, fMP4, signalling) reach whichever replica the Service picks. Rewriting
+the path on every disagreement would close the live source each time a viewer's requests alternate. So a replica that
+finds the path pulled from another replica's ingest leaves it there while that replica runs:
+
+- Every replica that serves ingest advertises its `IngestAddress` in a `media-plane` section of the cluster status
+  registry. A held address counts as a peer's when it is the source that address would build for this camera and the
+  member advertising it reads as running by `ReplicaRunning`. The decision reads the roster in PostgreSQL and never asks
+  the peer.
+- Two replicas adding the path at once settle the same way: the one the plane refuses with "path already exists"
+  keeps the registration that won.
+- A path whose address no running member advertises is replaced with the reaching replica's own: the replica that
+  registered it is draining, its lease ended, it restarted at another pod address, or it serves no ingest. A build that
+  does not write the section reads as such, so while a roll mixes it with this one the two can still trade the path.
+- A camera that now declares an address of its own replaces a peer's ingest path like any changed address.
+- A roster that cannot be read within its bound counts no peer, and the replica takes the path, as a single replica
+  does.
+
 ## Remote viewers reach the plane through STUN first
 
 Without a forwarded port the plane's only off-LAN address is one it learned by STUN, and a viewer reaches

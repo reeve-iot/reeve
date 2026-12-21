@@ -12,11 +12,27 @@ public sealed class MediaMtxFixture : IAsyncLifetime
 
     private const string Image = "bluenviron/mediamtx:1.21.4-ffmpeg";
     private const int WebRtcHttpPort = 8889;
+    private const int ControlPort = 9997;
+
+    public const string ControlUser = "reeve";
+    public const string ControlPassword = "plane-password";
 
     private static readonly TimeSpan StartBudget = TimeSpan.FromMinutes(2.5);
 
     private const string Config =
         "webrtcAddress: :8889\n" +
+        "api: yes\n" +
+        "apiAddress: :9997\n" +
+        "authInternalUsers:\n" +
+        "  - user: any\n" +
+        "    permissions:\n" +
+        "      - action: publish\n" +
+        "      - action: read\n" +
+        "      - action: playback\n" +
+        "  - user: " + ControlUser + "\n" +
+        "    pass: " + ControlPassword + "\n" +
+        "    permissions:\n" +
+        "      - action: api\n" +
         "paths:\n" +
         "  test:\n" +
         "    runOnInit: ffmpeg -re -f lavfi -i testsrc=size=640x480:rate=15 -c:v libx264 -profile:v baseline" +
@@ -26,12 +42,15 @@ public sealed class MediaMtxFixture : IAsyncLifetime
     private readonly IContainer container = new ContainerBuilder(Image)
         .WithResourceMapping(Encoding.UTF8.GetBytes(Config), FilePath.Of("/mediamtx.yml"))
         .WithPortBinding(WebRtcHttpPort, assignRandomHostPort: true)
+        .WithPortBinding(ControlPort, assignRandomHostPort: true)
         .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged(@"\[WebRTC\] started with listeners"))
         .Build();
 
     private string host = "127.0.0.1";
 
     public Uri SignallingAddress => new($"http://{host}:{container.GetMappedPublicPort(WebRtcHttpPort)}/");
+
+    public Uri ControlAddress => new($"http://{host}:{container.GetMappedPublicPort(ControlPort)}/");
 
     public async ValueTask InitializeAsync()
     {

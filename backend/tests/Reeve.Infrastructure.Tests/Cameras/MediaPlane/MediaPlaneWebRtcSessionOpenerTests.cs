@@ -173,6 +173,7 @@ public class MediaPlaneWebRtcSessionOpenerTests
                 Holding(plugin),
                 new MediaMtxControlClient(new HttpClient(plane), options, new MediaPlaneAddRefusals(TimeProvider.System), new MediaPlaneUnreadyPaths(clock ?? TimeProvider.System), new MediaPlaneRegisteredCredentials(), NullLogger<MediaMtxControlClient>.Instance),
                 options,
+                MediaPlaneCameraPathsTests.NoPeers(),
                 NullLogger<MediaPlaneCameraPaths>.Instance),
             new MediaPlaneWhepClient(new HttpClient(plane), options, NullLogger<MediaPlaneWhepClient>.Instance),
             held ?? NoSessions(),

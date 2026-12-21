@@ -10,6 +10,7 @@ public sealed partial class MediaPlaneCameraPaths(
     IPluginInstanceManager pluginInstanceManager,
     MediaMtxControlClient control,
     IMediaPlaneSettings mediaPlane,
+    MediaPlaneIngestPeers peers,
     ILogger<MediaPlaneCameraPaths> logger)
 {
     public readonly record struct PlaneIngest(CameraPlaneIngest? Declared, bool MayBeHeldElsewhere);
@@ -73,7 +74,7 @@ public sealed partial class MediaPlaneCameraPaths(
         var path = MediaPlanePathNames.For(pluginInstanceId, deviceSourceId);
         var source = SourceFor(declared, path, pluginInstanceId, deviceSourceId);
         if (source is null
-            || !await control.EnsurePathAsync(path, source, cancellationToken).ConfigureAwait(false))
+            || !await control.EnsurePathAsync(path, source, PeerSourcesFor(declared, path, pluginInstanceId, deviceSourceId), cancellationToken).ConfigureAwait(false))
         {
             LogMediaPlaneDeclinedSource(logger, deviceSourceId);
             return null;
@@ -105,7 +106,7 @@ public sealed partial class MediaPlaneCameraPaths(
             return null;
         }
 
-        if (PullScheme(mediaPlane.Current.IngestAddress.Scheme) is not { } scheme)
+        if (PullScheme(mediaPlane.Current.IngestAddress.Scheme) is null)
         {
             logger.LogWarning(
                 "The media plane cannot pull {SourceId} over {Scheme}; this backend serves ingest on http or https.",
@@ -113,7 +114,41 @@ public sealed partial class MediaPlaneCameraPaths(
             return null;
         }
 
-        var ingest = new UriBuilder(mediaPlane.Current.IngestAddress)
+        return IngestSource(mediaPlane.Current.IngestAddress, credential, path, pluginInstanceId, deviceSourceId);
+    }
+
+    private MediaPlanePeerSources PeerSourcesFor(
+        CameraPlaneIngest declared,
+        string path,
+        Guid pluginInstanceId,
+        string deviceSourceId)
+    {
+        if (declared.Kind != CameraPlaneIngestKind.HostNegotiated
+            || MediaPlaneIngestCredential.For(mediaPlane.Current) is not { } credential)
+        {
+            return MediaMtxControlClient.NoPeers;
+        }
+
+        return async cancellationToken =>
+            (await peers.RunningIngestAddressesAsync(cancellationToken).ConfigureAwait(false))
+            .Select(address => IngestSource(address, credential, path, pluginInstanceId, deviceSourceId))
+            .OfType<MediaPlaneSource>()
+            .ToArray();
+    }
+
+    private static MediaPlaneSource? IngestSource(
+        Uri ingestAddress,
+        MediaPlaneIngestCredential credential,
+        string path,
+        Guid pluginInstanceId,
+        string deviceSourceId)
+    {
+        if (PullScheme(ingestAddress.Scheme) is not { } scheme)
+        {
+            return null;
+        }
+
+        var ingest = new UriBuilder(ingestAddress)
         {
             Scheme = scheme,
             Path = MediaPlaneIngestRoute.For(pluginInstanceId, deviceSourceId),
