@@ -204,9 +204,9 @@ ONLY=""
 if [[ "${1:-}" = "--only" ]]; then
   ONLY="${2:-}"
   case "$ONLY" in
-    r|s|t|u|obs|sd|gw|fh|rm|fe|er|cl|ask|pool|mp) ;;
+    r|s|t|u|obs|sd|gw|fh|rm|fe|er|cl|ask|pool|silo|mp) ;;
     "") echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2 ;;
-    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, obs, sd, gw, fh, rm, fe, er, cl, ask, pool, mp)" >&2; exit 2 ;;
+    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, obs, sd, gw, fh, rm, fe, er, cl, ask, pool, silo, mp)" >&2; exit 2 ;;
   esac
 elif [[ -n "${1:-}" ]]; then
   echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2
@@ -2214,6 +2214,45 @@ if po_pkg="$(sh "$CHART/../package-chart.sh" v0.0.1 "$TMP/pool-package" 2>/dev/n
 else
   bad "(pool-8) package-chart.sh must still find the two empty image tags"
 fi
+fi
+
+if want silo; then
+echo "== (silo) every backend pod is a silo of the backend cluster on a port of its own and advertises its pod address =="
+si_default="$(helm template rel "$CHART" "${SETS[@]}" 2>&1)"
+si_backend="$(doc "$si_default" Deployment "$K_RE_REL_BACKEND")"
+si_ok() {
+  poenv BackendCluster__SiloPort "$1" "$2" \
+    && poenv BackendCluster__AdvertisedAddress "$1" '\$\(REEVE_POD_IP\)' \
+    && [[ "$(grep -c 'name: REEVE_POD_IP$' <<<"$1")" -eq 1 ]] \
+    && [[ "$(grep -n 'name: REEVE_POD_IP$' <<<"$1" | cut -d: -f1)" -lt "$(grep -n 'name: BackendCluster__AdvertisedAddress$' <<<"$1" | cut -d: -f1)" ]] \
+    && grep -qE "^ +- name: silo$" <<<"$1" && grep -qE "^ +containerPort: $2$" <<<"$1"
+}
+if [[ -n "$si_backend" ]] && si_ok "$si_backend" 11111; then
+  ok "(silo-1) the backend declares the container port silo and sets the silo port and its pod address, defined once before it"
+else
+  bad "(silo-1) the backend must declare the port silo (11111) and set BackendCluster__SiloPort and BackendCluster__AdvertisedAddress=\$(REEVE_POD_IP) after REEVE_POD_IP"
+fi
+si_clustered="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 2>&1)" Deployment "$K_RE_REL_BACKEND")"
+si_per_replica="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica 2>&1)" StatefulSet "$K_RE_REL_BACKEND")"
+if [[ -n "$si_clustered" ]] && si_ok "$si_clustered" 11111 && [[ -n "$si_per_replica" ]] && si_ok "$si_per_replica" 11111; then
+  ok "(silo-2) with several replicas and with per-replica storage every backend pod is a silo"
+else
+  bad "(silo-2) the clustered Deployment and the per-replica StatefulSet must declare the silo port and its address"
+fi
+si_port="$(helm template rel "$CHART" "${SETS[@]}" --set backend.silo.port=11200 2>&1)"
+if si_ok "$(doc "$si_port" Deployment "$K_RE_REL_BACKEND")" 11200 && ! grep -qE '11111|11200' <<<"$(doc "$si_port" Service "$K_RE_REL_BACKEND")"; then
+  ok "(silo-3) backend.silo.port moves the container port and the variable and nothing of the Service"
+else
+  bad "(silo-3) backend.silo.port must move the container port and the variable and leave the Service alone"
+fi
+refuses "(silo-4) a silo port that is not a port is refused" "backend.silo.port" \
+  "${SETS[@]}" --set backend.silo.port=70000
+refuses "(silo-4) the silo on the backend's HTTP port is refused" "must not be 8080" \
+  "${SETS[@]}" --set backend.silo.port=8080
+refuses "(silo-4) the silo on the pools' proxy port is refused" "must not be backend.poolEgressProxy.port" \
+  "${SETS[@]}" --set backend.silo.port=1080
+refuses "(silo-5) backend.extraEnv with a backend cluster setting is refused, naming backend.silo.port" "backend.silo.port sets the port" \
+  "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"BackendCluster__SiloPort","value":"22222"}]'
 fi
 
 if want mp; then

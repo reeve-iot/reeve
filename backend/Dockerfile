@@ -68,7 +68,7 @@ RUN set --; \
 FROM runtime-base AS final
 LABEL org.opencontainers.image.licenses="MIT"
 WORKDIR /app
-EXPOSE 8080
+EXPOSE 8080 11111
 COPY LICENSE /usr/share/licenses/reeve/LICENSE
 COPY --from=sdk-runtimes /sdk-runtimes /opt/reeve-base/sdk-runtimes
 COPY backend/docker/runtime-deps.sh backend/docker/prepare-runtime.sh /opt/reeve-base/

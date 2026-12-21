@@ -377,6 +377,14 @@ A pool process that is refused with 401 exits with code 5 and never runs on afte
 pool deleted. The backend starts no process: the workload provider that runs the pool's workload starts it again, with the
 current token. A pool the backend does not answer does not exit; it waits and tries again.
 
+### The backend cluster is backend replicas only
+
+The silos of the backend cluster are backend replicas and nothing else, and plugin code never joins it. A pool's silo
+belongs to the pool's own cluster (`pool:{pool id}`). The backend cluster's mutual TLS accepts one certificate subject,
+`backend-silo`, which the backend alone issues: `PoolCertificateValidator.ForBackendSilo` refuses `backend` and `pool:*`,
+and the pool validators refuse `backend-silo`, so neither side's certificate opens the other's port
+([the backend cluster](cluster.md#the-backend-cluster)).
+
 ### The backend never blocks on a pool call
 
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
@@ -813,6 +821,32 @@ The host registers one `TimeProvider`, the workflow clock, and code that schedul
 A plugin-roll turn in flight releases its row while the cluster bus is still up, and requests the replica took
 finish before the cluster library publishes its `draining` row for peers to adopt. A hosted service that must
 finish before peers adopt the replica's work registers after the library's (`ClusterHostRegistration`).
+
+### A grain decides nothing about a run's or a budget's state
+
+A grain of the backend cluster decides only when and where to call. Every transition of a run or a budget is a call into
+the workflow library's kernel or run store, whose tables stay the single truth, so a grain lost with its silo loses
+nothing the next activation cannot read again. A grain interface or serializable type carries `[Alias]` on itself and on
+every method, and changing a grain interface or the Orleans package is a full stop
+([the backend cluster](cluster.md#what-a-grain-decides)).
+
+### Grains reach the application only through the bridge
+
+A backend silo hosts only the grain classes of its explicit allow-list of assemblies (`BackendSilo.GrainAssemblies`) and
+the assemblies signed with Orleans' own key: the grains of `Reeve.PluginHost` are never placeable on it. A grain reaches a service of the main host only
+through what the backend silo forwards: a singleton recorded with
+`AddBackendSiloService<T>()`, a main-host scope from `IApplicationScopes` for a scoped service, and the workflow clock from
+`IApplicationClock`. The main container registers no `IGrainFactory` and no `IClusterClient`; code in the main host reaches
+the silo through `IBackendCluster`, and a call made while the silo is not up fails with `WorkflowHostStartingException`,
+which the API answers as `503` `workflow_host_starting`. The silo's own `TimeProvider` is the wall clock Orleans needs, an
+explicit case of [one clock](#one-clock), as is the certificate of the silo, issued on the wall clock. `IApplicationScopes.Open()` returns a full
+scope, so a grain resolves from it only the scoped services of its own feature, and review holds that ([the bridge](cluster.md#the-bridge-to-application-services)).
+
+### The silo never starts in safe mode
+
+A replica in safe mode starts no silo of the backend cluster, for the whole life of the process. The silo otherwise starts
+after the host has started and never blocks readiness: a replica whose silo is down is degraded in `/health/details` and
+serves what does not run on the backend cluster.
 
 ### Replica-local singletons are deliberate
 

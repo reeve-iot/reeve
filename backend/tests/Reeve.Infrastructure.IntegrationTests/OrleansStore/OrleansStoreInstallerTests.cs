@@ -145,7 +145,9 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
         (await TableExistsAsync("cluster.orleansmembershiptable")).Should().BeTrue();
         (await TableExistsAsync("cluster.orleansmembershipversiontable")).Should().BeTrue();
         (await TableExistsAsync("cluster.orleansstorage")).Should().BeTrue();
+        (await TableExistsAsync("cluster.orleansreminderstable")).Should().BeTrue();
         (await TableExistsAsync("cluster.orleansquery")).Should().BeTrue();
+        (await ScalarAsync("SELECT count(*) FROM cluster.orleansquery WHERE querykey = 'UpsertReminderRowKey'")).Should().Be(1L);
         (await ScalarAsync("SELECT version FROM cluster.reeve_cluster_store")).Should().Be(First.Value);
         (await ScalarAsync("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'"))
             .Should().Be(0L, "nothing of the store lands in the public schema");
@@ -298,6 +300,19 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
         (await TableExistsAsync("cluster.orleansmembershiptable")).Should().BeTrue();
         (await ScalarAsync("SELECT count(*) FROM cluster.reeve_cluster_store")).Should().Be(1L);
         (await ScalarAsync("SELECT version FROM cluster.reeve_cluster_store")).Should().Be(Second.Value);
+    }
+
+    [Fact]
+    public async Task A_store_of_an_earlier_revision_is_recreated_by_the_current_build_with_the_reminders_table()
+    {
+        await Installer().EnsureAsync(First);
+        await ExecuteAsync("DROP TABLE cluster.orleansreminderstable");
+
+        var action = await Installer().EnsureAsync(StoreVersion.Current);
+
+        action.Should().Be(new OrleansStoreAction.Recreate());
+        (await TableExistsAsync("cluster.orleansreminderstable")).Should().BeTrue();
+        (await ScalarAsync("SELECT version FROM cluster.reeve_cluster_store")).Should().Be(StoreVersion.Current.Value);
     }
 
     [Fact]

@@ -75,7 +75,7 @@ Rebuild and push the pool image whenever you rebuild the backend: a pool of anot
 
 ## Running the backend from source
 
-The backend needs the application database only. It keeps the plugin pools' cluster store in the schema `cluster` of that
+The backend needs the application database only. It keeps the cluster store (the plugin pools' clusters, and the membership and reminders of the backend cluster) in the schema `cluster` of that
 database and creates the schema itself, so the role of `ConnectionStrings:PrimaryDatabase` needs `CREATE` on the
 database (its owner has it). Set `ConnectionStrings:ClusterStore` to put the store in another database.
 

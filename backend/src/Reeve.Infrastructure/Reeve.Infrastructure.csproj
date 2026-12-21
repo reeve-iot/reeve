@@ -31,6 +31,8 @@
     <PackageReference Include="Microsoft.Orleans.Clustering.AdoNet" />
     <PackageReference Include="Microsoft.Orleans.Connections.Security" />
     <PackageReference Include="Microsoft.Orleans.Persistence.AdoNet" />
+    <PackageReference Include="Microsoft.Orleans.Reminders.AdoNet" />
+    <PackageReference Include="Microsoft.Orleans.Server" />
     <ProjectReference Include="..\..\..\services\adapter-protocol\Reeve.MatterBridge.Protocol\Reeve.MatterBridge.Protocol.csproj" />
     <PackageReference Include="Reeve.EntityFrameworkCore.AdvisoryLocks" />
     <PackageReference Include="Reeve.Cluster" />

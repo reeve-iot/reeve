@@ -28,6 +28,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Devices;
 using Reeve.Application.Telemetry;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.RateLimiting;
@@ -411,6 +412,7 @@ if (rollFromForTesting is not null)
 }
 
 builder.Services.AddReeveClusterHost(builder.Configuration, startupWatchdog, args.Contains(migrateOnlyFlag), joinsCluster);
+builder.Services.AddBackendSilo(builder.Configuration);
 builder.Services.AddHubCredentialTracking();
 builder.Services.AddScoped<Reeve.Api.Controllers.ISystemStatusWorkloadVolumeStatusReader,
     Reeve.Api.Controllers.SystemStatusWorkloadVolumeStatusReader>();
@@ -486,6 +488,7 @@ builder.Services
     .AddCheck<ObservationReplicationHealthCheck>("observation-replication", tags: [degradedTag])
     .AddCheck<Reeve.Infrastructure.HealthChecks.CoordinationHealthCheck>("coordination", tags: [degradedTag])
     .AddCheck<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollFleetConfiguration>("plugin-roll-fleet", tags: [degradedTag])
+    .AddCheck<Reeve.Infrastructure.BackendCluster.BackendSiloHealthCheck>("backend-silo", tags: [degradedTag])
     .AddSafeModeReadiness()
     .AddReeveClusterReadiness(ReadinessResponse.ClusterCheck, ["ready"]);
 

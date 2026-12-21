@@ -2,7 +2,7 @@ namespace Reeve.Infrastructure.OrleansStore;
 
 public readonly record struct StoreVersion(string Value)
 {
-    public const int Revision = 1;
+    public const int Revision = 2;
 
     public static StoreVersion Current { get; } = new($"{OrleansStoreScripts.Tag}+store.{Revision}");
 

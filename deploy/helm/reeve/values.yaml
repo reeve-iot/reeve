@@ -212,6 +212,12 @@ backend:
   poolEgressProxy:
     port: 1080
 
+  # The port of the backend cluster's silo. Every backend pod is a silo of the cluster that runs the workflows and
+  # listens on it on every address; the other backend pods dial it on the pod address, so no Service carries it. It must
+  # not be the backend's own HTTP port, 8080, nor backend.poolEgressProxy.port.
+  silo:
+    port: 11111
+
 cameras:
   viewerStunUrls: []
 
@@ -244,7 +250,7 @@ postgresql:
     readReplica:
       enabled: false
       host: "reeve-db-ro"
-  # The cluster store holds the state of the plugin pools' clusters (membership and grain state). By default it lives in
+  # The cluster store holds the state of the plugin pools' clusters (membership and grain state) and the membership and reminders of the backend cluster. By default it lives in
   # the schema "cluster" of the application database, installed by the backend with the application role, and this block
   # stays as it is. Set database to keep the store in another database on the server of postgresql.external instead
   # (the schema is still "cluster"): the chart then builds the connection string from this database and user, and the

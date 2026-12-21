@@ -263,6 +263,7 @@ MUST be invoked with the ROOT context `.` (for `$.Template.BasePath`) and `ninde
 */}}
 {{- define "reeve.backend.podSpec" -}}
 {{- $_ := include "reeve.pools.validate" . -}}
+{{- $_ := include "reeve.backend.silo.validate" . -}}
 {{- $_ := include "reeve.mediaPlane.validate" . -}}
 {{- $_ := include "reeve.secrets.validateSources" . -}}
 {{- $mode := include "reeve.plugins.mode" . -}}
@@ -322,6 +323,9 @@ template:
         ports:
           - name: http
             containerPort: 8080
+            protocol: TCP
+          - name: silo
+            containerPort: {{ include "reeve.backend.siloPort" . }}
             protocol: TCP
         {{- if .Values.startupProbe.enabled }}
         startupProbe:
@@ -489,6 +493,12 @@ template:
             valueFrom:
               fieldRef:
                 fieldPath: status.podIP
+          {{- /* This pod is a silo of the backend cluster. The other backend pods dial it on its pod address, so
+                 no Service carries the port. */}}
+          - name: BackendCluster__AdvertisedAddress
+            value: "$(REEVE_POD_IP)"
+          - name: BackendCluster__SiloPort
+            value: {{ include "reeve.backend.siloPort" . | quote }}
           {{- /* The proxy the pools reach the network through. A binding's credentials live in the memory of the
                  backend that holds the binding, so a pool reaches the proxy of that backend: its pod address. */}}
           - name: Plugins__Pools__EgressProxy__ListenAddress
@@ -1805,6 +1815,33 @@ Refuses the proxy port of the backend's own HTTP port.
 {{- define "reeve.pools.validateEgressPort" -}}
 {{- if eq (include "reeve.pools.egressPort" . | int) 8080 -}}
 {{- fail "backend.poolEgressProxy.port must not be 8080: that is the backend's own HTTP port, and the proxy could not listen on it. Choose another port, such as 1080." -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+The port of the backend cluster's silo on every backend pod, a whole number of 1-65535.
+*/}}
+{{- define "reeve.backend.siloPort" -}}
+{{- include "reeve.wholeNumber" (dict "key" "backend.silo.port" "value" .Values.backend.silo.port "min" 1 "max" 65535 "authority" "a port has") -}}
+{{- end }}
+
+{{/*
+Refuses a silo port that is another listener of the backend pod, and a backend.extraEnv entry that sets what the chart
+sets for the backend cluster.
+*/}}
+{{- define "reeve.backend.silo.validate" -}}
+{{- $port := include "reeve.backend.siloPort" . | int -}}
+{{- if eq $port 8080 -}}
+{{- fail "backend.silo.port must not be 8080: that is the backend's own HTTP port, and the silo could not listen on it. Choose another port, such as 11111." -}}
+{{- end -}}
+{{- if eq $port (include "reeve.pools.egressPort" . | int) -}}
+{{- fail "backend.silo.port must not be backend.poolEgressProxy.port: the silo and the proxy cannot listen on one port. Choose another port, such as 11111." -}}
+{{- end -}}
+{{- range $i, $entry := .Values.backend.extraEnv -}}
+{{- $name := toString (default "" $entry.name) -}}
+{{- if hasPrefix "backendcluster__" (lower $name) -}}
+{{- fail (printf "backend.extraEnv[%d] sets %s, a setting the chart owns: the backend pods must agree on the silo port and each pod advertises its own address. Remove it; backend.silo.port sets the port." $i $name) -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 
