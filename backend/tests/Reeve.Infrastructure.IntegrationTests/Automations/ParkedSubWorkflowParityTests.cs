@@ -101,7 +101,7 @@ public sealed class ParkedSubWorkflowParityTests
         var suspensions = new WorkflowSuspensionService(
             scopeFactory, TestDomainMetrics.Create());
         var registry = new WorkflowBlockRegistry(
-            [new WaitForTriggerBlockFactory(), new AuthorizingSubWorkflowBlockFactory()], [], true);
+            [new WaitForTriggerBlockFactory(TimeProvider.System), new AuthorizingSubWorkflowBlockFactory()], [], true);
         var notifier = Substitute.For<Reeve.Application.Automations.IWorkflowExecutionNotifier>();
 
         var engine = TestWorkflowEngine.Create(

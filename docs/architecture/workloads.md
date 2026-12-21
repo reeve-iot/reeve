@@ -22,13 +22,28 @@ extension, the `adapter-session` health mode, consent, and the plugin swap at th
 One active provider per installation, overridable per instance. All three consume the same typed
 manifest. Each provider declares, per feature of the workloads library's catalog, whether it supports it, supports it
 where the installation has what it needs, or does not. A workload that asks for a feature its provider lacks still
-deploys: it runs with the feature's fallback (a per-node workload runs once on Docker, a pod patch or a config-map
-mount is skipped, `http` health follows the container's state), and the fallback is reported, never silent. The
-instance carries its degradations, each with the feature, the reason, what it costs (`security`, `functional`,
-`performance` or `none`) and an operator-facing message, and the workload panel shows them. The preflight carries a
-`feature-degraded:<feature>` check per degradation: a warning when the workload loses function or isolation, a passing
-note otherwise, never a blocking error. The orchestrator settings list each provider's feature support. A settings
-write naming a provider that is not compiled in is refused.
+deploys: it runs with the feature's fallback, and the fallback is reported, never silent. The fallbacks:
+
+- A per-node workload runs once on Docker, and `http` health follows the container's state.
+- A config-map mount is skipped on Docker.
+- A scratch directory of `medium: disk` mounts an anonymous volume on Docker, without the size bound.
+- A `scan-per-node` workload runs on Docker as one run-once container per triggered scan.
+- A pod patch is skipped on Docker, and on Kubernetes when the installation does not allow unsupported overrides or
+  when the patch would grant more than the resolved spec.
+- A workload without CPU or memory requests runs on Kubernetes with small defaults when a namespace `ResourceQuota`
+  requires them (a `LimitRange`'s defaults win).
+
+The instance carries its degradations, each with the feature, the reason, what it costs and an operator-facing message.
+The cost is a weight: `security` and `functional` mean the workload loses isolation or function; `performance` and
+`none` mean it runs differently with nothing lost that matters (for example `health.http` and `storage.diskScratch` are
+`none`, `workload.replicas` and `resources.unbounded` are `performance`). A degradation is decided from the spec and
+again when the provider applies, and the instance shows both. The workload panel shows a `none` or `performance`
+degradation as a blue note, "Reeve adjusted this automatically; you do not need to do anything", and a `functional` or
+`security` one as an amber warning. The preflight carries a `feature-degraded:<feature>` check per degradation: a
+passing note for `none` and `performance`, a warning for the others, never a blocking error. The install wizard shows
+the passing ones in blue and the warnings in amber, and neither offers a re-run, since re-running cannot change a
+degradation. The orchestrator settings list each provider's feature support. A settings write naming a provider that is
+not compiled in is refused.
 
 A saved remote kubeconfig must carry embedded certificate and token data. File references, exec or
 auth-provider credential plugins, and skip-TLS-verify are refused at save time.
@@ -132,7 +147,9 @@ image names, which may be root; Reeve does not read the image to decide. On Dock
 `security.readOnlyRootFilesystem` (default false) makes the container's root filesystem read-only. A manifest that
 suggests it lists the directories its program writes outside its volumes under `scratch`, each with a size: a
 memory-backed `tmpfs` on Docker and an `emptyDir` with `medium: Memory` on Kubernetes, counted against the workload's
-memory.
+memory. `memory` is the default medium; `disk` is an `emptyDir` without a medium on Kubernetes, bounded by the size and
+counted against ephemeral storage. On Docker it is an anonymous volume per container without the bound, made writable
+by the helper image, and reported as a `storage.diskScratch` degradation.
 
 `security.appArmorProfile` (default empty) names an AppArmor profile the operator loaded on the host or
 node, and the workload runs confined by it instead of the runtime's default. Docker and Kubernetes offer
@@ -415,7 +432,7 @@ The fence is per process, not in Redis, so a replica that dies holding one wedge
 raised before evacuation and lifted only after the swap, because a session registered in between would
 bind to the instance about to be replaced. A wedged socket does not stop the reload. After an instance
 starts, session resync sends a CLOSE frame to each session this replica holds so each sidecar reconnects
-with a full snapshot. For a pooled plugin every replica sends it for the sessions it holds when the pool's observation first lists the instance as running, or in another incarnation than before ([the supervisor's observation](plugins.md#the-pool-supervisor-and-the-instance-lifecycle)). A frame that reaches the instance while it is reloading or restarting fails its call and is dropped with the sink's rate-limited log line, and the resync that follows the start re-asserts it. How the swap is placed across replicas is on [cluster](cluster.md).
+with a full snapshot. For a pooled plugin every replica sends it for the sessions it holds when the pool's observation first lists the instance as running, or in another incarnation than before ([the supervisor's observation](plugins.md#the-pool-supervisor-and-the-instance-lifecycle)). Before it does, the replica lifts the block it put on the instance's workload frames when it stopped the instance or when the pool released the binding this replica had issued. The pool may take the new spec from a peer, and only the replica that answers a spec lifts the block itself, so without this the sessions held here would reconnect into a replica that drops every frame they send. An instance the observation lists as running again in the same incarnation once its pool is reached again has the block lifted without a resync. A frame that reaches the instance while it is reloading or restarting fails its call and is dropped with the sink's rate-limited log line, and the resync that follows the start re-asserts it. How the swap is placed across replicas is on [cluster](cluster.md).
 
 ### Presence is shared; the socket is local
 

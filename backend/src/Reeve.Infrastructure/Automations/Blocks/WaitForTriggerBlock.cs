@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,7 +11,7 @@ using ReeveWorkflow.Core.Execution;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 
-public sealed class WaitForTriggerBlock : IWorkflowBlockPlugin
+public sealed class WaitForTriggerBlock(TimeProvider time) : IWorkflowBlockPlugin, IWorkflowLeafWaits
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -18,6 +19,24 @@ public sealed class WaitForTriggerBlock : IWorkflowBlockPlugin
     };
 
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+        IReadOnlyDictionary<string, object?> inputs,
+        WorkflowBlockContext context,
+        CancellationToken cancellationToken)
+    {
+        var park = await ParkAsync(inputs, context, cancellationToken).ConfigureAwait(false);
+        throw new WorkflowSuspendException(park.Row);
+    }
+
+    public async Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+        IReadOnlyDictionary<string, object?> inputs,
+        WorkflowBlockContext context,
+        CancellationToken cancellationToken)
+    {
+        var park = await ParkAsync(inputs, context, cancellationToken).ConfigureAwait(false);
+        return WorkflowLeafAnswer.Wait(park.Wait);
+    }
+
+    private async Task<WaitCoreResult.Park> ParkAsync(
         IReadOnlyDictionary<string, object?> inputs,
         WorkflowBlockContext context,
         CancellationToken cancellationToken)
@@ -30,16 +49,16 @@ public sealed class WaitForTriggerBlock : IWorkflowBlockPlugin
 
         await EnsureOwnedByRunUserAsync(triggerIds, context, cancellationToken).ConfigureAwait(false);
 
-        var timeoutAtUtc = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds);
+        var now = time.GetUtcNow();
+        var timeoutAtUtc = now.AddSeconds(timeoutSeconds);
 
         var configJson = JsonSerializer.Serialize(new WaitForTriggerConfig(triggerIds), JsonOptions);
 
-        var suspend = new SuspendResult(
+        return new WaitCoreResult.Park(new SuspendResult(
             WorkflowSuspensionKind.WaitForTrigger,
             configJson,
-            timeoutAtUtc);
-
-        throw new WorkflowSuspendException(suspend);
+            timeoutAtUtc),
+            new WorkflowWaitTrigger(triggerIds, null, timeoutAtUtc - now, null));
     }
 
     private static async Task EnsureOwnedByRunUserAsync(
@@ -102,7 +121,7 @@ public sealed class WaitForTriggerBlock : IWorkflowBlockPlugin
 public sealed record WaitForTriggerConfig(string[] TriggerIds);
 
 
-public sealed class WaitForTriggerBlockFactory : IWorkflowBlockFactory
+public sealed class WaitForTriggerBlockFactory(TimeProvider time) : IWorkflowBlockFactory
 {
     public string BlockTypeId => "WaitForTrigger";
     public string DisplayName => "Wait For Trigger";
@@ -135,5 +154,5 @@ public sealed class WaitForTriggerBlockFactory : IWorkflowBlockFactory
 
     public bool CanSuspend => true;
 
-    public IWorkflowBlockPlugin Create() => new WaitForTriggerBlock();
+    public IWorkflowBlockPlugin Create() => new WaitForTriggerBlock(time);
 }

@@ -10,6 +10,8 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
@@ -19,7 +21,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Supervision;
 
-public sealed class PoolObservationApplierTests
+public sealed class PoolObservationApplierTests : IAsyncDisposable
 {
     private const string Pool = "pool-a";
     private const string Type = "fixture.plugin";
@@ -32,14 +34,17 @@ public sealed class PoolObservationApplierTests
     private readonly Dictionary<Guid, PluginInstanceRowState> rows = [];
     private readonly PluginInstanceManager manager;
     private readonly ResyncRequests resyncs;
+    private readonly RealWorkloadIngestion ingestion;
     private readonly PoolObservationApplier applier;
 
     public PoolObservationApplierTests()
     {
         records = TestPluginRuntimeRecords.Create(registry);
         resyncs = new ResyncRequests();
+        ingestion = new RealWorkloadIngestion(Guid.NewGuid(), instance, Type);
         manager = SupervisionManagers.Build(records, scopes: new ServiceCollection()
             .AddSingleton<IWorkloadSessionResyncRequester>(resyncs)
+            .AddSingleton<IWorkloadDeviceIngestionResolver>(ingestion.Resolver)
             .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
         records.InstanceStopCompleted += stopCompleted.Add;
         records.InstanceStatusChanged += record => statuses.Add(record.Status);
@@ -341,6 +346,54 @@ public sealed class PoolObservationApplierTests
     }
 
     [Fact]
+    public async Task A_new_incarnation_lifts_the_block_this_replica_put_on_the_frames_of_its_workload_sessions_before_they_reconnect()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        await resyncs.NextAsync();
+        await ingestion.ResolvesAsync();
+        await ingestion.Resolver.RetirePluginInstanceAsync(instance, blockFutureResolutions: false);
+        (await ingestion.ResolvesAsync()).Should().BeFalse("the binding this replica issued was released when the pool restarted the instance");
+        bool? resolvedWhenAsked = null;
+        resyncs.WhileAsked = () => resolvedWhenAsked = ingestion.ResolvesAsync().AsTask().GetAwaiter().GetResult();
+
+        applier.Apply(Pool, Observed(Running(2)));
+        await resyncs.NextAsync();
+
+        resolvedWhenAsked.Should().BeTrue("the snapshot the reconnecting session sends must reach the instance");
+    }
+
+    [Fact]
+    public async Task An_instance_running_again_once_its_pool_is_reached_again_lifts_the_block_on_its_workload_frames_without_a_resync()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        await resyncs.NextAsync();
+        await ingestion.ResolvesAsync();
+        applier.Lose(Lost(Pool));
+        await ingestion.Resolver.RetirePluginInstanceAsync(instance, blockFutureResolutions: false);
+        applier.Lose(Lost());
+
+        applier.Apply(Pool, Observed(Running(1)));
+
+        (await ingestion.ResolvesAsync()).Should().BeTrue();
+        resyncs.Asked.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_new_incarnation_leaves_the_frames_of_an_instance_this_replica_never_blocked_flowing()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        await resyncs.NextAsync();
+        (await ingestion.ResolvesAsync()).Should().BeTrue();
+        var generation = ingestion.Resolver.LifecycleGenerationOf(instance);
+
+        applier.Apply(Pool, Observed(Running(2)));
+        await resyncs.NextAsync();
+
+        (await ingestion.ResolvesAsync()).Should().BeTrue();
+        ingestion.Resolver.LifecycleGenerationOf(instance).Should().Be(generation);
+    }
+
+    [Fact]
     public async Task An_observation_older_than_the_last_applied_of_its_pool_counts_no_restart_and_asks_for_no_resync()
     {
         applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(5)));
@@ -401,6 +454,8 @@ public sealed class PoolObservationApplierTests
 
         manager.FaultedPlugins[instance].ErrorMessage.Should().Be("forgotten pool");
     }
+
+    public ValueTask DisposeAsync() => ingestion.DisposeAsync();
 
     private sealed class ResyncRequests : IWorkloadSessionResyncRequester
     {

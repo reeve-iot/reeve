@@ -11,7 +11,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations;
 
-public sealed class BuiltInWorkflowBlocks : IWorkflowBlockRegistration
+public sealed class BuiltInWorkflowBlocks(TimeProvider time) : IWorkflowBlockRegistration
 {
     public IReadOnlyCollection<IWorkflowBlockFactory> GetWorkflowBlockFactories() => new IWorkflowBlockFactory[]
     {
@@ -19,7 +19,7 @@ public sealed class BuiltInWorkflowBlocks : IWorkflowBlockRegistration
         new GetRoomsBlockFactory(),
         new SetPropertyBlockFactory(),
         new GetPropertyBlockFactory(),
-        new WaitForPropertyBlockFactory(),
+        new WaitForPropertyBlockFactory(time),
         new SendNotificationBlockFactory(),
         new GetRawDevicePropertyBlockFactory(),
         new SetRawDevicePropertyBlockFactory(),
@@ -28,8 +28,8 @@ public sealed class BuiltInWorkflowBlocks : IWorkflowBlockRegistration
         new SendCameraNotificationBlockFactory(),
         new SetHelperValueBlockFactory(),
         new IncrementHelperBlockFactory(),
-        new WaitForTriggerBlockFactory(),
-        new WaitTemplateBlockFactory(),
+        new WaitForTriggerBlockFactory(time),
+        new WaitTemplateBlockFactory(time),
         new ActivateSceneBlockFactory(),
     };
 }

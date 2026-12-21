@@ -25,7 +25,7 @@ public sealed class WaitTemplateBlockTests
     [Fact]
     public async Task Execute_throws_when_PollIntervalSecondsOverride_is_less_than_5()
     {
-        var block = new WaitTemplateBlock();
+        var block = new WaitTemplateBlock(TimeProvider.System);
         var inputs = new Dictionary<string, object?>
         {
             ["Expression"] = "expr:1 == 1",
@@ -42,7 +42,7 @@ public sealed class WaitTemplateBlockTests
     [Fact]
     public async Task Execute_throws_WorkflowSuspendException_with_WaitTemplate_kind()
     {
-        var block = new WaitTemplateBlock();
+        var block = new WaitTemplateBlock(TimeProvider.System);
         var inputs = new Dictionary<string, object?> { ["Expression"] = "expr:1 == 1", ["TimeoutSeconds"] = 60L };
 
         var ex = await Assert.ThrowsAsync<WorkflowSuspendException>(
@@ -54,7 +54,7 @@ public sealed class WaitTemplateBlockTests
     [Fact]
     public async Task Execute_parks_a_config_naming_the_Expression_input()
     {
-        var block = new WaitTemplateBlock();
+        var block = new WaitTemplateBlock(TimeProvider.System);
         var inputs = new Dictionary<string, object?> { ["TimeoutSeconds"] = 60L };
 
         var ex = await Assert.ThrowsAsync<WorkflowSuspendException>(
@@ -70,7 +70,7 @@ public sealed class WaitTemplateBlockTests
     [Fact]
     public async Task Execute_ConfigJson_includes_PollIntervalSecondsOverride_when_provided()
     {
-        var block = new WaitTemplateBlock();
+        var block = new WaitTemplateBlock(TimeProvider.System);
         var inputs = new Dictionary<string, object?>
         {
             ["Expression"] = "expr:1 == 1",
@@ -90,7 +90,7 @@ public sealed class WaitTemplateBlockTests
     public async Task Execute_TimeoutAtUtc_approximately_correct()
     {
         var before = DateTimeOffset.UtcNow;
-        var block = new WaitTemplateBlock();
+        var block = new WaitTemplateBlock(TimeProvider.System);
         var inputs = new Dictionary<string, object?> { ["Expression"] = "expr:1 == 1", ["TimeoutSeconds"] = 300L };
 
         var ex = await Assert.ThrowsAsync<WorkflowSuspendException>(
@@ -148,14 +148,14 @@ public sealed class WaitTemplateBlockTests
     [Fact]
     public void Factory_has_correct_BlockTypeId()
     {
-        var factory = new WaitTemplateBlockFactory();
+        var factory = new WaitTemplateBlockFactory(TimeProvider.System);
         factory.BlockTypeId.Should().Be("WaitTemplate");
     }
 
     [Fact]
     public void Factory_has_Outcome_and_LastEvaluation_outputs()
     {
-        var factory = new WaitTemplateBlockFactory();
+        var factory = new WaitTemplateBlockFactory(TimeProvider.System);
         var outputNames = factory.Outputs.Select(o => o.Name).ToList();
         outputNames.Should().Contain("Outcome");
         outputNames.Should().Contain("LastEvaluation");
@@ -164,7 +164,7 @@ public sealed class WaitTemplateBlockTests
     [Fact]
     public void Factory_offers_Expression_and_TimeoutSeconds_as_fields_the_port_makes_required()
     {
-        var factory = new WaitTemplateBlockFactory();
+        var factory = new WaitTemplateBlockFactory(TimeProvider.System);
         var fields = factory.ConfigurationSchema.ToDictionary(f => f.Name, StringComparer.Ordinal);
 
         fields.Should().ContainKeys("Expression", "TimeoutSeconds", "PollIntervalSecondsOverride");
@@ -177,7 +177,7 @@ public sealed class WaitTemplateBlockTests
     [Fact]
     public void Factory_IsIdempotent_is_false()
     {
-        var factory = new WaitTemplateBlockFactory();
+        var factory = new WaitTemplateBlockFactory(TimeProvider.System);
         factory.IsIdempotent.Should().BeFalse();
     }
 }

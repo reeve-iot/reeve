@@ -1256,7 +1256,7 @@ public sealed class WorkflowEngineTests
         factory.DisplayName.Returns("Notify");
         factory.Create().Returns(plugin);
 
-        var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory(), factory], [], true);
+        var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory(TimeProvider.System), factory], [], true);
         var options = Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions());
         var suspensions = new WorkflowSuspensionService(
             _scopeFactory, TestDomainMetrics.Create());

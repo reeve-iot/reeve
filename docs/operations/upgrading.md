@@ -360,10 +360,42 @@ from its revealed artifact, which carries the variable.
 `REEVE_POOL_READY_FILE` is gone. A pool no longer writes the file, and a variable of that name is ignored. A healthcheck
 that tests for the file asks the health endpoint instead.
 
-### The workloads library is 1.12.0
+### The workloads library is 1.13.0
 
-The library adds a soft spread over hostnames to a Kubernetes workload with more than one replica, and a disk-backed
-scratch directory. A single-replica workload keeps its spec hash, so no pool restarts for the library alone.
+Release 1.6.0 carries it and is [a full stop](#the-full-stop) already for the Orleans pools, so its `ReeveRollFrom` is
+1.6.0 and the one-time applies below happen while the fleet restarts on it.
+
+A provider that lacks what a workload asks for now degrades the workload instead of refusing it, and the workload shows
+what changed ([three providers, one manifest](../architecture/workloads.md#three-providers-one-manifest)). The library
+also adds replica spread, so some workloads are applied once after the upgrade:
+
+- **Multi-replica workloads roll once.** A `service` workload with more than one replica on Kubernetes gets a soft
+  topology spread over `kubernetes.io/hostname`, so it has a new spec hash and is applied again: a rolling update with
+  one surge pod and no unavailable one. On the Manual provider the rendered artifacts gain the spread; render the
+  artifact again and redeploy it. Nothing is pinned to a node. A single-replica, per-node or scan-per-node workload
+  keeps its spec hash.
+- **Disk scratch.** A scratch directory may use the `disk` medium. On Kubernetes it is an `emptyDir` bounded by its
+  size. On Docker it is an anonymous volume per container without a size bound, empty whatever the image has at that
+  path and writable by any user, which a short-lived helper container sets up before the workload starts. The daemon
+  needs the helper image or must be able to pull it; otherwise the apply is refused and names the image, so load it or
+  allow pulling. Removing a workload container now removes its anonymous volumes.
+- **Scans on Docker.** A `scan-per-node` workload and an operator-triggered scan now run once on Docker, as one
+  run-once container on the Docker host, which counts as every node. A run that exits non-zero, dies or outlives five
+  minutes records the host as a node that contributed no results.
+- **Pod patches on Kubernetes.** An `unsupportedPodPatch` that `allowUnsupportedOverrides` forbids, or that would grant
+  more than the workload's spec, is skipped and the workload shows a degradation; it no longer fails. A patch that is not
+  valid JSON Patch is still refused. A change of `allowUnsupportedOverrides` takes effect at the workload's next apply.
+- **Namespace quotas on Kubernetes.** When a namespace `ResourceQuota` requires CPU or memory values a workload lacks,
+  Reeve fills small ones, honouring the namespace's `LimitRange` defaults, and shows a degradation; only a quota with
+  too little room left rejects the workload, naming the quota. The provider reads `limitranges` in the workload
+  namespace: the chart grants `get` and `list` on it, and an install that manages the Role itself must add them, or a
+  LimitRange is treated as absent.
+- **Calmer degradations.** A degradation that costs nothing that matters shows as a blue note that needs no action.
+  Amber is for a workload where part does not run or it runs less isolated. No degradation blocks an install.
+
+Both library migrations, `WorkloadScratchMedium` and `WorkloadApplyDegradations`, only update the model snapshot and
+change no table. A stored update document without a medium reads as `memory`, and a stored degradations document
+without the `AtApply` flag reads as an entry of the spec, so no data is rewritten.
 
 ### The workloads library is 1.11.0
 
