@@ -22,7 +22,9 @@ using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Tests.Shared;
+using AwesomeAssertions;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Testing;
 
 namespace Reeve.Infrastructure.IntegrationTests.Machine;
@@ -99,10 +101,36 @@ internal static class ReeveMachinePostgresWorlds
     }
 
     public static MachineWorld Build(
-        SeededOwner owner, WorkflowDefinition graph, ReeveMachineEffects effects, ReeveMachineWorldOptions? options = null)
+        SeededOwner owner, WorkflowDefinition graph, ReeveMachineEffects effects, ReeveMachineWorldOptions? options = null) =>
+        ReeveMachineWorlds.Build(graph, effects, InDatabase(owner, options));
+
+    public static MachineWorld Build(
+        SeededOwner owner, MachineCompiledWorkflow compiled, ReeveMachineEffects effects, ReeveMachineWorldOptions? options = null) =>
+        ReeveMachineWorlds.Build(compiled, effects, InDatabase(owner, options));
+
+    public static Task<MachineCompiledWorkflow> CompileAsync(SeededOwner owner, WorkflowDefinition graph, ReeveMachineWorldOptions? options = null) =>
+        ReeveMachineWorlds.CompileAsync(graph, InDatabase(owner, options));
+
+    public static Func<TimeProvider, IHelperResolver> HelpersOver(SeededOwner owner) =>
+        _ => new HelperResolver(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(owner.DatabaseName)), NullLogger<HelperResolver>.Instance);
+
+    public static async Task<DifferentialRun> DifferentialAsync(
+        string name, Func<ReeveMachineEffects, MachineWorld> build, bool cut)
+    {
+        var run = await ReeveMachineChecks.DifferentialAsync(name, build);
+        if (cut)
+        {
+            var report = await MachineHarness.CutAnywhereAsync(new MachineScenario(name, () => build(new ReeveMachineEffects())));
+            report.Cuts.Should().BeGreaterThan(0);
+        }
+
+        return run;
+    }
+
+    private static ReeveMachineWorldOptions InDatabase(SeededOwner owner, ReeveMachineWorldOptions? options)
     {
         options ??= new();
-        return ReeveMachineWorlds.Build(graph, effects, options with
+        return options with
         {
             Owner = owner.UserId,
             Mode = MachineLeafMode.Awaited,
@@ -116,7 +144,22 @@ internal static class ReeveMachinePostgresWorlds
                 });
                 options.Configure?.Invoke(services, built);
             },
-        });
+        };
+    }
+}
+
+internal sealed class DatabaseScopeFactory(string connectionString) : IServiceScopeFactory
+{
+    public IServiceScope CreateScope() =>
+        new ContextScope(new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options));
+
+    private sealed class ContextScope(ReeveDbContext context) : IServiceScope, IServiceProvider
+    {
+        public IServiceProvider ServiceProvider => this;
+
+        public object? GetService(Type serviceType) => serviceType == typeof(ReeveDbContext) ? context : null;
+
+        public void Dispose() => context.Dispose();
     }
 }
 
@@ -151,7 +194,7 @@ internal sealed class ReeveMachineHelpers(string databaseName, Guid helperId, st
         services.AddSingleton<IHelperService>(provider =>
         {
             var service = new HelperService(
-                new FreshContextScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName)),
+                new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName)),
                 new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
                 provider.GetRequiredService<Reeve.Application.Abstractions.ISystemClock>(),
                 Options.Create(new HelpersOptions { MaxHelpers = 500 }),
@@ -164,19 +207,4 @@ internal sealed class ReeveMachineHelpers(string databaseName, Guid helperId, st
             built.Enqueue(service);
             return service;
         });
-
-    private sealed class FreshContextScopeFactory(string connectionString) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() =>
-            new ContextScope(new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options));
-    }
-
-    private sealed class ContextScope(ReeveDbContext context) : IServiceScope, IServiceProvider
-    {
-        public IServiceProvider ServiceProvider => this;
-
-        public object? GetService(Type serviceType) => serviceType == typeof(ReeveDbContext) ? context : null;
-
-        public void Dispose() => context.Dispose();
-    }
 }

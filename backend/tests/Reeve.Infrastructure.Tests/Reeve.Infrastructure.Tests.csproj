@@ -102,6 +102,7 @@
     <Compile Include="..\Shared\MachineGraphs.cs" Link="Shared\MachineGraphs.cs" />
     <Compile Include="..\Shared\ReeveMachineChecks.cs" Link="Shared\ReeveMachineChecks.cs" />
     <Compile Include="..\Shared\ReeveMachineWorlds.cs" Link="Shared\ReeveMachineWorlds.cs" />
+    <Compile Include="..\Shared\ReeveMachineProbeBlocks.cs" Link="Shared\ReeveMachineProbeBlocks.cs" />
     <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestWakeSource.cs" Link="Shared\TestWakeSource.cs" />
