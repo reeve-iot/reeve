@@ -195,8 +195,8 @@ After the start:
   with exit code 5; deleting a pool refuses first (a pool that holds types, a pool that is busy), then revokes the token, marks its
   membership dead, withdraws the clients on every replica, deletes the membership rows, purges the stored state, tears
   the workload down and removes the row ([plugin pools](plugin-pools.md)).
-- The accepted limits of the pool model, such as a pool that runs on one host or on several and a frozen membership while the backend is
-  away, are in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
+- The accepted limits of the pool model, such as a pool's processes sharing no work and a frozen membership while the
+  backend is away, are in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
 
 ### Plugin pools are Reeve applications
 
@@ -348,8 +348,9 @@ The `plugin-pool` workload now sets `REEVE_POOL_HEALTH_PORT` (8081) and exposes 
 it: the health endpoint answers 200 while the silo is active ([the health endpoint](plugin-pools.md#the-pools-health-endpoint)).
 The workload's health is `http` on `/healthz` of that port as a readiness probe only, which Kubernetes and the
 `kubernetes` and `helm-values` artifacts of the Manual provider use, and Docker shows as a degradation that leaves the
-pool judged by its container. A pool that waits for the backend is shown NotReady and is not restarted. The variable comes with the new
-manifest, which every pool is updated to as a cohort.
+pool judged by its container. A pool that waits for the backend is shown as Degraded in Reeve ("Health signal lost
+while running") and as NotReady by Kubernetes, and is not restarted. The variable comes with the new manifest, which
+every pool is updated to as a cohort.
 
 The new manifest also drops the pool's `files` volume. The pool's plugin files now live in a disk scratch directory at
 `/var/lib/reeve`, which starts empty with each pod, so a pool needs no persistent volume to run several replicas. The
@@ -363,8 +364,8 @@ the old volume, and nothing deletes it before the pool is deleted:
 - **Docker** keeps the named volume `reeve-plugin-pool-files-<inst8>` of the pool. Remove it with `docker volume rm`
   once the pool's container runs on the new manifest. The new directory is an anonymous volume that a short-lived helper
   container makes writable, with the helper image the pool's volume group already needed.
-- **Manual** has nothing of its own: apply the artifact again, and remove the claim or the volume the earlier artifact
-  created by hand.
+- **Manual** has nothing of its own: apply the artifact again, and remove the leftover the earlier artifact created,
+  `reeve-plugin-pool-files-<inst8>`, which is a Compose volume or a Kubernetes claim of that name.
 
 Deleting the pool removes the old volume as well.
 

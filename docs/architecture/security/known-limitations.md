@@ -532,16 +532,17 @@ These are not security boundaries, but an operator reading the figures they affe
   those devices only when the optional fallback exposure is enabled.
 - **A pool's processes share no work.** A pool's required process count is 0 or 1 ([plugin
   pools](../../operations/plugin-pools.md#a-pools-required-process-count)) and its replica count is 1 to 20. Kubernetes
-  and the `kubernetes` and `helm-values` artifacts of the Manual provider run that many replicas of a pool, and Docker
-  and the Compose artifact run one, and Docker refuses a count above 1
+  and the `kubernetes` and `helm-values` artifacts of the Manual provider run that many replicas of a pool, the Compose
+  artifact runs one, and Docker refuses a count above 1
   ([a pool's replicas](../../operations/plugin-pools.md#a-pools-replicas)). Nothing places, spreads or moves instances
   over several processes of one pool or shares a type's statics between processes. A plugin that needs exactly one
   process of its code gets a pool of its own.
 - **A long backend outage freezes a pool's membership.** The silos of a pool join and leave through the backend, so
   while no backend answers, no dead silo is removed and no new silo joins. Silos that run keep serving the backend
   replicas that are connected to them, and a pool process that restarts during the outage rejoins once a backend
-  answers again. A pool that waits for the backend is shown NotReady, because its probe is a readiness probe only, and
-  it is not restarted: the pool process starts its silo again by itself, at least every 30 seconds.
+  answers again. A pool that waits for the backend is shown as Degraded by Reeve ("Health signal lost while running")
+  and as NotReady by Kubernetes, because its probe is a readiness probe only, and it is not restarted: the pool process
+  starts its silo again by itself, at least every 30 seconds.
 - **An instance can briefly run twice during a membership change.** Orleans guarantees one activation of a grain only
   eventually, so while a silo is declared dead or a pool process is replaced, the old and the new copy of an instance
   can both run for a moment, and both can act on a connection of the plugin's own.

@@ -7,7 +7,7 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 
 | | |
 |---|---|
-| What runs | A .NET assembly in a pool process: a process the operator runs in a container of its own (the Helm chart runs it as a Deployment of its own, `docker-compose.yml` as a service) |
+| What runs | A .NET assembly in a pool process: a process in a container of its own, a workload the provider creates from the `plugin-pool` manifest ([plugin pools](../../operations/plugin-pools.md)) |
 | Isolation | **None.** A [pool](../plugins.md#the-connection-of-a-pool) has the user, files and network its operator gives its container, none of which the backend decides (the image's default user is `app`); load contexts are for reload, not containment. What a pool shares with the backend is [stated below](#what-a-plugin-of-the-default-pool-shares-with-the-backend) |
 | Capabilities | Declared permissions are consent and an audit trail |
 | Reach | What the pool process's operating-system user can read or connect to (what its operator gave its container, which in the backend's pod or network namespace includes the backend's loopback, and its vended client reaches the proxy only through the listener configured for pools), and every binding of the pool by name |
@@ -18,7 +18,7 @@ a plugin cannot bind their types through the normal assembly resolution. Plugins
 cache connection, HTTP client factory, data-protection provider or service provider, and the facades they do get are
 built from their grant. All of that narrows accidental coupling and closes the obvious paths. **It
 is not a security boundary**: the pool process holds none of the backend's objects, but it runs with the user and
-network its operator gives its container (for a pool of the chart, the pod's), and code that wants more than its facades
+network its operator gives its container (on Kubernetes, the pod's), and code that wants more than its facades
 give it can reach it by files, sockets and the host calls of every binding in its pool. Neither is the SDK's `internal` surface: the published `Reeve.PluginAbstractions` grants
 internal access to the host's assembly names, which any plugin assembly can take.
 
@@ -29,21 +29,21 @@ containment** ([constraint](../constraints.md#a-native-plugin-is-trusted-code-no
 
 ## What a plugin of the default pool shares with the backend
 
-A pool runs in a container of its own, and every native plugin type runs in the pool it is assigned to. The two shipped
-ways differ in what a plugin of the pool reaches of the backend:
+A pool runs in a container of its own, and every native plugin type runs in the pool it is assigned to. The two ways a
+provider runs it differ in what a plugin of the pool reaches of the backend:
 
-| | A pool on Kubernetes | A service of the Compose stack (`docker-compose.yml`) |
+| | A pool on Kubernetes | A pool on Docker |
 |---|---|---|
-| Container, files | Its own container in a Deployment that the workload provider creates from the `plugin-pool` manifest, with a Secret volume that holds the pool token only, an `emptyDir` on the node's disk for the plugin files and a memory `emptyDir` for `/tmp`; none of the backend's volumes | Its own container: the token secret, a volume for the plugin files and a `tmpfs` for `/tmp` |
+| Container, files | Its own container in a Deployment that the workload provider creates from the `plugin-pool` manifest, with a Secret volume that holds the pool token only, an `emptyDir` on the node's disk for the plugin files and a memory `emptyDir` for `/tmp`; none of the backend's volumes | Its own container: the token secret, an anonymous volume for the plugin files, which has no size bound, and a `tmpfs` for `/tmp` |
 | Processes and environment | Its own `/proc`, in a pod of its own. Its environment is the one the manifest declares and the provider adds, and none of `backend.extraEnv` | Its own `/proc` and environment |
-| Memory | Its own container's resources (the manifest's requests of 100m CPU and 256Mi memory and limits of 2000m CPU and 1024Mi memory) | Its own limit of 1G |
+| Memory | Its own container's resources (the manifest's requests of 100m CPU and 256Mi memory and limits of 2000m CPU and 1024Mi memory) | Its own container's limits, the manifest's: 2000m CPU and 1024Mi memory |
 | Network | The network namespace of its own pod (never the node's), not the backend's loopback: what the cluster's network lets a pod reach, the database and Redis included unless a network policy of your own stops it | The stack's default network: the backend and every other service of it, the database and Redis included by network, whose passwords only the backend mounts |
-| IPC namespace, user id | Its own pod's namespace, and the user id 1654 of the image, which the manifest sets as `security.runAsUser` | Its own IPC namespace; the image's user, the same as the backend's |
+| IPC namespace, user id | Its own pod's namespace, and the user id 1654 of the image, which the manifest sets as `security.runAsUser` | Its own IPC namespace; user 1654 by default, the manifest's `security.runAsUser` |
 | ServiceAccount token | None: the pod mounts no token | Not applicable |
 
 A pool holds the token of its pool, and what its plugins reach through the envelope is what [a pool token
-allows](#who-holds-a-pool-token-and-what-it-allows). A clustered install runs the same pools ([the chart's plugin
-pools](../../operations/helm-values.md#plugin-pools)). In safe mode the pool cluster endpoints answer 503 and the pool keeps
+allows](#who-holds-a-pool-token-and-what-it-allows). A clustered install runs the same pools ([plugin
+pools](../../operations/plugin-pools.md)). In safe mode the pool cluster endpoints answer 503 and the pool keeps
 retrying ([the pool cluster's store](../plugins.md#the-pool-clusters-store-and-certificates)). Neither is
 a boundary between the plugin types of the pool: they share its process.
 
