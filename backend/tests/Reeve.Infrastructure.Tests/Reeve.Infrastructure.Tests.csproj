@@ -70,6 +70,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />
+    <Compile Include="..\Shared\FakeReplicaRequests.cs" Link="Shared\FakeReplicaRequests.cs" />
     <Compile Include="..\Shared\Pools\FixedPluginPoolWorkloads.cs" Link="Shared\Pools\FixedPluginPoolWorkloads.cs" />
     <Compile Include="..\Shared\Pools\DuplexStreams.cs" Link="Shared\Pools\DuplexStreams.cs" />
     <Compile Include="..\Shared\Pools\GatedStream.cs" Link="Shared\Pools\GatedStream.cs" />

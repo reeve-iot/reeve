@@ -1,7 +1,5 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 
@@ -11,12 +9,13 @@ internal sealed class BackendSiloLauncher(
     IPoolCertificateAuthority authority,
     IOptions<BackendClusterOptions> options,
     IOptions<OrleansDatabaseOptions> database,
-    IConfiguration configuration,
+    BackendSiloName name,
     IServiceProvider main,
     IEnumerable<BackendSiloForward> forwards,
+    IEnumerable<BackendSiloExtension> extensions,
     ILoggerFactory loggers)
 {
-    public async Task<IBackendSiloRun> LaunchAsync(CancellationToken cancellationToken)
+    public async Task<BackendSilo> LaunchAsync(CancellationToken cancellationToken)
     {
         var connectionString = database.Value.ConnectionString
             ?? throw new InvalidOperationException(
@@ -27,11 +26,12 @@ internal sealed class BackendSiloLauncher(
             throw new BackendSiloNoAddressException(BackendAdvertisementChoice.NoAddress.Text);
         }
 
+        var siloName = name.Format();
         var issued = await authority.IssueBackendSiloAsync(cancellationToken).ConfigureAwait(false);
         var certificate = issued.LoadCertificate();
         var ca = issued.LoadCaCertificate();
         var plan = new BackendSiloPlan(
-            BackendClusterIds.SiloNamePrefix + ReplicaIdResolver.Require(configuration),
+            siloName,
             advertised.Address,
             options.Value.SiloPort,
             connectionString,
@@ -40,7 +40,14 @@ internal sealed class BackendSiloLauncher(
             main,
             forwards.Select(forward => forward.ServiceType).ToList(),
             loggers,
-            BackendSilo.GrainAssemblies);
+            BackendSilo.GrainAssemblies,
+            silo =>
+            {
+                foreach (var extension in extensions)
+                {
+                    extension.Apply(silo);
+                }
+            });
         return await BackendSilo.StartAsync(plan, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -15,16 +15,16 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.BackendCluster;
 
 [Collection("InfrastructureIntegration")]
-public sealed class BackendSiloClusterTests : IAsyncLifetime
+public sealed class BackendTestClusterTests : IAsyncLifetime
 {
     private static readonly TimeSpan Generous = TimeSpan.FromMinutes(2);
 
     private readonly ProbeRecorder recorder = new();
 
-    private BackendSiloCluster cluster = null!;
+    private BackendTestCluster cluster = null!;
 
     public async ValueTask InitializeAsync() =>
-        cluster = await BackendSiloCluster.StartAsync(
+        cluster = await BackendTestCluster.StartAsync(
             3,
             new SiloSetup(BridgeProbeServices.For(recorder), [typeof(BridgeProbeGrain).Assembly]));
 

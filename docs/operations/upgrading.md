@@ -851,7 +851,7 @@ The System status Alerts tab shows the `plugin.roll_incomplete` alert (Plugin up
 | `{replica} did not run its turn: {reason}` | The replica's reload answered that it could not run, for example an invalid manifest. It is sent the turn again `NudgeRetrySeconds` after each such answer | Fix the reason, or Give up |
 | `{replica} has not started its turn` | The replica has been sent turns for a turn budget without claiming one. It does not hear them, or an earlier hung turn still holds its install lock | Restart that replica, or Give up |
 | `waiting for the fleet: {k} of {n} replicas live; restore the missing replica or Give up` | Fewer live replicas than the backend cluster has active silos | Let the missing pod come up, or Give up |
-| `the backend cluster is not readable: {reason}` | The leader cannot count the active silos. It never finishes on a count it could not read | Check the backend-silo health check of the replica that leads the update, or Give up |
+| `the backend cluster is not readable: {reason}` | The leader cannot count the active silos. It never finishes on a count it could not read | Check that the replicas reach each other's silo port and that the cluster store answers, or Give up |
 | `asking the fleet for fresh reports`, `waiting for fresh reports from {…}` | Every replica is at the new version and the roll is confirming it | Wait. A replica that never answers holds it here |
 | `the live replicas run different host builds; waiting for the host rollout (…)` | A host rollout is in progress or stalled | Finish the rollout, or Give up |
 | `the row belongs to update {id}: {why}` | Another update of the same plugin type still holds the roll | Let that update end |
