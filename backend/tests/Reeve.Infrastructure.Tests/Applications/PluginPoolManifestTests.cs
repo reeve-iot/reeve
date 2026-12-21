@@ -63,13 +63,16 @@ public sealed class PluginPoolManifestTests
             productImages: ProductImages());
     }
 
-    private static WorkloadPrivilegeRequirements Requirements(WorkloadManifest workload, WorkloadProviderDescriptor provider)
+    private static WorkloadPrivilegeRequirements ConsentedRequirements(WorkloadManifest workload, WorkloadProviderDescriptor provider)
     {
         var resolved = WorkloadParameterResolver.Resolve(workload, Values("1"), provider)
             .Where(entry => entry.Value is not null)
             .ToDictionary(entry => entry.Key, entry => entry.Value!, StringComparer.Ordinal);
         return WorkloadPrivilegeRequirements.FromWorkload(workload, resolved, provider);
     }
+
+    private static WorkloadPrivilegeRequirements UpdateRequirements(WorkloadManifest workload, WorkloadProviderDescriptor provider)
+        => WorkloadPrivilegeRequirements.FromDesiredSpec(Compute(workload, provider, "1"));
 
     private static WorkloadManifest PreviousPoolWorkload() => PoolWorkload() with
     {
@@ -140,8 +143,8 @@ public sealed class PluginPoolManifestTests
     public void The_update_from_the_previous_manifest_needs_no_new_consent_and_no_privileged_install(string name)
     {
         var provider = Provider(name);
-        var consented = Requirements(PreviousPoolWorkload(), provider);
-        var required = Requirements(PoolWorkload(), provider);
+        var consented = ConsentedRequirements(PreviousPoolWorkload(), provider);
+        var required = UpdateRequirements(PoolWorkload(), provider);
 
         consented.Covers(required, out var violations).Should().BeTrue(string.Join("; ", violations));
         PrivilegedWideningJudge.Widens(required).Should().BeFalse();

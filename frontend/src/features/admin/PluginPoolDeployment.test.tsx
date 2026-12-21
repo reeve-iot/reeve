@@ -29,7 +29,7 @@ const POOL_DEPLOYMENT_JSON = JSON.stringify({
       image: { component: 'plugin-pool' },
       kind: 'service',
       resources: { requests: { cpu: '100m', memory: '256Mi' }, limits: { cpu: '2000m', memory: '1024Mi' } },
-      health: { mode: 'http', http: { port: 8081, livenessPath: '/healthz', readinessPath: '/healthz' } },
+      health: { mode: 'http', http: { port: 8081, readinessPath: '/healthz' } },
       scratch: [
         { mountPath: '/var/lib/reeve', size: '2Gi', medium: 'disk' },
         { mountPath: '/tmp', size: '1Gi' },
