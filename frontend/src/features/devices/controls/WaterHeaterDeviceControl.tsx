@@ -51,6 +51,8 @@ const WaterHeaterCapabilityKeys = {
   boostDuration: 'waterheater.boostDuration',
 } as const
 
+const BoostDurationCatalogueMaxSeconds = 4294967295
+
 function readWaterHeaterView(device: TypedWaterHeaterDevice, canControl: boolean) {
   const model = buildCapabilityModel(device)
 
@@ -63,7 +65,7 @@ function readWaterHeaterView(device: TypedWaterHeaterDevice, canControl: boolean
   const boostEntry = getCapability(model, WaterHeaterCapabilityKeys.boost)
   const boostDurationEntry = getCapability(model, WaterHeaterCapabilityKeys.boostDuration)
   const boostDurationMin = boostDurationEntry?.min ?? 1
-  const boostDurationMax = boostDurationEntry?.max ?? Number.POSITIVE_INFINITY
+  const boostDurationMax = boostDurationEntry?.max ?? BoostDurationCatalogueMaxSeconds
 
   const availableModes = modeEntry?.allowedTokens ?? null
 

@@ -239,6 +239,19 @@ describe('WaterHeaterDeviceControl boost', () => {
     expect(screen.getByTestId('waterheater-boost-switch').querySelector('input')).toBeEnabled()
   })
 
+  it('bounds the duration by the catalogue maximum when the heater declares no range', async () => {
+    const user = setupUser()
+    const unbounded = { ...duration, min: undefined, max: undefined } as CapabilityAvailability
+    renderHeater([boost, unbounded], idle)
+    const field = screen.getByRole('spinbutton', { name: 'Boost duration (minutes)' })
+
+    await user.type(field, '99999999999')
+    expect(screen.getByTestId('waterheater-boost-switch').querySelector('input')).toBeDisabled()
+    await user.clear(field)
+    await user.type(field, '30')
+    expect(screen.getByTestId('waterheater-boost-switch').querySelector('input')).toBeEnabled()
+  })
+
   it('cannot start a boost when the duration cannot be set', async () => {
     const fixed = { ...duration, controllable: false } as CapabilityAvailability
     renderHeater([boost, fixed], idle)
