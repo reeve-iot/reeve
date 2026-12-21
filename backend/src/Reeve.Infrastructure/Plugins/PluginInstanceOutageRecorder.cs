@@ -4,7 +4,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices;
-using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.Gateway;
 
@@ -20,17 +19,14 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
     private readonly Channel<Change> _changes =
         Channel.CreateUnbounded<Change>(new UnboundedChannelOptions { SingleReader = true });
     private readonly IServiceScopeFactory _scopes;
-    private readonly IPooledCopyRule _poolHostRule;
     private readonly ILogger<PluginInstanceOutageRecorder> _logger;
 
     public PluginInstanceOutageRecorder(
         PluginRuntimeRecords records,
         IServiceScopeFactory scopes,
-        IPooledCopyRule poolHostRule,
         ILogger<PluginInstanceOutageRecorder> logger)
     {
         _scopes = scopes;
-        _poolHostRule = poolHostRule;
         _logger = logger;
         records.InstanceStatusChanged += record =>
         {
@@ -84,7 +80,7 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
             case InstanceStatus.Running:
                 await LiftOnStartAsync(outage, scope.ServiceProvider.GetRequiredService<IAdapterSessionPresence>(), change, cancellationToken);
                 break;
-            case InstanceStatus.Faulted when RecordsFault(change):
+            case InstanceStatus.Faulted:
                 await outage.RecordAsync(instanceId, cancellationToken);
                 break;
             case InstanceStatus.Stopped:
@@ -92,9 +88,6 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
                 break;
         }
     }
-
-    private bool RecordsFault(Change change) =>
-        _poolHostRule.SingleCopyFor(change.PluginTypeId);
 
     private async Task LiftOnStartAsync(
         IPluginInstanceOutage outage, IAdapterSessionPresence presence, Change change, CancellationToken cancellationToken)
