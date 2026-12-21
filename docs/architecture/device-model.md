@@ -57,7 +57,7 @@ to another source of the same device is not a model change.
 
 ### A down plugin instance holds its sources Offline
 
-When a plugin instance is disabled or fails to start, the host records each of its sources that is
+When a plugin instance is disabled, or an instance of a type that runs in a pool fails to start, the host records each of its sources that is
 not Offline as Offline and sets `OfflineByHost` on it. The instance's next successful start returns exactly the marked
 sources to Online. Any health report, discovery or state update from the driver clears the mark first, so the host never
 overwrites what the driver itself reported. A source held over a Degraded comes back Online.
@@ -75,8 +75,10 @@ availability; a collapse sends none.
   starts the grace afresh. A start lifts marks only while the session is up, and only for sources reported on at or after
   the live session connected. The reconnect snapshot lifts the rest, so a session plugin must report every device it knows
   when it connects. A device goes Offline within 210 s of a clean stop and 300 s of a crash.
-- **A fleet** records an outage on a disable and on a failed start: every instance runs in its pool and nowhere else,
-  and so does the restart after a pool that is lost everywhere (the instance's sources go Offline). The start of the instance lifts it, unless the outage record queued by the failed start lands after that lift: then the sources read Offline while the instance runs, until the plugin's next report or the instance's next start.
+- **An outage** is recorded on a disable. A failed start records it only for an instance of a type that runs in a pool:
+  it runs in its pool and nowhere else, and so does the restart after a pool that is lost everywhere (the instance's
+  sources go Offline). The failed start of an instance of a type with no pool assignment on one replica records nothing,
+  because a peer may still serve it; an instance that fails to start on every replica keeps its sources' last health. The start of the instance lifts it, unless the outage record queued by the failed start lands after that lift: then the sources read Offline while the instance runs, until the plugin's next report or the instance's next start.
 - **A stop records nothing.** A stop for a reload, an update or a host shutdown leaves health alone. A disable counts only
   once the instance's event sink is disposed. A read the sweep cannot make (a Redis fault, an unreadable manifest) writes
   nothing and ends the count.

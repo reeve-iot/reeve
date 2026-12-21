@@ -99,6 +99,17 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_fault_of_an_instance_that_is_not_pooled_is_left_to_the_peers()
+    {
+        await StartAsync(pooledIn: null);
+
+        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Faulted);
+        _records.SetFinal(_instanceId, TypeId, "1.0.0", InstanceStatus.Running);
+
+        (await _outage.WaitForAsync(1)).Should().Equal(("lift", _instanceId));
+    }
+
+    [Fact]
     public async Task A_fault_of_an_instance_of_a_default_pool_that_connects_is_recorded()
     {
         await StartAsync(pooledIn: PoolIds.Default);
@@ -288,6 +299,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         services.AddSingleton(_presence);
         _recorder = new PluginInstanceOutageRecorder(
             _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            new PooledCopyRule(assignments),
             NullLogger<PluginInstanceOutageRecorder>.Instance);
     }
 

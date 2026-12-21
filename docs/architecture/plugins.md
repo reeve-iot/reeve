@@ -4122,7 +4122,7 @@ accessors](constraints.md#a-running-plugin-is-dispatched-to-through-the-checked-
   own address. A type whose effective grant includes `http.outbound` therefore runs in a pool. A
   replica without the section refuses the assignment of such a type to a pool, and its instances cannot start in one,
   with `egress_proxy_not_configured`.
-- **Outages.** The outage recorder records an outage for a failed start of an instance of a pool;
+- **Outages.** The outage recorder records an outage on a disable, and for a failed start only of an instance of a type that runs in a pool;
   a start that succeeds lifts it ([devices](device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
 
 ### Pools are not managed
