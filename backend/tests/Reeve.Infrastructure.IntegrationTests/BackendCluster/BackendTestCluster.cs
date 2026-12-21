@@ -10,6 +10,7 @@ using Npgsql;
 using Orleans;
 using Orleans.Configuration;
 using Orleans.Hosting;
+using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster.HostWindow;
 using Reeve.Infrastructure.OrleansStore;
@@ -19,8 +20,10 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace Reeve.Infrastructure.IntegrationTests.BackendCluster;
 
-internal sealed class BackendSiloCluster : IAsyncDisposable
+internal sealed class BackendTestCluster : IAsyncDisposable
 {
+    public const string Build = "1.0.0+test";
+
     private const int ActiveStatus = 3;
 
     private readonly ReeveDbContext database;
@@ -29,7 +32,7 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
     private readonly List<ClusterSilo> silos = [];
     private int created;
 
-    private BackendSiloCluster(ReeveDbContext database, PoolCertificateAuthority authority, string storeConnectionString, SiloSetup setup)
+    private BackendTestCluster(ReeveDbContext database, PoolCertificateAuthority authority, string storeConnectionString, SiloSetup setup)
     {
         this.database = database;
         this.authority = authority;
@@ -39,9 +42,11 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
 
     public string StoreConnectionString { get; }
 
+    public IPoolCertificateAuthority Authority => authority;
+
     public IReadOnlyList<ClusterSilo> Silos => [.. silos];
 
-    public static async Task<BackendSiloCluster> StartAsync(int siloCount, SiloSetup setup)
+    public static async Task<BackendTestCluster> StartAsync(int siloCount, SiloSetup setup)
     {
         var database = await TestDbContextFactory.CreateAsync();
         var store = new NpgsqlConnectionStringBuilder(OrleansDatabaseOptions.InSchema(database.Database.GetConnectionString()!))
@@ -56,7 +61,7 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
         var authority = new PoolCertificateAuthority(
             new PoolCaStore(ScopeFactoryForTests.Handing(database), TestDbContextFactory.DataProtectionProvider, TimeProvider.System),
             TimeProvider.System);
-        var cluster = new BackendSiloCluster(database, authority, store, setup);
+        var cluster = new BackendTestCluster(database, authority, store, setup);
         for (var index = 0; index < siloCount; index++)
         {
             await cluster.AddSiloAsync();
@@ -69,14 +74,19 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
 
     public async Task<ClusterSilo> AddSiloAsync(SiloSetup siloSetup)
     {
-        var name = $"backend-it-{Interlocked.Increment(ref created) - 1}";
+        var identity = new BackendSiloName(Build, $"replica-{Interlocked.Increment(ref created) - 1}");
+        var name = identity.Format();
         var issued = await authority.IssueBackendSiloAsync(CancellationToken.None);
         var certificate = issued.LoadCertificate();
         var ca = issued.LoadCaCertificate();
         var services = new ServiceCollection();
         services.AddSingleton(TimeProvider.System);
+        services.AddLogging();
+        services.AddSingleton(identity);
+        services.AddBackendCluster();
         siloSetup.Main(services, name);
         var main = services.BuildServiceProvider();
+        var fatal = new RecordingFatalErrorHandler();
         var plan = new BackendSiloPlan(
             name,
             IPAddress.Loopback,
@@ -90,14 +100,19 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
             siloSetup.GrainAssemblies,
             builder =>
             {
-                Fast(builder);
+                builder.Services.AddSingleton<IFatalErrorHandler>(fatal);
+                if (!siloSetup.ProductionMembership)
+                {
+                    Fast(builder);
+                }
+
                 siloSetup.Extend?.Invoke(builder);
             });
-        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var host = BackendSilo.Build(plan, ended);
+        var host = BackendSilo.Build(plan);
         using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         await host.StartAsync(budget.Token);
-        var silo = new ClusterSilo(name, host, main, certificate, ca, ended.Task);
+        var silo = new ClusterSilo(name, host, main, certificate, ca, fatal);
+        silo.Join();
         silos.Add(silo);
         return silo;
     }
@@ -185,7 +200,7 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
         });
     }
 
-    private static int FreePort()
+    internal static int FreePort()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -205,25 +220,60 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
 internal sealed record SiloSetup(
     Action<IServiceCollection, string> Main,
     IReadOnlyCollection<Assembly> GrainAssemblies,
-    Action<ISiloBuilder>? Extend = null);
+    Action<ISiloBuilder>? Extend = null,
+    bool ProductionMembership = false);
 
-internal sealed class ClusterSilo(string name, IHost host, ServiceProvider main, X509Certificate2 certificate, X509Certificate2 ca, Task ended) : IDisposable
+internal sealed class ClusterSilo(
+    string name,
+    IHost host,
+    ServiceProvider main,
+    X509Certificate2 certificate,
+    X509Certificate2 ca,
+    RecordingFatalErrorHandler fatal) : IDisposable
 {
+    private readonly CancellationTokenSource disposed = new();
+
     public string Name { get; } = name;
 
-    public Task Ended { get; } = ended;
+    public string? FatalError => fatal.Error;
 
     public IServiceProvider Services => Host.Services;
+
+    public IServiceProvider Main => main;
 
     public IHost Host { get; } = host;
 
     public IGrainFactory Grains => Host.Services.GetRequiredService<IGrainFactory>();
 
+    public BackendReplicas Replicas => main.GetRequiredService<BackendReplicas>();
+
+    public SiloAddress Address => Host.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
+
+    public void Join()
+    {
+        main.GetRequiredService<BackendClusterGate>().Open(Grains);
+        _ = Replicas.FollowAsync(Address, Host.Services.GetRequiredService<IClusterMembershipService>(), disposed.Token);
+    }
+
     public void Dispose()
     {
+        disposed.Cancel();
+        disposed.Dispose();
         Host.Dispose();
         main.Dispose();
         certificate.Dispose();
         ca.Dispose();
     }
+}
+
+internal sealed class RecordingFatalErrorHandler : IFatalErrorHandler
+{
+    private volatile string? error;
+
+    public string? Error => error;
+
+    public bool IsUnexpected(Exception exception) => true;
+
+    public void OnFatalException(object? sender, string? context, Exception? exception) =>
+        error ??= $"{context}: {exception?.Message}";
 }

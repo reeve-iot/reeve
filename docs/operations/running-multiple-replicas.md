@@ -12,7 +12,7 @@ The backend always runs as a cluster, whether it has one replica or many. No set
 - the replica-id conflict check
 - host-build comparison, owned work, held mutexes, [requests between replicas](#requests-between-replicas) and [how configuration reaches every replica](#how-configuration-reaches-every-replica)
 
-Every replica is a silo of the backend cluster ([the backend cluster](../architecture/cluster.md#the-backend-cluster)): the replicas reach each other's TCP port `BackendCluster:SiloPort` (11111) over mutual TLS and the silo's membership is kept in the cluster store. A replica whose silo is down is degraded (`backend-silo`) and keeps serving. Scaling out needs no change for it; the chart sets the address and port ([Network policy](deployment.md#network-policy)).
+Every replica is a silo of the backend cluster ([the backend cluster](../architecture/cluster.md#the-backend-cluster)): the replicas reach each other's TCP port `BackendCluster:SiloPort` (11111) over mutual TLS and the silo's membership is kept in the cluster store. A replica whose silo cannot start or is declared dead ends its process, and the container runtime starts it again. Scaling out needs no change for it; the chart sets the address and port ([Network policy](deployment.md#network-policy)).
 
 ## Scaling out
 

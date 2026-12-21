@@ -836,16 +836,16 @@ the assembly of Orleans' runtime: the grains of `Reeve.PluginHost` are never pla
 through what the backend silo forwards: a singleton recorded with
 `AddBackendSiloService<T>()`, a main-host scope from `IApplicationScopes` for a scoped service, and the workflow clock from
 `IApplicationClock`. The main container registers no `IGrainFactory` and no `IClusterClient`; code in the main host reaches
-the silo through `IBackendCluster`, and a call made while the silo is not up fails with `WorkflowHostStartingException`,
-which the API answers as `503` `workflow_host_starting`. The silo's own `TimeProvider` is the wall clock Orleans needs, an
+the silo through `IBackendCluster`. Grains live in `Reeve.Infrastructure`, the one assembly on the list, each in the folder
+of its feature. The silo's own `TimeProvider` is the wall clock Orleans needs, an
 explicit case of [one clock](#one-clock), as is the certificate of the silo, issued on the wall clock. `IApplicationScopes.Open()` returns a full
 scope, so a grain resolves from it only the scoped services of its own feature, and review holds that ([the bridge](cluster.md#the-bridge-to-application-services)).
 
 ### The silo never starts in safe mode
 
-A replica in safe mode starts no silo of the backend cluster, for the whole life of the process. The silo otherwise starts
-after the host has started and never blocks readiness: a replica whose silo is down is degraded in `/health/details` and
-serves what does not run on the backend cluster.
+A replica in safe mode starts no silo of the backend cluster, for the whole life of the process. In every other replica the
+silo is active before the web server and every other hosted service start, and the process ends when its silo cannot start or
+is declared dead. No code restarts a silo inside a living process ([start and stop](cluster.md#start-and-stop)).
 
 ### Replica-local singletons are deliberate
 
