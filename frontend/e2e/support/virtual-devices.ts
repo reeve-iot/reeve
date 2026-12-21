@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext } from '@playwright/test'
 import { KUBERNETES_STACK, VIRTUAL_DEVICES_BASE_URL } from './env'
-import { json, saveWorkloadProviderEntry, saveWorkloadSelection, waitFor } from './api'
+import { installRelease, json, saveWorkloadProviderEntry, saveWorkloadSelection, waitFor } from './api'
 import { exposeSimulator } from './kubernetes'
 import { ensureKubernetesSubstrate } from './pools'
 
@@ -196,26 +196,7 @@ async function ensureDeviceSourceInstalled(api: APIRequestContext) {
     ...(existing ? { instanceId: existing.id } : {}),
   }
 
-  const first = await api.post(`/api/plugins/repositories/${repository.id}/install`, { data: installBody })
-  if (first.ok()) {
-    return
-  }
-
-  const problem = (await first.json().catch(() => null)) as
-    | { reason?: string; anomalies?: Array<{ code: string }> }
-    | null
-  const anomalies = problem?.anomalies?.map((anomaly) => anomaly.code) ?? []
-  expect(
-    problem?.reason === 'requires_confirmation' && anomalies.length > 0,
-    `install the virtual-devices plugin: ${await first.text().catch(() => first.status())}`,
-  ).toBe(true)
-
-  await expect(
-    await api.post(`/api/plugins/repositories/${repository.id}/install`, {
-      data: { ...installBody, acknowledgedAnomalies: anomalies },
-    }),
-    `install the virtual-devices plugin (acknowledging ${anomalies.join(', ')})`,
-  ).toBeOK()
+  await installRelease(api, repository.id, installBody, 'the virtual-devices plugin')
 }
 
 export async function configureDockerProvider(api: APIRequestContext) {

@@ -10,6 +10,15 @@ interface KubeObject {
   metadata: { name: string; deletionTimestamp?: string }
 }
 
+interface KubePod extends KubeObject {
+  status?: { podIP?: string }
+}
+
+export interface WorkloadPod {
+  name: string
+  ip: string
+}
+
 async function kubectl(args: string[], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn('kubectl', ['--namespace', KUBE_NAMESPACE, ...args], { stdio: ['pipe', 'pipe', 'pipe'] })
@@ -34,9 +43,26 @@ async function listByInstance<T extends KubeObject>(kind: 'pods' | 'deployments'
   return body.items
 }
 
+export async function workloadPods(instanceId: string): Promise<WorkloadPod[]> {
+  const pods = await listByInstance<KubePod>('pods', instanceId)
+  return pods
+    .filter((pod) => !pod.metadata.deletionTimestamp)
+    .map((pod) => ({ name: pod.metadata.name, ip: pod.status?.podIP ?? '' }))
+}
+
+export async function workloadPodOn(instanceId: string, ip: string): Promise<WorkloadPod> {
+  const pods = await workloadPods(instanceId)
+  const pod = pods.find((candidate) => candidate.ip === ip)
+  if (!pod) {
+    throw new Error(
+      `no pod labelled ${INSTANCE_LABEL}=${instanceId} has the address ${ip} a pool silo advertises; pods: ${pods.map((candidate) => `${candidate.name}=${candidate.ip}`).join(', ')}`,
+    )
+  }
+  return pod
+}
+
 export async function workloadPodNames(instanceId: string): Promise<string[]> {
-  const pods = await listByInstance('pods', instanceId)
-  return pods.filter((pod) => !pod.metadata.deletionTimestamp).map((pod) => pod.metadata.name).sort()
+  return (await workloadPods(instanceId)).map((pod) => pod.name).sort()
 }
 
 export async function requireWorkloadPods(instanceId: string, expected: number): Promise<string[]> {

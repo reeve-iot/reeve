@@ -1,13 +1,23 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { newApiContext, newVirtualDevicesContext } from './support/api'
+import { json, newApiContext, newVirtualDevicesContext } from './support/api'
 import { KUBERNETES_STACK } from './support/env'
 import { expectVirtualDeviceState, resetDatabase, seedDevice } from './support/functional-fixtures'
-import { deletePod, requireWorkloadPods, restartWorkloadDeployment } from './support/kubernetes'
+import { deletePod, requireWorkloadPods, restartWorkloadDeployment, workloadPodOn } from './support/kubernetes'
+import { readPlacement } from './support/placement'
+import {
+  createProbeInstance,
+  ensureProbeInstalled,
+  PROBE_TYPE_ID,
+  removeProbeInstances,
+  runHeldProbe,
+} from './support/probe-plugin'
 import { readPools, REPLICAS_POOL_ID, REPLICAS_POOL_SIZE, replicatedPoolWorkloadId } from './support/pools'
 
 const ANSWER_DEADLINE_MS = 60_000
 const POD_REPLACEMENT_DEADLINE_MS = 180_000
 const ROLLOUT_DEADLINE_SECONDS = 240
+const PLACEMENT_ATTEMPTS = 8
+const VIRTUAL_DEVICES_TYPE_ID = 'virtual-devices'
 
 test.describe('a pooled virtual device on a pool of several replicas', () => {
   test.skip(!KUBERNETES_STACK, 'Runs only on the Kubernetes stack: set E2E_WORKLOAD_PROVIDER=kubernetes (.github/workflows/e2e-kubernetes.yml).')
@@ -54,10 +64,23 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     await expectVirtualDeviceState(virtual, device.sourceId, { on }, 5_000)
   }
 
+  async function virtualDevicesInstanceId() {
+    const instances = await json<Array<{ id: string; pluginTypeId: string }>>(
+      await api.get('/api/plugins/instances'),
+      'get plugin instances',
+    )
+    const instance = instances.find((candidate) => candidate.pluginTypeId === VIRTUAL_DEVICES_TYPE_ID)
+    expect(instance, 'the virtual devices instance').toBeDefined()
+    return instance!.id
+  }
+
   test('a deleted pool pod is replaced and the device answers commands again within a minute @replicas', async () => {
     await expectDeviceAnswers(true)
+    const instanceId = await virtualDevicesInstanceId()
     const before = await requireWorkloadPods(poolWorkloadId, REPLICAS_POOL_SIZE)
-    const victim = before[0]
+    const host = (await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)).instance
+    expect(host, 'the virtual devices instance is activated in the pool').not.toBeNull()
+    const victim = (await workloadPodOn(poolWorkloadId, host!.ip)).name
 
     await deletePod(victim)
 
@@ -72,6 +95,9 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     expect(after.filter((name) => !before.includes(name)), 'one new pod took its place').toHaveLength(1)
 
     await expectDeviceAnswers(false)
+    const moved = (await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)).instance
+    expect(moved, 'the virtual devices instance is activated again').not.toBeNull()
+    expect(moved!.address, 'the instance is on another silo than the deleted one').not.toBe(host!.address)
   })
 
   test('a rolling restart of the pool replaces every pod and the device answers before and after @replicas', async () => {
@@ -90,5 +116,37 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
       .toBe(REPLICAS_POOL_SIZE)
 
     await expectDeviceAnswers(false)
+  })
+
+  test('an action step reaches the instance from a type scope on another silo @replicas', async () => {
+    await ensureProbeInstalled(api)
+    const tried: string[] = []
+    try {
+      for (let attempt = 0; attempt < PLACEMENT_ATTEMPTS; attempt++) {
+        const instanceId = await createProbeInstance(api)
+        const { held, result } = await runHeldProbe(api, instanceId)
+        const instance = held.instance!
+        const [scope] = held.scopes
+        if (scope.address === instance.address) {
+          tried.push(`instance and scope on ${instance.address}`)
+          continue
+        }
+
+        const instancePod = await workloadPodOn(poolWorkloadId, instance.ip)
+        const scopePod = await workloadPodOn(poolWorkloadId, scope.ip)
+        expect(scopePod.name, 'the scope and the instance are in different pods').not.toBe(instancePod.name)
+        expect(result.done, 'the action flow finished').toBe(true)
+        expect(result.actionResult?.instanceId, 'the step answered from the instance').toBe(instanceId)
+        expect(result.actionResult?.machine, 'the step ran in the pod of the instance').toBe(instancePod.name)
+        const after = (await readPlacement(api, instanceId, PROBE_TYPE_ID)).instance
+        expect(after?.address, 'the instance stayed on its silo while the flow ran').toBe(instance.address)
+        return
+      }
+      throw new Error(
+        `no attempt of ${PLACEMENT_ATTEMPTS} had the scope and the instance on different silos: ${tried.join('; ')}`,
+      )
+    } finally {
+      await removeProbeInstances(api)
+    }
   })
 })

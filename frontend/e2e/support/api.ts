@@ -122,6 +122,33 @@ export async function json<T = JsonObject>(response: APIResponse, label: string)
   return response.json() as Promise<T>
 }
 
+export async function installRelease(
+  api: APIRequestContext,
+  repositoryId: string,
+  body: Record<string, unknown>,
+  what: string,
+) {
+  const url = `/api/plugins/repositories/${repositoryId}/install`
+  const first = await api.post(url, { data: body })
+  if (first.ok()) {
+    return
+  }
+
+  const problem = (await first.json().catch(() => null)) as
+    | { reason?: string; anomalies?: Array<{ code: string }> }
+    | null
+  const anomalies = problem?.anomalies?.map((anomaly) => anomaly.code) ?? []
+  expect(
+    problem?.reason === 'requires_confirmation' && anomalies.length > 0,
+    `install ${what}: ${await first.text().catch(() => first.status())}`,
+  ).toBe(true)
+
+  await expect(
+    await api.post(url, { data: { ...body, acknowledgedAnomalies: anomalies } }),
+    `install ${what} (acknowledging ${anomalies.join(', ')})`,
+  ).toBeOK()
+}
+
 export type WorkloadProviderId = 'kubernetes' | 'docker' | 'manual'
 
 const WORKLOAD_SETTINGS_ROUTE = '/api/integrations/workload-orchestrator'
