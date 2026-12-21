@@ -204,8 +204,8 @@ send is tried five times in all, after 30 seconds, 2, 10 and 30 minutes, then dr
 the replica fails before recording the send.
 
 Each replica reports its status every 3 seconds, and every 30 seconds Reeve raises `plugin.load_fault`,
-`plugin.pool_not_connected`, `secrets.provider_unhealthy`, `secrets.references_unresolved` and `cluster.safe_mode` from
-those reports, naming the replicas. They clear only when reports show the condition has gone. A replica refused at start
+`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy`, `secrets.references_unresolved` and `cluster.safe_mode` from
+those reports and the pools' membership, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when reports show the condition has gone, except `plugin.pool_degraded`, which clears when the pool's membership shows every replica active. A replica refused at start
 by the build window raises the warning `cluster.start_refused` for 10 minutes. A release inside the running build's
 window upgrades a multi-replica installation by a rolling update. A full-stop release keeps the full stop; see
 [upgrading](../operations/upgrading.md#upgrading-a-release-rolls-replica-by-replica). The chart's

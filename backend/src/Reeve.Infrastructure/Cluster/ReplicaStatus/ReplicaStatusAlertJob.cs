@@ -28,6 +28,7 @@ public sealed class ReplicaStatusAlertJob(
     {
         nextStamp = long.MinValue;
         nextPrune = long.MinValue;
+        reconciler.ResetOwnership();
         using var timer = new PeriodicTimer(Interval, time);
         try
         {

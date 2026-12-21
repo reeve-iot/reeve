@@ -657,8 +657,27 @@ What a provider does with the count:
   killed stops counting once its last report is older than the bound, though its row still reads Active. The field is
   absent when the membership could not be read, and the backend logs a warning. While a pool starts, restarts or loses a
   replica, `activeReplicas` is below `replicas`.
-- **`requiredProcesses`** keeps its meaning and is not the replica count: it only decides whether the pool's absence
-  raises an alert.
+- **`requiredProcesses`** is not the replica count: it only decides whether the pool's absence and a shortage of its
+  replicas raise an alert.
+
+### When fewer replicas run than configured
+
+The alert `plugin.pool_degraded` (Warning) says "Pool 'garage' runs 1 of 3 replicas." It rises when the pool has had
+fewer active silos than its replica count continuously for 2 minutes, and clears at the first pass in which every
+replica is active. A flicker back to full strength restarts the 2 minutes, and a pass that cannot read the membership
+keeps the count of the time so far and keeps counting. The active silos are counted as the pool list's `activeReplicas`
+is. The check runs every 30 seconds on the one backend replica that runs the alert check, and it holds the count of the
+time in memory: whenever a replica takes over the check, even one that ran it before, it starts counting again, so the
+alert is up to 2 minutes later, and a standing alert stays open meanwhile.
+
+A pool whose [required process count](#a-pools-required-process-count) is 0 raises neither this alert nor
+`plugin.pool_not_connected`. A pool with no active silo at all raises both, once their waits have passed: the
+`plugin.pool_not_connected` text names why the backend cannot connect, the degraded text says how many replicas are
+missing.
+
+What to do: open the pool's workload on its page and read which pod or process is missing and why (an eviction, an image
+that does not pull, a node without room). A pool that is rolling out to a new build is short of a replica for a moment
+only. If fewer replicas are meant, lower the count on the Pools tab, and the alert clears at the next pass.
 
 ### Stopping a replica
 
@@ -706,7 +725,8 @@ eviction time plus 10 s and not after the 30 s tick. The ensure every 30 s remai
 A pool row has a required process count, 0 or 1 (1 by default), and every pool has one, the default included. The count is set when a pool is
 deployed (`requiredProcesses` in the request) and changed with
 `PATCH api/plugins/pools/{id}` and the body `{ "requiredProcesses": 0 }`. 1 means that the pool's absence raises
-the alert `plugin.pool_not_connected`. 0 means that no alert is raised for a pool that is away,
+the alert `plugin.pool_not_connected` and that fewer active replicas than its replica count raise `plugin.pool_degraded`.
+0 means that neither alert is raised for a pool that is away or short of replicas,
 for a pool that is meant to run only now and then. A count other than 0 or 1 is refused with
 `pool_required_processes_invalid` (400). The change is an audited write of the pool's row.
 

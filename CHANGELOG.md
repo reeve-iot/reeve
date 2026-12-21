@@ -9,6 +9,12 @@ checked against.
 
 Upgrading:
 
+- **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
+  'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and
+  clears at the first check in which every replica is active. A pool whose required process count is 0 raises
+  neither this alert nor `plugin.pool_not_connected`
+  ([plugin pools](docs/operations/plugin-pools.md#when-fewer-replicas-run-than-configured)).
+
 - **A backend connects to a pool of another build.** A replica's pool client connects to every active silo of the pool
   whatever its build, so a rolling update no longer leaves a type unavailable on a replica whose build differs from the
   pool's. There is no version negotiation: a call between two builds may fail and is repeated by the next ensure or by

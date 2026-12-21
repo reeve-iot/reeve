@@ -4207,6 +4207,29 @@ counted under the pool: it keeps its own text and cause, raises its `plugin.load
 `reeve_plugin_errors_total` and backs off. The words in the log line, in the health text and in the refusal of an
 assignment, "not connected", come from `PoolFailures`, and the Pools tab words a pool "Connected" and "Not connected".
 
+### A pool with fewer active silos than replicas raises one alert
+
+The alert kind `plugin.pool_degraded` has the fingerprint `poolId`, the severity Warning, the lifecycle Condition, the box
+`plugins` and the route `/app/admin/plugin-pools`; its text is "Pool '{pool}' runs {active} of {replicas} replicas.".
+`ReplicaStatusAlertReconciler` judges it from the facts it reads once per pass (`IPoolAlertFacts`, implemented by
+`PoolAlertFactsReader`): each pool's `replicas` and `requiredProcesses` from the pool row, and the count of the silos
+that `PoolSiloLiveness.IsAlive` accepts in the pool cluster's membership, read through `IPoolMembership`, the same count
+as `activeReplicas` of the pool list. A pool whose `requiredProcesses` is 0 is not judged. A membership that cannot be
+read is `PoolSilos.Unreadable` and does not fail the pass; a pool whose `requiredProcesses` is 0 is not read and not judged, and a deleted pool has no entry at all.
+
+The wait is the closed state `PoolReplicaWatch`: `Unobserved` (no reading yet), `Full`, `ShortSince(since, active,
+replicas)` and `Degraded(since, active, replicas)`. `PoolReplicaWatch.Of(silos, replicas, previous, now)` is a pure
+function: a count at or above `replicas` is `Full`; a lower one keeps the `since` of the stretch it continues, or starts
+one at `now` after `Full` or `Unobserved`, and is `Degraded` once more than 2 minutes have passed; an unreadable
+membership keeps the previous state and keeps it ageing. The states live in the memory of the reconciler, which only the
+replica that runs the replica status alert job holds. The job empties them when its ownership starts (`ResetOwnership`),
+so every new tenure, on a replica that restarted or not, starts every pool `Unobserved` and restarts the 2 minutes.
+
+The alert is raised for `Degraded` and, as for the other kinds, cleared by the pass that no longer
+wants it, with its own rule: it clears when the pool's state is `Full` or the pool is not judged any more (deleted, or
+its required process count is 0), and it does not wait for silent replicas, because no replica report enters it. A
+state that is not yet known keeps a standing alert open.
+
 ### Every replica runs the instances of a pool
 
 A pooled instance runs in the pool's cluster, not in a replica, so no replica hosts a pool and none is skipped for it.
