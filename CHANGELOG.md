@@ -80,6 +80,18 @@ Upgrading:
   and the mobile companion shows its power and air quality on the tile. A scene does not capture the verbs. The Matter
   bridge exposes it as a Matter Air Purifier with filter monitoring and a sensor endpoint for its readings.
 
+## [1.6.0-alpha.4] - 2026-12-21
+
+An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
+1.6.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-alpha.4/CHANGELOG.md#unreleased)
+  lists.
+- Fixed since 1.6.0-alpha.3: when a pool restarted a plugin instance and took its new spec from another replica, the
+  replica holding an adapter's session kept dropping every frame the adapter sent (camera answers, state reports,
+  storage requests), so a Matter camera showed no image until that replica restarted. A replica now lets the frames
+  through again once the pool reports the instance running.
+
 ## [1.6.0-alpha.3] - 2026-12-20
 
 An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
