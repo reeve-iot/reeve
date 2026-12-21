@@ -374,7 +374,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
 
         applier.Apply(Pool, Observed(Running(1)));
 
-        await WaitUntilResolvesAsync();
+        (await ingestion.ResolvesAsync()).Should().BeTrue();
         resyncs.Asked.Should().Be(1);
     }
 
@@ -456,16 +456,6 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => ingestion.DisposeAsync();
-
-    private async Task WaitUntilResolvesAsync()
-    {
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!await ingestion.ResolvesAsync())
-        {
-            await Task.Yield();
-            budget.Token.ThrowIfCancellationRequested();
-        }
-    }
 
     private sealed class ResyncRequests : IWorkloadSessionResyncRequester
     {
