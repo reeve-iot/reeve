@@ -1,8 +1,9 @@
+using Orleans;
 using Orleans.Messaging;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
-public sealed class PoolGatewayListProvider(string poolId, IPoolMembership membership, string expectedBuild, PoolClientView view, TimeSpan maxStaleness) : IGatewayListProvider
+public sealed class PoolGatewayListProvider(string poolId, IPoolMembership membership, string expectedBuild, PoolClientView view, IPoolMembershipWatch watch, TimeSpan maxStaleness) : IGatewayListProvider
 {
     public TimeSpan MaxStaleness => maxStaleness;
 
@@ -12,10 +13,12 @@ public sealed class PoolGatewayListProvider(string poolId, IPoolMembership membe
 
     public async Task<IList<Uri>> GetGateways()
     {
+        MembershipTableData table;
         PoolRows rows;
         try
         {
-            rows = PoolRows.Judge(await membership.ReadAllAsync(poolId, CancellationToken.None).ConfigureAwait(false), expectedBuild);
+            table = await membership.ReadAllAsync(poolId, CancellationToken.None).ConfigureAwait(false);
+            rows = PoolRows.Judge(table, expectedBuild);
         }
         catch (Exception exception)
         {
@@ -24,6 +27,7 @@ public sealed class PoolGatewayListProvider(string poolId, IPoolMembership membe
         }
 
         view.SetRows(rows);
+        watch.Observed(poolId, table);
         return rows switch
         {
             PoolRows.Gateways gateways => [.. gateways.Items.Select(gateway => gateway.Uri)],

@@ -17,7 +17,9 @@ public sealed class PoolGatewayListProviderTests
     private readonly IPoolMembership membership = Substitute.For<IPoolMembership>();
     private readonly PoolClientView view = new("garage", new FakeTimeProvider(), new RecordingLogger());
 
-    private PoolGatewayListProvider Provider() => new("garage", membership, Build, view, TimeSpan.FromSeconds(10));
+    private readonly IPoolMembershipWatch watch = Substitute.For<IPoolMembershipWatch>();
+
+    private PoolGatewayListProvider Provider() => new("garage", membership, Build, view, watch, TimeSpan.FromSeconds(10));
 
     private static MembershipTableData Table(string build) => new(
         [Tuple.Create(new MembershipEntry
@@ -39,6 +41,21 @@ public sealed class PoolGatewayListProviderTests
         gateways.Should().ContainSingle().Which.Should().Be(SiloAddress.New(new IPEndPoint(IPAddress.Parse("10.0.0.7"), 30000), 1).ToGatewayUri());
         await membership.Received(1).ReadAllAsync("garage", Arg.Any<CancellationToken>());
         view.Status.State.Should().BeOfType<PoolClientState.Unreachable>().Which.Gateways.Should().Equal("10.0.0.7:30000");
+    }
+
+    [Fact]
+    public async Task Every_successful_read_of_the_membership_is_reported_to_the_watch_and_a_failed_one_is_not()
+    {
+        var table = Table(Build);
+        membership.ReadAllAsync("garage", Arg.Any<CancellationToken>()).Returns(table);
+        await Provider().GetGateways();
+
+        membership.ReadAllAsync("garage", Arg.Any<CancellationToken>()).Returns<Task<MembershipTableData>>(_ => throw new InvalidOperationException("database down"));
+        var read = () => Provider().GetGateways();
+        await read.Should().ThrowAsync<InvalidOperationException>();
+
+        watch.Received(1).Observed("garage", table);
+        watch.ReceivedCalls().Should().HaveCount(1);
     }
 
     [Fact]

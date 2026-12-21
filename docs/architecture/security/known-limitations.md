@@ -174,11 +174,13 @@ mechanism:
 - An instance can briefly run on two silos at once, during a membership change and when a stop that fails on the leaving
   silo lets the instance run there while its successor starts on another.
 - The silo stop of a leaving replica has a budget of 18 s. A hand-over still in flight when it runs out is lost, and the
-  instance ends as after the death of its replica until the supervisor's next sweep starts it.
-- A scale-down of several replicas at once can leave instances stopped until the supervisor's next sweep starts them,
-  because a replica that is also stopping can be chosen as the target of a move.
+  instance ends as after the death of its replica, and the sweep that the silo's departure starts, or the next ensure of
+  a backend replica, starts it again.
+- A scale-down of several replicas at once can leave instances stopped until the departure of the replica they arrived
+  on starts a sweep, because a replica that is also stopping can be chosen as the target of a move.
 
-Mitigation: none that acts by itself; the supervisor starts the instances again.
+Mitigation: none that you have to do; the supervisor's sweep on a silo's death, or the backend's ensure, starts the
+instances again.
 
 ### Workflow scripts run with full trust
 

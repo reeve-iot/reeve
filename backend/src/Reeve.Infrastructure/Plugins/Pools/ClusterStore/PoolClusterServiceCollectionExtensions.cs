@@ -1,8 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 
 namespace Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 
@@ -16,6 +18,7 @@ public static class PoolClusterServiceCollectionExtensions
         services.AddSingleton<IPoolCertificateAuthority, PoolCertificateAuthority>();
         services.AddSingleton<IPoolMembership, StoredPoolMembership>();
         services.AddSingleton(PoolClientSettings.Default);
+        services.AddSingleton<IPoolMembershipWatch>(sp => new PoolSiloLossWatch(sp.GetRequiredService<IPoolGatewayLosses>, sp.GetRequiredService<ILogger<PoolSiloLossWatch>>()));
         services.AddSingleton<IPoolClientFactory, OrleansPoolClientFactory>();
         services.AddSingleton<PoolClients>();
         services.AddSingleton<IPoolClients>(sp => sp.GetRequiredService<PoolClients>());

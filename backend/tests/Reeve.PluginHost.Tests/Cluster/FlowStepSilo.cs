@@ -82,6 +82,20 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         await host.StopAsync();
     }
 
+    public async Task KillAsync()
+    {
+        stopped = true;
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        try
+        {
+            await host.StopAsync(cancelled.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
     public async Task<IClusterClient> ClientAsync()
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });

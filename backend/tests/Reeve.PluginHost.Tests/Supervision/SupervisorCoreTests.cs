@@ -37,6 +37,85 @@ public sealed class SupervisorCoreTests
         new(["input"], Build(version), new byte[] { 1, 2 }, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 7);
 
     [Fact]
+    public async Task A_sweep_sends_a_start_to_every_instance_the_supervisor_holds_as_running()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var core = Core();
+        await core.ResumeAsync(new SupervisorState());
+        control.Answer(first, () => Running(1));
+        control.Answer(second, () => Running(1));
+        await core.EnsureAsync(Set(1, (first, 1), (second, 1)));
+        await control.Calls(2);
+
+        await core.SweepAsync();
+        await control.Calls(4);
+
+        control.Log.Should().BeEquivalentTo([$"start:{first}", $"start:{second}", $"start:{first}", $"start:{second}"]);
+    }
+
+    [Fact]
+    public async Task A_sweep_confirm_that_is_not_confirmed_stops_the_instance_and_starts_it_again_without_another_sweep()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        await core.ResumeAsync(new SupervisorState());
+        control.Answer(id, () => Running(1));
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await Operate(core, id, new InstanceOperation.Start());
+        var calls = 0;
+        control.Answer(id, () => ++calls == 1 ? throw new InvalidOperationException("The silo does not answer.") : Running(1));
+
+        await core.SweepAsync();
+        await control.Calls(4);
+        await Operate(core, id, new InstanceOperation.Start());
+
+        control.Log.Should().Equal($"start:{id}", $"start:{id}", $"stop:{id}", $"start:{id}");
+        core.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Running>();
+    }
+
+    [Fact]
+    public async Task A_confirm_that_is_in_flight_during_a_sweep_and_then_fails_is_stopped_and_started_again_without_another_sweep()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        await core.ResumeAsync(new SupervisorState());
+        control.Answer(id, () => Running(1));
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await Operate(core, id, new InstanceOperation.Start());
+        var calls = 0;
+        control.Answer(id, () => ++calls == 1 ? throw new InvalidOperationException("The silo died.") : Running(1));
+        control.Hold(id, "start");
+        await core.SweepAsync();
+        await control.Calls(2);
+        await core.SweepAsync();
+
+        control.Let(id, "start");
+        await control.Calls(4);
+        await Operate(core, id, new InstanceOperation.Start());
+
+        control.Log.Should().Equal($"start:{id}", $"start:{id}", $"stop:{id}", $"start:{id}");
+    }
+
+    [Fact]
+    public async Task A_start_that_keeps_failing_unconfirmed_is_tried_again_once_at_once_and_then_waits_for_its_back_off_to_be_due()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        await core.ResumeAsync(new SupervisorState());
+        control.Answer(id, () => throw new InvalidOperationException("The silo does not answer."));
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.Unknown && instance.Attempts == 2));
+        control.Log.Should().Equal($"start:{id}", $"stop:{id}", $"start:{id}");
+
+        clock.Advance(SupervisorTimings.EnsureInterval);
+        await core.SweepAsync();
+        await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.Unknown && instance.Attempts == 3));
+
+        control.Log.Should().Equal($"start:{id}", $"stop:{id}", $"start:{id}", $"stop:{id}", $"start:{id}");
+    }
+
+    [Fact]
     public async Task An_older_set_sent_after_a_newer_one_starts_and_stops_nothing()
     {
         var kept = Guid.NewGuid();

@@ -830,11 +830,53 @@ due at once, then starts the instance as a turn of the activated grain through t
 neither runs against the activation timeout nor holds the stop of the silo that sent it: the spec is pulled through a
 host call and the drain is restored from grain storage. A start that fails leaves the instance as a failed `Start` does,
 with no retry. An instance that arrives without a context, or with one it cannot read (written by another build; one
-warning is logged), arrives idle, and the supervisor's next sweep decides about it. `HostRegistryGrain` is a participant
-as well: it carries its live entries, observer references and registration times included, so `Home`, `Any`, `Replicas`
-and `Incarnations` answer at once on the new silo, which is not in warmup when it arrives with a table. `TypeScopeGrain`
-holds plugin objects that cannot be dehydrated and is marked `[Immovable(ImmovableKind.Rebalancer)]`; on a stop its
-activations end and their owners arm triggers and alert slots again.
+warning is logged), arrives idle, and the supervisor's next sweep (a departure's, or an ensure's) decides about it.
+`HostRegistryGrain` is a participant as well: it carries its live entries, observer references and registration times
+included, so `Home`, `Any`, `Replicas` and `Incarnations` answer at once on the new silo, which is not in warmup when it
+arrives with a table. `TypeScopeGrain` holds plugin objects that cannot be dehydrated and is marked
+`[Immovable(ImmovableKind.Rebalancer)]`; on a stop its activations end and their owners arm triggers and alert slots
+again.
+
+### The supervisor follows the membership
+
+`PoolSupervisorGrain` does not wait for the backend's ensure when a silo leaves. On activation it takes the current
+snapshot before `ResumeAsync` (which already sweeps), so a silo that turns Dead during the resume is a departure of the
+first update, and then starts a `MembershipSweeper` over `IClusterMembershipService.MembershipUpdates` from that
+snapshot, and ends it, with its cancellation, in `OnDeactivateAsync` before the core closes. The enumeration is
+awaited in the activation's own turns, so every sweep runs as a turn of the grain, and no timer or thread of Reeve
+polls. `SiloDepartures` decides over two consecutive snapshots: a silo that has turned Dead, or a silo that is absent
+now without having been Dead (Dead rows are pruned), is a departure. ShuttingDown and Stopping are not: the calls to a
+silo that is closing down are broken, and its directory entries are freed, only when the silo is declared Dead, so a
+sweep before that would send its starts into a silo that cannot answer them. A departure runs `SupervisorCore.SweepAsync`, the sweep `EnsureAsync` runs too: every
+entry wanted and running gets a start (a confirm when the instance runs), a running entry of another build is reloaded,
+an entry of unknown outcome is stopped, and a backed-off entry whose retry time has passed starts again. An explicit
+phase (`SweepPhase`: Idle, Sweeping, SweepingWithAnotherPending) runs one sweep at a time and exactly one more after it
+for any number of departures that arrived meanwhile. A failed sweep is logged and not retried. If the membership
+enumeration faults or ends while the activation lives, one Warning says that the supervisor no longer follows the
+membership, and the backend's ensure still drives it. A supervisor with no desired state yet sweeps nothing. The
+supervisor needs no new grain method.
+
+A start or confirm that was sent to a silo that had died but was still Active (the cluster evicts it about 6 s later)
+settles as unconfirmed (`instance_lifecycle_unconfirmed`), and an instance machine step finishes the job without
+waiting for a sweep: an entry whose back-off is already due (the first failure of a streak) is stopped, and the settled
+stop starts it at once. A start that gave up on its own time budget (`instance_lifecycle_timeout`) is not treated so:
+the plugin may still hang, so it waits for a sweep. A second failure backs off for an interval, as every failing start
+does, so a start that keeps failing does not loop. An entry whose start or confirm is still in flight during a sweep is left alone by that sweep, and when Orleans
+breaks the call at the silo's death it settles the same way and is stopped and started again.
+
+A backend replica is an Orleans client of each pool. It reads the pool's membership rows through its own
+`PoolGatewayListProvider`, which Orleans calls every `PoolClientSettings.GatewayRefresh` (10 s) and which hands each
+successful read to `IPoolMembershipWatch`. `GatewayLoss.Between` compares the silo statuses of the previous read with
+the current one and reports a loss for a silo that was not Dead and is now Dead or absent, the rule of `SiloDepartures`; a
+first read, a gain, or a silo that is only shutting down or stopping is none. A closed connection is not a loss: it happens while the silo is still Active, before its
+registry and supervisor have left the directory. `PoolGatewayLossReactions` keeps a phase per pool (`PoolRoundPhase`,
+the same three cases as the supervisor's) and runs a round: `PoolObserverRegistrar.ReregisterAsync` registers the
+replica's host observer with that pool's host registry again, which covers a registry that died with the replica and was
+not moved, and then `IPooledInstances.Ensure` asks for an ensure, which also brings a supervisor that died back. A
+registration that does not succeed is logged and the ensure still follows. Losses that arrive during a round give
+exactly one more round after it. A loss is seen up to one refresh period after the table shows the silo Dead, so a
+supervisor that died with the replica is brought back within about the eviction time plus 10 s. The ensure every 30 s
+and the registration every `HostRegistryTimings.RegisterInterval` remain as the backstop.
 
 ### A pool process ends when it is stopped
 
@@ -852,10 +894,10 @@ default. The silo's budget does not limit the single steps. The stop of an insta
 lifecycle step budget and the teardown clock of the instance host, it includes the release of the spec through a host
 call and the write of the drain, and the deactivation of a grain that moves is bounded by Orleans' deactivation timeout.
 When the 18 s run out, Orleans stops waiting for the silo: a hand-over still in flight is lost, the instance ends as
-after the death of its replica, and the supervisor starts it again at its next sweep. That case is refused as rare and
-has no mechanism of its own. When the bound fires before the process has ended, it writes one line to the standard error
-stream and ends the process with that code. A `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is
-not covered. What starts the process again is the container's own restart.
+after the death of its replica, and the supervisor starts it again in the sweep that the departure of the silo starts.
+That case is refused as rare and has no mechanism of its own. When the bound fires before the process has ended, it
+writes one line to the standard error stream and ends the process with that code. A `ProcessExit` handler of a plugin
+runs inside `Environment.Exit` and is not covered. What starts the process again is the container's own restart.
 
 A handler's cancellation token is cancelled through `CancellationTokenSource.CancelAsync`, so the callbacks a plugin
 registered on it run on the thread pool, whether the cancel comes from the caller, from the handler's deadline or from
@@ -3936,14 +3978,14 @@ phase:
 | `BackingOff` | The last start failed; the next try is due at `RetryAt` |
 | `Refused` | The spec was refused for good (`instance_not_startable`, or `type_not_found` for an assembly that exports no plugin of the type); it stands until the build changes, a set of a newer generation lists the instance, or an operator starts it |
 | `Stopping` | A stop is in flight; it records the phase that follows it |
-| `Unknown` | The outcome of a step is not known (a lifecycle timeout or an unconfirmed call) or a stop failed; the next sweep, dismissal or operator stop issues an idempotent `Stop` first, and the phase that follows is the back-off of the failed start, which is stored with it and resumed after a restart |
+| `Unknown` | The outcome of a step is not known (a lifecycle timeout or an unconfirmed call) or a stop failed; the next sweep, dismissal or operator stop issues an idempotent `Stop` first (after an unconfirmed call whose back-off is already due it is issued at once, and the stop's result starts the instance), and the phase that follows is the back-off of the failed start, which is stored with it and resumed after a restart |
 
 At most one effect is in flight per instance: an event that arrives meanwhile only changes the want or the build, and the
 completion decides what follows from the want at that moment, so a set that arrived during a start decides what the start's
 result leads to. A running instance whose loaded build differs from the desired one is reloaded. A dismissed, held or backing-off instance is stopped before it is forgotten, so nothing keeps running without an entry.
 
 **The start back-off** is today's rule (`StartBackoff`, also used by `PluginRecoveryBackoff`): after the nth failed start the
-retry waits `(2^(n-1) - 1)` intervals, at most 15 minutes, and the interval is the ensure interval. The first retry is the next sweep. A sweep
+retry waits `(2^(n-1) - 1)` intervals, at most 15 minutes, and the interval is the ensure interval. The first retry is the next sweep, except after an unconfirmed call (see [the supervisor follows the membership](#the-supervisor-follows-the-membership)), which is retried at once. A sweep
 with the same generation retries a start that is due. A desired configuration version newer than the one the failed start
 ran on ends the back-off at once and resets the attempts. A started instance resets it.
 
@@ -3992,6 +4034,10 @@ A release unbinds the binding, disposes the instance's host services and event s
 The pool reads the files of a build by digest through `plugin.files.list` and `plugin.files.read`, host calls without a binding that any replica serves. A replica serves the digest of the build it has loaded for that type, to the pool the type is assigned to and to a pool in which it is verifying the type for an assignment, because the pool reads the build during that verification, before the assignment is written.
 
 ### Who drives the supervisor
+
+Besides the backend, the supervisor drives itself on the membership of its pool: it sweeps when a silo of the pool turns
+Dead ([the supervisor follows the membership](#the-supervisor-follows-the-membership)). The backend's loop below stays
+as the backstop and is the only driver that sends a desired set.
 
 Every serving backend replica runs `PoolInstanceReconciler`. For each connected pool, on each change of the configuration generation (instances, assignments, plugin types or grants), when a pool client connects, and every 30 seconds, it waits until its own observer is registered with the pool and then sends `Ensure`. A replica that is not serving, is fenced or is in safe mode sends nothing, and nothing in the backend starts or stops a pooled instance except this loop; an operator's stop or reload of an instance goes through the supervisor's `Operate(operation, generation)` from the replica that took the request, which writes the audit entries once. An enable or a disable is a write of the row: the supervisor starts the instance from the next desired set, and a disable stops it through `Operate(Stop)`. The call has its own deadline, the cluster's `ActionTimeBudget` (55 s by default) less 2 s, as the connection-lease holder call has. An `Operate` that does not answer in time answers 504 `plugin_operation_unconfirmed` while the supervisor carries on, and a pool that this replica has no client for answers 503 `plugin_pool_unreachable` because nothing was sent. A stop first waits, within the deadline, until this replica's generation shows the row disabled or gone, and is sent at that `Head`, so that no newer set can want the instance; a `Stale` answer to a stop goes straight to the confirmation, and every other `Stale` is sent again once with the head this replica reads now, and a second one answers 409. A `Refused` start or reload answers 409 with the supervisor's code and text (`instance_not_running`, `instance_not_enabled`, or the failure of the start), and a stop the supervisor refuses because the instance's state is unknown answers as unconfirmed. A stop that the supervisor accepted is confirmed by one read-only `Observe()` that is not older than the stop's head and shows the instance stopped (an instance with an unknown outcome is not stopped); the delete of an instance tears down only after that, and a stop that cannot be confirmed fails as a stop that did not finish. The boot pass leaves a supervised instance to the supervisor. A create or an enable of an instance whose type is assigned to a pool that this replica has a connected client for answers once this replica holds the instance's proxy, at once when an observation of the pool at the generation this replica read when the wait began, or a newer one, lists the instance failed, or after 20 seconds (`PluginInstanceManager.StartedWait`), so a request made right after it finds the instance running or failed as it would an in-process one. The wait and the lane's start of a supervised instance share one answer, `PooledStart` (`Running`, `Failed` with the pool's fault, `Unconfirmed`): a start answers the pool's fault as a failure and is unconfirmed only when neither came within `PluginLifecycleCall.Budget`; the demo content seeder waits within 30 seconds for the proxy of an instance it started.
 

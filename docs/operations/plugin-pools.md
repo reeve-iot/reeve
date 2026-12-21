@@ -644,9 +644,10 @@ instances, its host registry and its supervisor to the other active replicas bef
 by itself moves only activations with queued requests. A pool with one replica has nothing to move to. For the moved
 instances: a plugin instance that was running stops on the leaving replica, its drain state is saved, and it starts
 again on a surviving replica with the same build and generation and its drain restored. An instance that was not running
-is not moved, and the supervisor decides about it at its next sweep. The host registry moves with its table, so host
-calls keep resolving their home during the move. A flow or workflow step that was running on the leaving replica fails
-once, and so do the triggers and alert slots of a type scope, which their owners arm again.
+is not moved, and the supervisor decides about it in its next sweep, the one that the departure of the silo starts or
+the backend's ensure, every 30 s. The host registry moves with its table, so host calls keep resolving their home during
+the move. A flow or workflow step that was running on the leaving replica fails once, and so do the triggers and alert
+slots of a type scope, which their owners arm again.
 
 The whole stop is bounded at 25 s: the silo stops first within 18 s, then what is left in the instance host is torn down
 within 5 s, and 2 s remain as a margin. The silo's 18 s hold the moves, and each moved instance is stopped with its drain
@@ -657,15 +658,25 @@ the container sets another, so the silo's stop is cut there. The Manual provider
 that runs the process has to wait at least 25 s after the stop signal.
 
 When the 18 s run out, the pool stops waiting: a hand-over still in flight is lost, the instance ends as after the death
-of its replica, and the supervisor starts it again at its next sweep. A stop that fails on the leaving silo can also leave
-an instance running briefly on both silos, which is the double activation of a membership change
-([accepted gaps](../architecture/security/known-limitations.md#pool-replicas)). Several replicas that stop at once, as in a
-scale-down, can pick one another as the target of a move, so an instance can arrive on a replica that is stopping too and
-stay stopped until the supervisor's next sweep starts it on one that remains. These cases are accepted and have no
-mechanism.
+of its replica, and the supervisor starts it again in the sweep that the departure of the silo starts. A stop that fails
+on the leaving silo can also leave an instance running briefly on both silos, which is the double activation of a
+membership change ([accepted gaps](../architecture/security/known-limitations.md#pool-replicas)). Several replicas that
+stop at once, as in a scale-down, can pick one another as the target of a move, so an instance can arrive on a replica
+that is stopping too and stay stopped only until that replica leaves too: its departure starts a sweep, and the
+supervisor starts the instance on a replica that remains. These cases are accepted and have no mechanism of their own.
 
-An unplanned death of a replica moves nothing: its instances start again on a surviving silo at the supervisor's next
-sweep and lose their in-memory state and drain.
+An unplanned death of a replica moves nothing: its instances start again on a surviving silo and lose their in-memory
+state and drain. The supervisor follows the pool's membership. When a silo of the pool is declared Dead, it sends a
+start to every instance it holds as running, without waiting for the backend's ensure, so failover takes one eviction by
+Orleans plus one start. A start sent to an instance that already runs only confirms it. A sweep that a change starts
+while another runs is followed by exactly one more. A call that went to the silo while it was dead but still Active
+settles as unconfirmed, and the instance is then stopped and started again at once, without another sweep. A start
+that gave up on its time budget is not repeated at once, because the plugin may still hang.
+
+A supervisor that died with the replica comes back with the next ensure of a backend replica. Each backend replica reads
+the pool's membership every 10 s, and when a silo that was not Dead shows Dead or is gone it registers its host observer
+with the pool again and asks for an ensure at once, so a lost supervisor or registry is replaced within about the
+eviction time plus 10 s and not after the 30 s tick. The ensure every 30 s remains as the backstop.
 
 ## A pool's required process count
 

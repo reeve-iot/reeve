@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
@@ -48,6 +49,11 @@ internal static class PoolSupervisionRegistration
         services.AddSingleton<IPoolSupervisors, ClusterPoolSupervisors>();
         services.AddSingleton<IPoolHomes, ClusterPoolHomes>();
         services.AddSingleton<IPoolObserverRegistrations>(sp => sp.GetRequiredService<PoolObserverRegistrar>());
+        services.AddSingleton<IPoolReregistrations>(sp => sp.GetRequiredService<PoolObserverRegistrar>());
+        services.AddSingleton<IPoolGatewayLosses>(sp => new PoolGatewayLossReactions(
+            sp.GetRequiredService<IPoolReregistrations>(),
+            sp.GetRequiredService<IPooledInstances>(),
+            sp.GetRequiredService<ILogger<PoolGatewayLossReactions>>()));
         services.AddHostedService<PoolInstanceReconciler>();
         services.AddHostedService<PooledFeedForwarder>();
         return services;

@@ -9,6 +9,11 @@ checked against.
 
 Upgrading:
 
+- **A pool's supervisor and the backend react at once when a replica dies.** The supervisor starts the instances of a
+  silo that the membership shows Dead, and a backend replica registers its host observer again and asks for an ensure
+  when the pool's membership shows a silo gone, so failover no longer waits for the 30 s ensure
+  ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
+
 - **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
   process that stops gracefully move to a surviving replica with their build, generation and drain. The pool process's
   exit bound is now 25 s, so a workload's termination grace period must be longer (Kubernetes' default of 30 s is).
