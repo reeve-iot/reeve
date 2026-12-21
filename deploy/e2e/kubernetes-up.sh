@@ -11,6 +11,7 @@ MIRROR_IN_CLUSTER="${E2E_KUBE_MIRROR_REGISTRY:-${MIRROR_CONTAINER}:5000}"
 BACKEND_IMAGE="${E2E_BACKEND_IMAGE:-reeve-e2e-backend:ci}"
 RELEASE=reeve
 DEADLINE_S="${E2E_UP_TIMEOUT_S:-600}"
+INSTALL_DEADLINE_S=300
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -26,6 +27,19 @@ cluster() {
   [[ -z "${tainted}" ]] || fail "a node still has the control-plane taint, so not every node schedules pods: ${tainted}"
   [[ "$(kubectl get nodes --no-headers | wc -l)" -eq 3 ]] || fail "the cluster must have three nodes"
   kubectl create namespace "${NAMESPACE}"
+}
+
+print_backend_state() {
+  local pod container
+  kubectl -n "${NAMESPACE}" get pods -o wide || true
+  for pod in $(kubectl -n "${NAMESPACE}" get pods -l app.kubernetes.io/component=backend -o jsonpath='{.items[*].metadata.name}'); do
+    for container in $(kubectl -n "${NAMESPACE}" get pod "${pod}" -o jsonpath='{.spec.initContainers[*].name} {.spec.containers[*].name}'); do
+      echo "==> last lines of ${pod}/${container}"
+      kubectl -n "${NAMESPACE}" logs "${pod}" -c "${container}" --tail=60 || true
+      echo "==> last lines of the previous run of ${pod}/${container}"
+      kubectl -n "${NAMESPACE}" logs "${pod}" -c "${container}" --previous --tail=60 || true
+    done
+  done
 }
 
 write_secret_file() {
@@ -96,7 +110,10 @@ YAML
   helm install "${RELEASE}" "${REPO_ROOT}/deploy/helm/reeve" --namespace "${NAMESPACE}" \
     -f "${MANIFESTS}/values.yaml" -f "${values}" \
     --set-string "image.backend.repository=${image_repository}" --set-string "image.backend.tag=${image_tag}" \
-    --wait --timeout "${DEADLINE_S}s"
+    --wait --timeout "${INSTALL_DEADLINE_S}s" || {
+      print_backend_state >&2
+      fail "helm install did not succeed within ${INSTALL_DEADLINE_S} seconds; the pods and the backend's last log lines are above"
+    }
 
   local pod
   pod="$(kubectl -n "${NAMESPACE}" get pods -l app.kubernetes.io/component=backend -o jsonpath='{.items[0].metadata.name}')"
