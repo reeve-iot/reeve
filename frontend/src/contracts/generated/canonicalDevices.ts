@@ -158,8 +158,19 @@ export const outletChannelSchema = z.object({
   isOn: z.boolean(),
   power: powerSpecSchema.nullable().optional(),
   label: z.string().nullable().optional(),
+  brightness: z.number().nullable().optional(),
 }).passthrough()
 export type OutletChannel = z.infer<typeof outletChannelSchema>
+
+export const applianceChannelSchema = z.object({
+  index: z.number(),
+  label: z.string().nullable().optional(),
+  targetTemperature: z.number().nullable().optional(),
+  currentTemperature: z.number().nullable().optional(),
+  temperatureLevel: z.string().nullable().optional(),
+  isOn: z.boolean().nullable().optional(),
+}).passthrough()
+export type ApplianceChannel = z.infer<typeof applianceChannelSchema>
 
 export const buttonChannelSchema = z.object({
   index: z.number(),
