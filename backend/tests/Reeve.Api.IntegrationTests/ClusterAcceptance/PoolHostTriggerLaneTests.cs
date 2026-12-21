@@ -30,7 +30,7 @@ public sealed class PoolHostTriggerLaneTests(ClusterAcceptanceFactory factory) :
             await rig.InstallAsync();
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
-            await rig.WaitConnectedEverywhereAsync(pool);
+            await rig.WaitConnectedEverywhereAsync(pool, holder);
             var runner = holder.GetRequiredService<TriggerSyncRunner>();
 
             var workflowId = await CreateFiringAutomationAsync(rig);
@@ -43,7 +43,7 @@ public sealed class PoolHostTriggerLaneTests(ClusterAcceptanceFactory factory) :
 
             var runsBeforeLoss = await SucceededRunsAsync(rig, workflowId);
             await rig.LoseSiloAsync(pool);
-            await rig.WaitConnectedEverywhereAsync(pool);
+            await rig.WaitConnectedEverywhereAsync(pool, holder);
 
             await Waits.UntilAsync(
                 async () => await SucceededRunsAsync(rig, workflowId) > runsBeforeLoss,
