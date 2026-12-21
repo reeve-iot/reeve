@@ -271,6 +271,7 @@ const STATE_ENUM_KEYS = new Set<string>([
   'fan.fanMode',
   'appliance.operationalState',
   'airpurifier.airQuality',
+  'evcharger.state',
   'airpurifier.fanMode',
 ])
 

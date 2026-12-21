@@ -24,7 +24,8 @@
     "Camera",
     "Chime",
     "Appliance",
-    "AirPurifier"
+    "AirPurifier",
+    "EvCharger"
   ],
   "capabilityKinds": [
     "Toggle",
@@ -850,6 +851,14 @@
       {
         "key": "waterheater.awayMode",
         "kind": "Toggle"
+      },
+      {
+        "key": "waterheater.boost",
+        "kind": "Toggle"
+      },
+      {
+        "key": "waterheater.boostDuration",
+        "kind": "Number"
       }
     ],
     "Vacuum": [
@@ -963,6 +972,10 @@
       {
         "key": "mediaplayer.duration",
         "kind": "Number"
+      },
+      {
+        "key": "mediaplayer.isOn",
+        "kind": "Toggle"
       }
     ],
     "AlarmControlPanel": [
@@ -1137,6 +1150,14 @@
       {
         "key": "camera.chimeSound",
         "kind": "OpenEnum"
+      },
+      {
+        "key": "camera.light",
+        "kind": "Toggle"
+      },
+      {
+        "key": "camera.lightBrightness",
+        "kind": "Number"
       }
     ],
     "Chime": [
@@ -1209,6 +1230,10 @@
       {
         "key": "appliance.isOn",
         "kind": "Toggle"
+      },
+      {
+        "key": "appliance.channels",
+        "kind": "Channel"
       }
     ],
     "AirPurifier": [
@@ -1329,9 +1354,100 @@
           "reset_carbon_filter"
         ]
       }
+    ],
+    "EvCharger": [
+      {
+        "key": "evcharger.state",
+        "kind": "Enum",
+        "allowedTokens": [
+          "not_plugged_in",
+          "plugged_in_no_demand",
+          "plugged_in_demand",
+          "plugged_in_charging",
+          "plugged_in_discharging",
+          "session_ending",
+          "fault"
+        ]
+      },
+      {
+        "key": "evcharger.chargingEnabled",
+        "kind": "Toggle"
+      },
+      {
+        "key": "evcharger.maximumChargeCurrent",
+        "kind": "Number"
+      },
+      {
+        "key": "evcharger.circuitCapacity",
+        "kind": "Number"
+      },
+      {
+        "key": "evcharger.sessionEnergy",
+        "kind": "Number"
+      },
+      {
+        "key": "evcharger.sessionDuration",
+        "kind": "Number"
+      },
+      {
+        "key": "evcharger.power",
+        "kind": "Number"
+      },
+      {
+        "key": "evcharger.energy",
+        "kind": "Number"
+      },
+      {
+        "key": "evcharger.mode",
+        "kind": "OpenEnum"
+      },
+      {
+        "key": "evcharger.fault",
+        "kind": "Text"
+      },
+      {
+        "key": "evcharger.stateOfCharge",
+        "kind": "Number"
+      }
     ]
   },
-  "distinctKeyCount": 240,
+  "distinctKeyCount": 257,
+  "channelMembers": {
+    "Switch": [
+      {
+        "key": "switch.channels[].isOn",
+        "kind": "Toggle"
+      }
+    ],
+    "Outlet": [
+      {
+        "key": "outlet.channels[].isOn",
+        "kind": "Toggle"
+      },
+      {
+        "key": "outlet.channels[].brightness",
+        "kind": "Number"
+      }
+    ],
+    "Appliance": [
+      {
+        "key": "appliance.channels[].targetTemperature",
+        "kind": "Number"
+      },
+      {
+        "key": "appliance.channels[].currentTemperature",
+        "kind": "Number"
+      },
+      {
+        "key": "appliance.channels[].temperatureLevel",
+        "kind": "OpenEnum"
+      },
+      {
+        "key": "appliance.channels[].isOn",
+        "kind": "Toggle"
+      }
+    ]
+  },
   "optionSemantics": {
     "vacuum.fanSpeed": [
       "vacuum",

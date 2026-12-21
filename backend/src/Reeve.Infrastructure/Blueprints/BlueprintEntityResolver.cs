@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Blueprints;
+using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Persistence;
 
@@ -85,6 +86,12 @@ public sealed class BlueprintEntityResolver(ReeveDbContext db) : IBlueprintEntit
                             : null;
                     }
 
+                    foreach (var (key, kind) in deviceKinds ?? EmptyKinds)
+                    {
+                        if (ChannelMemberKeys.TryParse(key, out _, out _, out _))
+                            map[key] = kind;
+                    }
+
                     return (IReadOnlyDictionary<string, CapabilityKind?>)map;
                 });
     }
@@ -124,7 +131,11 @@ public sealed class BlueprintEntityResolver(ReeveDbContext db) : IBlueprintEntit
 
         var map = new Dictionary<string, CapabilityKind>(StringComparer.OrdinalIgnoreCase);
         foreach (var capability in descriptor.Capabilities)
+        {
             map[capability.Key] = capability.Kind;
+            foreach (var (memberKey, memberKind) in ChannelMemberDeclarations.DeclaredMemberKeys(capability))
+                map[memberKey] = memberKind;
+        }
 
         return map;
     }

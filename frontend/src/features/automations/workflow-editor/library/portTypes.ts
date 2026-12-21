@@ -51,6 +51,7 @@ declare module '@reeve-iot/workflow-core' {
     ChimeDevice: true
     ApplianceDevice: true
     AirPurifierDevice: true
+    EvChargerDevice: true
     OutletChannel: true
     SwitchChannel: true
     Room: true

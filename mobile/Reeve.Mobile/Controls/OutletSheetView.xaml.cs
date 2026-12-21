@@ -47,6 +47,10 @@ public partial class OutletSheetView : ContentView
 
     public IReadOnlyList<PowerCell> PowerCells { get; private set; } = Array.Empty<PowerCell>();
 
+    public IReadOnlyList<DeviceControlRow> MemberRows { get; private set; } = Array.Empty<DeviceControlRow>();
+
+    public bool HasMemberRows => MemberRows.Count > 0;
+
     public sealed record PowerCell(string Value, string Label);
 
     protected override void OnBindingContextChanged()
@@ -97,7 +101,18 @@ public partial class OutletSheetView : ContentView
 
     private void OnControlRowsChanged(object? sender, NotifyCollectionChangedEventArgs e) => ResolveChannel();
 
-    private void OnReadingRowsChanged(object? sender, NotifyCollectionChangedEventArgs e) => RecomputePowerCells();
+    private void OnReadingRowsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        RecomputePowerCells();
+        RecomputeMemberRows();
+    }
+
+    private void RecomputeMemberRows()
+    {
+        MemberRows = viewModel is null ? Array.Empty<DeviceControlRow>() : ChannelMemberRows.From(viewModel.ControlRows, viewModel.ReadingRows);
+        OnPropertyChanged(nameof(MemberRows));
+        OnPropertyChanged(nameof(HasMemberRows));
+    }
 
     private void ResolveChannel()
     {
@@ -121,6 +136,7 @@ public partial class OutletSheetView : ContentView
         OnPropertyChanged(nameof(HasHint));
         RecomputeLook();
         RecomputePowerCells();
+        RecomputeMemberRows();
     }
 
     private void RecomputeLook()

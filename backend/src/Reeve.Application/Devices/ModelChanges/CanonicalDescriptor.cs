@@ -42,6 +42,7 @@ public static class CanonicalDescriptor
     {
         var channels = ReadChannels(capability);
         if (capability.Kind != CapabilityKind.Channel) channels = null;
+        else channels = channels.Select(NormalizeMembers).ToArray();
         return capability with
         {
             Channels = channels,
@@ -50,6 +51,18 @@ public static class CanonicalDescriptor
             Options = CanonicalOptions(capability.Options)
         };
     }
+
+    private static ChannelDeclaration NormalizeMembers(ChannelDeclaration channel) =>
+        channel.Members is null
+            ? channel
+            : channel with
+            {
+                Members = channel.Members.OrderBy(member => member.Member, StringComparer.Ordinal)
+                    .Select(member => member with
+                    {
+                        AllowedTokens = member.AllowedTokens?.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+                    }).ToArray(),
+            };
 
     public static IReadOnlyList<CapabilityOption> CanonicalOptions(IReadOnlyList<CapabilityOption>? options) =>
         (options ?? []).Select(x => x with

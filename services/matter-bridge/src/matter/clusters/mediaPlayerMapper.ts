@@ -291,6 +291,19 @@ function projectSourceAndSoundMode(
   }
 }
 
+function projectPower(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "mediaplayer.isOn")) {
+    const on = readToggle(canonicalState, "mediaplayer.isOn");
+    if (on !== undefined) {
+      b.rawEntry("isOn", on ? "on" : "off");
+    }
+  }
+}
+
 function projectMediaInfo(
   b: StateBuilder,
   canonicalState: CanonicalStateFrame,
@@ -388,6 +401,7 @@ export class MediaPlayerMapper implements DeviceMapper {
     projectPlayback(b, canonicalState, descriptor);
     projectSourceAndSoundMode(b, canonicalState, descriptor);
     projectMediaInfo(b, canonicalState, descriptor);
+    projectPower(b, canonicalState, descriptor);
 
     return b.build();
   }

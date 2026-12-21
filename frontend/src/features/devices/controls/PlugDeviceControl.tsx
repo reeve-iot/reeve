@@ -11,6 +11,7 @@ import {
   buildCapabilityModel,
   getCapability,
   getCanonicalChannels,
+  buildChannelMemberViews,
   describeChannelLabels,
   numberValue,
   formatCanonicalUnit,
@@ -25,6 +26,8 @@ import {
   type DeviceCommandValue,
 } from '../../../contracts/capabilityAvailability'
 import { getCategoryIcon } from '../deviceCategory'
+import { ChannelMemberControl } from './ChannelMemberControl'
+import { IS_ON_MEMBER } from './channelMembers'
 import { ChildLockControl, EnumSelectControl, ToggleConfigControl } from './ConfigCapabilityControls'
 import { DrawerSettings } from './DrawerSettings'
 import { ON_LABEL, OFF_LABEL } from '../basic/deviceStateWords'
@@ -64,7 +67,14 @@ function readPlugView(device: TypedOutletDevice) {
 
   const rawChannels = getCanonicalChannels(channelsEntry, device.canonicalState)
   const channelLabels = describeChannelLabels(rawChannels)
-  const channels = rawChannels.map((channel, position) => ({ ...channel, label: channelLabels[position].label, isFallback: channelLabels[position].isFallback }))
+  const memberViews = buildChannelMemberViews(channelsEntry, device.canonicalState)
+  const channels = rawChannels.map((channel, position) => ({
+    ...channel,
+    label: channelLabels[position].label,
+    isFallback: channelLabels[position].isFallback,
+    extraMembers: [...(memberViews.find((view) => view.number === channel.index)?.members ?? [])]
+      .filter(([member]) => member !== IS_ON_MEMBER),
+  }))
 
   const backlightEntry = getCapability(model, OutletCapabilityKeys.backlight)
   const powerOnEntry = getCapability(model, OutletCapabilityKeys.powerOnBehavior)
@@ -135,6 +145,10 @@ type PlugMutation = { mutate: (values: DeviceCommandValue[]) => void }
 
 function createPlugHandlers(canControl: boolean, mutation: PlugMutation) {
   return {
+    sendValues(values: DeviceCommandValue[]) {
+      if (!canControl) return
+      mutation.mutate(values)
+    },
     handleChannelToggle(channelIndex: number, currentValue: boolean) {
       if (!canControl) return
       mutation.mutate([canonicalToggle(`${OutletCapabilityKeys.channels}[${channelIndex}].isOn`, !currentValue)])
@@ -310,16 +324,12 @@ function renderChannelSubtitle(c: PlugContext, channel: PlugContext['channels'][
 }
 
 function renderChannelRow(c: PlugContext, channel: PlugContext['channels'][number]) {
-  const { canControl, device, handleChannelToggle, isCommandPending } = c
+  const { canControl, device, handleChannelToggle, isCommandPending, sendValues } = c
   const nameOnly = isSoleFallbackChannel(c, channel)
   return (
     <Box
       key={channel.index}
       sx={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        p: 2,
         borderRadius: 2,
         bgcolor: channel.isOn ? 'rgba(102, 187, 106, 0.08)' : 'surface.inset',
         border: '1px solid',
@@ -327,40 +337,49 @@ function renderChannelRow(c: PlugContext, channel: PlugContext['channels'][numbe
         transition: 'all 0.2s',
       }}
     >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
-        <Box
-          sx={{
-            width: 52,
-            flexShrink: 0,
-            height: 52,
-            borderRadius: 2,
-            bgcolor: channel.isOn ? 'success.main' : 'divider',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            transition: 'background-color 0.2s',
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', p: 2 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
+          <Box
+            sx={{
+              width: 52,
+              flexShrink: 0,
+              height: 52,
+              borderRadius: 2,
+              bgcolor: channel.isOn ? 'success.main' : 'divider',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              transition: 'background-color 0.2s',
+            }}
+          >
+            {getCategoryIcon('Outlet', { sx: { fontSize: '1.5rem', color: channel.isOn ? 'success.contrastText' : 'text.disabled' } })}
+          </Box>
+          <Box sx={{ minWidth: 0 }}>
+            {renderChannelTitle(c, channel, nameOnly)}
+            {renderChannelSubtitle(c, channel, nameOnly)}
+          </Box>
+        </Box>
+        <Switch
+          checked={channel.isOn}
+          onChange={() => { handleChannelToggle(channel.index, channel.isOn) }}
+          disabled={!canControl || !channel.controllable || isCommandPending}
+          color="success"
+          slotProps={{
+            input: {
+              'aria-label': nameOnly
+                ? `Toggle ${device.friendlyName ?? 'Power'}`
+                : `Toggle ${channel.label}`,
+            }
           }}
-        >
-          {getCategoryIcon('Outlet', { sx: { fontSize: '1.5rem', color: channel.isOn ? 'success.contrastText' : 'text.disabled' } })}
-        </Box>
-        <Box sx={{ minWidth: 0 }}>
-          {renderChannelTitle(c, channel, nameOnly)}
-          {renderChannelSubtitle(c, channel, nameOnly)}
-        </Box>
+        />
       </Box>
-      <Switch
-        checked={channel.isOn}
-        onChange={() => { handleChannelToggle(channel.index, channel.isOn) }}
-        disabled={!canControl || !channel.controllable || isCommandPending}
-        color="success"
-        slotProps={{
-          input: {
-            'aria-label': nameOnly
-              ? `Toggle ${device.friendlyName ?? 'Power'}`
-              : `Toggle ${channel.label}`,
-          }
-        }}
-      />
+      {channel.extraMembers.length > 0 && (
+        <Stack spacing={1.5} sx={{ px: 2, pb: 2 }} data-testid={`channel-members-${channel.index}`}>
+          {channel.extraMembers.map(([member, entry]) => (
+            <ChannelMemberControl key={entry.key} member={member} entry={entry} channelLabel={channel.label} canControl={canControl} onSend={sendValues} />
+          ))}
+        </Stack>
+      )}
     </Box>
   )
 }

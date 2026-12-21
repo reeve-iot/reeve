@@ -11,6 +11,8 @@ public sealed class HouseholdGangKeyTests
     [InlineData("outlet.channels[+1].isOn", false, "", 0)]
     [InlineData("outlet.channels[ 1].isOn", false, "", 0)]
     [InlineData("outlet.channels[1].isOff", false, "", 0)]
+    [InlineData("outlet.channels[1].brightness", false, "", 0)]
+    [InlineData("appliance.channels[1].targetTemperature", false, "", 0)]
     public void Classifies_only_canonical_gang_keys(string key, bool expected, string expectedRoot, int expectedIndex)
     {
         var result = HouseholdService.TryClassifyGangKey(key, out var root, out var index);

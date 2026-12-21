@@ -9,6 +9,7 @@ namespace Reeve.Application.Devices.Canonical;
 public sealed class CanonicalDeviceState
 {
     private readonly Dictionary<string, IReadOnlySet<int>> declaredChannelNumbers;
+    private readonly Dictionary<string, CapabilityAvailability> declaredChannelLists;
 
     internal CanonicalDeviceState(
         CanonicalContracts.CanonicalDevice device,
@@ -22,14 +23,19 @@ public sealed class CanonicalDeviceState
                 group => DeclaredChannelNumbersHelper.GetDeclaredNumbers(group.First()) ?? (IReadOnlySet<int>)new HashSet<int>(),
                 StringComparer.Ordinal)
             ?? new Dictionary<string, IReadOnlySet<int>>(StringComparer.Ordinal);
+        declaredChannelLists = descriptor?.Capabilities
+                .Where(capability => capability.Kind == CapabilityKind.Channel)
+                .GroupBy(capability => capability.Key, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal)
+            ?? new Dictionary<string, CapabilityAvailability>(StringComparer.Ordinal);
     }
 
     public CanonicalContracts.CanonicalDevice Device { get; }
 
     public bool IsChannelDeclared(string capabilityKey) =>
-        CanonicalPropertyKey.TryParse(capabilityKey, out var root, out var number, out _)
-        && declaredChannelNumbers.TryGetValue($"{root}.channels", out var declared)
-        && declared.Contains(number);
+        ChannelMemberKeys.TryParse(capabilityKey, out var root, out var number, out var member)
+        && declaredChannelLists.TryGetValue(ChannelMemberKeys.ListKey(root), out var list)
+        && ChannelMemberDeclarations.IsDeclared(list, number, member);
 
     public CanonicalDeviceState WithDescriptor(CapabilityAvailabilityDescriptor? descriptor) =>
         new(Device, descriptor);
@@ -39,6 +45,11 @@ public sealed class CanonicalDeviceState
         if (string.IsNullOrWhiteSpace(capabilityKey))
         {
             return null;
+        }
+
+        if (CanonicalPropertyKey.TryParseMember(capabilityKey, out _, out _, out var channelMember))
+        {
+            return channelMember.Kind;
         }
 
         if (CanonicalPropertyKey.TryParse(capabilityKey, out _, out _, out _))
@@ -166,9 +177,9 @@ public sealed class CanonicalDeviceState
             return false;
         }
 
-        if (CanonicalPropertyKey.TryParse(capabilityKey, out var channelRoot, out var channelIndex, out _))
+        if (ChannelMemberKeys.TryParse(capabilityKey, out var channelRoot, out var channelIndex, out var channelMember))
         {
-            return TryResolveChannel(channelRoot, channelIndex, out kind, out boolean);
+            return TryResolveChannel(channelRoot, channelIndex, channelMember, ref kind, ref boolean, ref number, ref text);
         }
 
         return Device switch
@@ -195,6 +206,7 @@ public sealed class CanonicalDeviceState
             CanonicalContracts.ChimeDevice d => TryResolveChime(d, capabilityKey, ref kind, ref boolean, ref text),
             CanonicalContracts.ApplianceDevice d => TryResolveAppliance(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.AirPurifierDevice d => TryResolveAirPurifier(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
+            CanonicalContracts.EvChargerDevice d => TryResolveEvCharger(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.SceneControllerDevice d => TryResolveSceneController(d, capabilityKey, ref kind, ref boolean, ref number),
             _ => false,
         };
@@ -506,6 +518,22 @@ public sealed class CanonicalDeviceState
         _ => false,
     };
 
+    private static bool TryResolveEvCharger(CanonicalContracts.EvChargerDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) => key switch
+    {
+        "evcharger.state" => Enum(d.State, ref kind, ref text),
+        "evcharger.chargingEnabled" => d.ChargingEnabled is { } enabled && Toggle(enabled, ref kind, ref boolean),
+        "evcharger.maximumChargeCurrent" => Number(d.MaximumChargeCurrent, ref kind, ref number),
+        "evcharger.circuitCapacity" => Number(d.CircuitCapacity, ref kind, ref number),
+        "evcharger.sessionEnergy" => Number(d.SessionEnergy, ref kind, ref number),
+        "evcharger.sessionDuration" => Number(d.SessionDuration, ref kind, ref number),
+        "evcharger.power" => Number(d.Power, ref kind, ref number),
+        "evcharger.energy" => Number(d.Energy, ref kind, ref number),
+        "evcharger.mode" => OpenEnum(d.Mode, ref kind, ref text),
+        "evcharger.fault" => Text(d.Fault, ref kind, ref text),
+        "evcharger.stateOfCharge" => Number(d.StateOfCharge, ref kind, ref number),
+        _ => false,
+    };
+
     private static bool TryResolveHumidifier(CanonicalContracts.HumidifierDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) => key switch
     {
         "humidifier.isOn" => Toggle(d.IsOn, ref kind, ref boolean),
@@ -524,6 +552,8 @@ public sealed class CanonicalDeviceState
         "waterheater.targetTemperature" => Number(d.TargetTemperature, ref kind, ref number),
         "waterheater.mode" => OpenEnum(d.Mode, ref kind, ref text),
         "waterheater.awayMode" => d.AwayMode is { } am && Toggle(am, ref kind, ref boolean),
+        "waterheater.boost" => d.Boost is { } boost && Toggle(boost, ref kind, ref boolean),
+        "waterheater.boostDuration" => Number(d.BoostDuration, ref kind, ref number),
         _ => false,
     };
 
@@ -539,6 +569,7 @@ public sealed class CanonicalDeviceState
 
     private static bool TryResolveMediaPlayer(CanonicalContracts.MediaPlayerDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) => key switch
     {
+        "mediaplayer.isOn" => d.IsOn is { } on && Toggle(on, ref kind, ref boolean),
         "mediaplayer.state" => Enum(d.State, ref kind, ref text),
         "mediaplayer.volume" => Number(d.Volume, ref kind, ref number),
         "mediaplayer.position" => Number(d.Position, ref kind, ref number),
@@ -592,6 +623,8 @@ public sealed class CanonicalDeviceState
         "camera.zoom" => Number(d.Zoom, ref kind, ref number),
         "camera.ptzPreset" => OpenEnum(d.PtzPreset, ref kind, ref text),
         "camera.ptzMoving" => d.PtzMoving is { } pm && Toggle(pm, ref kind, ref boolean),
+        "camera.light" => d.Light is { } light && Toggle(light, ref kind, ref boolean),
+        "camera.lightBrightness" => Number(d.LightBrightness, ref kind, ref number),
         _ => false,
     };
 
@@ -617,43 +650,47 @@ public sealed class CanonicalDeviceState
         _ => false,
     };
 
-    private bool TryResolveChannel(string channelRoot, int channelIndex, out CapabilityKind kind, out bool boolean)
+    private bool TryResolveChannel(string channelRoot, int channelIndex, string member, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text)
     {
-        kind = CapabilityKind.Toggle;
-        boolean = false;
-
-        if (!declaredChannelNumbers.TryGetValue($"{channelRoot}.channels", out var declared)
-            || !declared.Contains(channelIndex)) return false;
+        if (!declaredChannelLists.TryGetValue(ChannelMemberKeys.ListKey(channelRoot), out var list)
+            || !ChannelMemberDeclarations.IsDeclared(list, channelIndex, member)) return false;
 
         switch (Device)
         {
-            case CanonicalContracts.SwitchDevice sw when channelRoot == "switch":
-                foreach (var channel in sw.Channels)
-                {
-                    if (channel.Index == channelIndex)
-                    {
-                        boolean = channel.IsOn;
-                        return true;
-                    }
-                }
-
-                return false;
+            case CanonicalContracts.SwitchDevice sw when channelRoot == "switch" && member == ChannelMemberDeclarations.IsOnMember:
+                return sw.Channels.FirstOrDefault(channel => channel.Index == channelIndex) is { } switchChannel
+                    && Toggle(switchChannel.IsOn, ref kind, ref boolean);
 
             case CanonicalContracts.OutletDevice outlet when channelRoot == "outlet":
-                foreach (var channel in outlet.Channels)
-                {
-                    if (channel.Index == channelIndex)
+                return outlet.Channels.FirstOrDefault(channel => channel.Index == channelIndex) is { } outletChannel
+                    && member switch
                     {
-                        boolean = channel.IsOn;
-                        return true;
-                    }
-                }
+                        "isOn" => Toggle(outletChannel.IsOn, ref kind, ref boolean),
+                        "brightness" => Number(outletChannel.Brightness, ref kind, ref number),
+                        _ => false,
+                    };
 
-                return false;
+            case CanonicalContracts.ApplianceDevice appliance when channelRoot == "appliance":
+                return appliance.Channels?.FirstOrDefault(channel => channel.Index == channelIndex) is { } applianceChannel
+                    && member switch
+                    {
+                        "isOn" => applianceChannel.IsOn is { } on && Toggle(on, ref kind, ref boolean),
+                        "targetTemperature" => Number(applianceChannel.TargetTemperature, ref kind, ref number),
+                        "currentTemperature" => Number(applianceChannel.CurrentTemperature, ref kind, ref number),
+                        "temperatureLevel" => OpenEnum(applianceChannel.TemperatureLevel, ref kind, ref text),
+                        _ => false,
+                    };
 
             default:
                 return false;
         }
     }
 
+    internal static IReadOnlyList<int> ChannelIndices(CanonicalContracts.CanonicalDevice device) => device switch
+    {
+        CanonicalContracts.SwitchDevice d => d.Channels.Select(channel => channel.Index).ToArray(),
+        CanonicalContracts.OutletDevice d => d.Channels.Select(channel => channel.Index).ToArray(),
+        CanonicalContracts.ApplianceDevice d => d.Channels?.Select(channel => channel.Index).ToArray() ?? [],
+        _ => [],
+    };
 }

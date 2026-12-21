@@ -27,6 +27,8 @@ import { vacuumMapper } from "../src/matter/clusters/vacuumMapper.js";
 import { mediaPlayerMapper } from "../src/matter/clusters/mediaPlayerMapper.js";
 import { alarmControlPanelMapper, armTargets } from "../src/matter/clusters/alarmControlPanelMapper.js";
 import { sceneControllerMapper, buttonCountOf } from "../src/matter/clusters/sceneControllerMapper.js";
+import { evChargerMapper } from "../src/matter/clusters/evChargerMapper.js";
+import { outletMapper } from "../src/matter/clusters/outletMapper.js";
 import { unknownMapper } from "../src/matter/clusters/unknownMapper.js";
 import { cameraMapper, CAMERA_DEFAULT_ELIGIBLE } from "../src/matter/clusters/cameraMapper.js";
 import { isSceneDevice, sceneIdOf } from "../src/matter/clusters/sceneActivator.js";
@@ -1204,5 +1206,28 @@ describe("Camera (camera / snapshot-camera + raw carriage)", () => {
     }, d);
     expect(rawValue(proj, "motion")).toBe("false");
     expect(rawValue(proj, "recording")).toBeUndefined();
+  });
+});
+
+
+describe("EvCharger", () => {
+  const caps = [cap("evcharger.state", "Enum", false, ["plugged_in_charging"]), cap("evcharger.chargingEnabled", "Toggle"), cap("evcharger.power", "Number", false)];
+
+  it("is not bridged: no endpoint and no projection", () => {
+    expect(evChargerMapper.matterEndpoints(device("EvCharger", caps))).toHaveLength(0);
+    const proj = evChargerMapper.stateToAttributes(M_SINGLE, { "evcharger.power": { kind: "Number", number: 7000 } }, descriptor("EvCharger", caps));
+    expect(proj.applied).toHaveLength(0);
+  });
+});
+
+describe("Channel members the bridge does not model", () => {
+  it("an outlet channel brightness does not change what the on/off endpoints project", () => {
+    const caps = [cap("outlet.channels", "Channel")];
+    const plans = outletMapper.matterEndpoints(device("Outlet", caps, {
+      availabilityDescriptor: descriptor("Outlet", [{ ...cap("outlet.channels", "Channel"), channelLabels: [{ index: 0, label: "Plug" }] }]),
+    }));
+    expect(plans).toHaveLength(1);
+    const proj = outletMapper.stateToAttributes(plans[0]!.member, { "outlet.channels[0].brightness": { kind: "Number", number: 40 } }, descriptor("Outlet", caps));
+    expect(proj.applied).toHaveLength(0);
   });
 });

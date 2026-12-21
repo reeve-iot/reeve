@@ -52,4 +52,31 @@ public sealed class BlueprintEntityResolverDescriptorKindsTests
         using var notADescriptor = JsonDocument.Parse("""{ "unexpected": true }""");
         BlueprintEntityResolver.ParseDescriptorKinds(notADescriptor).Should().BeEmpty();
     }
+
+    [Fact]
+    public void ParseDescriptorKinds_ListsEveryDeclaredChannelMember()
+    {
+        var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Appliance,
+        [
+            new CapabilityAvailability("appliance.channels", CapabilityKind.Channel, true, "Channels")
+            {
+                Channels =
+                [
+                    new ChannelDeclaration(1, null, "Fridge", false) { Members = [new("targetTemperature", true, 2, 5, 1), new("currentTemperature", false)] },
+                    new ChannelDeclaration(2, null, "Oven", true),
+                ],
+            },
+        ]);
+        using var doc = JsonSerializer.SerializeToDocument(descriptor, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        var kinds = BlueprintEntityResolver.ParseDescriptorKinds(doc);
+
+        kinds.Keys.Should().BeEquivalentTo(
+            "appliance.channels",
+            "appliance.channels[1].targetTemperature",
+            "appliance.channels[1].currentTemperature",
+            "appliance.channels[2].isOn");
+        kinds["appliance.channels[1].targetTemperature"].Should().Be(CapabilityKind.Number);
+        kinds["appliance.channels[2].isOn"].Should().Be(CapabilityKind.Toggle);
+    }
 }

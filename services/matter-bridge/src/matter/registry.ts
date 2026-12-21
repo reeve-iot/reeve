@@ -22,6 +22,7 @@ import { cameraMapper } from "./clusters/cameraMapper.js";
 import { chimeMapper } from "./clusters/chimeMapper.js";
 import { applianceMapper } from "./clusters/applianceMapper.js";
 import { airPurifierMapper } from "./clusters/airPurifierMapper.js";
+import { evChargerMapper } from "./clusters/evChargerMapper.js";
 import { unknownMapper } from "./clusters/unknownMapper.js";
 
 export function createDefaultMapperRegistry(): DeviceMapperRegistry {
@@ -49,6 +50,7 @@ export function createDefaultMapperRegistry(): DeviceMapperRegistry {
   registry.register(chimeMapper);
   registry.register(applianceMapper);
   registry.register(airPurifierMapper);
+  registry.register(evChargerMapper);
   registry.register(unknownMapper);
   return registry;
 }

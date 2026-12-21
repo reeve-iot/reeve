@@ -142,4 +142,38 @@ public sealed class SceneActivationOutcomeTests : IDisposable
         result.SkippedActions.Should().HaveCount(2).And.OnlyContain(s => s.DeviceId == removed && s.Reason == SkippedSceneActionReason.DeviceNotFound);
         await devices.DidNotReceive().SendCanonicalCommandAsync(Arg.Any<Guid>(), removed, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task A_water_heater_scene_that_stores_a_boost_still_applies_its_target_temperature()
+    {
+        var heater = Guid.NewGuid();
+        var scene = new Scene(Guid.NewGuid(), "Hot", null, null, null, true, userId, Now, bypassExecutorPermissions: false);
+        foreach (var value in new[]
+        {
+            DeviceCommandValue.Toggle("waterheater.boost", true),
+            DeviceCommandValue.Number("waterheater.targetTemperature", 55),
+        })
+        {
+            scene.AddDeviceAction(new SceneDeviceAction(
+                Guid.NewGuid(), scene.Id, heater, value.Key, System.Text.Json.JsonSerializer.Serialize(value), Now));
+        }
+
+        db.Scenes.Add(scene);
+        await db.SaveChangesAsync();
+        preflight.FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), heater, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<CanonicalDeviceCommandRequest>().Values!
+                .Select((value, index) => (value, index))
+                .Where(entry => entry.value.Key == "waterheater.boost")
+                .Select(entry => new RefusedCommandAssignment(entry.index, "Boost needs a duration.", null))
+                .ToList());
+        CanonicalDeviceCommandRequest? sent = null;
+        devices.SendCanonicalCommandAsync(userId, heater, Arg.Do<CanonicalDeviceCommandRequest>(request => sent = request), Arg.Any<CancellationToken>())
+            .Returns(Answer(heater, "Accepted"));
+
+        var result = await sut.ActivateSceneAsync(userId, scene.Id);
+
+        sent!.Values!.Select(value => value.Key).Should().Equal("waterheater.targetTemperature");
+        result.DispatchedActionCount.Should().Be(1);
+        result.SkippedActions.Should().ContainSingle().Which.CapabilityKey.Should().Be("waterheater.boost");
+    }
 }

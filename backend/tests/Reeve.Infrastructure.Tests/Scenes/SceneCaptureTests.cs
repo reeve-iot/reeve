@@ -135,6 +135,98 @@ public sealed class SceneCaptureTests
         definition.Actions.Select(a => a.CapabilityKey).Should().Equal("fan.isOn", "fan.fanMode");
     }
 
+    [Fact]
+    public async Task Controllable_channel_members_are_captured_per_channel_and_readings_are_not()
+    {
+        var definition = await Capture(Detail("Appliance", DeviceType.Appliance,
+            [
+                new("appliance.channels", CapabilityKind.Channel, Controllable: true, Label: "Channels")
+                {
+                    Channels =
+                    [
+                        new ChannelDeclaration(0, "f", "Fridge")
+                        {
+                            Members =
+                            [
+                                new("targetTemperature", true, 2, 8, 1), new("currentTemperature", false), new("isOn", true),
+                            ],
+                        },
+                        new ChannelDeclaration(1, "z", "Freezer") { Members = [new("targetTemperature", false)] },
+                    ],
+                },
+            ],
+            new()
+            {
+                ["appliance.channels[0].targetTemperature"] = new(CapabilityKind.Number, Number: 4),
+                ["appliance.channels[0].currentTemperature"] = new(CapabilityKind.Number, Number: 5),
+                ["appliance.channels[0].isOn"] = new(CapabilityKind.Toggle, Toggle: true),
+                ["appliance.channels[1].targetTemperature"] = new(CapabilityKind.Number, Number: -18),
+            }));
+
+        definition.Actions.Select(a => a.CapabilityKey).Should().BeEquivalentTo(
+            ["appliance.channels[0].targetTemperature", "appliance.channels[0].isOn"]);
+    }
+
+    [Fact]
+    public async Task An_outlet_channel_is_captured_with_its_brightness()
+    {
+        var definition = await Capture(Detail("Outlet", DeviceType.Outlet,
+            [
+                new("outlet.channels", CapabilityKind.Channel, Controllable: true, Label: "Channels")
+                {
+                    Channels = [new ChannelDeclaration(0, "p", "Plug") { Members = [new("isOn", true), new("brightness", true, 0, 100, 1)] }],
+                },
+            ],
+            new()
+            {
+                ["outlet.channels[0].isOn"] = new(CapabilityKind.Toggle, Toggle: true),
+                ["outlet.channels[0].brightness"] = new(CapabilityKind.Number, Number: 40),
+            }));
+
+        definition.Actions.Select(a => a.CapabilityKey).Should().BeEquivalentTo(
+            ["outlet.channels[0].isOn", "outlet.channels[0].brightness"]);
+    }
+
+    [Fact]
+    public async Task An_EV_charger_is_captured_by_its_charging_switch_and_mode_not_by_its_limit_or_readings()
+    {
+        var definition = await Capture(Detail("EvCharger", DeviceType.EvCharger,
+            [
+                new("evcharger.chargingEnabled", CapabilityKind.Toggle, Controllable: true, Label: "Charging"),
+                new("evcharger.maximumChargeCurrent", CapabilityKind.Number, Controllable: true, Label: "Limit"),
+                new("evcharger.power", CapabilityKind.Number, Controllable: false, Label: "Power"),
+                new("evcharger.mode", CapabilityKind.OpenEnum, Controllable: true, Label: "Mode"),
+            ],
+            new()
+            {
+                ["evcharger.chargingEnabled"] = new(CapabilityKind.Toggle, Toggle: true),
+                ["evcharger.maximumChargeCurrent"] = new(CapabilityKind.Number, Number: 16),
+                ["evcharger.power"] = new(CapabilityKind.Number, Number: 7400),
+                ["evcharger.mode"] = new(CapabilityKind.OpenEnum, Text: "Manual"),
+            }));
+
+        definition.Actions.Select(a => a.CapabilityKey).Should().BeEquivalentTo("evcharger.chargingEnabled", "evcharger.mode");
+    }
+
+    [Fact]
+    public async Task A_boosting_water_heater_is_captured_without_its_boost_or_duration()
+    {
+        var definition = await Capture(Detail("WaterHeater", DeviceType.WaterHeater,
+            [
+                new("waterheater.boost", CapabilityKind.Toggle, Controllable: true, Label: "Boost"),
+                new("waterheater.boostDuration", CapabilityKind.Number, Controllable: true, Label: "Boost duration"),
+                new("waterheater.targetTemperature", CapabilityKind.Number, Controllable: true, Label: "Target"),
+            ],
+            new()
+            {
+                ["waterheater.boost"] = new(CapabilityKind.Toggle, Toggle: true),
+                ["waterheater.boostDuration"] = new(CapabilityKind.Number, Number: 3600),
+                ["waterheater.targetTemperature"] = new(CapabilityKind.Number, Number: 55),
+            }));
+
+        definition.Actions.Select(a => a.CapabilityKey).Should().Equal("waterheater.targetTemperature");
+    }
+
     private static Task<SceneDefinitionResponse> CaptureThermostat() => Capture(ThermostatDetail());
 
     private static Task<SceneDefinitionResponse> Capture(TypedDeviceDetailResponse device) =>

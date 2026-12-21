@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Application.Blueprints;
@@ -194,13 +195,21 @@ public sealed class BlueprintBindingValidator(IBlueprintEntityResolver entityRes
 
         var caps = deviceCapabilities.TryGetValue(depDevId, out var dc) ? dc : EmptyCapabilities;
 
-        var isChannelMember = CanonicalPropertyKey.TryParse(capabilityKey, out var channelRoot, out _, out _);
+        var isChannelMember = ChannelMemberKeys.TryParse(capabilityKey, out var channelRoot, out _, out _);
         var lookupKey = isChannelMember ? $"{channelRoot}.channels" : capabilityKey;
 
         if (!caps.ContainsKey(lookupKey))
         {
             errors.Add(new BindingValidationError(input.Name, "device.capability.missing",
                 $"device does not have capability '{capabilityKey}'"));
+            return;
+        }
+
+        if (isChannelMember && !caps.ContainsKey(capabilityKey)
+            && caps.Keys.Any(key => key.StartsWith(lookupKey + "[", StringComparison.OrdinalIgnoreCase)))
+        {
+            errors.Add(new BindingValidationError(input.Name, "device.capability.missing",
+                $"device does not declare '{capabilityKey}'"));
             return;
         }
 
@@ -217,7 +226,7 @@ public sealed class BlueprintBindingValidator(IBlueprintEntityResolver entityRes
         List<BindingValidationError> errors)
     {
         CapabilityKind? boundKind = isChannelMember
-            ? CapabilityKind.Toggle
+            ? (CanonicalPropertyKey.TryParseMember(capabilityKey, out _, out _, out var member) ? member.Kind : CapabilityKind.Toggle)
             : (caps.TryGetValue(capabilityKey, out var k) ? k : null);
 
         if (boundKind is { } effectiveKind && !requiredKinds.Contains(effectiveKind))

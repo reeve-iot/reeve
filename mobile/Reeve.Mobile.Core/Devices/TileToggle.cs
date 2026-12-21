@@ -19,6 +19,8 @@ public static partial class TileToggle
         [DeviceCategory.Siren] = ["siren.isOn"],
         [DeviceCategory.Humidifier] = ["humidifier.isOn", "humidifier.targetHumidity"],
         [DeviceCategory.WaterHeater] = ["waterheater.isOn", "waterheater.targetTemperature"],
+        [DeviceCategory.MediaPlayer] = ["mediaplayer.isOn"],
+        [DeviceCategory.EvCharger] = ["evcharger.chargingEnabled"],
     };
 
     private sealed record Entry(string Key, CapabilityKind Kind, bool Controllable, bool IsCritical, bool? Toggle, bool HasRange);
@@ -135,7 +137,7 @@ public static partial class TileToggle
             }
             else if (capability.Key != "scenecontroller.channels")
             {
-                foreach (var gang in CanonicalChannels.GetCanonicalChannels(capability, null))
+                foreach (var gang in CanonicalChannels.GetGangs(capability, null))
                 {
                     var key = $"{capability.Key}[{gang.Index}].isOn";
                     entries.Add(new Entry(key, CapabilityKind.Toggle, gang.Controllable, capability.IsCritical, ToggleOf(key), false));
@@ -157,7 +159,8 @@ public static partial class TileToggle
         {
             CapabilityKind.Toggle => ChannelGang().IsMatch(entry.Key)
                 ? PowerGang().IsMatch(entry.Key)
-                : entry.Key.EndsWith(".isOn", StringComparison.Ordinal) || entry.Key.EndsWith(".isOpen", StringComparison.Ordinal),
+                : entry.Key.EndsWith(".isOn", StringComparison.Ordinal) || entry.Key.EndsWith(".isOpen", StringComparison.Ordinal)
+                    || entry.Key == "evcharger.chargingEnabled",
             CapabilityKind.Number => entry.HasRange,
             _ => false,
         };

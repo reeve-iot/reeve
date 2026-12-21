@@ -30,6 +30,7 @@ public enum DeviceCategory
     Appliance,
     AirPurifier,
     Presence,
+    EvCharger,
 }
 
 public static class DeviceCategories
@@ -99,6 +100,7 @@ public static class TileTones
                 return on ? TileTone.Warn : TileTone.None;
             case DeviceCategory.Outlet:
             case DeviceCategory.Switch:
+            case DeviceCategory.EvCharger:
                 return on ? TileTone.Ok : TileTone.None;
             case DeviceCategory.Climate:
                 var state = heatingState?.ToLowerInvariant() ?? string.Empty;

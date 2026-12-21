@@ -104,8 +104,20 @@ internal static class FrontendEmitter
         sb.Append("  isOn: z.boolean(),\n");
         sb.Append("  power: powerSpecSchema.nullable().optional(),\n");
         sb.Append("  label: z.string().nullable().optional(),\n");
+        sb.Append("  brightness: z.number().nullable().optional(),\n");
         sb.Append("}).passthrough()\n");
         sb.Append("export type OutletChannel = z.infer<typeof outletChannelSchema>\n");
+        sb.Append('\n');
+
+        sb.Append("export const applianceChannelSchema = z.object({\n");
+        sb.Append("  index: z.number(),\n");
+        sb.Append("  label: z.string().nullable().optional(),\n");
+        sb.Append("  targetTemperature: z.number().nullable().optional(),\n");
+        sb.Append("  currentTemperature: z.number().nullable().optional(),\n");
+        sb.Append("  temperatureLevel: z.string().nullable().optional(),\n");
+        sb.Append("  isOn: z.boolean().nullable().optional(),\n");
+        sb.Append("}).passthrough()\n");
+        sb.Append("export type ApplianceChannel = z.infer<typeof applianceChannelSchema>\n");
         sb.Append('\n');
 
         sb.Append("export const buttonChannelSchema = z.object({\n");
@@ -279,6 +291,22 @@ internal static class FrontendEmitter
         sb.Append("} as const satisfies Record<string, readonly CanonicalCapabilityDescriptor[]>\n");
         sb.Append('\n');
         sb.Append("export type CanonicalDeviceTypeKey = keyof typeof canonicalCapabilityCatalog\n");
+        sb.Append('\n');
+        sb.Append("export const canonicalChannelMembers = {\n");
+        foreach (var (deviceType, members) in Reeve.Contracts.Devices.Canonical.Generated.CanonicalCapabilityCatalog.ChannelMembers.OrderBy(entry => entry.Key))
+        {
+            sb.Append($"  {deviceType}: [\n");
+            foreach (var member in members)
+            {
+                sb.Append("    ");
+                sb.Append(EmitTsDescriptor(member));
+                sb.Append(",\n");
+            }
+
+            sb.Append("  ],\n");
+        }
+
+        sb.Append("} as const satisfies Record<string, readonly CanonicalCapabilityDescriptor[]>\n");
     }
 
     private static string EmitTsDescriptor(CanonicalCapabilityDescriptor d)

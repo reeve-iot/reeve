@@ -5,7 +5,7 @@ Amazon Alexa and Home Assistant commission it once per ecosystem and then contro
 LAN: no Reeve cloud, no per-vendor OAuth fulfilment, no public HTTPS endpoint. It is the way Reeve
 reaches voice assistants and ecosystem apps; Reeve has no Google Home or Alexa cloud integration.
 
-The bridge can expose 22 of Reeve's 24 canonical device types, all but Coordinator and Unknown, and an appliance only
+The bridge can expose 22 of Reeve's 25 canonical device types, all but Coordinator, EvCharger and Unknown, and an appliance only
 when it is a washer, dryer or dishwasher. Nothing
 is exported until you mark it: a device is bridged only when it is marked exported on the Devices tab,
 and a scene only when it is marked exported in the Scenes section of the same page.

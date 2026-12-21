@@ -96,6 +96,7 @@ public static class CanonicalDeviceStateReader
                 CanonicalContracts.DeviceType.Chime => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.ChimeDevice),
                 CanonicalContracts.DeviceType.Appliance => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.ApplianceDevice),
                 CanonicalContracts.DeviceType.AirPurifier => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.AirPurifierDevice),
+                CanonicalContracts.DeviceType.EvCharger => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.EvChargerDevice),
                 CanonicalContracts.DeviceType.SceneController => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.SceneControllerDevice),
                 _ => null,
             };

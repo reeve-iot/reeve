@@ -47,43 +47,34 @@ public static class CanonicalDeviceStateMap
 
         if (kind == CapabilityKind.Channel)
         {
-            AddChannelEntries(map, state.Device, key, channelNumbers);
+            AddChannelEntries(map, state, key, channelNumbers);
         }
     }
 
     private static void AddChannelEntries(
         Dictionary<string, CanonicalCapabilityStateValue?> map,
-        CanonicalContracts.CanonicalDevice device,
+        CanonicalDeviceState state,
         string channelsKey,
         IReadOnlySet<int>? channelNumbers)
     {
         const string channelsSuffix = ".channels";
-        if (!channelsKey.EndsWith(channelsSuffix, StringComparison.Ordinal))
+        if (channelNumbers is null || !channelsKey.EndsWith(channelsSuffix, StringComparison.Ordinal))
         {
             return;
         }
 
         var root = channelsKey[..^channelsSuffix.Length];
-
-        switch (device)
+        var members = CanonicalChannelMembers.For(state.Device.Type);
+        foreach (var index in CanonicalDeviceState.ChannelIndices(state.Device).Where(channelNumbers.Contains))
         {
-            case CanonicalContracts.SwitchDevice sw:
-                foreach (var channel in sw.Channels.Where(c => channelNumbers?.Contains(c.Index) == true))
+            foreach (var member in members)
+            {
+                var key = member.Key.Replace("[]", $"[{index}]", StringComparison.Ordinal);
+                if (key.StartsWith(root + ".", StringComparison.Ordinal) && state.IsChannelDeclared(key))
                 {
-                    map[$"{root}.channels[{channel.Index}].isOn"] =
-                        new CanonicalCapabilityStateValue(CapabilityKind.Toggle, Toggle: channel.IsOn);
+                    map[key] = ReadValue(state, key, member.Kind);
                 }
-
-                break;
-
-            case CanonicalContracts.OutletDevice outlet:
-                foreach (var channel in outlet.Channels.Where(c => channelNumbers?.Contains(c.Index) == true))
-                {
-                    map[$"{root}.channels[{channel.Index}].isOn"] =
-                        new CanonicalCapabilityStateValue(CapabilityKind.Toggle, Toggle: channel.IsOn);
-                }
-
-                break;
+            }
         }
     }
 

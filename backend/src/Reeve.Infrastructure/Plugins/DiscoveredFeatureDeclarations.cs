@@ -83,11 +83,26 @@ internal sealed class DiscoveredFeatureDeclarations(CanonicalDeviceType deviceTy
     {
         if (channels.Count > 0)
         {
-            builder.Channels(key, channels.Any(channel => channel.IsControllable),
-                channels.Select(channel => new ChannelDeclaration(channel.Index, channel.SourceId, channel.Name, channel.IsControllable)));
+            var declarations = channels.Select(channel => channel.ToChannelDeclaration()).ToArray();
+            builder.Channels(key, AnyControllable(declarations), declarations);
         }
         return this;
     }
+
+    public DiscoveredFeatureDeclarations ApplianceChannels(string key, IReadOnlyList<DiscoveredApplianceChannel>? channels)
+    {
+        if (channels is { Count: > 0 })
+        {
+            var declarations = channels.Select(channel => channel.ToChannelDeclaration()).ToArray();
+            builder.Channels(key, AnyControllable(declarations), declarations);
+        }
+        return this;
+    }
+
+    private static bool AnyControllable(IEnumerable<ChannelDeclaration> declarations) =>
+        declarations.Any(declaration => declaration.Members is { } members
+            ? members.Any(member => member.Controllable)
+            : declaration.Controllable);
 
     public DiscoveredFeatureDeclarations ReadOnlyChannels(string key, IReadOnlyList<DiscoveredSceneControllerChannel>? channels)
     {

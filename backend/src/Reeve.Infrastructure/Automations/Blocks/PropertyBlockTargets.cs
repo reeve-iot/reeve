@@ -76,7 +76,7 @@ internal static class PropertyBlockTargets
         if (refusal is { Severity: FindingSeverity.Error, Code: DeviceModelFindingCodes.CapabilityMissing or DeviceModelFindingCodes.ChannelMissing })
             throw new DeviceTargetException(refusal.Code, $"Property '{target.Key}' is not declared by any source of this device.");
 
-        if (CanonicalPropertyKey.TryParse(target.Key, out _, out _, out _) && !state.IsChannelDeclared(target.Key))
+        if (ChannelMemberKeys.TryParse(target.Key, out _, out _, out _) && !state.IsChannelDeclared(target.Key))
         {
             var detail = $"Channel property '{target.Key}' is not declared by this device.";
             throw refusal is null ? new InvalidOperationException(detail) : new DeviceTargetException(refusal.Code, detail);

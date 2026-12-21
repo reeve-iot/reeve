@@ -476,7 +476,6 @@ public sealed class DeviceService(
         }
 
         var refused = new List<RefusedCommandAssignment>();
-        var channelDeclarations = context.Descriptor is null ? null : ReadChannelDeclarations(context.Descriptor);
         for (var index = 0; index < request.Values.Count; index++)
         {
             var value = request.Values[index];
@@ -490,7 +489,7 @@ public sealed class DeviceService(
 
             try
             {
-                BuildValidatedCanonicalCommand(context.DeviceType, [value], context.Descriptor, context.Catalog, channelDeclarations, context.Targets);
+                BuildValidatedCanonicalCommand(context.DeviceType, [value], context.Descriptor, context.Catalog, context.Targets);
             }
             catch (InvalidDeviceCommandException exception)
             {
@@ -520,9 +519,7 @@ public sealed class DeviceService(
                 "The device has not declared any controllable canonical capabilities.",
                 NoDescriptorCode(targets, catalog, request.Values));
 
-        var channelDeclarations = ReadChannelDeclarations(descriptor);
-
-        var deviceCommand = BuildValidatedCanonicalCommand(deviceType, request.Values, descriptor, catalog, channelDeclarations, targets);
+        var deviceCommand = BuildValidatedCanonicalCommand(deviceType, request.Values, descriptor, catalog, targets);
 
         var now = systemClock.UtcNow;
         var commandName = deviceCommand.Values.Count == 1 ? deviceCommand.Values[0].Key : "composite";
@@ -652,6 +649,11 @@ public sealed class DeviceService(
         JsonElement value,
         IReadOnlyDictionary<string, CanonicalCapabilityDescriptor> catalogByKey)
     {
+        if (CanonicalPropertyKey.TryParseMember(key, out _, out _, out var channelMember))
+        {
+            return BuildCommandValueForKind(key, channelMember.Kind, value);
+        }
+
         if (CanonicalPropertyKey.TryParse(key, out _, out _, out _))
         {
             return BuildCommandValueForKind(key, CapabilityKind.Toggle, value);
@@ -777,12 +779,11 @@ public sealed class DeviceService(
         }
     }
 
-    private static DeviceCommand BuildValidatedCanonicalCommand(
+    internal static DeviceCommand BuildValidatedCanonicalCommand(
         Reeve.Contracts.Devices.Canonical.DeviceType deviceType,
         IReadOnlyList<DeviceCommandValue> values,
         CapabilityAvailabilityDescriptor descriptor,
         IReadOnlyList<CanonicalCapabilityDescriptor> catalog,
-        IReadOnlyDictionary<(string CapabilityKey, int Number), bool>? channelDeclarations,
         CommandTargets targets)
     {
         if (values.Count > MaxCommandValueCount)
@@ -798,9 +799,9 @@ public sealed class DeviceService(
 
         foreach (var value in values)
         {
-            if (CanonicalPropertyKey.TryParse(value.Key, out var channelRoot, out var channelIndex, out _))
+            if (ChannelMemberKeys.TryParse(value.Key, out var channelRoot, out var channelIndex, out var channelMember))
             {
-                ValidateChannelValue(value, channelRoot, channelIndex, controllableByKey, channelDeclarations, targets);
+                ValidateChannelValue(value, channelRoot, channelIndex, channelMember, controllableByKey, targets);
                 continue;
             }
 
@@ -816,6 +817,8 @@ public sealed class DeviceService(
                 throw new InvalidDeviceCommandException($"Capability '{value.Key}' is not defined in the canonical catalog for '{deviceType}'.");
             }
 
+            ValidateWaterHeaterBoostPair(value, values, targets, catalogEntry);
+
             if (value.Kind != catalogEntry.Kind)
             {
                 throw new InvalidDeviceCommandException($"Capability '{value.Key}' expects a {catalogEntry.Kind} value but received {value.Kind}.");
@@ -825,6 +828,29 @@ public sealed class DeviceService(
         }
 
         return new DeviceCommand(deviceType, values);
+    }
+
+    private static void ValidateWaterHeaterBoostPair(
+        DeviceCommandValue value,
+        IReadOnlyList<DeviceCommandValue> values,
+        CommandTargets targets,
+        CanonicalCapabilityDescriptor catalogEntry)
+    {
+        if (value.Key == WaterHeaterBoostKey && value.BoolValue == true
+            && values.All(other => other.Key != WaterHeaterBoostDurationKey))
+        {
+            throw new InvalidDeviceCommandException(
+                $"Capability '{WaterHeaterBoostKey}' cannot be turned on without '{WaterHeaterBoostDurationKey}' in the same command, so a boost always has a length.",
+                targets.Code(value, catalogEntry));
+        }
+
+        if (value.Key == WaterHeaterBoostDurationKey
+            && !values.Any(other => other.Key == WaterHeaterBoostKey && other.BoolValue == true))
+        {
+            throw new InvalidDeviceCommandException(
+                $"Capability '{WaterHeaterBoostDurationKey}' is only accepted together with '{WaterHeaterBoostKey}' turned on in the same command.",
+                targets.Code(value, catalogEntry));
+        }
     }
 
     private static void ValidateKindSpecificValue(
@@ -958,6 +984,10 @@ public sealed class DeviceService(
         }
     }
 
+    private const string WaterHeaterBoostKey = "waterheater.boost";
+
+    private const string WaterHeaterBoostDurationKey = "waterheater.boostDuration";
+
     private const int MaxCommandValueCount = 64;
 
     private const int MaxCommandTextLength = 1024;
@@ -1071,39 +1101,49 @@ public sealed class DeviceService(
         DeviceCommandValue value,
         string channelRoot,
         int channelIndex,
+        string channelMember,
         IReadOnlyDictionary<string, CapabilityAvailability> controllableByKey,
-        IReadOnlyDictionary<(string CapabilityKey, int Number), bool>? channelDeclarations,
         CommandTargets targets)
     {
-        var channelListKey = $"{channelRoot}.channels";
+        var channelListKey = ChannelMemberKeys.ListKey(channelRoot);
         if (!controllableByKey.TryGetValue(channelListKey, out var channelCapability)
-            || channelCapability.Kind != CapabilityKind.Channel)
+            || channelCapability.Kind != CapabilityKind.Channel
+            || !CanonicalPropertyKey.TryParseMember(value.Key, out _, out _, out var memberEntry))
         {
             throw new InvalidDeviceCommandException(
                 $"Capability '{channelListKey}' is not a controllable channel capability of this device.", targets.ChannelCode(value.Key));
         }
 
-        if (value.Kind != CapabilityKind.Toggle)
+        if (value.Kind != memberEntry.Kind)
         {
             throw new InvalidDeviceCommandException(
-                $"Channel '{value.Key}' expects a Toggle value but received {value.Kind}.");
+                $"Channel '{value.Key}' expects a {memberEntry.Kind} value but received {value.Kind}.");
         }
 
-        if (value.BoolValue is null)
+        if (memberEntry.Kind == CapabilityKind.Toggle && value.BoolValue is null)
         {
             throw new InvalidDeviceCommandException($"Channel '{value.Key}' requires a boolean value.");
         }
 
-        if (channelDeclarations is null || !channelDeclarations.TryGetValue((channelListKey, channelIndex), out var channelControllable))
+        if (DeclaredChannelNumbersHelper.GetDeclaredNumbers(channelCapability)?.Contains(channelIndex) != true)
         {
             throw new InvalidDeviceCommandException(
                 $"Channel index {channelIndex} is out of range for capability '{channelListKey}' of this device.", targets.ChannelCode(value.Key));
         }
 
-        if (!channelControllable)
+        if (!ChannelMemberDeclarations.IsDeclared(channelCapability, channelIndex, channelMember))
+        {
+            throw new InvalidDeviceCommandException(
+                $"Channel {channelIndex} of capability '{channelListKey}' declares no '{channelMember}' member on this device.", targets.ChannelCode(value.Key));
+        }
+
+        if (!ChannelMemberDeclarations.IsControllable(channelCapability, channelIndex, channelMember))
         {
             throw new InvalidDeviceCommandException($"Channel '{value.Key}' is not controllable on this device.", targets.ChannelCode(value.Key));
         }
+
+        var instance = ChannelMemberDeclarations.Instance(channelCapability, channelIndex, channelMember, value.Key, memberEntry);
+        ValidateKindSpecificValue(value, memberEntry, instance, targets);
     }
 
     private static string? NoDescriptorCode(CommandTargets targets, IReadOnlyList<CanonicalCapabilityDescriptor> catalog, IReadOnlyList<DeviceCommandValue> values)
@@ -1114,7 +1154,7 @@ public sealed class DeviceService(
         return targets.Code(first, catalog.FirstOrDefault(entry => entry.Key == first?.Key));
     }
 
-    private sealed record CommandTargets(
+    internal sealed record CommandTargets(
         CapabilityAvailabilityDescriptor? Commanded, IReadOnlyList<CapabilityAvailabilityDescriptor?> Others)
     {
         public string? Code(DeviceCommandValue? value, CanonicalCapabilityDescriptor? catalogEntry) =>
@@ -1123,24 +1163,6 @@ public sealed class DeviceService(
                 : DeviceCommandTargetCodes.Decide(Commanded, Others, value.Key, instance => CommandValueDomain.Fits(value, catalogEntry, instance));
 
         public string? ChannelCode(string key) => DeviceCommandTargetCodes.Decide(Commanded, Others, key);
-    }
-
-    private static Dictionary<(string CapabilityKey, int Number), bool> ReadChannelDeclarations(CapabilityAvailabilityDescriptor descriptor)
-    {
-        var channelCapabilities = descriptor.Capabilities.Where(capability => capability.Kind == CapabilityKind.Channel);
-        var declarations = new Dictionary<(string CapabilityKey, int Number), bool>();
-        foreach (var capability in channelCapabilities)
-        {
-            var declaredNumbers = DeclaredChannelNumbersHelper.GetDeclaredNumbers(capability);
-            if (declaredNumbers is null) continue;
-            foreach (var number in declaredNumbers)
-            {
-                var channel = capability.Channels?.FirstOrDefault(candidate => candidate.Number == number);
-                declarations.TryAdd((capability.Key, number), channel?.Controllable ?? capability.Controllable);
-            }
-        }
-
-        return declarations;
     }
 
     private Task<UserAccessContext> BuildAccessContextAsync(Guid userId, CancellationToken cancellationToken)

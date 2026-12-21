@@ -36,6 +36,7 @@ import {
 import { CanonicalColorModel } from '../../contracts/generated/devices'
 import {
   expandChannelCapabilities,
+  isPairedCommandKey,
   formatCanonicalToken,
   formatCanonicalUnit,
   LightCapabilityKeys,
@@ -355,7 +356,7 @@ export function SceneDeviceActionEditor({ action, devices, deviceDetailsById, de
 
   const controllableCanonicalCaps = useMemo<CapabilityAvailability[]>(() => {
     const caps = descriptorCapabilities ?? []
-    return expandChannelCapabilities(caps).filter(c => c.controllable)
+    return expandChannelCapabilities(caps).filter(c => c.controllable && !isPairedCommandKey(c.key))
   }, [descriptorCapabilities])
 
   const selectedCanonicalCap = useMemo(

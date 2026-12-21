@@ -203,6 +203,25 @@ function projectAwayMode(
   }
 }
 
+function projectBoost(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "waterheater.boost")) {
+    const boost = readToggle(canonicalState, "waterheater.boost");
+    if (boost !== undefined) {
+      b.rawEntry("boost", boost ? "on" : "off");
+    }
+  }
+  if (hasCapability(descriptor, "waterheater.boostDuration")) {
+    const duration = readNumber(canonicalState, "waterheater.boostDuration");
+    if (duration !== undefined) {
+      b.rawEntry("boostDuration", String(duration));
+    }
+  }
+}
+
 export class WaterHeaterMapper implements DeviceMapper {
   readonly deviceType = "WaterHeater" as const;
 
@@ -265,6 +284,7 @@ export class WaterHeaterMapper implements DeviceMapper {
     projectBoostState(b, canonicalState, descriptor);
     projectMode(b, canonicalState, descriptor);
     projectAwayMode(b, canonicalState, descriptor);
+    projectBoost(b, canonicalState, descriptor);
 
     return b.build();
   }
