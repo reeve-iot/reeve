@@ -12,7 +12,6 @@ services:
     pull_policy: never
     ports: !reset []
     environment: &roll-env
-      Workloads__PluginRoll__FleetSize: "3"
       Repositories__AllowedHosts__0: github.com
       Repositories__AllowedHosts__1: registry
       Repositories__AllowedHosts__2: registry:5000

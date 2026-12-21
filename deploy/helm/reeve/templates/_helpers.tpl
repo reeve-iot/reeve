@@ -101,18 +101,6 @@ Resolve the effective custom-plugin storage mode: ephemeral | perReplica, or emp
 {{- end }}
 
 {{/*
-Whether the backend runs as a cluster: the operator's coordination.clustered, else more than one replica. Prints
-"true" or nothing.
-*/}}
-{{- define "reeve.backend.clustered" -}}
-{{- $clustered := gt (int .Values.replicaCount) 1 -}}
-{{- if not (kindIs "invalid" .Values.coordination.clustered) -}}
-{{- $clustered = .Values.coordination.clustered -}}
-{{- end -}}
-{{- if $clustered -}}true{{- end -}}
-{{- end }}
-
-{{/*
 Validate the resolved plugin storage mode and the replica invariants. Invoked at the top of
 every backend workload template so the guard fires regardless of which workload renders.
 */}}
@@ -127,10 +115,6 @@ every backend workload template so the guard fires regardless of which workload 
 {{- end -}}
 {{- if and (eq $mode "perReplica") (not $p.enabled) -}}
 {{- fail "persistence.plugins.mode=perReplica requires persistence.plugins.enabled=true — perReplica provisions a per-replica ReadWriteOnce PVC via the StatefulSet volumeClaimTemplates and has no volume to attach otherwise." -}}
-{{- end -}}
-{{- $clustered := not (empty (include "reeve.backend.clustered" .)) -}}
-{{- if and (eq $mode "perReplica") (gt (int .Values.replicaCount) 1) (not $clustered) -}}
-{{- fail "perReplica with replicaCount > 1 requires coordination.clustered=true: the StatefulSet rolling upgrade can overlap unclustered backends. Scale to one replica or enable clustering before upgrading." -}}
 {{- end -}}
 {{- end }}
 
@@ -484,9 +468,6 @@ template:
           {{- end }}
           {{- end }}
           {{- end }}
-          {{- $clustered := not (empty (include "reeve.backend.clustered" .)) }}
-          - name: Coordination__Clustered
-            value: {{ $clustered | quote }}
           {{- /* This pod's own address, before every variable that refers to it: a $(VAR) reference expands only
                  from a variable earlier in the list. */}}
           - name: REEVE_POD_IP
@@ -508,20 +489,11 @@ template:
           - name: Plugins__Pools__EgressProxy__AdvertisedHost
             value: "$(REEVE_POD_IP)"
           {{- include "reeve.cluster.env" . | trim | nindent 10 }}
-          {{- /* Start-up fails without a replica id, clustered or not, so the pod name is always exported. */}}
+          {{- /* Start-up fails without a replica id, so the pod name is always exported. */}}
           - name: REPLICA_ID
             valueFrom:
               fieldRef:
                 fieldPath: metadata.name
-          {{- /* The replica count a plugin update waits for: the operator's value, else replicaCount. */}}
-          {{- $fleetSize := .Values.workloads.pluginRoll.fleetSize }}
-          {{- if not $clustered }}
-            {{- $fleetSize = 1 }}
-          {{- else if or (kindIs "invalid" $fleetSize) (eq (toString $fleetSize) "") }}
-            {{- $fleetSize = .Values.replicaCount }}
-          {{- end }}
-          - name: Workloads__PluginRoll__FleetSize
-            value: {{ $fleetSize | quote }}
           - name: Analytics__RawRetentionDays
             value: {{ .Values.analytics.rawRetentionDays | quote }}
           - name: Analytics__HourlyRetentionDays

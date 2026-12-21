@@ -94,7 +94,6 @@ services:
       AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA: ${AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA:-false}
       ForwardedHeaders__Enabled: "true"
       ForwardedHeaders__TrustedNetworks: ${TRUST_SUBNETS:-}
-      Coordination__Clustered: ${COORDINATION_CLUSTERED:-false}
       REPLICA_ID: ${REPLICA_ID:-reeve-backend}
       ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-1}
       ForwardedHeaders__ForwardedForHeaderName: ${FORWARDEDHEADERS__FORWARDEDFORHEADERNAME:-X-Forwarded-For}

@@ -52,8 +52,6 @@ workloads:
     clusterRole:
       enabled: false
   defaultStorageClassName: ""
-  pluginRoll:
-    fleetSize: null
   observationReplication:
     enabled: null
     perStreamBudgetBytes: 8388608
@@ -100,9 +98,6 @@ resources:
     requests:
       cpu: 100m
       memory: 128Mi
-
-coordination:
-  clustered: null
 
 cluster:
   fullStopUpgrade: false
