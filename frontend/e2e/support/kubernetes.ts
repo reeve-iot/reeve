@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
-import { KUBE_NAMESPACE } from './env'
-import { waitFor } from './api'
+import { closeSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { KUBE_LOG_DIR, KUBE_NAMESPACE } from './env'
+import { FatalWaitError, waitFor } from './api'
 
 const INSTANCE_LABEL = 'reeve-iot.dev/workload-instance'
 const SIMULATOR_NODE_PORT = 30179
@@ -77,7 +79,42 @@ export async function requireWorkloadPods(instanceId: string, expected: number):
   }, 180_000, 2_000)
 }
 
+async function followPodLogs(name: string): Promise<void> {
+  if (!KUBE_LOG_DIR) {
+    throw new Error('set E2E_KUBE_LOG_DIR to the directory that keeps the logs of the pool pods this spec replaces')
+  }
+  const directory = join(KUBE_LOG_DIR, 'followed')
+  mkdirSync(directory, { recursive: true })
+  const stem = join(directory, `${name}.${Date.now()}`)
+  const logFile = `${stem}.follow.log`
+  const errorFile = `${stem}.follow.err`
+  const out = openSync(logFile, 'w')
+  const err = openSync(errorFile, 'w')
+  const child = spawn(
+    'kubectl',
+    ['--namespace', KUBE_NAMESPACE, 'logs', '--follow', '--all-containers', '--prefix', '--timestamps', name],
+    { detached: true, stdio: ['ignore', out, err] },
+  )
+  closeSync(out)
+  closeSync(err)
+  let startFailure: Error | undefined
+  child.on('error', (error) => { startFailure = error })
+  child.unref()
+  await waitFor(`the log of the pod ${name} to stream into ${logFile}`, async () => {
+    if (statSync(logFile).size > 0) {
+      return true
+    }
+    if (startFailure || child.exitCode !== null) {
+      throw new FatalWaitError(
+        `kubectl logs --follow ${name} ended without a line: ${startFailure?.message ?? readFileSync(errorFile, 'utf8').trim()}`,
+      )
+    }
+    return null
+  }, 30_000, 200)
+}
+
 export async function deletePod(name: string): Promise<void> {
+  await followPodLogs(name)
   await kubectl(['delete', 'pod', name, '--wait=false'])
 }
 
@@ -93,6 +130,7 @@ export async function restartWorkloadDeployment(instanceId: string, timeoutSecon
     )
   }
   const target = `deployment/${deployments[0].metadata.name}`
+  await Promise.all((await workloadPodNames(instanceId)).map(followPodLogs))
   await kubectl(['rollout', 'restart', target])
   await kubectl(['rollout', 'status', target, `--timeout=${timeoutSeconds}s`])
 }

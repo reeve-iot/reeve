@@ -240,7 +240,9 @@ workload held for its configuration ends the wait at once with the workload's st
 pool. The seed endpoint of the compose stack is not used here. The simulator is published by a NodePort Service the support
 code applies, because the Kubernetes provider offers no host port; the runner reaches the backend through a NodePort
 Service with client-IP affinity, so the test clock and the other per-replica test state stay on one replica. All
-`kubectl` calls of the specs are in `frontend/e2e/support/kubernetes.ts`.
+`kubectl` calls of the specs are in `frontend/e2e/support/kubernetes.ts`. Before a spec deletes or restarts pool pods it
+follows their logs into `followed/` under `E2E_KUBE_LOG_DIR`, which the job sets to the directory it uploads; without
+it those specs fail.
 
 The specs that only run here (`frontend/e2e/replicas.spec.ts`) skip themselves unless `E2E_WORKLOAD_PROVIDER=kubernetes`.
 They delete the pool pod that hosts the virtual devices instance and assert that within a minute of the deletion the
