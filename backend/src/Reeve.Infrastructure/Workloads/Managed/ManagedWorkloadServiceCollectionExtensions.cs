@@ -34,8 +34,7 @@ public static class ManagedWorkloadServiceCollectionExtensions
         services.AddSingleton<IWorkloadGatewaySettingsReader>(sp => new WorkloadGatewaySettingsReader(sp.GetRequiredService<ManagedWorkloadSettingsSource>()));
 
         services.AddSingleton(sp => new ManagedWorkloadJudgement(
-            sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<ManagedWorkloadSettingsSource>(),
-            sp.GetRequiredService<IOwnershipCoordinationMode>()));
+            sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<ManagedWorkloadSettingsSource>()));
         services.TryAddSingleton(ManagedWorkloadEffectsWait.Default);
         services.AddSingleton<ManagedWorkloadActivationEffects>();
         services.AddSingleton<IWorkloadRowsSeedSessions, EfWorkloadRowsSeedSessions>();

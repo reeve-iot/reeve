@@ -17,7 +17,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
     ISystemClock clock,
     ILogger<PluginRepositoryService> logger,
     IHostBuildConsensus hostBuilds,
-    IPluginRollFleetGate rollFleet,
     IActivePluginUpdates activeUpdates,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
     PluginsOptions options,
@@ -181,12 +180,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
         if (await pass.HostBuildSplitAsync(hostBuilds, cancellationToken) is { } hostBuildSplit)
         {
             LogPluginAutoUpdateSubscriptionWaitingForHostBuild(logger, sub.Id, candidate, hostBuildSplit.Description);
-            return true;
-        }
-
-        if (pass.FleetRefusal(rollFleet) is { } fleetRefusal && PluginReleaseManifest.ParseManifest(release.ManifestJson, logger).Deployment is not null)
-        {
-            LogPluginAutoUpdateSubscriptionSkipping(logger, sub.Id, candidate, fleetRefusal);
             return true;
         }
 
@@ -434,9 +427,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} waiting with {Version} — {Split}")]
     private static partial void LogPluginAutoUpdateSubscriptionWaitingForHostBuild(ILogger logger, Guid subId, string version, string split);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} skipping {Version} — {Refusal}")]
-    private static partial void LogPluginAutoUpdateSubscriptionSkipping(ILogger logger, Guid subId, string version, string refusal);
-
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} waiting for the update to {Rolling} before {Version}")]
     private static partial void LogPluginAutoUpdateSubscriptionWaitingForRollingUpdate(ILogger logger, Guid subId, string rolling, string version);
 
@@ -457,8 +447,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
     {
         private HostBuildSplit? hostBuildSplit;
         private bool hostBuildsRead;
-        private string? fleetRefusal;
-        private bool fleetRead;
 
         public Guid RepositoryId => repositoryId;
 
@@ -482,15 +470,5 @@ internal sealed partial class PluginAutoUpdateProcessor(
             return hostBuildSplit;
         }
 
-        public string? FleetRefusal(IPluginRollFleetGate rollFleet)
-        {
-            if (!fleetRead)
-            {
-                rollFleet.TryRefuse(out fleetRefusal);
-                fleetRead = true;
-            }
-
-            return fleetRefusal;
-        }
     }
 }

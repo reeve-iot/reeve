@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Orleans;
 using Orleans.Configuration;
 using Orleans.Runtime;
@@ -36,6 +37,37 @@ public sealed class BackendSiloClusterTests : IAsyncLifetime
 
         names.Should().BeEquivalentTo(cluster.Silos.Select(silo => silo.Name));
         names.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task The_active_silo_count_follows_the_membership_as_a_silo_stops()
+    {
+        var survivor = cluster.Silos[0];
+        var backend = Substitute.For<IBackendCluster>();
+        backend.Grains.Returns(survivor.Grains);
+        var silos = new BackendSilos(backend);
+
+        (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(3);
+
+        await cluster.StopUngracefullyAsync(cluster.Silos[2]);
+
+        var counted = 0;
+        await Spin.UntilAsync(
+            async () =>
+            {
+                try
+                {
+                    counted = await silos.CountActiveAsync(CancellationToken.None);
+                    return counted == 2;
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            },
+            Generous,
+            "the stopped silo was still counted as active");
+        counted.Should().Be(2);
     }
 
     [Fact]

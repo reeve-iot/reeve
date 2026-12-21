@@ -16,6 +16,7 @@ public static class BackendSiloServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<BackendClusterOptions>, BackendClusterOptionsValidator>());
         services.AddSingleton<BackendClusterGate>();
         services.AddSingleton<IBackendCluster>(sp => sp.GetRequiredService<BackendClusterGate>());
+        services.AddSingleton<IBackendSilos, BackendSilos>();
         services.AddSingleton<BackendSiloLauncher>();
         services.AddSingleton<IHostedService, BackendSiloSupervisor>();
         return services;

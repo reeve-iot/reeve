@@ -175,10 +175,9 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
                 .SetProperty(j => j.LeaseUntilUtc, (DateTimeOffset?)null)
                 .SetProperty(j => j.UpdatedAtUtc, j => DateTimeOffset.UtcNow), cancellationToken);
 
-    public Task<int> RecoverOnStartupAsync(string workerPrefix, bool clustered, CancellationToken cancellationToken)
+    public Task<int> RecoverOnStartupAsync(CancellationToken cancellationToken)
         => db.DeviceModelJobs
-            .Where(j => j.State == DeviceModelJobStates.Running
-                && (j.LeaseUntilUtc <= DateTimeOffset.UtcNow || (!clustered && j.ClaimedBy!.StartsWith(workerPrefix))))
+            .Where(j => j.State == DeviceModelJobStates.Running && j.LeaseUntilUtc <= DateTimeOffset.UtcNow)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(j => j.LeaseUntilUtc, j => DateTimeOffset.UtcNow)
                 .SetProperty(j => j.ClaimedBy, (string?)null)

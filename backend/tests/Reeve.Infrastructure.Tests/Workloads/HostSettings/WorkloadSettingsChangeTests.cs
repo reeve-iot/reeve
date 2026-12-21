@@ -244,7 +244,7 @@ public sealed class WorkloadSettingsChangeTests
             }.ToJsonString()));
 
         Entry(saved, KubernetesProvider.Id)["kubeconfig"]!.GetValue<string>().Should().Be(RemoteKubeconfig);
-        var verdict = await Judge(stored, [InstanceOn(KubernetesProvider.Id)]).JudgeAsync(saved, Reeve.Infrastructure.Workloads.HostSettings.WorkloadHostFactsFactory.For(false), CancellationToken.None);
+        var verdict = await Judge(stored, [InstanceOn(KubernetesProvider.Id)]).JudgeAsync(saved, new WorkloadSettingsHostFacts(), CancellationToken.None);
         verdict.Blocks.Should().NotContain(block => block.Code == WorkloadSettingsBlockCodes.ProviderInUse);
     }
 

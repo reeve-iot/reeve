@@ -261,10 +261,9 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<IHostBuildConsensus>(),
-            rollFleet: Substitute.For<IPluginRollFleetGate>(),
             typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             activeUpdates: new ActivePluginUpdates(
-                workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads))),
+                workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)), new FixedBackendSilos(1)),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,

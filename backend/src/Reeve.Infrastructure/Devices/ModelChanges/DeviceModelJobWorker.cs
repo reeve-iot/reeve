@@ -13,7 +13,6 @@ namespace Reeve.Infrastructure.Devices.ModelChanges;
 public sealed class DeviceModelJobWorker(
     IServiceScopeFactory scopeFactory,
     IDeviceModelJobSignal signal,
-    IOptions<CoordinationOptions> coordination,
     IOptions<DeviceModelOptions> options,
     ILogger<DeviceModelJobWorker> logger,
     ReplicaEligibility eligibility,
@@ -40,7 +39,7 @@ public sealed class DeviceModelJobWorker(
                     {
                         await using var startup = scopeFactory.CreateAsyncScope();
                         await startup.ServiceProvider.GetRequiredService<IDeviceModelJobStore>()
-                            .RecoverOnStartupAsync(HostPrefix, coordination.Value.Clustered == true, stoppingToken).ConfigureAwait(false);
+                            .RecoverOnStartupAsync(stoppingToken).ConfigureAwait(false);
                         recovered = true;
                     }
                     var worked = await RunOneAsync(stoppingToken).ConfigureAwait(false);
@@ -63,8 +62,7 @@ public sealed class DeviceModelJobWorker(
     private async Task WaitForWorkAsync(CancellationToken stoppingToken)
     {
         var next = IsServing ? await NextWakeDelayAsync(stoppingToken).ConfigureAwait(false) : null;
-        var idlePoll = coordination.Value.Clustered == true ? PollInterval : TimeSpan.FromMinutes(5);
-        var timeout = next is null ? idlePoll : TimeSpan.FromTicks(Math.Min(next.Value.Ticks, idlePoll.Ticks));
+        var timeout = next is null ? PollInterval : TimeSpan.FromTicks(Math.Min(next.Value.Ticks, PollInterval.Ticks));
         await signal.WaitAsync(timeout, stoppingToken).ConfigureAwait(false);
     }
 

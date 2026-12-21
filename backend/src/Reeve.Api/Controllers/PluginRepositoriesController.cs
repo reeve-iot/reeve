@@ -197,7 +197,6 @@ public sealed class PluginRepositoriesController(
                 PluginInstallFailedException.NoPluginPoolReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolRequiredReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstallPoolDiffersReason => StatusCodes.Status409Conflict,
-                PluginInstallFailedException.FleetSizeUnsetReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.HostMembershipUnconfirmedReason => StatusCodes.Status503ServiceUnavailable,
                 PluginInstallFailedException.InstanceDeletedReason => StatusCodes.Status409Conflict,
                 PluginInstallFailedException.InstanceNotNamedReason => StatusCodes.Status400BadRequest,

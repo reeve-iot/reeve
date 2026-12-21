@@ -460,7 +460,7 @@ public sealed class ObservationHandoverTests : ObservationStoreTestBase, IAsyncL
         var followSet = new ObservationFollowSet(provider.GetRequiredService<IServiceScopeFactory>(), router, optIns, Store,
             _localSessions, Gate(), Substitute.For<IWorkloadSessionRegistry>(), Options.Create(options), TimeProvider.System,
             ObservationTestTelemetry.Metrics(), NullLoggerFactory.Instance);
-        var service = new ObservationReaderService(ObservationReplicationTestMode.Create(true, clustered: true), followSet,
+        var service = new ObservationReaderService(ObservationReplicationTestMode.Create(true), followSet,
             Store, Shares(options), Substitute.For<IClusterBus>(), Options.Create(options), TimeProvider.System,
             ObservationTestTelemetry.Metrics(), NullLogger<ObservationReaderService>.Instance);
         return new FollowingLoop(service, followSet, provider);

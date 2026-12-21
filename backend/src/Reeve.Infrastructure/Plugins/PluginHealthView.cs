@@ -38,7 +38,6 @@ public interface IPluginHealthView
 public sealed partial class PluginHealthView(
     IPluginFaultSnapshot plugins,
     IReplicaIdentity replica,
-    IOwnershipCoordinationMode coordination,
     IReplicaRosterReader roster,
     IWorkloadInstanceRepository workloads,
     IAdapterSessionPresence sessions,
@@ -143,8 +142,6 @@ public sealed partial class PluginHealthView(
 
     private async Task<ReplicaRoster?> ReadRosterAsync(CancellationToken cancellationToken)
     {
-        if (!coordination.IsClustered)
-            return null;
         try
         {
             return await roster.ReadAsync(cancellationToken).ConfigureAwait(false);

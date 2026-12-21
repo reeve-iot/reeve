@@ -849,7 +849,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
             lock (Published) Published.Add(press);
             return Delivered;
         }
-        public IDisposable Subscribe(Func<MatterBridgeButtonPress, CancellationToken, Task> handler) => new LocalMatterBridgeButtonPressRelay().Subscribe(handler);
+        public IDisposable Subscribe(Func<MatterBridgeButtonPress, CancellationToken, Task> handler) => new InertMatterBridgeButtonPressRelay().Subscribe(handler);
         public MatterBridgeButtonPress[] Snapshot() { lock (Published) return [.. Published]; }
     }
 

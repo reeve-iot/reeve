@@ -37,7 +37,6 @@ public sealed class SessionOutageRegistrationTests
     {
         var settings = new Dictionary<string, string?>
         {
-            ["Coordination:Clustered"] = "false",
             ["Workflow:Engine:ReplicaId"] = "registration-test-replica",
             ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
             ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",

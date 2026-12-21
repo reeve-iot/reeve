@@ -423,8 +423,9 @@ public sealed class DeviceModelJobStoreTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var store = new EfDeviceModelJobStore(db, new DeviceModelJobSignal(), TimeProvider.System);
         var (runningId, siblingId) = await RunningWithQueuedSiblingAsync(store, db, kind, "host:old");
+        await db.Database.ExecuteSqlRawAsync("UPDATE core.device_model_jobs SET lease_until = now() - interval '1 second' WHERE state = 'running'");
 
-        (await store.RecoverOnStartupAsync("host:", false, CancellationToken.None)).Should().Be(1);
+        (await store.RecoverOnStartupAsync(CancellationToken.None)).Should().Be(1);
 
         var claimed = new[]
         {
@@ -572,7 +573,7 @@ public sealed class DeviceModelJobStoreTests
     }
 
     [Fact]
-    public async Task Clustered_startup_recovery_leaves_another_hosts_live_claim_alone()
+    public async Task Startup_recovery_leaves_another_hosts_live_claim_alone()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var job = Job();
@@ -581,7 +582,7 @@ public sealed class DeviceModelJobStoreTests
         var store = new EfDeviceModelJobStore(db, new DeviceModelJobSignal(), TimeProvider.System);
         await store.TryClaimAsync("other-host:worker", TimeSpan.FromMinutes(1), CancellationToken.None);
 
-        await store.RecoverOnStartupAsync("this-host:", true, CancellationToken.None);
+        await store.RecoverOnStartupAsync(CancellationToken.None);
 
         (await db.DeviceModelJobs.AsNoTracking().SingleAsync()).State.Should().Be(DeviceModelJobStates.Running);
     }
@@ -670,7 +671,7 @@ public sealed class DeviceModelJobStoreTests
     }
 
     [Fact]
-    public async Task Startup_recovery_requeues_a_predecessors_running_job()
+    public async Task Startup_recovery_requeues_a_predecessors_job_whose_lease_lapsed()
     {
         var name = Guid.NewGuid().ToString("N");
         var job = Job();
@@ -680,9 +681,10 @@ public sealed class DeviceModelJobStoreTests
             await firstProcess.SaveChangesAsync();
             await new EfDeviceModelJobStore(firstProcess, new DeviceModelJobSignal(), TimeProvider.System).TryClaimAsync("host:old",
                 TimeSpan.FromHours(1), CancellationToken.None);
+            await firstProcess.Database.ExecuteSqlRawAsync("UPDATE core.device_model_jobs SET lease_until = now() - interval '1 second'");
         }
         await using var restarted = await TestDbContextFactory.CreateAsync(name, ensureFresh: false);
-            await new EfDeviceModelJobStore(restarted, new DeviceModelJobSignal(), TimeProvider.System).RecoverOnStartupAsync("host:", false, CancellationToken.None);
+        await new EfDeviceModelJobStore(restarted, new DeviceModelJobSignal(), TimeProvider.System).RecoverOnStartupAsync(CancellationToken.None);
         var claimed = await new EfDeviceModelJobStore(restarted, new DeviceModelJobSignal(), TimeProvider.System).TryClaimAsync("host:new",
             TimeSpan.FromMinutes(1), CancellationToken.None);
         claimed!.Id.Should().Be(job.Id);

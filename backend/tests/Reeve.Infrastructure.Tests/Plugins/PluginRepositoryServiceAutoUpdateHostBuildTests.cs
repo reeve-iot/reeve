@@ -37,7 +37,6 @@ public sealed class PluginRepositoryServiceAutoUpdateHostBuildTests : IDisposabl
     private readonly Reeve.Application.Repositories.IOciArtifactClient oci =
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
     private readonly IHostBuildConsensus hostBuilds = Substitute.For<IHostBuildConsensus>();
-    private readonly IPluginRollFleetGate rollFleet = Substitute.For<IPluginRollFleetGate>();
     private readonly Guid actorId = Guid.NewGuid();
     private readonly Guid repoId = Guid.NewGuid();
 
@@ -188,38 +187,6 @@ public sealed class PluginRepositoryServiceAutoUpdateHostBuildTests : IDisposabl
         await hostBuilds.Received(1).FindSplitAsync(Arg.Any<CancellationToken>());
     }
 
-    private void RefuseFleetSize() =>
-        rollFleet.TryRefuse(out Arg.Any<string?>()).Returns(x => { x[0] = "FleetSize is required."; return true; });
-
-    [Fact]
-    public async Task An_unset_fleet_size_skips_a_deployment_update_with_no_park_and_no_audit_on_every_pass()
-    {
-        SeedRepositoryWithReleases(deployment: true);
-        SeedSubscription(InstalledVersion);
-        SeedInstallation(InstalledVersion);
-        RefuseFleetSize();
-
-        await RunSweepAsync();
-        var sub = await RunSweepAsync();
-
-        sub.PendingApprovalVersion.Should().BeNull();
-        await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
-        await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
-    }
-
-    [Fact]
-    public async Task An_unset_fleet_size_does_not_hold_back_an_update_that_deploys_nothing()
-    {
-        SeedRepositoryWithReleases();
-        SeedSubscription(InstalledVersion);
-        SeedInstallation(InstalledVersion);
-        RefuseFleetSize();
-
-        var sub = await RunSweepAsync();
-
-        sub.PendingApprovalVersion.Should().Be(CandidateVersion);
-    }
-
     [Fact]
     public async Task A_pass_with_no_candidate_does_not_read_the_fleet()
     {
@@ -275,7 +242,6 @@ public sealed class PluginRepositoryServiceAutoUpdateHostBuildTests : IDisposabl
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: hostBuilds,
-            rollFleet: rollFleet,
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,

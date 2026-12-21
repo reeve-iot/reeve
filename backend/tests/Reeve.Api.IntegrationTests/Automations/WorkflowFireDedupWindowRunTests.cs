@@ -49,7 +49,6 @@ public sealed class WorkflowFireDedupWindowRunTests : IDisposable
     private WebApplicationFactory<Program> Clustered(string? windowSeconds) =>
         factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Coordination:Clustered", "true");
             builder.UseSetting("Workflow:Engine:ReplicaId", "fire-dedup-host");
             if (windowSeconds is not null)
             {

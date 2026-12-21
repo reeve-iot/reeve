@@ -251,11 +251,6 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<IntegrationSettingsStore>>(),
             sp.GetRequiredService<Reeve.Application.Abstractions.IKnownSecretRegistry>()));
         services.AddSingleton<RedisHealthCheck>();
-        services.AddSingleton<Reeve.Infrastructure.HealthChecks.CoordinationPeerMonitor>();
-        services.AddSingleton<Reeve.Infrastructure.HealthChecks.ICoordinationPeerStatus>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.HealthChecks.CoordinationPeerMonitor>());
-        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.HealthChecks.CoordinationPeerMonitor>());
-        services.AddSingleton<Reeve.Infrastructure.HealthChecks.CoordinationHealthCheck>();
 
         services
             .AddOptions<RateLimitingStorageOptions>()
@@ -264,32 +259,18 @@ public static class ServiceCollectionExtensions
             .ValidateOnStart();
         services.AddDistributedRateLimitStorage();
 
-        var ownershipCoordinationMode = new OwnershipCoordinationMode(
-            Options.Create(configuration.GetSection(Reeve.Infrastructure.Cluster.CoordinationOptions.SectionName).Get<Reeve.Infrastructure.Cluster.CoordinationOptions>()
-                ?? new Reeve.Infrastructure.Cluster.CoordinationOptions()));
-        services.AddSingleton<IOwnershipCoordinationMode>(ownershipCoordinationMode);
         services.AddSingleton<Reeve.Infrastructure.Workloads.Gateway.Observation.IObservationReplicationMode,
             Reeve.Infrastructure.Workloads.Gateway.Observation.ObservationReplicationMode>();
 
         services.AddSingleton<Reeve.Infrastructure.Cluster.MatterBridgeInboundFrameRelay>();
         services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeInboundFrameRelay>(sp =>
             sp.GetRequiredService<Reeve.Infrastructure.Cluster.MatterBridgeInboundFrameRelay>());
-        if (ownershipCoordinationMode.IsClustered)
-        {
-            services.AddSingleton<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateRelay>();
-            services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeLiveStateRelay>(sp =>
-                sp.GetRequiredService<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateRelay>());
-            services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeButtonPressRelay,
-                Reeve.Infrastructure.Cluster.MatterBridgeButtonPressRelay>();
-            services.AddHostedService<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateForwarder>();
-        }
-        else
-        {
-            services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeLiveStateRelay,
-                Reeve.Infrastructure.Integrations.MatterBridge.LocalMatterBridgeLiveStateRelay>();
-            services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeButtonPressRelay,
-                Reeve.Infrastructure.Integrations.MatterBridge.LocalMatterBridgeButtonPressRelay>();
-        }
+        services.AddSingleton<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateRelay>();
+        services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeLiveStateRelay>(sp =>
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateRelay>());
+        services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeButtonPressRelay,
+            Reeve.Infrastructure.Cluster.MatterBridgeButtonPressRelay>();
+        services.AddHostedService<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateForwarder>();
 
         services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeLinkClient>(sp =>
             ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeLinkClient>(
@@ -433,7 +414,7 @@ public static class ServiceCollectionExtensions
 
         var boundConnectionString = RegisterDatabaseAndAuthentication(services, configuration, migrateOnly);
         RegisterAuthorizationAndOptions(services, configuration);
-        RegisterWorkloadHost(services, configuration, boundConnectionString, ownershipCoordinationMode);
+        RegisterWorkloadHost(services, configuration, boundConnectionString);
         RegisterApplicationServices(services, configuration);
 
         RegisterAutomationPlugins(services);
@@ -993,7 +974,7 @@ public static class ServiceCollectionExtensions
         services.AddOptions<Reeve.Infrastructure.Configuration.TlsOptions>().ValidateOnStart();
     }
 
-    private static void RegisterWorkloadHost(IServiceCollection services, IConfiguration configuration, string boundConnectionString, IOwnershipCoordinationMode ownershipCoordinationMode)
+    private static void RegisterWorkloadHost(IServiceCollection services, IConfiguration configuration, string boundConnectionString)
     {
         services.AddSingleton<Reeve.Infrastructure.Workloads.WorkloadDiagnosticsSinkFactory>();
         services.AddSingleton<Reeve.Infrastructure.Applications.IApplicationTypeCatalog, Reeve.Infrastructure.Applications.ApplicationTypeCatalog>();
@@ -1061,11 +1042,6 @@ public static class ServiceCollectionExtensions
             .AddKubernetesProvider()
             .AddManualProvider();
 
-        if (ownershipCoordinationMode.IsClustered)
-        {
-            services.RemoveDockerAutoDetect();
-        }
-
         services.AddManagedWorkloadSettings(configuration);
 
         services.AddScoped<Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadSettingsWriteLock>();
@@ -1110,10 +1086,6 @@ public static class ServiceCollectionExtensions
             .ValidateAnnotations<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions, Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptionsAnnotationsValidator>(Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions.SectionName)
             .ValidateOnStart();
         Reeve.Infrastructure.Workloads.PluginRoll.PluginRollOptionsRegistration.AddPluginRollOptions(services);
-        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollFleetConfiguration>();
-        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollFleetConfiguration>());
-        services.AddSingleton<Reeve.Application.Abstractions.IPluginRollFleetGate>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollFleetConfiguration>());
         services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollTurns,
             Reeve.Infrastructure.Workloads.PluginRoll.PostgresPluginRollTurns>();
         services.AddScoped<Reeve.Application.Workloads.IPluginRollActions,

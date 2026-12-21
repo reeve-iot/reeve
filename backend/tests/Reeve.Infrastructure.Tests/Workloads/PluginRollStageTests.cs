@@ -7,6 +7,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
@@ -48,7 +49,7 @@ public sealed class PluginRollStageTests : IDisposable
     private readonly IHostBuildConsensus _hostBuilds = Substitute.For<IHostBuildConsensus>();
     private readonly IPluginRuntimeState _runtime = Substitute.For<IPluginRuntimeState>();
     private ReplicaProcessIdentity _process;
-    private readonly IOwnershipCoordinationMode _coordinationMode = Substitute.For<IOwnershipCoordinationMode>();
+    private readonly FakeSilos _silos = new() { Count = 2 };
     private readonly IReplicaIdentity _identity = Substitute.For<IReplicaIdentity>();
     private readonly IHostApplicationLifetime _lifetime = Substitute.For<IHostApplicationLifetime>();
     private readonly CancellationTokenSource _stopping = new();
@@ -62,7 +63,7 @@ public sealed class PluginRollStageTests : IDisposable
         Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactRetention>();
     private readonly Clock _clock = new(T0);
     private readonly CancellationTokenSource _tenure = new();
-    private PluginRollOptions _options = new() { FleetSize = 2 };
+    private PluginRollOptions _options = new();
     private TypeRuntimeState _own = new(Group, ReplicaTypeState.LoadedAt, Old, SafeModeCause.Off, []);
     private Exception? _ownThrows;
     private long _sequence;
@@ -72,7 +73,6 @@ public sealed class PluginRollStageTests : IDisposable
         _turns = new FaultyTurns(_db);
         _identity.ReplicaId.Returns(Self);
         _process = new ReplicaProcessIdentity(_identity);
-        _coordinationMode.IsClustered.Returns(true);
         _lifetime.ApplicationStopping.Returns(_stopping.Token);
         _runtime.Read(Arg.Any<string>()).Returns(_ => _ownThrows is { } ex ? throw ex : _own);
         _census.Members = [new(Peer, PeerInc), new(Self, SelfInc)];
@@ -96,15 +96,15 @@ public sealed class PluginRollStageTests : IDisposable
             .GetRequiredService<IServiceScopeFactory>();
         return new PluginRollStage(
             new Lazy<IModuleSwapCoordinator>(build ?? (() => _coordinator)), _turns, _census, _hostBuilds, _runtime,
-            _process, _coordinationMode, _identity, _lifetime, _publisher, _queue, Options.Create(_options),
+            _process, _silos, _identity, _lifetime, _publisher, _queue, Options.Create(_options),
             scopes, _diagnostics, _diagnostics, _retention, _clock,
             NullLogger<PluginRollStage>.Instance);
     }
 
     [Fact]
-    public async Task A_single_member_census_without_a_fleet_size_proceeds_as_a_fleet_of_one()
+    public async Task A_single_member_census_with_one_active_silo_proceeds_as_a_fleet_of_one()
     {
-        _options = new PluginRollOptions();
+        _silos.Count = 1;
         _census.Members = [new(Self, SelfInc)];
         Own(ReplicaTypeState.LoadedAt, Old);
 
@@ -114,22 +114,8 @@ public sealed class PluginRollStageTests : IDisposable
     }
 
     [Fact]
-    public async Task An_unclustered_host_is_a_fleet_of_one_even_when_a_larger_target_is_configured()
+    public async Task Membership_growth_or_shrink_mid_walk_that_the_active_silos_follow_neither_changes_the_target_nor_stalls()
     {
-        _options = new PluginRollOptions { FleetSize = 3 };
-        _coordinationMode.IsClustered.Returns(false);
-        _census.Members = [new(Self, SelfInc)];
-        Own(ReplicaTypeState.LoadedAt, Old);
-
-        Working(await UpAsync(NewStage()));
-
-        _queue.Turns.Should().ContainSingle().Which.TargetReplicaId.Should().Be(Self);
-    }
-
-    [Fact]
-    public async Task Membership_growth_or_shrink_mid_walk_without_a_fleet_size_neither_changes_the_target_nor_stalls()
-    {
-        _options = new PluginRollOptions();
         var stage = NewStage();
 
         Working(await UpAsync(stage)).Detail.Should().Contain(Peer);
@@ -137,13 +123,15 @@ public sealed class PluginRollStageTests : IDisposable
         var successor = Guid.NewGuid();
         Publish(Successor, successor, ReplicaTypeState.LoadedAt, Old);
         _census.Members = [new(Peer, PeerInc), new(Self, SelfInc), new(Successor, successor)];
+        _silos.Count = 3;
 
         var grown = Working(await UpAsync(stage));
-        grown.Detail.Should().Contain(Peer).And.NotContain("FleetSize").And.NotContain("waiting for the fleet");
+        grown.Detail.Should().Contain(Peer).And.NotContain("waiting for the fleet");
 
         _census.Members = [new(Self, SelfInc)];
+        _silos.Count = 1;
         var shrunk = Working(await UpAsync(stage));
-        shrunk.Detail.Should().NotContain("FleetSize").And.NotContain("waiting for the fleet");
+        shrunk.Detail.Should().NotContain("waiting for the fleet");
         _queue.Turns.Should().ContainSingle().Which.TargetReplicaId.Should().Be(Self);
     }
 
@@ -163,9 +151,8 @@ public sealed class PluginRollStageTests : IDisposable
     [Theory]
     [InlineData("census")]
     [InlineData("empty census")]
-    public async Task A_census_fault_or_an_empty_census_without_a_fleet_size_decides_nothing(string fault)
+    public async Task A_census_fault_or_an_empty_census_decides_nothing(string fault)
     {
-        _options = new PluginRollOptions();
         FleetAtTarget();
         if (fault == "census")
             _census.Throws = new InvalidOperationException("members unreachable");
@@ -184,7 +171,7 @@ public sealed class PluginRollStageTests : IDisposable
     [Fact]
     public async Task Give_up_ends_a_roll_that_is_waiting_for_the_fleet()
     {
-        _options = new PluginRollOptions { FleetSize = 3 };
+        _silos.Count = 3;
         var stage = NewStage();
 
         Working(await UpAsync(stage)).Detail.Should().Contain("waiting for the fleet: 2 of 3");
@@ -198,9 +185,8 @@ public sealed class PluginRollStageTests : IDisposable
     }
 
     [Fact]
-    public async Task The_explicit_fleet_target_stays_fixed_when_membership_changes_during_the_roll()
+    public async Task The_active_silo_count_stays_the_fleet_when_census_membership_changes_during_the_roll()
     {
-        _options = new PluginRollOptions { FleetSize = 2 };
         _census.Members = [new(Self, SelfInc)];
         var stage = NewStage();
 
@@ -480,7 +466,7 @@ public sealed class PluginRollStageTests : IDisposable
     [Fact]
     public async Task The_head_is_sent_its_turn_again_only_after_nudge_retry()
     {
-        _options = new PluginRollOptions { FleetSize = 2, NudgeRetrySeconds = 20 };
+        _options = new PluginRollOptions { NudgeRetrySeconds = 20 };
         var stage = NewStage();
 
         await UpAsync(stage);
@@ -528,6 +514,20 @@ public sealed class PluginRollStageTests : IDisposable
         var stage = NewStage();
 
         Working(await UpAsync(stage)).Detail.Should().Contain("members unreachable");
+        PeerAnswers();
+        Working(await UpAsync(stage));
+
+        NothingSent();
+    }
+
+    [Fact]
+    public async Task A_backend_cluster_that_cannot_be_read_waits_and_is_never_done()
+    {
+        FleetAtTarget();
+        _silos.Throws = new Reeve.Application.Workflows.WorkflowHostStartingException("the silo is starting");
+        var stage = NewStage();
+
+        Working(await UpAsync(stage)).Detail.Should().Contain("the backend cluster is not readable: the silo is starting");
         PeerAnswers();
         Working(await UpAsync(stage));
 
@@ -770,7 +770,7 @@ public sealed class PluginRollStageTests : IDisposable
     [Fact]
     public async Task Each_waiting_state_that_needs_a_hand_names_the_way_out()
     {
-        _options = new PluginRollOptions { FleetSize = 2, NudgeRetrySeconds = 20, TurnBudgetSeconds = 60 };
+        _options = new PluginRollOptions { NudgeRetrySeconds = 20, TurnBudgetSeconds = 60 };
 
         await TurnEndedAsync(Peer, TurnOutcome.DidNotRun, "not ready: the re-pull threw");
         await UpAsync(NewStage());
@@ -790,7 +790,7 @@ public sealed class PluginRollStageTests : IDisposable
         _hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).Returns((HostBuildSplit?)null);
         _census.Members = [new(Self, SelfInc)];
         await UpAsync(NewStage());
-        HintOf().Should().Contain("fleet size").And.Contain("Give up");
+        HintOf().Should().Contain("active silos").And.Contain("Give up");
 
         string HintOf() => _diagnostics.Diagnostics.Last().FixHint!;
     }
@@ -927,6 +927,7 @@ public sealed class PluginRollStageTests : IDisposable
         { "pin", true, true },
         { "consensus", true, true },
         { "census", false, true },
+        { "silos", true, true },
         { "empty census", false, true },
         { "reports", false, true },
         { "own", false, true },
@@ -946,6 +947,7 @@ public sealed class PluginRollStageTests : IDisposable
             case "pin": _coordinator.CommitThrows = injected; break;
             case "consensus": _hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).ThrowsAsync(injected); break;
             case "census": _census.Throws = injected; break;
+            case "silos": _silos.Throws = injected; break;
             case "empty census": _census.Members = []; break;
             case "reports": _coordinator.ReadThrows = injected; break;
             case "own": _ownThrows = injected; break;
@@ -1382,7 +1384,7 @@ public sealed class PluginRollStageTests : IDisposable
     [Fact]
     public async Task A_turn_that_did_not_run_is_sent_again_after_nudge_retry_from_its_release_and_says_why()
     {
-        _options = new PluginRollOptions { FleetSize = 2, NudgeRetrySeconds = 20 };
+        _options = new PluginRollOptions { NudgeRetrySeconds = 20 };
         var stage = NewStage();
         await UpAsync(stage);
         await TurnEndedAsync(Peer, TurnOutcome.DidNotRun, "not ready: the artifact store is unreachable");
@@ -1409,7 +1411,7 @@ public sealed class PluginRollStageTests : IDisposable
     [Fact]
     public async Task Turns_that_keep_not_running_are_sent_at_most_once_per_nudge_retry()
     {
-        _options = new PluginRollOptions { FleetSize = 2, NudgeRetrySeconds = 30 };
+        _options = new PluginRollOptions { NudgeRetrySeconds = 30 };
         var stage = NewStage();
         await UpAsync(stage);
 
@@ -1537,7 +1539,7 @@ public sealed class PluginRollStageTests : IDisposable
     [Fact]
     public async Task A_crashed_pods_stale_entry_holds_the_walk_until_it_leaves_the_census()
     {
-        _options = new PluginRollOptions { FleetSize = 1 };
+        _silos.Count = 1;
         _coordinator.Clear();
         Own(ReplicaTypeState.LoadedAt, Target);
         var stage = NewStage();
@@ -1665,6 +1667,16 @@ public sealed class PluginRollStageTests : IDisposable
             Nudges++;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class FakeSilos : IBackendSilos
+    {
+        public int Count { get; set; }
+
+        public Exception? Throws { get; set; }
+
+        public Task<int> CountActiveAsync(CancellationToken cancellationToken) =>
+            Throws is { } ex ? Task.FromException<int>(ex) : Task.FromResult(Count);
     }
 
     private sealed class FakeCensus : IPluginRollCensus

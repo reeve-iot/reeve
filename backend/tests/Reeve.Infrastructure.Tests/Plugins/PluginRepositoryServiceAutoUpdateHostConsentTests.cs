@@ -347,7 +347,6 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),
-            rollFleet: Substitute.For<Reeve.Application.Abstractions.IPluginRollFleetGate>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,

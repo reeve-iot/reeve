@@ -9,7 +9,6 @@ internal static class ObservationReplicationTestMode
     {
         var mode = Substitute.For<IObservationReplicationMode>();
         mode.Enabled.Returns(enabled);
-        mode.AnnouncesSessions.Returns(enabled);
         mode.Source.Returns(ObservationReplicationSettingSource.Explicit);
         return mode;
     }

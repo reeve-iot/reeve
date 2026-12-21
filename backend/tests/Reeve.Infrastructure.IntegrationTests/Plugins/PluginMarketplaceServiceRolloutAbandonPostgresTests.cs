@@ -47,7 +47,7 @@ public sealed class PluginMarketplaceServiceRolloutAbandonPostgresTests
         var service = new PluginMarketplaceService(
             db, Substitute.For<IAuthorizationService>(), audit, clock, Substitute.For<IPluginRepositoryService>(),
             NullLogger<PluginMarketplaceService>.Instance,
-            new ActivePluginUpdates(workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads))), null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            new ActivePluginUpdates(workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)), new FixedBackendSilos(1)), null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
         await service.RecordRolloutAbandonedAsync(clicked.Id, rollbackRequested: true);
 

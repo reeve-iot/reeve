@@ -49,11 +49,10 @@ public sealed class RollTableTests
         Stopping = false,
         Row = ReleasedRow,
         Census = [new(Peer, PeerInc), new(Self, SelfInc)],
-        MultiReplica = true,
         Own = Own(ReplicaTypeState.LoadedAt, Old),
         Reports = new Dictionary<string, ReplicaTypeReport?> { [Peer] = Report(Peer, PeerInc, ReplicaTypeState.LoadedAt, Old) },
         FaultWrite = RollFaultWriteResult.NothingToWrite,
-        FleetSize = 2,
+        ActiveSilos = 2,
     };
 
     private static RollFacts AtTarget => Walk with
@@ -228,7 +227,7 @@ public sealed class RollTableTests
                 [Peer2] = Report(Peer2, Peer2Inc, ReplicaTypeState.LoadedAt, Old),
             },
             Own = Own(ReplicaTypeState.RegisteredAtNothingRunning, V),
-            FleetSize = 3,
+            ActiveSilos = 3,
         });
 
         Failed(Decide(facts)).Detail.Should().Contain($"replicas {Peer}, {Self} report {V}");
@@ -261,7 +260,9 @@ public sealed class RollTableTests
         { "pin commit", "pin-err" },
         { "consensus read fault", "builds-unreadable" },
         { "census fault", "census-err" },
-        { "empty multi-replica census", "census is empty" },
+        { "silos fault", "the backend cluster is not readable: silos-err" },
+        { "silos not counted", "its active silos were not counted" },
+        { "empty census", "census is empty" },
         { "own read", "own-err" },
         { "report read", "report-err" },
         { "fault write threw", "write-err" },
@@ -276,7 +277,9 @@ public sealed class RollTableTests
             "pin commit" => AtTarget with { PinCommitError = "pin-err" },
             "consensus read fault" => AtTarget with { Split = new HostBuildSplit("builds-unreadable", IsReadFault: true) },
             "census fault" => AtTarget with { Census = null, CensusFault = "census-err" },
-            "empty multi-replica census" => AtTarget with { Census = [], Reports = new Dictionary<string, ReplicaTypeReport?>() },
+            "silos fault" => AtTarget with { ActiveSilos = null, SilosFault = "silos-err" },
+            "silos not counted" => AtTarget with { ActiveSilos = null },
+            "empty census" => AtTarget with { Census = [], Reports = new Dictionary<string, ReplicaTypeReport?>() },
             "own read" => AtTarget with { Own = null, OwnFault = "own-err" },
             "report read" => AtTarget with { Reports = null, ReportFault = "report-err" },
             _ => AtTarget with { FaultWrite = RollFaultWriteResult.Threw("write-err") },
@@ -368,7 +371,7 @@ public sealed class RollTableTests
                 [Peer2] = null,
             },
             Row = HaltedRow("activation failed: boom"),
-            FleetSize = 3,
+            ActiveSilos = 3,
         };
 
         SendsNothing(Decide(facts)).Detail.Should().Contain("activation failed: boom");
@@ -511,25 +514,24 @@ public sealed class RollTableTests
     }
 
     [Fact]
-    public void A_census_below_the_fleet_size_sends_no_turn_and_answers_no_done()
+    public void A_census_below_the_active_silos_sends_no_turn_and_answers_no_done()
     {
-        SendsNothing(Decide(Walk with { FleetSize = 3 })).Detail.Should().Contain("waiting for the fleet: 2 of 3");
-        SendsNothing(Decide(AtTarget with { FleetSize = 3 }, AskedBefore(AtTarget)));
+        SendsNothing(Decide(Walk with { ActiveSilos = 3 })).Detail.Should().Contain("waiting for the fleet: 2 of 3");
+        SendsNothing(Decide(AtTarget with { ActiveSilos = 3 }, AskedBefore(AtTarget)));
     }
 
     [Fact]
-    public void A_census_at_the_fleet_size_goes_on() =>
-        Working(Decide(Walk with { FleetSize = 2 })).SendTurnTo.Should().Be(Peer);
+    public void A_census_at_the_active_silos_goes_on() =>
+        Working(Decide(Walk with { ActiveSilos = 2 })).SendTurnTo.Should().Be(Peer);
 
     [Fact]
-    public void A_fleet_size_of_one_with_self_walks()
+    public void One_active_silo_with_self_walks()
     {
         var facts = Walk with
         {
             Census = [new(Self, SelfInc)],
-            MultiReplica = false,
             Reports = new Dictionary<string, ReplicaTypeReport?>(),
-            FleetSize = 1,
+            ActiveSilos = 1,
         };
 
         Working(Decide(facts)).SendTurnTo.Should().Be(Self);
@@ -555,7 +557,7 @@ public sealed class RollTableTests
                 [Peer] = Report(Peer, PeerInc, ReplicaTypeState.LoadedAt, V, sequence: 10),
                 [Peer2] = Report(Peer2, Peer2Inc, ReplicaTypeState.RegisteredAtNothingRunning, V, sequence: 7),
             },
-            FleetSize = 3,
+            ActiveSilos = 3,
         };
         var memory = Fresh();
 
@@ -663,9 +665,8 @@ public sealed class RollTableTests
         var facts = AtTarget with
         {
             Census = [new(Self, SelfInc)],
-            MultiReplica = false,
             Reports = new Dictionary<string, ReplicaTypeReport?>(),
-            FleetSize = 1,
+            ActiveSilos = 1,
         };
         var memory = Fresh();
 
@@ -686,7 +687,7 @@ public sealed class RollTableTests
                 [Peer] = Report(Peer, PeerInc, ReplicaTypeState.LoadedAt, V),
                 [Peer2] = Report(Peer2, Peer2Inc, ReplicaTypeState.Starting, null),
             },
-            FleetSize = 3,
+            ActiveSilos = 3,
         };
 
         RollTable.Laggards(facts).Should().Equal(Peer2, Self);
@@ -812,7 +813,7 @@ public sealed class RollTableTests
         {
             Census = [new(Peer, PeerInc), new(Peer2, Peer2Inc), new(Self, SelfInc)],
             Reports = new Dictionary<string, ReplicaTypeReport?> { [Peer2] = Report(Peer2, Peer2Inc, ReplicaTypeState.LoadedAt, Old) },
-            FleetSize = 2,
+            ActiveSilos = 2,
         };
         var gone = withCrashed with { Census = [new(Peer2, Peer2Inc), new(Self, SelfInc)] };
 
@@ -831,7 +832,7 @@ public sealed class RollTableTests
         7 => facts with { Split = new HostBuildSplit("builds differ") },
         8 => facts with { Row = facts.Row! with { Halted = true, HaltedReplicaId = Peer, HaltedReason = "boom", HaltId = Halt, ShownHaltId = Halt } },
         9 => facts with { Row = facts.Row! with { ReplicaId = Peer, SinceRelease = null, Live = true, Age = TimeSpan.FromSeconds(3) } },
-        10 => facts with { FleetSize = 3 },
+        10 => facts with { ActiveSilos = 3 },
         _ => facts,
     };
 

@@ -38,7 +38,7 @@ public sealed partial class AppliedSnapshotExecutorTests
 
     private static ReplicaRoster Compose(string[] running, string[] leaseLive, params (string Replica, ReplicaStatusReport Report)[] reports) =>
         ReplicaRoster.Compose(
-            "r1", true, [], running.Select(id => new ReplicaMember(id, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
+            "r1", [], running.Select(id => new ReplicaMember(id, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
             reports.ToDictionary(item => item.Replica, item => item.Report), DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1),
             leaseLive: leaseLive.ToHashSet(StringComparer.Ordinal));
 

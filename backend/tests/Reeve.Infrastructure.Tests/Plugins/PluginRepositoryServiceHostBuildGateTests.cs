@@ -48,8 +48,6 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
     private readonly IHostBuildConsensus hostBuilds = Substitute.For<IHostBuildConsensus>();
-    private readonly IOwnershipCoordinationMode coordination = Substitute.For<IOwnershipCoordinationMode>();
-    private IPluginRollFleetGate rollFleet = null!;
     private readonly IWorkloadInstanceRepository workloadInstanceRepository = Substitute.For<IWorkloadInstanceRepository>();
     private readonly Reeve.Application.Repositories.IOciArtifactClient ociClient =
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
@@ -101,8 +99,6 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
             .Options;
         db = new ReeveDbContext(options);
         TestPoolRows.AddDefault(db);
-        coordination.IsClustered.Returns(true);
-        UseFleetSize(2);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-host-build-gate-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);
@@ -166,9 +162,6 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
 
         db.SaveChanges();
     }
-
-    private void UseFleetSize(int? size) => rollFleet = new PluginRollFleetConfiguration(
-        Options.Create(new PluginRollOptions { FleetSize = size }), coordination, NullLogger<PluginRollFleetConfiguration>.Instance);
 
     private void Fleet(string? split, bool isReadFault = false)
         => hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>())
@@ -306,70 +299,6 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
         await Pulled();
     }
 
-    [Fact]
-    public async Task A_clustered_host_without_a_fleet_size_refuses_the_update_and_leaves_nothing_behind()
-    {
-        Seed();
-        UseFleetSize(null);
-        Fleet(null);
-
-        var thrown = await InstallAsync();
-
-        var refusal = thrown.Should().BeOfType<PluginInstallFailedException>().Subject;
-        refusal.Reason.Should().Be(PluginInstallFailedException.FleetSizeUnsetReason);
-        refusal.Message.Should().Contain("Workloads:PluginRoll:FleetSize").And.Contain("Nothing was changed");
-        await ociClient.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
-        await workloadInstanceRepository.DidNotReceiveWithAnyArgs().ListByPluginInstanceAsync(default, default);
-        (await db.PluginInstallations.AsNoTracking().SingleAsync()).InstalledVersion.Should().Be(OldVersion);
-        (await db.PluginGrants.AsNoTracking().AnyAsync()).Should().BeFalse();
-        await audit.Received(1).WriteAsync(
-            Arg.Is<Reeve.Application.Auditing.AuditEntry>(e => e.Action == "plugin.install.failed"
-                && System.Text.Json.JsonSerializer.Serialize(e.Metadata, (System.Text.Json.JsonSerializerOptions?)null).Contains("\"reason\":\"fleet_size_unset\"")),
-            Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Once_the_fleet_size_is_configured_the_same_update_starts()
-    {
-        Seed();
-        UseFleetSize(null);
-        Fleet(null);
-        (await InstallAsync()).Should().BeOfType<PluginInstallFailedException>();
-
-        UseFleetSize(3);
-        var thrown = await InstallAsync();
-
-        (thrown as PluginInstallFailedException)?.Reason.Should().NotBe(PluginInstallFailedException.FleetSizeUnsetReason);
-        await Pulled();
-    }
-
-    [Fact]
-    public async Task An_unclustered_host_needs_no_fleet_size_to_update()
-    {
-        Seed();
-        coordination.IsClustered.Returns(false);
-        UseFleetSize(null);
-        Fleet(null);
-
-        var thrown = await InstallAsync();
-
-        (thrown as PluginInstallFailedException)?.Reason.Should().NotBe(PluginInstallFailedException.FleetSizeUnsetReason);
-        await Pulled();
-    }
-
-    [Fact]
-    public async Task A_fresh_install_without_a_fleet_size_is_not_refused()
-    {
-        Seed(installed: false);
-        UseFleetSize(null);
-        Fleet(null);
-
-        var thrown = await InstallAsync();
-
-        (thrown as PluginInstallFailedException)?.Reason.Should().NotBe(PluginInstallFailedException.FleetSizeUnsetReason);
-        await Pulled();
-    }
-
     private PluginRepositoryService CreateService()
     {
         var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
@@ -413,7 +342,6 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             hostBuilds: hostBuilds,
-            rollFleet: rollFleet,
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,

@@ -1,6 +1,7 @@
 using System.Reflection;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Tests.Shared;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.EntityFrameworkCore;
@@ -153,5 +154,5 @@ public sealed class ActivePluginUpdatesTests
     }
 
     private static ActivePluginUpdates Checker(WorkloadsDbContext workloads)
-        => new(workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)));
+        => new(workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)), new FixedBackendSilos(1));
 }

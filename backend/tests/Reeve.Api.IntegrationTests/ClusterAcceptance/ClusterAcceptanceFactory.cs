@@ -47,8 +47,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         builder.UseSetting("Cluster:RejoinBackoff", "00:00:30");
         builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"acc-a-{Guid.NewGuid():N}");
-        builder.UseSetting("Coordination:Clustered", "true");
-        builder.UseSetting("Workloads:PluginRoll:FleetSize", FleetSize.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.UseSetting("Workloads:PluginRoll:NudgeRetrySeconds", "1");
         builder.UseSetting("Plugins:CustomPluginsDirectory", pluginDirectoryOfA ??= NewPluginDirectory("a"));
         linkOfA ??= new DatabaseLink(PostgresConnectionString);

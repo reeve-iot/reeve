@@ -676,7 +676,7 @@ public sealed class ObservationReaderServiceTests(RedisContainerFixture redis)
     }
 
     [Fact]
-    public async Task A_clustered_host_with_replication_disabled_answers_a_requested_poll_without_reading()
+    public async Task A_host_with_replication_disabled_answers_a_requested_poll_without_reading()
     {
         await using var h = Build(Tuned(enabled: false));
         h.Follow(Instance, WorkloadId);
@@ -684,7 +684,7 @@ public sealed class ObservationReaderServiceTests(RedisContainerFixture redis)
 
         await h.Service.RefreshNowAsync(CancellationToken.None).WaitAsync(Deadline);
 
-        h.Service.Rounds.Should().Be(0, "clustered session markers do not enable stream reading");
+        h.Service.Rounds.Should().Be(0, "session markers do not enable stream reading");
     }
 
     [Fact]
@@ -818,7 +818,7 @@ public sealed class ObservationReaderServiceTests(RedisContainerFixture redis)
         var consumer = new RecordingConsumer { Blocks = blockingConsumer };
         var router = new FakeRouter(consumer);
         var targets = new FakeTargets();
-        var mode = ObservationReplicationTestMode.Create(options.Enabled ?? multiReplica, clustered: multiReplica);
+        var mode = ObservationReplicationTestMode.Create(options.Enabled ?? multiReplica);
         var optIns = new ObservationOptInResolver(mode, targets, router,
             NullLogger<ObservationOptInResolver>.Instance);
 

@@ -426,7 +426,7 @@ public sealed class RedisClusterBusTests
         using var coordinator = new ModuleSwapCoordinator(bus, identity, Substitute.For<IModuleSwapReporter>(),
             Substitute.For<IWorkloadUpdateWalkTrigger>(), Substitute.For<IWorkloadClock>(),
             Substitute.For<IServiceScopeFactory>(), NullLogger<ModuleSwapCoordinator>.Instance,
-            Substitute.For<IPluginRollCensus>(), Substitute.For<IOwnershipCoordinationMode>());
+            Substitute.For<IPluginRollCensus>());
         int Publishes() => recording.Subscriber.ReceivedCalls()
             .Count(call => call.GetMethodInfo().Name == nameof(ISubscriber.PublishAsync));
         await WaitForAsync(() => Publishes() == 1);

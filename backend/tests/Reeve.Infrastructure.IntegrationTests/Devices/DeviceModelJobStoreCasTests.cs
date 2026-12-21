@@ -236,75 +236,23 @@ public sealed class DeviceModelJobStoreCasTests
     }
 
     [Fact]
-    public async Task Startup_recovery_in_one_process_frees_its_own_live_claims_and_every_lapsed_one_but_nothing_else()
+    public async Task Startup_recovery_frees_only_lapsed_claims_and_leaves_live_ones_and_other_states_alone()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var mine = await SeedAsync(db, claimedBy: "host:1");
+        var live = await SeedAsync(db, claimedBy: "host:1");
         var lapsed = await SeedAsync(db, claimedBy: "other:1", leaseSeconds: -5);
-        var theirs = await SeedAsync(db, claimedBy: "other:2");
         var queued = await SeedAsync(db, state: DeviceModelJobStates.Queued, claimedBy: "host:3");
         var done = await SeedAsync(db, state: DeviceModelJobStates.Done, claimedBy: "host:4");
+        var liveBefore = await ReadAsync(db, live);
         var queuedBefore = await ReadAsync(db, queued);
         var doneBefore = await ReadAsync(db, done);
-        var theirsBefore = await ReadAsync(db, theirs);
 
-        (await Store(db).RecoverOnStartupAsync("host:", false, CancellationToken.None)).Should().Be(2);
+        (await Store(db).RecoverOnStartupAsync(CancellationToken.None)).Should().Be(1);
 
-        (await ReadAsync(db, mine)).ClaimedBy.Should().BeNull();
         (await ReadAsync(db, lapsed)).ClaimedBy.Should().BeNull();
-        (await ReadAsync(db, theirs)).Should().BeEquivalentTo(theirsBefore);
+        (await ReadAsync(db, live)).Should().BeEquivalentTo(liveBefore);
         (await ReadAsync(db, queued)).Should().BeEquivalentTo(queuedBefore);
         (await ReadAsync(db, done)).Should().BeEquivalentTo(doneBefore);
-    }
-
-    [Fact]
-    public async Task Startup_recovery_in_a_cluster_frees_only_lapsed_claims_even_of_its_own_prefix()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var liveOwn = await SeedAsync(db, claimedBy: "host:1");
-        var lapsedOwn = await SeedAsync(db, claimedBy: "host:2", leaseSeconds: -5);
-        var liveOwnBefore = await ReadAsync(db, liveOwn);
-
-        (await Store(db).RecoverOnStartupAsync("host:", true, CancellationToken.None)).Should().Be(1);
-
-        (await ReadAsync(db, liveOwn)).Should().BeEquivalentTo(liveOwnBefore);
-        (await ReadAsync(db, lapsedOwn)).ClaimedBy.Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData("ho_t:")]
-    [InlineData("%")]
-    public async Task Startup_recovery_reads_the_worker_prefix_as_text_not_as_a_pattern(string prefix)
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var id = await SeedAsync(db, claimedBy: "host:1");
-        var before = await ReadAsync(db, id);
-
-        (await Store(db).RecoverOnStartupAsync(prefix, false, CancellationToken.None)).Should().Be(0);
-
-        (await ReadAsync(db, id)).Should().BeEquivalentTo(before);
-    }
-
-    [Fact]
-    public async Task Startup_recovery_matches_a_prefix_that_ends_in_a_backslash_literally()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var id = await SeedAsync(db, claimedBy: "host:\\1");
-
-        (await Store(db).RecoverOnStartupAsync("host:\\", false, CancellationToken.None)).Should().Be(1);
-
-        (await ReadAsync(db, id)).ClaimedBy.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task Startup_recovery_matches_a_prefix_that_contains_pattern_characters_literally()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var id = await SeedAsync(db, claimedBy: "ho_t%:1");
-
-        (await Store(db).RecoverOnStartupAsync("ho_t%:", false, CancellationToken.None)).Should().Be(1);
-
-        (await ReadAsync(db, id)).ClaimedBy.Should().BeNull();
     }
 
     [Fact]

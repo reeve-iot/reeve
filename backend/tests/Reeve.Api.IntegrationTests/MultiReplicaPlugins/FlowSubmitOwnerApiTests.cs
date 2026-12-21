@@ -133,7 +133,6 @@ public sealed class FlowSubmitOwnerApiTests : IAsyncLifetime
             },
         };
         replica.Settings["Workflow:Engine:ReplicaId"] = $"{name}-{Guid.NewGuid():N}";
-        replica.Settings["Coordination:Clustered"] = "true";
         return replica;
     }
 

@@ -486,8 +486,6 @@ builder.Services
     .AddCheck<ResilientRedisHealthCheck>("redis", tags: [degradedTag])
     .AddCheck<DiscoveryHealthCheck>("discovery", tags: [degradedTag])
     .AddCheck<ObservationReplicationHealthCheck>("observation-replication", tags: [degradedTag])
-    .AddCheck<Reeve.Infrastructure.HealthChecks.CoordinationHealthCheck>("coordination", tags: [degradedTag])
-    .AddCheck<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollFleetConfiguration>("plugin-roll-fleet", tags: [degradedTag])
     .AddCheck<Reeve.Infrastructure.BackendCluster.BackendSiloHealthCheck>("backend-silo", tags: [degradedTag])
     .AddSafeModeReadiness()
     .AddReeveClusterReadiness(ReadinessResponse.ClusterCheck, ["ready"]);
@@ -921,8 +919,6 @@ try
         using var keyScope = app.Services.CreateScope();
         await keyScope.ServiceProvider.GetRequiredService<DataProtectionKeyBootstrapper>().EnsureActiveKeyAsync();
     }
-
-    await Reeve.Infrastructure.Workloads.DockerSingleInstanceBootCheck.EnforceAsync(app.Services);
 
     await Reeve.Infrastructure.Plugins.Pools.UnplacedNativeTypesReport.LogAtBootAsync(app.Services);
 

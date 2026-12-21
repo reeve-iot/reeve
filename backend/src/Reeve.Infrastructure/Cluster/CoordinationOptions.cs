@@ -6,8 +6,6 @@ public sealed class CoordinationOptions
 {
     public const string SectionName = "Coordination";
 
-    public bool? Clustered { get; set; }
-
     public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(10);
 
     public TimeSpan PeerGrace { get; set; } = TimeSpan.FromMinutes(3);

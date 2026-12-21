@@ -913,18 +913,6 @@ public sealed class ReplicaStatusAlertReconcilerTests
         await Pass();
     }
 
-    [Fact]
-    public async Task An_installation_that_is_not_clustered_raises_the_alert_from_the_client_faults_too()
-    {
-        reports.Clustered = false;
-        poolFacts.Pools.Add(ConnectingPool("garage"));
-        reports.Set(Report(Own, clientFaults: [Unreachable("garage", T0, "10.0.0.7:30000")]));
-
-        await PassAfterTheClientGrace();
-
-        PoolAlert("garage")!.Payload.Message.Should().Be("The gateway 10.0.0.7:30000 of pool 'garage' cannot be reached from replica reeve-0.");
-    }
-
     private sealed class FakeReports
     {
         private readonly Dictionary<string, ReplicaStatusReport> live = new(StringComparer.Ordinal);
@@ -936,7 +924,6 @@ public sealed class ReplicaStatusAlertReconcilerTests
         private readonly Dictionary<string, DateTimeOffset> served = new(StringComparer.Ordinal);
 
         public bool Unreachable { get; set; }
-        public bool Clustered { get; set; } = true;
         public HashSet<string> Counted { get; } = new(StringComparer.Ordinal);
         public HashSet<string> HistoryIds { get; } = new(StringComparer.Ordinal);
 
@@ -977,7 +964,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
                     failures.TryGetValue(id, out var failure) ? failure.At : null, failures.TryGetValue(id, out failure) ? failure.Reason : null,
                     lastLive.TryGetValue(id, out var seen) ? seen : null))
                 .Concat(HistoryIds.Select(id => new ReplicaBootStateRow(id, 0, T0.AddDays(-99), null, null))).ToArray();
-            return ReplicaRoster.Compose(Own, Clustered, bootRows, members.Select(id => new ReplicaMember(id, "1.0.0", now)).ToArray(),
+            return ReplicaRoster.Compose(Own, bootRows, members.Select(id => new ReplicaMember(id, "1.0.0", now)).ToArray(),
                 live, now, TimeSpan.FromHours(24));
         }
     }

@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -52,9 +52,9 @@ public sealed record ActivePluginUpdate(
 public sealed class ActivePluginUpdates(
     WorkloadsDbContext workloads,
     IActiveWorkloadIntentProvider intents,
+    IBackendSilos silos,
     IOptions<PluginRollOptions>? roll = null,
-    WorkloadUpdateOrchestratorOptions? orchestrator = null,
-    IOwnershipCoordinationMode? coordination = null) : IActivePluginUpdates
+    WorkloadUpdateOrchestratorOptions? orchestrator = null) : IActivePluginUpdates
 {
     public Task<Guid?> ForInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
         => intents.GetActiveIntentIdAsync(instanceId, cancellationToken);
@@ -150,9 +150,9 @@ public sealed class ActivePluginUpdates(
             .Select(intent => intent.ToVersion)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
-    internal static TimeSpan PhaseBudget(PluginRollOptions turns, WorkloadUpdateOrchestratorOptions timeouts, bool clustered)
+    internal static TimeSpan PhaseBudget(PluginRollOptions turns, WorkloadUpdateOrchestratorOptions timeouts, int activeSilos)
     {
-        var rollingSeconds = (double)turns.TurnBudgetSeconds * PluginRollFleet.SizeOf(turns, clustered);
+        var rollingSeconds = (double)turns.TurnBudgetSeconds * activeSilos;
         var rolling = rollingSeconds >= TimeSpan.MaxValue.TotalSeconds
             ? TimeSpan.MaxValue
             : TimeSpan.FromSeconds(rollingSeconds);
@@ -192,7 +192,7 @@ public sealed class ActivePluginUpdates(
         var newest = open.OrderByDescending(i => i.PhaseEnteredAtUtc).ThenBy(i => i.Id).First();
         var budget = PhaseBudget(
             roll?.Value ?? new PluginRollOptions(), orchestrator ?? new WorkloadUpdateOrchestratorOptions(),
-            coordination?.IsClustered ?? false);
+            await silos.CountActiveAsync(cancellationToken).ConfigureAwait(false));
         return new ActivePluginUpdate(newest.Id, newest.ToVersion, newest.PhaseEnteredAtUtc, budget);
     }
 

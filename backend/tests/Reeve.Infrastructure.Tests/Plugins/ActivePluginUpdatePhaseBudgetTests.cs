@@ -2,7 +2,8 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Infrastructure.Cluster;
+using NSubstitute.ExceptionExtensions;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Core;
@@ -21,19 +22,19 @@ public sealed class ActivePluginUpdatePhaseBudgetTests
     private static readonly DateTimeOffset Now = new(2026, 10, 2, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void A_clustered_roll_is_given_a_turn_for_every_replica_of_the_fleet()
+    public void A_roll_is_given_a_turn_for_every_active_silo()
     {
         var budget = ActivePluginUpdates.PhaseBudget(
-            new PluginRollOptions { TurnBudgetSeconds = 600, FleetSize = 3 }, Timeouts, clustered: true);
+            new PluginRollOptions { TurnBudgetSeconds = 600 }, Timeouts, activeSilos: 3);
 
         budget.Should().BeGreaterThan(TimeSpan.FromMinutes(20)).And.Be(TimeSpan.FromMinutes(30));
     }
 
     [Fact]
-    public void An_unclustered_host_rolls_one_replica_whatever_fleet_size_is_set()
+    public void A_single_silo_is_given_one_turn()
     {
         var budget = ActivePluginUpdates.PhaseBudget(
-            new PluginRollOptions { TurnBudgetSeconds = 600, FleetSize = 3 }, Timeouts, clustered: false);
+            new PluginRollOptions { TurnBudgetSeconds = 600 }, Timeouts, activeSilos: 1);
 
         budget.Should().Be(TimeSpan.FromMinutes(10));
     }
@@ -49,7 +50,7 @@ public sealed class ActivePluginUpdatePhaseBudgetTests
         };
 
         var budget = ActivePluginUpdates.PhaseBudget(
-            new PluginRollOptions { TurnBudgetSeconds = 60, FleetSize = 2 }, timeouts, clustered: true);
+            new PluginRollOptions { TurnBudgetSeconds = 60 }, timeouts, activeSilos: 2);
 
         budget.Should().Be(TimeSpan.FromMinutes(9));
     }
@@ -58,7 +59,7 @@ public sealed class ActivePluginUpdatePhaseBudgetTests
     public void An_absurd_configuration_saturates_instead_of_throwing()
     {
         var budget = ActivePluginUpdates.PhaseBudget(
-            new PluginRollOptions { TurnBudgetSeconds = int.MaxValue, FleetSize = int.MaxValue }, Timeouts, clustered: true);
+            new PluginRollOptions { TurnBudgetSeconds = int.MaxValue }, Timeouts, activeSilos: int.MaxValue);
 
         budget.Should().Be(TimeSpan.MaxValue);
         new ActivePluginUpdate(Guid.NewGuid(), "1.0.0", Now.AddYears(-1), budget).IsProgressing(Now).Should().BeTrue();
@@ -74,26 +75,49 @@ public sealed class ActivePluginUpdatePhaseBudgetTests
     }
 
     [Theory]
-    [InlineData(true, 30)]
-    [InlineData(false, 10)]
-    public async Task The_clustered_flag_reaches_the_budget_a_read_returns(bool clustered, int expectedMinutes)
+    [InlineData(3, 30)]
+    [InlineData(1, 10)]
+    public async Task The_active_silo_count_reaches_the_budget_a_read_returns(int activeSilos, int expectedMinutes)
     {
-        using var host = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+        using var host = await HostWithOpenUpdateAsync();
+        var silos = Substitute.For<IBackendSilos>();
+        silos.CountActiveAsync(Arg.Any<CancellationToken>()).Returns(activeSilos);
+
+        var update = await Reader(host, silos).ForTypeAsync("my-plugin", CancellationToken.None);
+
+        update!.PhaseBudget.Should().Be(TimeSpan.FromMinutes(expectedMinutes));
+    }
+
+    [Fact]
+    public async Task A_backend_cluster_that_cannot_be_read_fails_the_read()
+    {
+        using var host = await HostWithOpenUpdateAsync();
+        var silos = Substitute.For<IBackendSilos>();
+        silos.CountActiveAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new Reeve.Application.Workflows.WorkflowHostStartingException("starting"));
+
+        var read = () => Reader(host, silos).ForTypeAsync("my-plugin", CancellationToken.None);
+
+        await read.Should().ThrowAsync<Reeve.Application.Workflows.WorkflowHostStartingException>();
+    }
+
+    private static async Task<ReeveDbContext> HostWithOpenUpdateAsync()
+    {
+        var host = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var workloads = host.Workloads();
         var member = Guid.NewGuid();
         workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), member, "my-plugin", "controller", Now));
         workloads.WorkloadUpdateIntents.Add(WorkloadUpdateIntent.Create(Guid.NewGuid(), member, "1.0.0", "1.1.0", Now));
         await workloads.SaveChangesAsync();
-        var mode = Substitute.For<IOwnershipCoordinationMode>();
-        mode.IsClustered.Returns(clustered);
-        var reader = new ActivePluginUpdates(
-            workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)),
-            Options.Create(new PluginRollOptions { TurnBudgetSeconds = 600, FleetSize = 3 }), Timeouts, mode);
+        return host;
+    }
 
-        var update = await reader.ForTypeAsync("my-plugin", CancellationToken.None);
-
-        update!.PhaseBudget.Should().Be(TimeSpan.FromMinutes(expectedMinutes));
+    private static ActivePluginUpdates Reader(ReeveDbContext host, IBackendSilos silos)
+    {
+        var workloads = host.Workloads();
+        return new ActivePluginUpdates(
+            workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)), silos,
+            Options.Create(new PluginRollOptions { TurnBudgetSeconds = 600 }), Timeouts);
     }
 
     [Fact]
@@ -102,7 +126,7 @@ public sealed class ActivePluginUpdatePhaseBudgetTests
         var timeouts = new WorkloadUpdateOrchestratorOptions { HealthGateMaximumWait = TimeSpan.FromHours(2) };
 
         var budget = ActivePluginUpdates.PhaseBudget(
-            new PluginRollOptions { TurnBudgetSeconds = 60, FleetSize = 2 }, timeouts, clustered: true);
+            new PluginRollOptions { TurnBudgetSeconds = 60 }, timeouts, activeSilos: 2);
 
         budget.Should().Be(TimeSpan.FromHours(2));
     }

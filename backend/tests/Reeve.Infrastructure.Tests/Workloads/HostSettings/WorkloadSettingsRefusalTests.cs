@@ -126,13 +126,13 @@ public sealed class WorkloadSettingsRefusalTests
         var proposed = WorkloadSettingsChange.ReplaceSelection(rules, served, new WorkloadOrchestratorConfig { Provider = DockerProvider.Id });
         var facts = new WorkloadSettingsHostFacts
         {
-            UnavailableTargets = new Dictionary<WorkloadProviderId, string> { [DockerProvider.Id] = "this backend is clustered." },
+            UnavailableTargets = new Dictionary<WorkloadProviderId, string> { [DockerProvider.Id] = "the Docker socket is not mounted." },
         };
 
         var verdict = await Judge(served, []).JudgeAsync(proposed, facts);
 
         var act = () => WorkloadSettingsRefusal.ThrowIfRefused(verdict);
-        act.Should().Throw<ArgumentException>().WithMessage("*docker*clustered*");
+        act.Should().Throw<ArgumentException>().WithMessage("*docker*socket*");
     }
 
     [Fact]

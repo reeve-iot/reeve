@@ -232,7 +232,7 @@ public sealed class WorkflowEngineWiringTests
     public async Task The_cap_the_engine_parks_against_is_the_size_the_store_starts_refusing_at()
     {
         var cap = Instance<ReeveWorkflow.EntityFrameworkCore.WorkflowSuspensionOptions>(
-            Registered("Coordination:Clustered", "false")).MaxStatePayloadBytes;
+            Registered("Workflow:Engine:ReplicaId", "registration-test-replica")).MaxStatePayloadBytes;
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         scopeFactory.CreateScope().Returns<IServiceScope>(_ => throw new PastTheCapException());
         var store = new Reeve.Infrastructure.Automations.WorkflowSuspensionService(

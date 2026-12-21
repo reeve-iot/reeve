@@ -37,20 +37,9 @@ public sealed class DeviceRediscoveryServiceTests
     }
 
     [Fact]
-    public async Task Start_bounds_the_job_by_the_call_timeout_on_a_single_node()
+    public async Task Start_adds_one_lease_ttl_to_the_bound()
     {
-        var rig = new Rig(clustered: false);
-
-        await rig.Service.StartAsync(rig.SourceId, new RediscoverRequest(), CancellationToken.None);
-
-        await rig.Store.Received(1).EnqueueRedescribeAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>(),
-            TimeSpan.FromSeconds(45), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Start_adds_one_lease_ttl_to_the_bound_when_clustered()
-    {
-        var rig = new Rig(clustered: true);
+        var rig = new Rig();
 
         await rig.Service.StartAsync(rig.SourceId, new RediscoverRequest(), CancellationToken.None);
 
@@ -265,7 +254,7 @@ public sealed class DeviceRediscoveryServiceTests
         private bool withinPatScope = true;
         private Guid? userId = Guid.NewGuid();
 
-        public Rig(bool clustered = false, bool supportsRedescribe = true)
+        public Rig(bool supportsRedescribe = true)
         {
             plugin.SupportsRedescribe.Returns(supportsRedescribe);
             sources.ResolveAsync(SourceId, Arg.Any<CancellationToken>())
@@ -276,7 +265,6 @@ public sealed class DeviceRediscoveryServiceTests
             Apply();
             Service = new DeviceRediscoveryService(sources, plugins, Store, currentUser, authorization,
                 Options.Create(new DeviceModelOptions { RedescribeCallTimeout = TimeSpan.FromSeconds(45) }),
-                Options.Create(new CoordinationOptions { Clustered = clustered ? true : null }),
                 Options.Create(new ClusterOptions { LeaseTtl = TimeSpan.FromSeconds(20) }));
         }
 

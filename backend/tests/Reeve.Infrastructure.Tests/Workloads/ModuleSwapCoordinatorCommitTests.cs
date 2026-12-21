@@ -207,7 +207,7 @@ public sealed class ModuleSwapCoordinatorCommitTests
             new FixedClock(),
             scopes,
             NullLogger<ModuleSwapCoordinator>.Instance,
-            Substitute.For<IPluginRollCensus>(), Substitute.For<IOwnershipCoordinationMode>());
+            Substitute.For<IPluginRollCensus>());
     }
 
     private sealed class FixedClock : ISystemClock, IWorkloadClock

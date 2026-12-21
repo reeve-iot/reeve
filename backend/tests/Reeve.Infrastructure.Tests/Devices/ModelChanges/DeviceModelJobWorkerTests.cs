@@ -115,34 +115,11 @@ public sealed class DeviceModelJobWorkerTests
     }
 
     [Fact]
-    public async Task Startup_recovery_prefix_is_a_literal_prefix_of_the_id_the_worker_claims_with()
-    {
-        var store = Substitute.For<IDeviceModelJobStore>();
-        string? prefix = null, claimant = null;
-        var claimed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        store.RecoverOnStartupAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(ci => { prefix = ci.ArgAt<string>(0); return Task.FromResult(0); });
-        store.TryClaimAsync(Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(ci => { claimant ??= ci.ArgAt<string>(0); claimed.TrySetResult(); return Task.FromResult<DeviceModelJob?>(null); });
-        var worker = Create(store, Substitute.For<IDeviceModelRevalidator>());
-        using var stopping = new CancellationTokenSource();
-
-        await worker.StartAsync(stopping.Token);
-        await claimed.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        stopping.Cancel();
-        await worker.StopAsync(CancellationToken.None);
-
-        prefix.Should().NotBeNullOrEmpty();
-        prefix.Should().NotContain("%");
-        claimant.Should().StartWith(prefix!);
-    }
-
-    [Fact]
     public async Task Startup_recovery_runs_before_first_claim()
     {
         var store = Substitute.For<IDeviceModelJobStore>();
         var recoveryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        store.RecoverOnStartupAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        store.RecoverOnStartupAsync(Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 recoveryStarted.TrySetResult();
@@ -155,7 +132,7 @@ public sealed class DeviceModelJobWorkerTests
 
         await worker.StartAsync(stopping.Token);
         await recoveryStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await store.Received(1).RecoverOnStartupAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        await store.Received(1).RecoverOnStartupAsync(Arg.Any<CancellationToken>());
         stopping.Cancel();
         await worker.StopAsync(CancellationToken.None);
     }
@@ -424,7 +401,6 @@ public sealed class DeviceModelJobWorkerTests
         var provider = services.BuildServiceProvider();
         var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
         return new DeviceModelJobWorker(scopeFactory, signal ?? new DeviceModelJobSignal(),
-            Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Cluster.CoordinationOptions()),
             Microsoft.Extensions.Options.Options.Create(options ?? new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance, eligibility ?? new ReplicaEligibility(), phase ?? new Reeve.Tests.Shared.TestTriggerSync.SettablePhase());
     }
 

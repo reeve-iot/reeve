@@ -12,7 +12,6 @@ public sealed class ReplicaRosterReader(
     IClusterStatus status,
     TimeProvider time,
     IRecoveryReplicaIdentity identity,
-    IOwnershipCoordinationMode coordination,
     IOptions<CoordinationOptions> options,
     ISystemClock clock,
     ILogger<ReplicaRosterReader> logger) : IReplicaRosterReader
@@ -40,7 +39,7 @@ public sealed class ReplicaRosterReader(
                 members.Add(new ReplicaMember(member.ReplicaId, member.Version, report?.ReportedAtUtc ?? (member.LeaseValid ? read.ReadAt : null)));
         }
 
-        return ReplicaRoster.Compose(identity.ReplicaId, coordination.IsClustered, rows, members, reports, clock.UtcNow, options.Value.MissingReplicaWindow, leaseLive, agreeing);
+        return ReplicaRoster.Compose(identity.ReplicaId, rows, members, reports, clock.UtcNow, options.Value.MissingReplicaWindow, leaseLive, agreeing);
     }
 
     private ReplicaStatusReport? FreshReport(ClusterMemberStatus member, DateTimeOffset readAt)

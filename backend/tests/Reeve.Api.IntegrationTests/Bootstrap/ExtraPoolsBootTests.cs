@@ -30,7 +30,7 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
     }
 
     [Fact]
-    public async Task A_clustered_host_whose_database_holds_a_pool_boots_and_serves()
+    public async Task A_host_whose_database_holds_a_pool_boots_and_serves()
     {
         using (var scope = factory.Services.CreateScope())
         {
@@ -49,7 +49,6 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
         });
         using var clustered = factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Coordination:Clustered", "true");
             builder.UseSetting("Workflow:Engine:ReplicaId", $"extra-pools-refusal-{Guid.NewGuid():N}");
             builder.ConfigureTestServices(services =>
             {
