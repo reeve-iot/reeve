@@ -90,6 +90,12 @@ Upgrading:
   on it, and an installation that manages the Role itself adds it
   ([enabling the workload provider](docs/operations/deployment.md#enabling-the-workload-provider),
   [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1130)).
+- **A camera the plane pulls from the backend keeps one path across replicas.** Each replica registered the path at
+  its own pod address, so a viewer whose requests reached two replicas made them delete and re-add it in turn, closing
+  the live source each time, and a Matter camera's image never settled. A replica now leaves the path on the running
+  replica that registered it, known from a new `media-plane` cluster status section that advertises each replica's
+  ingest address, and takes it over only when that replica drains, stops or restarts at another address
+  ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
 
 ## [1.6.0-alpha.4] - 2026-12-21
 
