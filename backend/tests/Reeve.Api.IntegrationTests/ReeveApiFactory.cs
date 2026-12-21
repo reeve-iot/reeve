@@ -60,7 +60,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly Dictionary<(string Schema, string Table), string> migrationSeededRows = [];
 
     private string? truncateStatement;
-    private string? poolAuthority;
     private readonly string postgresContainerName = $"reeve-it-postgres-{Guid.NewGuid():N}";
     private readonly string redisContainerName = $"reeve-it-redis-{Guid.NewGuid():N}";
     private readonly int postgresPort = GetFreeTcpPort();
@@ -701,11 +700,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 }
                 else
                 {
-                    if (KeepsPoolAuthorityAcrossResets)
-                    {
-                        poolAuthority ??= await KeptPoolAuthorityAsync();
-                    }
-
                     await TruncateAllApplicationTablesAsync();
                 }
 
@@ -720,7 +714,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
                 var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
                 await RemoveBootstrapAdminWithTrackedDeletesTheBulkGuardAllowsAsync(dbContext);
-                await RestorePoolAuthorityAsync(dbContext, poolAuthority);
 
                 scope.ServiceProvider
                     .GetRequiredService<Reeve.Workloads.Core.WorkloadOrchestratorSettingsCache>()
@@ -757,40 +750,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     protected virtual bool KeepsPoolAuthorityAcrossResets => false;
-
-    private async Task<string> KeptPoolAuthorityAsync()
-    {
-        await Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore>().LoadOrCreateAsync(CancellationToken.None);
-        return await ReadPoolAuthorityAsync()
-            ?? throw new InvalidOperationException("The pool certificate authority was created but its row cannot be read back.");
-    }
-
-    private async Task<string?> ReadPoolAuthorityAsync()
-    {
-        using var scope = Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().IntegrationSettings
-            .AsNoTracking()
-            .Where(setting => setting.IntegrationKey == Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey
-                && setting.SettingKey == Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.SettingKey)
-            .Select(setting => setting.ValueJson)
-            .SingleOrDefaultAsync();
-    }
-
-    private static async Task RestorePoolAuthorityAsync(ReeveDbContext dbContext, string? valueJson)
-    {
-        if (valueJson is null)
-        {
-            return;
-        }
-
-        dbContext.IntegrationSettings.Add(new IntegrationSetting(
-            Guid.NewGuid(),
-            Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey,
-            Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.SettingKey,
-            valueJson,
-            DateTimeOffset.UtcNow));
-        await dbContext.SaveChangesAsync();
-    }
 
     private async Task DeleteRateLimitCountersAsync()
     {
@@ -926,7 +885,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                   AND tablename NOT LIKE '\_\_%MigrationsHistory'
                   -- The host's data-protection ring is cached in memory and never follows a key made later, so wiping
                   -- the keys under it leaves ciphertext written with the old key unreadable after the next reload.
-                  AND {{TestResetTablePolicy.ExclusionPredicate}};
+                  AND {{TestResetTablePolicy.ExclusionPredicate}}
+                  {{(KeepsPoolAuthorityAcrossResets ? "AND format('%I.%I', schemaname, tablename) <> 'integration.integration_settings'" : "")}};
                 """,
                 connection))
             await using (var reader = await list.ExecuteReaderAsync())
@@ -945,7 +905,10 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             }
 
             truncateStatement =
-                $"TRUNCATE TABLE {string.Join(", ", tables)} RESTART IDENTITY CASCADE;";
+                $"TRUNCATE TABLE {string.Join(", ", tables)} RESTART IDENTITY CASCADE;"
+                + (KeepsPoolAuthorityAcrossResets
+                    ? $" DELETE FROM integration.integration_settings WHERE \"IntegrationKey\" <> '{Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey}';"
+                    : "");
         }
 
         await using (var lockTimeout = new NpgsqlCommand("SET lock_timeout = '15s';", connection))
