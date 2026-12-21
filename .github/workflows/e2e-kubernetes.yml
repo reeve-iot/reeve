@@ -86,7 +86,7 @@ jobs:
         run: deploy/e2e/fetch-device-source.sh
       - name: Start the kind cluster in the background
         run: |
-          setsid nohup bash -c 'if deploy/e2e/kubernetes-up.sh cluster; then echo ok; else echo failed; fi > "$RUNNER_TEMP/kind.state"' > "$RUNNER_TEMP/kind.log" 2>&1 &
+          setsid nohup bash -c 'if deploy/e2e/kubernetes-up.sh cluster; then echo ok > "$RUNNER_TEMP/kind.state"; else echo failed > "$RUNNER_TEMP/kind.state"; fi' > "$RUNNER_TEMP/kind.log" 2>&1 &
       - name: Mirror the plugin artifacts
         run: deploy/e2e/mirror-artifacts.sh
       - name: Publish the probe plugin to the mirror
