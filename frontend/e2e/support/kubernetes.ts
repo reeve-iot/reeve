@@ -78,7 +78,11 @@ export async function requireWorkloadPods(instanceId: string, expected: number):
 }
 
 export async function deletePod(name: string): Promise<void> {
-  await kubectl(['delete', 'pod', name, '--wait=true', '--timeout=120s'])
+  await kubectl(['delete', 'pod', name, '--wait=false'])
+}
+
+export async function waitForPodDeletion(name: string): Promise<void> {
+  await kubectl(['wait', '--for=delete', `pod/${name}`, '--timeout=120s'])
 }
 
 export async function restartWorkloadDeployment(instanceId: string, timeoutSeconds: number): Promise<void> {

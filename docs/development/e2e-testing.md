@@ -240,8 +240,8 @@ Service with client-IP affinity, so the test clock and the other per-replica tes
 `kubectl` calls of the specs are in `frontend/e2e/support/kubernetes.ts`.
 
 The specs that only run here (`frontend/e2e/replicas.spec.ts`) skip themselves unless `E2E_WORKLOAD_PROVIDER=kubernetes`.
-They delete the pool pod that hosts the virtual devices instance and assert that the instance runs on another silo and
-its device answers commands again, and they roll the pool.
+They delete the pool pod that hosts the virtual devices instance and assert that within a minute of the deletion the
+instance runs on another silo and a command then reaches its device, and they roll the pool.
 
 One spec runs an action flow of a pooled type while the type scope of its step and the instance are on different silos.
 The type is the probe fixture (`tools/roll-harness/plugins/RollProbe`), which the job builds with the fixtures'

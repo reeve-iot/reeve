@@ -2,7 +2,13 @@ import { expect, test, type APIRequestContext } from '@playwright/test'
 import { json, newApiContext, newVirtualDevicesContext } from './support/api'
 import { KUBERNETES_STACK } from './support/env'
 import { expectVirtualDeviceState, resetDatabase, seedDevice } from './support/functional-fixtures'
-import { deletePod, requireWorkloadPods, restartWorkloadDeployment, workloadPodOn } from './support/kubernetes'
+import {
+  deletePod,
+  requireWorkloadPods,
+  restartWorkloadDeployment,
+  waitForPodDeletion,
+  workloadPodOn,
+} from './support/kubernetes'
 import { readPlacement } from './support/placement'
 import {
   createProbeInstance,
@@ -41,25 +47,24 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     await api?.dispose()
   })
 
+  async function commandOutcome(on: boolean) {
+    const command = await api.post(`/api/devices/${device.id}/canonical-commands`, {
+      data: { deviceType: 'Light', values: [{ key: 'light.isOn', kind: 'Toggle', boolValue: on }] },
+    })
+    if (!command.ok()) {
+      return `command refused with ${command.status()}`
+    }
+    const simulated = await virtual.get(`/api/devices/${device.sourceId}`)
+    if (!simulated.ok()) {
+      return `simulator answered ${simulated.status()}`
+    }
+    const state = ((await simulated.json()) as { state?: { on?: boolean } }).state
+    return state?.on === on ? 'answered' : `simulator reads on=${String(state?.on)}`
+  }
+
   async function expectDeviceAnswers(on: boolean) {
     await expect
-      .poll(
-        async () => {
-          const command = await api.post(`/api/devices/${device.id}/canonical-commands`, {
-            data: { deviceType: 'Light', values: [{ key: 'light.isOn', kind: 'Toggle', boolValue: on }] },
-          })
-          if (!command.ok()) {
-            return `command refused with ${command.status()}`
-          }
-          const simulated = await virtual.get(`/api/devices/${device.sourceId}`)
-          if (!simulated.ok()) {
-            return `simulator answered ${simulated.status()}`
-          }
-          const state = ((await simulated.json()) as { state?: { on?: boolean } }).state
-          return state?.on === on ? 'answered' : `simulator reads on=${String(state?.on)}`
-        },
-        { timeout: ANSWER_DEADLINE_MS, intervals: [1_000, 2_000, 3_000] },
-      )
+      .poll(() => commandOutcome(on), { timeout: ANSWER_DEADLINE_MS, intervals: [1_000, 2_000, 3_000] })
       .toBe('answered')
     await expectVirtualDeviceState(virtual, device.sourceId, { on }, 5_000)
   }
@@ -82,7 +87,24 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     expect(host, 'the virtual devices instance is activated in the pool').not.toBeNull()
     const victim = (await workloadPodOn(poolWorkloadId, host!.ip)).name
 
+    const deletedAt = Date.now()
     await deletePod(victim)
+    await expect
+      .poll(
+        async () => {
+          try {
+            const { instance } = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
+            if (!instance || instance.address === host!.address) {
+              return `the instance is ${instance ? `still on ${instance.address}` : 'not activated'}`
+            }
+            return await commandOutcome(false)
+          } catch (error) {
+            return String(error)
+          }
+        },
+        { timeout: ANSWER_DEADLINE_MS - (Date.now() - deletedAt), intervals: [1_000] },
+      )
+      .toBe('answered')
 
     await expect
       .poll(async () => {
@@ -90,14 +112,10 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
         return pools.find((pool) => pool.id === REPLICAS_POOL_ID)?.activeReplicas
       }, { timeout: POD_REPLACEMENT_DEADLINE_MS, intervals: [2_000] })
       .toBe(REPLICAS_POOL_SIZE)
+    await waitForPodDeletion(victim)
     const after = await requireWorkloadPods(poolWorkloadId, REPLICAS_POOL_SIZE)
     expect(after, `the deleted pod ${victim} is gone`).not.toContain(victim)
     expect(after.filter((name) => !before.includes(name)), 'one new pod took its place').toHaveLength(1)
-
-    await expectDeviceAnswers(false)
-    const moved = (await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)).instance
-    expect(moved, 'the virtual devices instance is activated again').not.toBeNull()
-    expect(moved!.address, 'the instance is on another silo than the deleted one').not.toBe(host!.address)
   })
 
   test('a rolling restart of the pool replaces every pod and the device answers before and after @replicas', async () => {
