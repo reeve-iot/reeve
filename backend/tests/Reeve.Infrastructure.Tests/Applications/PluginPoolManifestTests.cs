@@ -35,6 +35,17 @@ public sealed class PluginPoolManifestTests
     private static Dictionary<string, string?> Values(string replicas)
         => new(StringComparer.Ordinal) { [ReplicasParameter] = replicas };
 
+    private static ProductImageOptions ProductImages()
+    {
+        var options = new ProductImageOptions();
+        options.Components["plugin-pool"] = new ProductImageEntry
+        {
+            Ref = "registry.example.org/reeve/plugin-pool",
+            Tag = "1.0.0",
+        };
+        return options;
+    }
+
     private static WorkloadDesiredSpec Compute(WorkloadManifest workload, WorkloadProviderDescriptor provider, string replicas)
     {
         var resolved = WorkloadParameterResolver.Resolve(workload, Values(replicas), provider);
@@ -48,7 +59,8 @@ public sealed class PluginPoolManifestTests
             pluginInstanceId: Guid.Empty,
             pluginTypeId: PluginPoolApplication.TypeId,
             instanceId: Guid.NewGuid(),
-            installationId: "test");
+            installationId: "test",
+            productImages: ProductImages());
     }
 
     private static WorkloadPrivilegeRequirements Requirements(WorkloadManifest workload, WorkloadProviderDescriptor provider)
