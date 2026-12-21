@@ -107,7 +107,7 @@ public sealed class TriggerRunModeDispatchTests : IAsyncLifetime
             return scope;
         });
 
-        var blockFactory = Substitute.For<IWorkflowBlockFactory>();
+        var blockFactory = SubstituteBlockFactory.Create();
         blockFactory.BlockTypeId.Returns("blocking-block");
         blockFactory.DisplayName.Returns("Blocking");
         blockFactory.Create().Returns(_ => new BlockingPlugin(this));

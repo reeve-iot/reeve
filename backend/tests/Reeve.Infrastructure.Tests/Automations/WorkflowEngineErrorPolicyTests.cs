@@ -105,7 +105,7 @@ public sealed class WorkflowEngineErrorPolicyTests : IDisposable
         blockPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<IReadOnlyDictionary<string, object?>>(new InvalidOperationException("Test error")));
 
-        var blockFactory = Substitute.For<IWorkflowBlockFactory>();
+        var blockFactory = SubstituteBlockFactory.Create();
         blockFactory.BlockTypeId.Returns("fail-block");
         blockFactory.DisplayName.Returns("Fail Block");
         blockFactory.Create().Returns(blockPlugin);
@@ -174,13 +174,13 @@ public sealed class WorkflowEngineErrorPolicyTests : IDisposable
         consumerPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["output"] = "processed" });
 
-        var failFactory = Substitute.For<IWorkflowBlockFactory>();
+        var failFactory = SubstituteBlockFactory.Create();
         failFactory.BlockTypeId.Returns("fail-block");
         failFactory.DisplayName.Returns("Fail Block");
         failFactory.Outputs.Returns([new BlockPortDefinition("Result", "Result", PortValueType.Number, false)]);
         failFactory.Create().Returns(failPlugin);
 
-        var consumerFactory = Substitute.For<IWorkflowBlockFactory>();
+        var consumerFactory = SubstituteBlockFactory.Create();
         consumerFactory.BlockTypeId.Returns("consumer-block");
         consumerFactory.DisplayName.Returns("Consumer Block");
         consumerFactory.Inputs.Returns([new BlockPortDefinition("InputValue", "Input value", PortValueType.Number, false)]);
@@ -254,12 +254,12 @@ public sealed class WorkflowEngineErrorPolicyTests : IDisposable
         handlerPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["handled"] = true });
 
-        var failFactory = Substitute.For<IWorkflowBlockFactory>();
+        var failFactory = SubstituteBlockFactory.Create();
         failFactory.BlockTypeId.Returns("fail-block");
         failFactory.DisplayName.Returns("Fail Block");
         failFactory.Create().Returns(failPlugin);
 
-        var handlerFactory = Substitute.For<IWorkflowBlockFactory>();
+        var handlerFactory = SubstituteBlockFactory.Create();
         handlerFactory.BlockTypeId.Returns("error-handler-block");
         handlerFactory.DisplayName.Returns("Error Handler Block");
         handlerFactory.Inputs.Returns([new BlockPortDefinition("ErrorMessage", "Error message", PortValueType.String, false)]);
@@ -336,12 +336,12 @@ public sealed class WorkflowEngineErrorPolicyTests : IDisposable
         downstreamPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["result"] = "should-not-execute" });
 
-        var failFactory = Substitute.For<IWorkflowBlockFactory>();
+        var failFactory = SubstituteBlockFactory.Create();
         failFactory.BlockTypeId.Returns("fail-block");
         failFactory.DisplayName.Returns("Fail Block");
         failFactory.Create().Returns(failPlugin);
 
-        var downstreamFactory = Substitute.For<IWorkflowBlockFactory>();
+        var downstreamFactory = SubstituteBlockFactory.Create();
         downstreamFactory.BlockTypeId.Returns("downstream-block");
         downstreamFactory.DisplayName.Returns("Downstream Block");
         downstreamFactory.Create().Returns(downstreamPlugin);
@@ -403,7 +403,7 @@ public sealed class WorkflowEngineErrorPolicyTests : IDisposable
                 return Task.FromException<IReadOnlyDictionary<string, object?>>(new HttpRequestException("Always fails"));
             });
 
-        var blockFactory = Substitute.For<IWorkflowBlockFactory>();
+        var blockFactory = SubstituteBlockFactory.Create();
         blockFactory.BlockTypeId.Returns("fail-block");
         blockFactory.DisplayName.Returns("Fail Block");
         blockFactory.Outputs.Returns([new BlockPortDefinition("Fallback", "Fallback", PortValueType.String, false)]);

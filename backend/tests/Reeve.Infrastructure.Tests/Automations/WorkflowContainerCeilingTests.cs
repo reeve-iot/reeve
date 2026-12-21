@@ -101,7 +101,7 @@ public sealed class WorkflowContainerCeilingTests : IDisposable
                 return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
             });
 
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("slow-container");
         factory.DisplayName.Returns("Slow Container");
         factory.SubCanvasNames.Returns(new[] { "Body" });

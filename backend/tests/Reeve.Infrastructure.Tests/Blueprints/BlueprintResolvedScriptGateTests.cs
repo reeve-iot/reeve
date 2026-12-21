@@ -48,7 +48,7 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
 
     private static WorkflowBlockRegistry Blocks()
     {
-        var shell = Substitute.For<IWorkflowBlockFactory>();
+        var shell = SubstituteBlockFactory.Create();
         shell.BlockTypeId.Returns(PluginShellBlock);
         shell.DisplayName.Returns("Shell");
         shell.IsPrivileged.Returns(true);
