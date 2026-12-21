@@ -46,7 +46,7 @@ public sealed partial class PluginPoolService(
     Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients,
     IPoolClusterErasure erasure,
     PoolDeleteLimit deleteLimit,
-    Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership> membership,
+    Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership membership,
     TimeProvider timeProvider,
     PoolMembershipReadings membershipReadings,
     ILogger<PluginPoolService> logger) : IPluginPoolService
@@ -606,7 +606,7 @@ public sealed partial class PluginPoolService(
     {
         try
         {
-            var table = await membership().ReadAllAsync(poolId, cancellationToken);
+            var table = await membership.ReadAllAsync(poolId, cancellationToken);
             var now = timeProvider.GetUtcNow().UtcDateTime;
             membershipReadings.BecameReadable(poolId);
             return table.Members.Count(member => PoolSiloLiveness.IsAlive(member.Item1, now));

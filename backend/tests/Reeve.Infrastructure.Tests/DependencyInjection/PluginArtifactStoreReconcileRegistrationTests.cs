@@ -94,6 +94,18 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
             + "refuses it here rather than leaking one DbContext across every cycle");
     }
 
+    [Fact]
+    public async Task The_pool_service_is_constructible_from_a_scope_of_the_registered_container()
+    {
+        await using var provider = Registered()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+
+        var act = () => scope.ServiceProvider.GetRequiredService<Reeve.Application.Plugins.IPluginPoolService>();
+
+        act.Should().NotThrow("the host builds its container with validation, and one missing constructor dependency stops it from starting");
+    }
+
     private sealed class StubEnvironment : IWebHostEnvironment
     {
         public string ApplicationName { get; set; } = "Reeve.Api";
