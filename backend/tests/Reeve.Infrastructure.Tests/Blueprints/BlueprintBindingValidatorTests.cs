@@ -274,7 +274,7 @@ public sealed class BlueprintBindingValidatorTests
     }
 
     [Theory]
-    [InlineData("outlet.channels[0].brightness")]
+    [InlineData("outlet.channels[0].power")]
     [InlineData("outlet.channels[x].isOn")]
     [InlineData("outlet.channels[0.isOn")]
     [InlineData(".channels[0].isOn")]
