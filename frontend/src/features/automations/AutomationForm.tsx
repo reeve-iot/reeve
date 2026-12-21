@@ -52,6 +52,8 @@ import {
   cameraSoundDetectedConfigSchema,
 } from './cameraTriggerConfig'
 import { TRIGGER_TYPE_IDS_WITH_FORMS } from './triggerFormRegistry'
+import { SchemaTriggerForm } from './SchemaTriggerForm'
+import { initialSchemaTriggerConfigurationJson } from './schemaTriggerConfig'
 import { STATE_CHANGE_FIELD_MESSAGES, stateChangeConfigError } from './stateChangeTriggerConfig'
 import { type AutomationResponse, triggerMatchModeSchema } from '../../contracts/automationContracts'
 import type {
@@ -246,6 +248,23 @@ function TriggerItem({
     name: `triggers.${index}.configurationJson`
   })
 
+  const triggerId = useWatch({
+    control,
+    name: `triggers.${index}.triggerId`
+  })
+
+  const [loadedTriggerTypeId] = useState(triggerTypeId)
+  const hasHandWrittenForm = TRIGGER_TYPE_IDS_WITH_FORMS.has(triggerTypeId ?? '')
+  const schemaFields = triggerTypeId && !hasHandWrittenForm
+    ? triggerTypes.find((t) => t.triggerTypeId === triggerTypeId)?.configurationSchema ?? []
+    : []
+
+  const initialConfigurationJsonFor = (nextTriggerTypeId: string) => {
+    if (TRIGGER_TYPE_IDS_WITH_FORMS.has(nextTriggerTypeId)) return '{}'
+    const fields = triggerTypes.find((t) => t.triggerTypeId === nextTriggerTypeId)?.configurationSchema ?? []
+    return initialSchemaTriggerConfigurationJson(fields)
+  }
+
   const { isSubmitted, submitCount } = useFormState({ control })
   const validateAfterSubmit = { shouldValidate: isSubmitted }
 
@@ -269,7 +288,7 @@ function TriggerItem({
               value={triggerTypeId || ''}
               onChange={(e) => {
                 setValue(`triggers.${index}.triggerTypeId`, e.target.value)
-                setValue(`triggers.${index}.configurationJson`, '{}')
+                setValue(`triggers.${index}.configurationJson`, initialConfigurationJsonFor(e.target.value))
               }}
             >
               {triggerTypes.map((t) => (
@@ -365,13 +384,24 @@ function TriggerItem({
           />
         )}
 
+        {schemaFields.length > 0 && (
+          <SchemaTriggerForm
+            key={triggerTypeId}
+            fields={schemaFields}
+            configurationJson={configurationJson || '{}'}
+            onChange={(json) => setValue(`triggers.${index}.configurationJson`, json)}
+            disabled={isPending}
+            isEditingExisting={Boolean(triggerId) && triggerTypeId === loadedTriggerTypeId}
+          />
+        )}
+
         {bottomError ? (
           <Typography variant="caption" color="errorText">
             {bottomError}
           </Typography>
         ) : null}
 
-        {triggerTypeId && !TRIGGER_TYPE_IDS_WITH_FORMS.has(triggerTypeId) && (
+        {triggerTypeId && !hasHandWrittenForm && schemaFields.length === 0 && (
           <Typography variant="caption" color="textSecondary">
             This trigger type has no settings to configure.
           </Typography>
