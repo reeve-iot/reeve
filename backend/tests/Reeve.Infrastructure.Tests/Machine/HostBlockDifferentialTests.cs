@@ -186,7 +186,7 @@ public sealed class HostBlockDifferentialTests
         run.Report.Attempts.Should().Be(runRetry ? 2 : 1);
     }
 
-    [Fact(Skip = "TriggerEnvelope.Terms is internal to ReeveWorkflow.Core, so an envelope with a payload cannot be built through the public API and the machine refuses its start.")]
+    [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_trigger_payload_reaches_a_notification_through_the_trigger_namespace_on_both_sides()
     {
         var triggerId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");

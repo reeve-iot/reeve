@@ -1,6 +1,7 @@
 #pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Testing;
@@ -68,6 +69,33 @@ public sealed class WaitTemplateDifferentialTests
         ReeveMachineChecks.AssertEngine(run.Report, calls: 0, parks: 1);
     }
 
-    [Fact(Skip = "TriggerEnvelope.Terms is internal to ReeveWorkflow.Core, so an envelope with a payload cannot be built through the public API and the machine refuses its start.")]
-    public Task A_template_that_reads_a_helper_and_the_trigger_namespace_is_satisfied_the_same_way_on_both_sides() => Task.CompletedTask;
+    [Fact(Timeout = HangGuardMilliseconds)]
+    public async Task A_template_that_reads_a_helper_and_the_trigger_namespace_is_satisfied_the_same_way_on_both_sides()
+    {
+        var graph = MachineGraphs.Chain(
+            new GraphStep("w", "WaitTemplate")
+            {
+                Config = new Dictionary<string, object?>
+                {
+                    ["Expression"] = "expr:${helper.k} == \"hv\" && jsonPath(${trigger.door}, \"$\", \"String\") == \"open\"",
+                    ["TimeoutSeconds"] = 20,
+                },
+            },
+            new GraphStep("after", "recording"));
+        var options = new ReeveMachineWorldOptions
+        {
+            Helpers = clock => new HelperTrueFrom(clock, TimeSpan.FromSeconds(12)),
+            TriggerId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+            Envelope = new TriggerEnvelope(ReeveMachineWorlds.T0, new Dictionary<string, object?> { ["door"] = "open" }),
+        };
+        var compiled = await ReeveMachineWorlds.CompileAsync(graph, options);
+
+        var run = await ReeveMachineChecks.DifferentialAsync("template on a helper and the trigger", effects => ReeveMachineWorlds.Build(compiled, effects, options));
+        var reference = await new MachineReferenceDriver(ReeveMachineWorlds.Build(compiled, new ReeveMachineEffects(), options))
+            .RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        ReeveMachineChecks.AssertEngine(run.Report, calls: 0, parks: 1);
+        ReeveMachineChecks.OutputOf(reference, "w", "Outcome").GetString().Should().Be("satisfied");
+        reference.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At.Should().Be(ReeveMachineWorlds.T0.AddSeconds(15));
+    }
 }
