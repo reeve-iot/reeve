@@ -162,14 +162,14 @@ function ProviderFields(context: ProviderFieldsContext) {
 function useReferenceSource(allowReferences: boolean, canBind: boolean, deploymentManaged: boolean, providerMode: boolean) {
   const providers = useQuery({ queryKey: ['secrets', 'providers'], queryFn: ({ signal }) => apiClient.secrets.providers(signal), enabled: allowReferences && canBind && !deploymentManaged })
   const policy = useQuery({ queryKey: ['secrets', 'policy'], queryFn: ({ signal }) => apiClient.secrets.policy(signal), enabled: allowReferences && !deploymentManaged })
-  if (!allowReferences) return { providers: [], providersAvailable: false, requireReferences: false, forcedProvider: false }
+  if (!allowReferences) return { parse: noReference, providers: [], providersAvailable: false, requireReferences: false, forcedProvider: false }
   const requireReferences = providers.data?.requireReferences ?? policy.data?.requireReferences ?? false
   const list = providers.data?.providers ?? []
-  return { providers: list, providersAvailable: list.length > 0, requireReferences, forcedProvider: providerMode || requireReferences }
+  return { parse: parseReference, providers: list, providersAvailable: list.length > 0, requireReferences, forcedProvider: providerMode || requireReferences }
 }
 
-function parseAllowedReference(value: string, allowReferences: boolean): SecretReferenceParts | null {
-  return allowReferences ? parseReference(value) : null
+function noReference(): SecretReferenceParts | null {
+  return null
 }
 
 export function SecretField({ label, value, onChange, required, disabled = false, editing = false,
@@ -177,13 +177,13 @@ export function SecretField({ label, value, onChange, required, disabled = false
   const permissions = useAuthStore((s) => s.user?.permissions ?? EMPTY_PERMISSIONS)
   const canBind = permissions.includes('secrets.bind')
   const revealOn = useIsCapabilityOn('secretReveal')
-  const parsed = parseAllowedReference(value, allowReferences)
+  const { parse, providers, providersAvailable, requireReferences, forcedProvider } = useReferenceSource(allowReferences, canBind, deploymentManaged, providerMode)
+  const parsed = parse(value)
   const [mode, setMode] = useState<'value' | 'provider'>(parsed ? 'provider' : 'value')
   const [parts, setParts] = useState<SecretReferenceParts>(parsed ?? { provider: '', path: '', key: '', version: '' })
   const initialValue = useRef(value)
   const defaultPinApplied = useRef(!!parsed)
   const [testResult, setTestResult] = useState<string | null>(null)
-  const { providers, providersAvailable, requireReferences, forcedProvider } = useReferenceSource(allowReferences, canBind, deploymentManaged, providerMode)
   const activeMode = forcedProvider ? 'provider' : mode
   const wasReferenceRequired = useRef(false)
   useEffect(() => {
