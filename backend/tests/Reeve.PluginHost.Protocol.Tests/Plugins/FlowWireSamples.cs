@@ -10,6 +10,7 @@ internal static class FlowWireSamples
     public const string Marker = "flow-marker-value-9f3a";
 
     private static readonly Guid UserId = Guid.Parse("5d0c7a1e-3b24-4f8e-9a61-2c7e8b4d1f03");
+    private static readonly Guid BindingId = Guid.Parse("7c1e2f90-5a3b-4d68-8e47-0f9a6b2d3c15");
     private static readonly Guid InstanceId = Guid.Parse("0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68");
     private static readonly DateTimeOffset At = new(2026, 12, 2, 9, 15, 0, TimeSpan.Zero);
 
@@ -83,6 +84,17 @@ internal static class FlowWireSamples
         Add("populated", new ActionStartRequest(InstanceId, "pair"), json.ActionStartRequest);
         Add("populated", new ActionSubmitRequest(InstanceId, "pair", "start", answers, actionContext), json.ActionSubmitRequest);
         Add("populated", new ActionEndedRequest(InstanceId, "pair", "flow-3", FlowEndReason.Expired), json.ActionEndedRequest);
+        var grant = new ScopeGrant("reeve.demo", "lib/net11.0/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, "digest");
+        var homed = new StepScope(BindingId, "replica-a", "incarnation-1", grant);
+        Add("homed", homed, json.StepScope);
+        Add("homeless", new StepScope(BindingId, null, null, grant), json.StepScope);
+        Add("populated", new InstanceRepairStartRequest(InstanceId, "reeve.demo", new RepairStartRequest("fixture-repair")), json.InstanceRepairStartRequest);
+        Add("populated", new InstanceRepairSubmitRequest(InstanceId, "reeve.demo", new RepairSubmitRequest("fixture-repair", "start", answers, repairContext), homed), json.InstanceRepairSubmitRequest);
+        Add("populated", new InstanceActionSubmitRequest(InstanceId, new ActionSubmitRequest(InstanceId, "pair", "start", answers, actionContext), homed), json.InstanceActionSubmitRequest);
+        Add("populated", new InstanceRepairStartAnswer(new FlowStepAnswer(form)), json.InstanceRepairStartAnswer);
+        Add("none", new InstanceRepairStartAnswer(null), json.InstanceRepairStartAnswer);
+        Add("populated", new InstanceRepairSubmitAnswer(new FlowResultWire(FlowResultKind.Retry, null, null, Marker, null, null)), json.InstanceRepairSubmitAnswer);
+        Add("none", new InstanceRepairSubmitAnswer(null), json.InstanceRepairSubmitAnswer);
         return entries;
     }
 }

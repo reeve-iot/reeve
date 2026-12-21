@@ -89,7 +89,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
                 orleans.AddPoolEnvelope(services =>
                 {
                     var homes = new BindingHomes();
-                    host = new ObserverHostCaller(new RegistryHostObservers(services.GetRequiredService<IGrainFactory>(), PoolId), homes, hostClock ?? TimeProvider.System);
+                    host = new ObserverHostCaller(new RegistryHostObservers(services.GetRequiredService<IGrainFactory>(), PoolId), homes, hostClock ?? TimeProvider.System, "silo-test");
                     runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, withClock ?? TimeProvider.System, NullLogger.Instance, withLifecycle ?? ScriptedLifecycle.Idle(), scopes ?? InertScopeHost.Instance);
                     return runtime;
                 });

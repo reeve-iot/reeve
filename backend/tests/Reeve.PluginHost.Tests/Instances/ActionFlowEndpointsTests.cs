@@ -119,7 +119,7 @@ public sealed class ActionFlowEndpointsTests
         (await ended.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         var refused = (await submit.Should().ThrowAsync<PoolCallException>()).Which;
         refused.Code.Should().Be(PluginCallCodes.InstanceUnknown);
-        refused.Message.Should().Contain("binding subject").And.NotContain("The instance");
+        refused.Message.Should().Contain(missing.ToString("N"));
         (await unbound.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
     }
 
@@ -135,8 +135,23 @@ public sealed class ActionFlowEndpointsTests
         (await start.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.FlowUnknown);
         var refused = (await submit.Should().ThrowAsync<PoolCallException>()).Which;
         refused.Code.Should().Be(PluginCallCodes.FlowUnknown);
-        refused.Message.Should().Contain("binding subject").And.NotContain("The instance");
+        refused.Message.Should().Contain(instance.ToString("N")).And.Contain("'other'");
         await Guarded.For(FlowCalls.ActionEndedAsync(rig, instance, "other", "flow-1", FlowEndReason.Aborted), "the end hook");
+    }
+
+    [Fact]
+    public async Task An_action_submit_whose_scope_grant_is_of_another_plugin_type_than_the_instance_is_refused_before_plugin_code()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var (instance, _) = await CreatedAsync(rig, null, ("actions-mode", "throw"));
+        var binding = Guid.NewGuid();
+        await rig.OpenScopeAsync(binding, pluginTypeId: "pool-fixture-repair", subjectId: instance);
+
+        var submit = () => FlowCalls.ActionSubmitAsync(rig, binding, instance, "pair", "finish");
+
+        var failure = (await submit.Should().ThrowAsync<PoolCallException>()).Which;
+        failure.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        failure.Message.Should().Contain("pool-fixture-repair");
     }
 
     [Fact]
@@ -154,7 +169,7 @@ public sealed class ActionFlowEndpointsTests
         (await start.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.CapabilityMissing);
         var refused = (await submit.Should().ThrowAsync<PoolCallException>()).Which;
         refused.Code.Should().Be(PluginCallCodes.CapabilityMissing);
-        refused.Message.Should().Contain("binding subject").And.NotContain("The instance");
+        refused.Message.Should().Contain(instance.ToString("N"));
         await Guarded.For(FlowCalls.ActionEndedAsync(rig, instance, "pair", "flow-1", FlowEndReason.Aborted), "the end hook");
     }
 }

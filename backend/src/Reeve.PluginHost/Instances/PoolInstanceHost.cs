@@ -30,12 +30,15 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
     private readonly PluginTypeDescriber describer;
     private readonly ILogger logger;
 
+    private readonly PoolOutputLocators outputLocators;
+
     private bool stopping;
     private TeardownClock? shutdownClock;
 
-    internal PoolInstanceHost(IPoolCaller host, PoolPluginFiles files, TimeProvider timeProvider, ILoggerFactory loggerFactory)
+    internal PoolInstanceHost(IPoolCaller host, PoolPluginFiles files, PoolOutputLocators outputLocators, TimeProvider timeProvider, ILoggerFactory loggerFactory)
     {
         this.host = host;
+        this.outputLocators = outputLocators;
         this.files = files;
         this.timeProvider = timeProvider;
         this.loggerFactory = loggerFactory;
@@ -44,6 +47,28 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
     }
 
     internal Action<PluginLoadContext>? ContextCreated { get; init; }
+
+    internal Envelope.BindingHomes? Homes { get; init; }
+
+    internal IOutputPluginLocator OutputPluginsOf(string pluginTypeId) => outputLocators.For(this, pluginTypeId);
+
+    internal StepHostServices OpenStepServices(Guid instanceId, StepScope scope)
+    {
+        var loan = scope is { HomeReplicaId: { } home } && Homes is { } homes
+            ? homes.Lend(scope.BindingId, home, scope.HomeIncarnation)
+            : null;
+        try
+        {
+            var identity = new HostCallIdentity(instanceId, scope.BindingId, PoolOwners.Type(scope.Grant.PluginTypeId), ForInstance: false);
+            var services = new PoolHostServices(identity, scope.Grant, host, timeProvider, loggerFactory, outputPlugins: OutputPluginsOf(scope.Grant.PluginTypeId));
+            return new StepHostServices(services, loan);
+        }
+        catch
+        {
+            loan?.Dispose();
+            throw;
+        }
+    }
 
     public void Register(IPoolHandlers handlers)
     {
@@ -158,6 +183,9 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
 
     internal PoolHostServices? HostServicesOf(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
+
+    internal string? PluginTypeIdOf(Guid instanceId) =>
+        slots.TryGetValue(instanceId, out var slot) && slot.TryLive() is { } instance ? instance.PluginTypeId : null;
 
     internal IRepairFlowFactory? RepairFactoryOf(Guid instanceId, string pluginTypeId) =>
         slots.TryGetValue(instanceId, out var slot)
@@ -350,7 +378,7 @@ public sealed partial class PoolInstanceHost : IAsyncDisposable
                 host,
                 timeProvider,
                 loggerFactory,
-                outputPlugins: new PoolOutputPluginLocator(this, request.Grant.PluginTypeId));
+                outputPlugins: OutputPluginsOf(request.Grant.PluginTypeId));
             PoolInstance instance;
             try
             {

@@ -8,4 +8,5 @@ public sealed record HostCall(
     [property: Id(1)] string Target,
     [property: Id(2)] ReadOnlyMemory<byte> Payload,
     [property: Id(3)] TimeSpan? Deadline,
-    [property: Id(4)] string? Home);
+    [property: Id(4)] string? Home,
+    [property: Id(5)] string? Caller = null);

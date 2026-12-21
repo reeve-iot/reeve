@@ -35,7 +35,16 @@ internal sealed partial class HomeLossWatch(IHostObservers observers, BindingHom
         }
     }
 
-    public void Start() => running ??= Task.Run(() => RunAsync(stopped.Token), CancellationToken.None);
+    public void Start()
+    {
+        if (running is not null)
+        {
+            return;
+        }
+
+        var timer = new PeriodicTimer(HostRegistryTimings.RegisterInterval, clock);
+        running = Task.Run(() => RunAsync(timer, stopped.Token), CancellationToken.None);
+    }
 
     public void Dispose()
     {
@@ -43,9 +52,9 @@ internal sealed partial class HomeLossWatch(IHostObservers observers, BindingHom
         stopped.Dispose();
     }
 
-    private async Task RunAsync(CancellationToken cancellationToken)
+    private async Task RunAsync(PeriodicTimer periodic, CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(HostRegistryTimings.RegisterInterval, clock);
+        using var timer = periodic;
         try
         {
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))

@@ -135,9 +135,9 @@ bound. Mitigation: do not pause a pool container, and give it a restart policy.
 
 The backend mirrors the meters a pool declares and caps them at 256 meters and 1024 instruments, counting an instrument
 that the pool completed as gone. A completed instrument keeps its .NET instrument in a meter that holds another one, so
-a pool that completes and recreates instruments grows the meters of the backend replica that mirrors them until the pool leaves that replica's roster. It is accepted
+a pool that completes and recreates instruments grows the meters of the backend replica that mirrors them until its pool process leaves the pool's membership or the pool leaves that replica's roster. It is accepted
 because a plugin in any pool can do the same, the token of a pool admits only a process the operator started from the
-backend's image, and the mirror is replaced when the pool process restarts and released when the pool leaves the roster. Mitigation: restart the pool that does it. See [what the
+backend's image, and the mirror of a pool process is replaced when it restarts and released when its silo leaves the pool's membership. Mitigation: restart the pool that does it. See [what the
 backend takes on trust from a pool](plugin-trust.md#what-the-backend-takes-on-trust-from-a-pool).
 
 ### A replica that drops out of a pool's registry keeps exporting its last mirrored values

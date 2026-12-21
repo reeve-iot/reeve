@@ -113,6 +113,6 @@ public sealed class PoolTypeScopeTests
         var context = new PoolTypeContext("pool-fixture", "sha", null, PoolFactoryScan.LoadAssembly(loadContext, path), loadContext, new NoClaims());
         var bindingId = Guid.NewGuid();
         var services = new PoolHostServices(new HostCallIdentity(Guid.NewGuid(), bindingId, PoolOwners.Type("pool-fixture"), ForInstance: false), PoolRig.ScopeGrantOf("sha"), rig.Caller, rig.HostTime, rig.Logs);
-        return new PoolTypeScope(bindingId, Guid.NewGuid(), context, services, rig.Logs.CreateLogger("scope-test"));
+        return new PoolTypeScope(bindingId, Guid.NewGuid(), context, services, PoolRig.ScopeGrantOf("sha"), rig.Logs.CreateLogger("scope-test"));
     }
 }
