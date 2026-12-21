@@ -274,6 +274,32 @@ public sealed class BlueprintBindingValidatorTests
     }
 
     [Theory]
+    [InlineData("appliance.channels[1].targetTemperature", true)]
+    [InlineData("appliance.channels[1].isOn", false)]
+    public async Task CapabilitySelector_ChannelMember_MustBeDeclaredByTheDevice(string capabilityKey, bool admitted)
+    {
+        var deviceId = Guid.NewGuid();
+        var resolver = BuildResolver(
+            devices: [(deviceId, "Appliance")],
+            rooms: [],
+            capabilities: [(deviceId, new[] { "appliance.channels", "appliance.channels[1].targetTemperature", "appliance.channels[1].currentTemperature" })]);
+
+        var validator = new BlueprintBindingValidator(resolver);
+        var defs = new List<BlueprintInputDefinition>
+        {
+            new() { Name = "socket", Label = "Socket", Required = true, Selector = new DeviceSelector() },
+            new() { Name = "cap", Label = "Capability", Required = true, Selector = new CapabilitySelector { DeviceInputName = "socket" } },
+        };
+        var bindings = new Dictionary<string, object?> { ["socket"] = deviceId.ToString("D"), ["cap"] = capabilityKey };
+
+        var result = await validator.ValidateAsync("bp", defs, bindings, _homeId);
+
+        result.IsValid.Should().Be(admitted);
+        if (!admitted)
+            result.Errors.Should().Contain(e => e.InputName == "cap" && e.ErrorCode == "device.capability.missing");
+    }
+
+    [Theory]
     [InlineData("outlet.channels[0].power")]
     [InlineData("outlet.channels[x].isOn")]
     [InlineData("outlet.channels[0.isOn")]

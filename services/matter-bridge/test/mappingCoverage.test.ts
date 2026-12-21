@@ -43,6 +43,7 @@ interface ConformanceFixture {
   readonly capabilityKinds: readonly CapabilityKind[];
   readonly catalog: Readonly<Record<string, readonly CatalogEntry[]>>;
   readonly distinctKeyCount: number;
+  readonly channelMembers: Readonly<Record<string, readonly CatalogEntry[]>>;
   readonly optionSemantics: Readonly<Record<string, readonly string[]>>;
 }
 
@@ -583,6 +584,16 @@ function isStructuralOnlySpec(spec: TargetSpec | undefined): boolean {
 
 const catalogTypes = Object.keys(fixture.catalog) as DeviceType[];
 
+const NOT_BRIDGED_CHANNEL_MEMBERS: readonly string[] = [
+  "appliance.channels[].currentTemperature",
+  "appliance.channels[].isOn",
+  "appliance.channels[].targetTemperature",
+  "appliance.channels[].temperatureLevel",
+  "outlet.channels[].brightness",
+  "outlet.channels[].isOn",
+  "switch.channels[].isOn",
+];
+
 describe("Matter mapping coverage gate (computed from the conformance fixture)", () => {
   it("every canonical option-meaning token maps to exactly one RvcCleanMode tag", () => {
     expect(Object.keys(fixture.optionSemantics)).toEqual(["vacuum.fanSpeed"]);
@@ -592,6 +603,11 @@ describe("Matter mapping coverage gate (computed from the conformance fixture)",
     }
     expect([...CLEAN_MODE_SEMANTIC_TAGS.keys()].sort()).toEqual([...tokens].sort());
     expect(new Set(CLEAN_MODE_SEMANTIC_TAGS.values()).size).toBe(CLEAN_MODE_SEMANTIC_TAGS.size);
+  });
+
+  it("every channel member of the catalogue is classified as not bridged", () => {
+    const members = Object.values(fixture.channelMembers).flatMap((entries) => entries.map((entry) => entry.key));
+    expect([...members].sort()).toEqual([...NOT_BRIDGED_CHANNEL_MEMBERS].sort());
   });
 
   it("the fixture's distinctKeyCount is the actual number of distinct keys across the catalog", () => {

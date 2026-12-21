@@ -52,4 +52,34 @@ public sealed class TemperatureReadingsTests
     {
         TemperatureReadings.AnyDeclared("Sensor", []).Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("appliance.channels[1].currentTemperature")]
+    [InlineData("appliance.channels[2].targetTemperature")]
+    public void A_channel_member_is_never_a_room_reading(string key)
+    {
+        TemperatureReadings.IsReadingKey(key).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_cabinet_temperature_does_not_make_an_appliance_declare_a_reading()
+    {
+        var fridge = new CapabilityAvailabilityDescriptor(DeviceType.Appliance,
+        [
+            new CapabilityAvailability("appliance.channels", CapabilityKind.Channel, true, "Channels")
+            {
+                Channels = [new ChannelDeclaration(1, null, "Freezer", false) { Members = [new("currentTemperature", false)] }],
+            },
+        ]);
+
+        TemperatureReadings.AnyDeclared("Appliance", [fridge]).Should().BeFalse();
+        TemperatureReadings.AnyDeclared("Appliance", [null]).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_root_reading_key_still_counts()
+    {
+        TemperatureReadings.IsReadingKey("sensor.temperature").Should().BeTrue();
+        TemperatureReadings.IsReadingKey("climate.currentTemperature").Should().BeTrue();
+    }
 }

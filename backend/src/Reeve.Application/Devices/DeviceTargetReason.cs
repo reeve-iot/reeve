@@ -22,7 +22,7 @@ public static class DeviceTargetReason
         var capabilities = descriptor?.Capabilities ?? [];
 
         if (ChannelMemberKeys.TryParse(key, out var path, out var number, out var member))
-            return ForChannel(Find(capabilities, ChannelMemberKeys.ListKey(path)), number, write, member);
+            return ForChannel(Find(capabilities, ChannelMemberKeys.ListKey(path)), number, write, member, valueFits);
 
         var capability = Find(capabilities, key);
         if (capability is null) return DeviceModelFindingCodes.CapabilityMissing;
@@ -34,15 +34,22 @@ public static class DeviceTargetReason
         return valueFits is null || valueFits(capability) ? null : DeviceModelFindingCodes.CapabilityValueDomainChanged;
     }
 
-    public static string? ForChannel(CapabilityAvailability? list, int number, bool write, string member = ChannelMemberDeclarations.IsOnMember)
+    public static string? ForChannel(CapabilityAvailability? list, int number, bool write, string member = ChannelMemberDeclarations.IsOnMember,
+        Func<CapabilityAvailability, bool>? valueFits = null)
     {
         if (list is null || list.Kind != CapabilityKind.Channel
             || DeclaredChannelNumbersHelper.GetDeclaredNumbers(list)?.Contains(number) != true)
             return DeviceModelFindingCodes.ChannelMissing;
 
         if (!ChannelMemberDeclarations.IsDeclared(list, number, member)) return DeviceModelFindingCodes.CapabilityMissing;
-        if (!write) return null;
-        return ChannelMemberDeclarations.IsControllable(list, number, member) ? null : DeviceModelFindingCodes.CapabilityControllabilityLost;
+        if (write && !ChannelMemberDeclarations.IsControllable(list, number, member))
+            return DeviceModelFindingCodes.CapabilityControllabilityLost;
+
+        var key = $"{list.Key}[{number}].{member}";
+        if (valueFits is null || !CanonicalPropertyKey.TryParseMember(key, out _, out _, out var memberEntry)) return null;
+        return valueFits(ChannelMemberDeclarations.Instance(list, number, member, key, memberEntry))
+            ? null
+            : DeviceModelFindingCodes.CapabilityValueDomainChanged;
     }
 
     public static string Closest(IReadOnlyCollection<string> reasons) => Precedence.First(reasons.Contains);

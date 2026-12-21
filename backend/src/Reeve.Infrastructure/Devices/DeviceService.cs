@@ -818,10 +818,10 @@ public sealed class DeviceService(
             }
 
             if (value.Key == WaterHeaterBoostKey && value.BoolValue == true
-                && descriptor.Capabilities.All(capability => capability.Key != WaterHeaterBoostDurationKey))
+                && values.All(other => other.Key != WaterHeaterBoostDurationKey))
             {
                 throw new InvalidDeviceCommandException(
-                    $"Capability '{WaterHeaterBoostKey}' cannot be turned on: this device declares no '{WaterHeaterBoostDurationKey}', so a boost has no length.",
+                    $"Capability '{WaterHeaterBoostKey}' cannot be turned on without '{WaterHeaterBoostDurationKey}' in the same command, so a boost always has a length.",
                     targets.Code(value, catalogEntry));
             }
 
@@ -1125,11 +1125,7 @@ public sealed class DeviceService(
             throw new InvalidDeviceCommandException($"Channel '{value.Key}' is not controllable on this device.", targets.ChannelCode(value.Key));
         }
 
-        var declaration = ChannelMemberDeclarations.Declaration(channelCapability, channelIndex, channelMember);
-        var instance = new CapabilityAvailability(
-            value.Key, memberEntry.Kind, Controllable: true, memberEntry.Label,
-            AllowedTokens: declaration?.AllowedTokens, Unit: memberEntry.Unit,
-            Min: declaration?.Min, Max: declaration?.Max, Step: declaration?.Step);
+        var instance = ChannelMemberDeclarations.Instance(channelCapability, channelIndex, channelMember, value.Key, memberEntry);
         ValidateKindSpecificValue(value, memberEntry, instance, targets);
     }
 

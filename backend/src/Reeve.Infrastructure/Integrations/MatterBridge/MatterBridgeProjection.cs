@@ -18,7 +18,7 @@ internal static class MatterBridgeProjection
 
     public static bool IsEligibleType(DeviceType type, bool exposeCoordinators) => type switch
     {
-        DeviceType.Unknown => false,
+        DeviceType.Unknown or DeviceType.EvCharger => false,
         DeviceType.Coordinator => exposeCoordinators,
         _ => true,
     };

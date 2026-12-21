@@ -77,7 +77,7 @@ Upgrading:
   WebAssembly loader from the SDK.
 - **EV chargers.** An `EvCharger` device reports the charger's state, a charging switch, the charge current limit, the
   circuit capacity, the energy and duration of the session, power, lifetime energy, a mode, a fault and the state of
-  charge of the vehicle. A charger declares only the members it has. A scene captures the charging switch. The Matter
+  charge of the vehicle. A charger declares only the members it has. A scene captures the charging switch and the mode. The Matter
   bridge does not expose it.
 - **Channel members.** A channel of a switch, outlet or appliance can carry members beside its power switch, each with
   the range its channel declares: an outlet channel's `brightness`, and an appliance cabinet's or cooking zone's
@@ -85,7 +85,7 @@ Upgrading:
   A command is checked against the channel's own range, an automation can trigger on a member, a scene captures the
   members that can be set, and a change of a member's range is reported like any other change of the descriptor.
 - **New members.** A `Camera` can have a `light` with a `lightBrightness`, a `WaterHeater` a `boost` with its
-  `boostDuration` (turning the boost on is refused when the heater declares no duration), and a `MediaPlayer` an
+  `boostDuration` (turning the boost on is refused unless the same command carries the duration, and a scene does not capture it), and a `MediaPlayer` an
   `isOn` power switch.
 - **Reeve SDK 1.10.0.** SDK 1.10.0 added the `AirPurifier` device type.
 - **Air purifiers.** An `AirPurifier` device reports its fan, air readings, air quality and the life left and change

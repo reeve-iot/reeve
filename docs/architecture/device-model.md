@@ -190,9 +190,10 @@ vendor vocabulary onto that set and cannot invent a capability or a token. Addin
   has. `chargingEnabled` is a switch and `maximumChargeCurrent` a setting, `circuitCapacity`, `sessionEnergy`,
   `sessionDuration`, `power`, `energy`, `fault` and `stateOfCharge` are readings, and `mode` is an open set. A charger has
   no temperature, so it takes no part in room and home temperature averages. A scene captures `chargingEnabled` and
-  leaves the settings and the readings out.
+  `mode` and leaves the other settings and the readings out.
 - A `Camera` can have a `light` and its `lightBrightness`. A `WaterHeater` can have a `boost` and its `boostDuration`
-  in seconds; turning the boost on is refused when the heater declares no duration. A `MediaPlayer` can have an `isOn`
+  in seconds; turning the boost on is refused unless the same command carries `boostDuration`, and a scene does not
+  capture the boost. A `MediaPlayer` can have an `isOn`
   power switch.
 
 `Sensor` is deliberately wide: one record with the curated set of home-relevant measurements plus one named typed toggle
@@ -265,7 +266,7 @@ The catalog has a single `Channel` entry for the list and lists the members a ch
 `isOn` on a switch; `isOn` and `brightness` (percent) on an outlet; `targetTemperature`, `currentTemperature`,
 `temperatureLevel` and `isOn` on an appliance. A scene controller's buttons carry none. A per-channel command key is
 validated against the channel's own declaration: the member is one the type lists, the channel declares it and marks it
-controllable, the kind matches, and the value fits the range or tokens the channel declared. Channel identity across
+controllable, the kind matches, and a number fits the range the channel declared. Channel identity across
 re-description is in [device-drivers.md](device-drivers.md#re-description-and-channel-identity).
 
 A channel's `members` list is the complete set of members of that channel. A channel without one has exactly `isOn`,
@@ -273,7 +274,10 @@ governed by the channel's own controllable flag, so a payload from before member
 with a list has `isOn` only when the list names it: a cabinet that declares no `isOn` exposes none, a state key for it is
 absent, a command to it is refused, and a trigger on it is refused. The ranges and tokens of a member are those of its
 channel and narrow the catalog's range; a change of a member's range, tokens or controllability, or its appearing or
-disappearing, is a change of the descriptor like any other and is reported with the member's key.
+disappearing, is a change of the descriptor like any other and is reported with the member's key. A stored scene or
+automation value that no longer fits the member's new range gets the same finding as one on a root key. A member's key
+is never a room reading: an appliance's `currentTemperature` per channel takes no part in room and home temperature
+averages and needs no exclusion.
 
 ### Generated artefacts and append-only rules
 

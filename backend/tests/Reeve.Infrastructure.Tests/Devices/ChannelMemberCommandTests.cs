@@ -18,8 +18,8 @@ public sealed class ChannelMemberCommandTests
         DeviceService.BuildValidatedCanonicalCommand(
             type, values, descriptor, CanonicalCapabilityCatalog.All[type], new DeviceService.CommandTargets(descriptor, []));
 
-    private static Action Refused(DeviceType type, CapabilityAvailabilityDescriptor descriptor, DeviceCommandValue value) =>
-        () => Validate(type, descriptor, value);
+    private static Action Refused(DeviceType type, CapabilityAvailabilityDescriptor descriptor, params DeviceCommandValue[] values) =>
+        () => Validate(type, descriptor, values);
 
     private static CapabilityAvailabilityDescriptor DimmablePlug() => DiscoveredDeviceDescriptors.Build(new DiscoveredOutletDevice(
         "plug", "Plug", null,
@@ -128,26 +128,35 @@ public sealed class ChannelMemberCommandTests
     }
 
     [Fact]
-    public void Boost_cannot_be_turned_on_when_the_device_declares_no_duration()
+    public void Boost_cannot_be_turned_on_unless_the_same_command_carries_the_duration()
     {
-        var withoutDuration = DiscoveredDeviceDescriptors.Build(new DiscoveredWaterHeaterDevice("wh", "Heater", null, Toggle())
-        {
-            Boost = Toggle(),
-        })!;
-        var withDuration = DiscoveredDeviceDescriptors.Build(new DiscoveredWaterHeaterDevice("wh", "Heater", null, Toggle())
+        var heater = DiscoveredDeviceDescriptors.Build(new DiscoveredWaterHeaterDevice("wh", "Heater", null, Toggle())
         {
             Boost = Toggle(),
             BoostDuration = Numeric(),
         })!;
+        var boostOn = DeviceCommandValue.Toggle("waterheater.boost", true);
+        var duration = DeviceCommandValue.Number("waterheater.boostDuration", 3600);
 
-        Refused(DeviceType.WaterHeater, withoutDuration, DeviceCommandValue.Toggle("waterheater.boost", true))
+        Refused(DeviceType.WaterHeater, heater, boostOn)
             .Should().Throw<InvalidDeviceCommandException>().WithMessage("*boostDuration*");
-        Validate(DeviceType.WaterHeater, withoutDuration, DeviceCommandValue.Toggle("waterheater.boost", false))
+        Validate(DeviceType.WaterHeater, heater, boostOn, duration).Values.Should().HaveCount(2);
+        Validate(DeviceType.WaterHeater, heater, DeviceCommandValue.Toggle("waterheater.boost", false))
             .Values.Single().BoolValue.Should().BeFalse();
-        Validate(DeviceType.WaterHeater, withDuration, DeviceCommandValue.Toggle("waterheater.boost", true))
-            .Values.Single().BoolValue.Should().BeTrue();
-        Validate(DeviceType.WaterHeater, withDuration, DeviceCommandValue.Number("waterheater.boostDuration", 3600))
-            .Values.Single().NumberValue.Should().Be(3600);
+        Validate(DeviceType.WaterHeater, heater, duration).Values.Single().NumberValue.Should().Be(3600);
+    }
+
+    [Fact]
+    public void A_heater_that_declares_no_duration_cannot_start_a_boost()
+    {
+        var heater = DiscoveredDeviceDescriptors.Build(new DiscoveredWaterHeaterDevice("wh", "Heater", null, Toggle())
+        {
+            Boost = Toggle(),
+        })!;
+
+        Refused(DeviceType.WaterHeater, heater,
+            DeviceCommandValue.Toggle("waterheater.boost", true), DeviceCommandValue.Number("waterheater.boostDuration", 60))
+            .Should().Throw<InvalidDeviceCommandException>();
     }
 
     [Fact]

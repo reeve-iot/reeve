@@ -700,8 +700,11 @@ public sealed partial class SceneService(
         }
     }
 
+    private const string WaterHeaterBoostKey = "waterheater.boost";
+
     private static bool IsCapturable(CapabilityAvailability capability) =>
         capability.Controllable
+        && capability.Key != WaterHeaterBoostKey
         && CanonicalCapabilityRoles.Resolve(capability.Key, capability.Controllable) == CapabilityRole.Control;
 
     private static bool IsRestingValue(string key, CanonicalCapabilityStateValue state) =>

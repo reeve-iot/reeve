@@ -1412,6 +1412,42 @@
     ]
   },
   "distinctKeyCount": 257,
+  "channelMembers": {
+    "Switch": [
+      {
+        "key": "switch.channels[].isOn",
+        "kind": "Toggle"
+      }
+    ],
+    "Outlet": [
+      {
+        "key": "outlet.channels[].isOn",
+        "kind": "Toggle"
+      },
+      {
+        "key": "outlet.channels[].brightness",
+        "kind": "Number"
+      }
+    ],
+    "Appliance": [
+      {
+        "key": "appliance.channels[].targetTemperature",
+        "kind": "Number"
+      },
+      {
+        "key": "appliance.channels[].currentTemperature",
+        "kind": "Number"
+      },
+      {
+        "key": "appliance.channels[].temperatureLevel",
+        "kind": "OpenEnum"
+      },
+      {
+        "key": "appliance.channels[].isOn",
+        "kind": "Toggle"
+      }
+    ]
+  },
   "optionSemantics": {
     "vacuum.fanSpeed": [
       "vacuum",

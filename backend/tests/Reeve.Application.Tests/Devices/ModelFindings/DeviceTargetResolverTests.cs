@@ -895,6 +895,44 @@ public sealed class DeviceTargetResolverTests
             new DeviceSourceModel(null, type.ToString(), false).AwaitingDescription.Should().BeTrue(type.ToString());
     }
 
+    [Theory]
+    [InlineData(8, true)]
+    [InlineData(3, false)]
+    public void A_stored_member_value_outside_the_member_range_is_a_value_domain_finding(double stored, bool expectFinding)
+    {
+        var fridge = Descriptor(DeviceType.Appliance,
+            new CapabilityAvailability("appliance.channels", CapabilityKind.Channel, true, "Channels")
+            {
+                Channels = [new ChannelDeclaration(1, null, "Fridge", false) { Members = [new("targetTemperature", true, 2, 5, 1)] }],
+            });
+        const string key = "appliance.channels[1].targetTemperature";
+        var write = new DeviceReference("scene", Guid.NewGuid(), "action", DeviceId, key, 1, null, DeviceReferenceKind.Write,
+            StoredValue: DeviceCommandValue.Number(key, stored));
+
+        var result = ResolveDescriptors([fridge], write, RevalidationMode.Structural);
+
+        if (expectFinding)
+            result!.Code.Should().Be(DeviceModelFindingCodes.CapabilityValueDomainChanged);
+        else
+            result.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_stored_member_value_is_checked_against_the_catalogue_range_when_the_channel_narrows_nothing()
+    {
+        var outlet = Descriptor(DeviceType.Outlet,
+            new CapabilityAvailability("outlet.channels", CapabilityKind.Channel, true, "Channels")
+            {
+                Channels = [new ChannelDeclaration(0, null, "Plug", true) { Members = [new("brightness", true)] }],
+            });
+        const string key = "outlet.channels[0].brightness";
+        var write = new DeviceReference("scene", Guid.NewGuid(), "action", DeviceId, key, 0, null, DeviceReferenceKind.Write,
+            StoredValue: DeviceCommandValue.Number(key, 250));
+
+        ResolveDescriptors([outlet], write, RevalidationMode.Structural)!.Code
+            .Should().Be(DeviceModelFindingCodes.CapabilityValueDomainChanged);
+    }
+
     private static DeviceReference Reference(string key, bool isWrite = false) =>
         new("automation", Guid.NewGuid(), key, DeviceId, key, null, null, isWrite ? DeviceReferenceKind.Write : DeviceReferenceKind.StateRead);
 

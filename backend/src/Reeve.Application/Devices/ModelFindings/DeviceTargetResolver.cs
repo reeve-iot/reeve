@@ -120,7 +120,8 @@ public static class DeviceTargetResolver
             ? descriptor.Capabilities.FirstOrDefault(item => item.Kind == CapabilityKind.Channel
                 && DeclaredChannelNumbersHelper.GetDeclaredNumbers(item)?.Contains(channelNumber.Value) == true)
             : descriptor.Capabilities.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal));
-        return DeviceTargetReason.ForChannel(list, channelNumber.Value, write, member);
+        return DeviceTargetReason.ForChannel(list, channelNumber.Value, write, member,
+            capability => ValueFits(capability, reference, descriptor));
     }
 
     private static bool anySourceListsButtons(IReadOnlyList<DeviceSourceModel> sources) =>
@@ -135,6 +136,8 @@ public static class DeviceTargetResolver
         var catalogueEntry = CanonicalCapabilityCatalog.All.TryGetValue(descriptor.DeviceType, out var catalog)
             ? catalog.FirstOrDefault(item => string.Equals(item.Key, capability.Key, StringComparison.Ordinal))
             : null;
+        if (catalogueEntry is null && CanonicalPropertyKey.TryParseMember(capability.Key, out _, out _, out var memberEntry))
+            catalogueEntry = memberEntry;
 
         var unit = capability.Unit ?? catalogueEntry?.Unit;
         if (reference.ExpectedUnit is not null && unit is not null

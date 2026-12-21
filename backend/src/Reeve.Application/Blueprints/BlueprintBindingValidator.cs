@@ -205,6 +205,14 @@ public sealed class BlueprintBindingValidator(IBlueprintEntityResolver entityRes
             return;
         }
 
+        if (isChannelMember && !caps.ContainsKey(capabilityKey)
+            && caps.Keys.Any(key => key.StartsWith(lookupKey + "[", StringComparison.OrdinalIgnoreCase)))
+        {
+            errors.Add(new BindingValidationError(input.Name, "device.capability.missing",
+                $"device does not declare '{capabilityKey}'"));
+            return;
+        }
+
         if (capSel.RequiredCapabilityKinds is { } requiredKinds)
             ValidateRequiredKind(input, capabilityKey, isChannelMember, caps, requiredKinds, errors);
     }
