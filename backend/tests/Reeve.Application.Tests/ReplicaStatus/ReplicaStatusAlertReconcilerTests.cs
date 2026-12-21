@@ -214,7 +214,19 @@ public sealed class ReplicaStatusAlertReconcilerTests
 
     private AlertRecord? PoolAlert(string poolId) => Alert("plugin.pool_not_connected", ("poolId", poolId));
 
-    private static ConnectingPoolFact ConnectingPool(string id, int required = 1) => new(id, required);
+    private static ConnectingPoolFact ConnectingPool(string id, int required = 1, int replicas = 1, int? active = null) =>
+        new(id, required, replicas, required > 0 ? new PoolSilos.Counted(active ?? replicas) : null);
+
+    private AlertRecord? DegradedAlert(string poolId) => Alert("plugin.pool_degraded", ("poolId", poolId));
+
+    private void PoolRuns(int active, int replicas = 3, int required = 1) =>
+        poolFacts.Pools[0] = ConnectingPool("garage", required, replicas, active);
+
+    private async Task PassAtOffset(TimeSpan offset)
+    {
+        alerts.Now = T0 + offset;
+        await Pass();
+    }
 
     [Fact]
     public async Task A_plugin_instance_named_like_a_placeholder_keeps_its_name_in_the_alert()
@@ -923,6 +935,247 @@ public sealed class ReplicaStatusAlertReconcilerTests
         await PassAfterTheClientGrace();
 
         PoolAlert("garage")!.Payload.Message.Should().Be("The gateway 10.0.0.7:30000 of pool 'garage' cannot be reached from replica reeve-0.");
+    }
+
+    [Fact]
+    public async Task A_pool_beside_another_build_for_more_than_ten_minutes_raises_the_pool_alert_with_the_named_mismatch()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        var fault = new PoolClientFaultStatus("garage", PoolClientFaultKind.BuildMismatch, T0, [], null, "1.6.0+new", "1.5.0+old");
+        reports.Set(Report(Own, clientFaults: [fault]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.Message.Should().Contain("Pool 'garage' runs build 1.5.0+old beside this replica's build 1.6.0+new for more than 10 minutes");
+    }
+
+    private static PoolClientFaultStatus Mismatch(string pool) =>
+        new(pool, PoolClientFaultKind.BuildMismatch, T0, [], null, "1.6.0+new", "1.5.0+old");
+
+    private static PoolClientFaultStatus NoGateway(string pool) =>
+        new(pool, PoolClientFaultKind.NoGateway, T0, []);
+
+    [Fact]
+    public async Task A_build_mismatch_on_every_serving_replica_is_no_loss_and_still_raises_the_alert_with_the_text()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own, clientFaults: [Mismatch("garage")]));
+        reports.Set(Report("reeve-1", clientFaults: [Mismatch("garage")]));
+
+        await PassAfterTheClientGrace();
+
+        var alert = PoolAlert("garage")!;
+        alert.Payload.MetadataJson.Should().NotContain("lostEverywhere");
+        alert.Payload.Message.Should().Contain("Pool 'garage' runs build 1.5.0+old");
+    }
+
+    [Fact]
+    public async Task A_pool_that_every_serving_replica_cannot_reach_is_lost_everywhere()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own, clientFaults: [NoGateway("garage")]));
+        reports.Set(Report("reeve-1", clientFaults: [NoGateway("garage")]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage")!.Payload.MetadataJson.Should().Contain("\"lostEverywhere\":true");
+    }
+
+    [Fact]
+    public async Task A_mismatch_on_one_replica_and_a_loss_on_the_other_is_not_lost_everywhere_and_the_alert_carries_both_texts()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own, clientFaults: [Mismatch("garage")]));
+        reports.Set(Report("reeve-1", clientFaults: [NoGateway("garage")]));
+
+        await PassAfterTheClientGrace();
+
+        var alert = PoolAlert("garage")!;
+        alert.Payload.MetadataJson.Should().NotContain("lostEverywhere");
+        alert.Payload.Message.Should().Contain("runs build 1.5.0+old").And.Contain("finds no active gateway");
+    }
+
+    [Fact]
+    public async Task A_pool_that_needs_no_process_raises_no_mismatch_alert()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", required: 0));
+        reports.Set(Report(Own, clientFaults: [Mismatch("garage")]));
+
+        await PassAfterTheClientGrace();
+
+        PoolAlert("garage").Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Losing_silos_of_three_for_two_minutes_raises_the_degraded_alert_once_and_not_again_while_it_holds(int active)
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", replicas: 3));
+        reports.Set(Report(Own));
+        await PassAtOffset(TimeSpan.Zero);
+        PoolRuns(active);
+        await PassAtOffset(TimeSpan.FromSeconds(30));
+
+        await PassAtOffset(TimeSpan.FromSeconds(150));
+        DegradedAlert("garage").Should().BeNull();
+
+        await PassAtOffset(TimeSpan.FromSeconds(180));
+        var raised = DegradedAlert("garage")!;
+        raised.State.Should().Be(AlertState.Open);
+        raised.Severity.Should().Be(IssueSeverity.Warning);
+        raised.Payload.Message.Should().Be($"Pool 'garage' runs {active} of 3 replicas.");
+
+        await PassFor(TimeSpan.FromMinutes(10));
+        var later = DegradedAlert("garage")!;
+        later.Id.Should().Be(raised.Id);
+        (later.Occurrence, later.OccurrenceCount, later.FirstSeenAtUtc).Should().Be((1, 1, raised.FirstSeenAtUtc));
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_degraded_alert_clears_at_the_pass_where_the_replica_is_back()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", replicas: 3, active: 1));
+        reports.Set(Report(Own));
+        await PassAtOffset(TimeSpan.Zero);
+        await PassAtOffset(TimeSpan.FromMinutes(3));
+        DegradedAlert("garage")!.State.Should().Be(AlertState.Open);
+
+        PoolRuns(active: 3);
+        await PassAtOffset(TimeSpan.FromMinutes(3) + TimeSpan.FromSeconds(30));
+
+        DegradedAlert("garage")!.State.Should().Be(AlertState.Resolved);
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_pool_that_is_short_for_less_than_two_minutes_and_recovers_raises_nothing()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", replicas: 3, active: 1));
+        reports.Set(Report(Own));
+        await PassAtOffset(TimeSpan.Zero);
+        await PassAtOffset(TimeSpan.FromSeconds(90));
+        PoolRuns(active: 3);
+        await PassAtOffset(TimeSpan.FromSeconds(120));
+        PoolRuns(active: 2);
+        await PassAtOffset(TimeSpan.FromSeconds(150));
+        await PassAtOffset(TimeSpan.FromSeconds(260));
+
+        DegradedAlert("garage").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pool_that_needs_no_process_raises_neither_pool_alert_however_few_silos_run()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", required: 0, replicas: 3, active: 0));
+        reports.Set(Report(Own, clientFaults: [NoGateway("garage")]));
+        await PassAtOffset(TimeSpan.Zero);
+
+        await PassAtOffset(PoolClientFaultText.AlertAfter + TimeSpan.FromMinutes(5));
+
+        DegradedAlert("garage").Should().BeNull();
+        PoolAlert("garage").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pool_without_any_active_silo_raises_both_pool_alerts()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", replicas: 3, active: 0));
+        reports.Set(Report(Own, clientFaults: [NoGateway("garage")]));
+        await PassAtOffset(TimeSpan.Zero);
+
+        await PassAtOffset(PoolClientFaultText.AlertAfter + TimeSpan.FromSeconds(1));
+
+        PoolAlert("garage")!.State.Should().Be(AlertState.Open);
+        DegradedAlert("garage")!.Payload.Message.Should().Be("Pool 'garage' runs 0 of 3 replicas.");
+    }
+
+    [Fact]
+    public async Task A_standing_degraded_alert_survives_a_reconciler_that_has_not_judged_the_pool_yet_and_a_failed_membership_read()
+    {
+        alerts.SeedOpen("plugin.pool_degraded", new() { ["poolId"] = "garage" });
+        poolFacts.Pools.Add(new ConnectingPoolFact("garage", 1, 3, new PoolSilos.Unreadable()));
+        reports.Set(Report(Own));
+
+        await PassAtOffset(TimeSpan.Zero);
+        await PassAtOffset(TimeSpan.FromMinutes(5));
+
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_degraded_alert_of_a_pool_that_no_longer_exists_or_needs_no_process_clears()
+    {
+        alerts.SeedOpen("plugin.pool_degraded", new() { ["poolId"] = "garage" });
+        reports.Set(Report(Own));
+
+        await PassAtOffset(TimeSpan.Zero);
+
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_pool_judged_degraded_and_then_deleted_or_set_to_need_no_process_clears_and_is_judged_afresh_when_it_returns()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", replicas: 3, active: 1));
+        reports.Set(Report(Own));
+        await PassAtOffset(TimeSpan.Zero);
+        await PassAtOffset(TimeSpan.FromMinutes(3));
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(1);
+
+        PoolRuns(active: 1, required: 0);
+        await PassAtOffset(TimeSpan.FromMinutes(4));
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(0);
+
+        PoolRuns(active: 1);
+        await PassAtOffset(TimeSpan.FromMinutes(5));
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(0);
+
+        await PassAtOffset(TimeSpan.FromMinutes(7) + TimeSpan.FromSeconds(1));
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_pool_that_needs_a_process_and_has_no_silo_reading_skips_the_pass_and_leaves_a_standing_degraded_alert_open()
+    {
+        alerts.SeedOpen("plugin.pool_degraded", new() { ["poolId"] = "garage" });
+        poolFacts.Pools.Add(new ConnectingPoolFact("garage", 1, 3, null));
+        reports.Set(Report(Own));
+
+        var result = await Pass();
+
+        result.Skipped.Should().BeTrue();
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_failed_read_of_the_pool_facts_skips_the_pass_and_leaves_a_standing_degraded_alert_open()
+    {
+        alerts.SeedOpen("plugin.pool_degraded", new() { ["poolId"] = "garage" });
+        reports.Set(Report(Own));
+        poolFacts.Unreadable = true;
+
+        var result = await Pass();
+
+        result.Skipped.Should().BeTrue();
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_replica_that_has_not_reported_does_not_hold_the_degraded_alert_open()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", replicas: 3, active: 1));
+        reports.Set(Report(Own));
+        await PassAtOffset(TimeSpan.Zero);
+        await PassAtOffset(TimeSpan.FromMinutes(3));
+        reports.Set(Report("reeve-1"));
+        reports.Expire("reeve-1");
+        PoolRuns(active: 3);
+
+        await PassAtOffset(TimeSpan.FromMinutes(4));
+
+        alerts.OpenCount("plugin.pool_degraded").Should().Be(0);
     }
 
     private sealed class FakeReports

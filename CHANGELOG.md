@@ -9,6 +9,32 @@ checked against.
 
 Upgrading:
 
+- **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
+  'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and
+  clears at the first check in which every replica is active. A pool whose required process count is 0 raises
+  neither this alert nor `plugin.pool_not_connected`
+  ([plugin pools](docs/operations/plugin-pools.md#when-fewer-replicas-run-than-configured)).
+
+- **A backend connects to a pool of another build.** A replica's pool client connects to every active silo of the pool
+  whatever its build, so a rolling update no longer leaves a type unavailable on a replica whose build differs from the
+  pool's. There is no version negotiation: a call between two builds may fail and is repeated by the next ensure or by
+  the caller, and a type's describe that fails while the pool runs a build other than the replica's is not kept as a refusal. A pool that has had a silo of another build than the replica's for more than 10 minutes raises the pool
+  alert (the client stays connected, so the instances stay healthy) with the text "Pool 'garage' runs build X beside this replica's build Y for more than 10 minutes", which clears
+  when the builds agree; finish the rollout or remove the replica of the old build. The `build_mismatch` text of the
+  pool alert is gone
+  ([plugin pools](docs/operations/plugin-pools.md#updating-the-pools)).
+
+- **A pool's supervisor and the backend react at once when a replica dies.** The supervisor starts the instances of a
+  silo that the membership shows Dead, and a backend replica registers its host observer again and asks for an ensure
+  when the pool's membership shows a silo gone, so failover no longer waits for the 30 s ensure
+  ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
+
+- **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
+  process that stops gracefully move to a surviving replica with their build, generation and drain. The pool process's
+  exit bound is now 25 s, so a workload's termination grace period must be longer (Kubernetes' default of 30 s is).
+  The pool silo runs Orleans' distributed grain directory, so a stopping silo does not end the activations of the others
+  ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
+
 - **A pool has a replica count and a health port.** `PATCH api/plugins/pools/{id}` and the deploy request take
   `replicas` from 1 to 20 (1 for every existing pool), passed to the pool's workload as `workload.replicas`; changing it
   needs `workloads.approve`. A count above 1 is refused with `pool_replicas_unsupported` on Docker; Kubernetes and the

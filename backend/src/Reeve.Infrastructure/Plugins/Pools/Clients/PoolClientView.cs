@@ -12,6 +12,8 @@ public sealed partial class PoolClientView(string poolId, TimeProvider clock, IL
 
     private string? refusal;
 
+    private PoolBuildSpread spread = new PoolBuildSpread.Uniform();
+
     private PoolClientState state = new PoolClientState.Connecting();
 
     private DateTimeOffset since = clock.GetUtcNow();
@@ -63,10 +65,12 @@ public sealed partial class PoolClientView(string poolId, TimeProvider clock, IL
         {
             change();
             var previous = state;
-            var next = PoolClientState.Of(rows, link, refusal);
+            var before = spread;
+            spread = PoolBuildSpread.Of(rows, spread, clock.GetUtcNow());
+            var next = PoolClientState.Of(rows, link, refusal, spread);
             since = next.GetType() == previous.GetType() ? since : clock.GetUtcNow();
             state = next;
-            Report(previous, next);
+            Report(previous, next, before, spread);
             (ended, connected) = Track(next is PoolClientState.Connected);
         }
 
@@ -90,20 +94,26 @@ public sealed partial class PoolClientView(string poolId, TimeProvider clock, IL
         return (ended, isConnected);
     }
 
-    private void Report(PoolClientState previous, PoolClientState next)
+    private void Report(PoolClientState previous, PoolClientState next, PoolBuildSpread before, PoolBuildSpread after)
     {
-        if (next.Fault == previous.Fault)
+        switch (next, after)
         {
-            return;
+            case (PoolClientState.Connected, _) when previous.Fault is not null && previous is not PoolClientState.Connected:
+                LogRecovered(logger, poolId);
+                break;
+            case (not PoolClientState.Connected, _) when next.Fault is not null && next.Fault != previous.Fault:
+                LogFault(logger, poolId, next.Describe());
+                break;
         }
 
-        if (next.Fault is not null)
+        switch (before, after)
         {
-            LogFault(logger, poolId, next.Describe());
-        }
-        else if (next is PoolClientState.Connected)
-        {
-            LogRecovered(logger, poolId);
+            case (not PoolBuildSpread.LastingMismatch, PoolBuildSpread.LastingMismatch lasting):
+                LogMismatch(logger, poolId, lasting.Difference.Actual, lasting.Difference.Expected, PoolBuildSpread.LastingAfter.TotalMinutes);
+                break;
+            case (PoolBuildSpread.LastingMismatch, not PoolBuildSpread.LastingMismatch) when next is PoolClientState.Connected:
+                LogBuildsAgree(logger, poolId);
+                break;
         }
     }
 
@@ -112,4 +122,10 @@ public sealed partial class PoolClientView(string poolId, TimeProvider clock, IL
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The client of the pool {PoolId} is connected again.")]
     private static partial void LogRecovered(ILogger logger, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool {PoolId} runs build {Actual} beside this backend's build {Expected} for more than {Minutes} minutes.")]
+    private static partial void LogMismatch(ILogger logger, string poolId, string actual, string expected, double minutes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The pool {PoolId} runs the build of this backend again.")]
+    private static partial void LogBuildsAgree(ILogger logger, string poolId);
 }

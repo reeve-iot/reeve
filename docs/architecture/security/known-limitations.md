@@ -150,8 +150,8 @@ that stops registering is rare and the values are only an export. Mitigation: re
 
 ### Two pool processes of one version can be different builds
 
-A pool process and the backend must be the same build, and the build identity is the informational version and the
-source identity described in [both sides are one build](../plugins.md#both-sides-are-one-build). The sources of
+A pool process and the backend should be the same build, and the build identity is the informational version and the
+source identity described in [builds that meet in a pool](../plugins.md#builds-that-meet-in-a-pool). The sources of
 `Reeve.PluginHost` are not in it, so two pool processes of one version that differ only there are admitted as one build, and
 a hand-built pool process with stale host code runs against a backend of the same version string. It is accepted because a
 released image has its own version, and hashing the host's sources into a project the host references would change the
@@ -159,12 +159,34 @@ build order. Mitigation: run a pool from the image of the release, never from a 
 
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 
-After its stop begins, a pool process ends within 15 s whatever its plugins do, through `Environment.Exit`. A
+After its stop begins, a pool process ends within 25 s whatever its plugins do, through `Environment.Exit`. A
 `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is not covered: a handler that never returns keeps
 the process alive: nothing asks it to stop and it does not exit, so the workload provider does not restart it either. It is accepted
 because a handler that never returns is a defect of the plugin, and the case is rare. Mitigation: none that acts by
 itself; an operator who finds a pool still running after its stop began stops and starts it on its card in the Pools
 tab, and the container's stop timeout then ends the process.
+
+### Pool replicas
+
+A pool with several replicas accepts these gaps in availability, because each is rare and a refusal is cheaper than a
+mechanism:
+
+- An instance can briefly run on two silos at once, during a membership change and when a stop that fails on the leaving
+  silo lets the instance run there while its successor starts on another.
+- The silo stop of a leaving replica has a budget of 18 s. A hand-over still in flight when it runs out is lost, and the
+  instance ends as after the death of its replica, and the sweep that the silo's departure starts, or the next ensure of
+  a backend replica, starts it again.
+- A scale-down of several replicas at once can leave instances stopped until the departure of the replica they arrived
+  on starts a sweep, because a replica that is also stopping can be chosen as the target of a move.
+- During a rolling update, a describe of a plugin type answered by a silo of the new build can land up to 10 s before the
+  client's gateway refresh sees the mixed membership, and the end of a rollout has the mirror case: a describe answered by
+  the last silo of the old build can land after the refresh that made the pool uniform. A backend that judges the answer
+  as coming from a pool of one build keeps the verdict. It does harm only when the two builds judge the plugin
+  differently, and then the pooled instance stays Refused ("does not match its manifest") after the upgrade, until its
+  next configuration write or a restart.
+
+Mitigation: none for the first three; the supervisor's sweep on a silo's death, or the backend's ensure, starts the
+instances again. For the last, restart the instance. Do not reinstall the plugin.
 
 ### Workflow scripts run with full trust
 

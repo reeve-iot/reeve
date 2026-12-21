@@ -23,9 +23,11 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
   connection to its gateway, so any replica reaches the pool's instances directly and no replica hosts it. The pool shows
   as connected on a replica while that replica's client is connected
   ([what a clustered install does with a pool][clustered]).
-- **Exactly the backend's build.** The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` with the tag of the
-  running Reeve version, which the release builds from the same source and Dockerfile as the backend's image, and the
-  clients refuse any other build ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)).
+- **The backend's build.** The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` with the tag of the
+  running Reeve version, which the release builds from the same source and Dockerfile as the backend's image. The
+  clients connect to a silo of any build, so a rolling update can have two builds in one pool, and a pool that keeps
+  another build for more than 10 minutes is named in an alert
+  ([builds that meet in a pool](../architecture/plugins.md#builds-that-meet-in-a-pool)).
   `Workloads:ProductImages:Components:plugin-pool` names another reference, tag or digest
   ([workloads configuration](workloads-configuration.md)); point it only at an image built from the backend's own
   commit ([what the build identity covers](../architecture/plugins.md#the-build-identity)). After an upgrade Reeve
@@ -159,7 +161,7 @@ runs it ([the Manual provider](../architecture/workloads.md)). Reeve neither sta
 
 - Read the artifact with `POST /api/workloads/{id}/artifacts/reveal?format=env`, which needs `workloads.approve`. It
   holds every variable the pool reads, `REEVE_POOL_TOKEN` included. Apply it again after a new token, after an upgrade
-  of Reeve (the artifact names the new build's image, and a pool of the old build is refused by the clients with `build_mismatch`)
+  of Reeve (the artifact names the new build's image, and a pool of the old build keeps running beside the new one until it is applied)
   and after a change of the pool's settings.
   The workload's Deployment artifact panel renders it with "Reveal live token". A reveal hands out the pool's current
   token and issues none; rotating the workload token does not revoke it. A token that leaked stays valid until you
@@ -265,8 +267,12 @@ updated raises nothing. The text is written by the replica that sees the fault, 
   (`poolCluster`, `ca`) was deleted or the database was restored from a backup older than it, and the backend made a
   new one when it started. Restart the pool so it fetches a certificate of the current authority.
 - "Replica reeve-0 finds no active gateway of pool 'garage'." No silo of the pool is registered as active.
-- "Replica reeve-0 refuses pool 'garage': build_mismatch. The pool is build X, this backend is build Y." A silo of the
-  pool runs another build than the replica ([updating the pools](#updating-the-pools)).
+- "Pool 'garage' runs build X beside this replica's build Y for more than 10 minutes (replica reeve-0)." A silo of the
+  pool has run another build than the replica for more than 10 minutes, and the replica still serves the pool. The
+  replica judges it every 10 seconds. The 10 minutes restart when the replica restarts or its client of the pool is built
+  again, and a pool with no silo of another build ends the count. Finish the rollout so that the
+  pool's workload runs the new image, or remove the replica of the old build ([updating the pools](#updating-the-pools)).
+  The alert clears when no active silo of another build is left.
 - "Replica reeve-0 cannot read the membership of pool 'garage': ..." The cluster database does not answer.
 - "Replica reeve-0 could not create the client of pool 'garage': ..." The certificate authority could not issue the
   backend's certificate; the replica tries again every 30 seconds.
@@ -275,11 +281,11 @@ The alert clears at the first pass after every replica reports the pool without 
 
 ## Updating the pools
 
-A pool must run the backend's build. Its image follows the backend on its own: the default of the product image
+A pool should run the backend's build. Its image follows the backend on its own: the default of the product image
 `plugin-pool` is tagged with the running Reeve version, and the tag is computed again at every reconcile, so after an
 upgrade every pool's workload moves to the new image without an update. An override in
-`Workloads:ProductImages:Components:plugin-pool` is yours to move with the backend; a pool of another build is refused
-with `build_mismatch`. A pool on the Manual provider moves when you apply its artifact again
+`Workloads:ProductImages:Components:plugin-pool` is yours to move with the backend; a pool of another build is still served,
+but calls between the two builds may fail, and an alert names it after 10 minutes. A pool on the Manual provider moves when you apply its artifact again
 ([with the Manual provider](#with-the-manual-provider)).
 
 An update is needed only when the built-in manifest of `plugin-pool` changes between builds. Reeve then updates the
@@ -465,7 +471,7 @@ pool is told the proxy's address by the backend, so the backend needs the sectio
 ## What "not connected" means
 
 A pool is connected, for a backend replica, while that replica's client of the pool holds a connection to the pool's
-gateway of the replica's own build. It is not connected before the client's first connection after the backend started,
+gateway of any of its silos, whatever their build. It is not connected before the client's first connection after the backend started,
 and from the moment the client loses it.
 
 - **Health.** An instance of a type assigned to the pool reads `Faulted` with the cause `Pool` and "The pool '<id>'
@@ -475,7 +481,7 @@ and from the moment the client loses it.
   client is not connected.
 - **The alert.** `plugin.pool_not_connected` is raised for every pool whose [required process
   count](#a-pools-required-process-count) is 1 while a replica's client of the pool has been faulted for two minutes
-  (a build mismatch, a refused certificate, a gateway that does not answer). It needs no waiting instance. It names the
+  (a refused certificate, a gateway that does not answer, no active gateway). It needs no waiting instance. It names the
   pool and the replicas that report the fault ([how the alert is
   filled](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)). An instance whose start met the absent pool raises no
   `plugin.load_fault` of its own, and an instance with another fault keeps its own alert. The check runs every 30 seconds
@@ -489,6 +495,15 @@ and from the moment the client loses it.
   names only some replicas (a gateway one replica cannot reach while another does) leaves the devices as they are. When
   the alert clears, or stops being lost everywhere, and the pool lists the instances as running, they and their devices
   come back.
+- **A build mismatch is not a loss.** A pool that keeps a silo of another build than the replica's for more than 10 minutes
+  raises the same alert with the text "Pool 'garage' runs build X beside this replica's build Y ...", and the client stays
+  connected: the instances stay healthy, their devices stay as they are, the alert is never marked as lost everywhere, and
+  nothing waits for the two minutes of a loss, because the 10 minutes have already passed when the fault appears. A pool
+  whose required process count is 0 raises no alert for it; only the backend's log names it (a Warning when the mismatch
+  has lasted 10 minutes, an Information line when the builds agree again). The 10 minutes are counted by the client of
+  the pool on one replica, in memory, from the first time it saw the other build. They restart when the replica restarts
+  and when the client is built again (a rotated pool token, a renewed backend certificate once a year, or a pool that is
+  deleted and created again), and they restart whenever the pool shows no silo of another build.
 - **The start.** A start for a pool that is not connected does not wait: it fails at once with
   `pool_not_running` and the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected
   (pool_not_running).", and the instance starts when the pool connects or at the first sweep after. The backend
@@ -521,8 +536,9 @@ and from the moment the client loses it.
 A stop of a backend replica ends its clients of the pools and leaves the pools running, so a pool serves the other replicas meanwhile and the restarted replica connects again without the pool being touched. A stop of the Compose stack does not stop the pools, which the
 Docker provider runs outside the stack's project: stop a pool with Stop on its card.
 
-The pool and the backend are always the same build. After an upgrade a pool of the old build is refused by the clients with
-`build_mismatch` until the new build's reconcile has moved its workload to the new image, which needs no update
+The pool and the backend are the same build once a rollout has finished. After an upgrade a pool of the old build runs beside the
+new backend until the new build's reconcile has moved its workload to the new image, which needs no update; calls between
+the two builds may fail meanwhile, and the pool is named in an alert when it takes more than 10 minutes
 ([updating the pools](#updating-the-pools)). Going back to an earlier
 release is the backup taken before the upgrade ([upgrading](upgrading.md#the-full-stop)); the pools then run the image
 that release recorded.
@@ -641,15 +657,76 @@ What a provider does with the count:
   killed stops counting once its last report is older than the bound, though its row still reads Active. The field is
   absent when the membership could not be read, and the backend logs a warning. While a pool starts, restarts or loses a
   replica, `activeReplicas` is below `replicas`.
-- **`requiredProcesses`** keeps its meaning and is not the replica count: it only decides whether the pool's absence
-  raises an alert.
+- **`requiredProcesses`** is not the replica count: it only decides whether the pool's absence and a shortage of its
+  replicas raise an alert.
+
+### When fewer replicas run than configured
+
+The alert `plugin.pool_degraded` (Warning) says "Pool 'garage' runs 1 of 3 replicas." It rises when the pool has had
+fewer active silos than its replica count continuously for 2 minutes, and clears at the first pass in which every
+replica is active. A flicker back to full strength restarts the 2 minutes, and a pass that cannot read the membership
+keeps the count of the time so far and keeps counting. The active silos are counted as the pool list's `activeReplicas`
+is. The check runs every 30 seconds on the one backend replica that runs the alert check, and it holds the count of the
+time in memory: whenever a replica takes over the check, even one that ran it before, it starts counting again, so the
+alert is up to 2 minutes later, and a standing alert stays open meanwhile.
+
+A pool whose [required process count](#a-pools-required-process-count) is 0 raises neither this alert nor
+`plugin.pool_not_connected`. A pool with no active silo at all raises both, once their waits have passed: the
+`plugin.pool_not_connected` text names why the backend cannot connect, the degraded text says how many replicas are
+missing.
+
+What to do: open the pool's workload on its page and read which pod or process is missing and why (an eviction, an image
+that does not pull, a node without room). A pool that is rolling out to a new build is short of a replica for a moment
+only. If fewer replicas are meant, lower the count on the Pools tab, and the alert clears at the next pass.
+
+### Stopping a replica
+
+A pool process that gets the stop signal stops its silo gracefully. The silo asks Orleans to migrate its running
+instances, its host registry and its supervisor to the other active replicas before it deactivates them, because Orleans
+by itself moves only activations with queued requests. A pool with one replica has nothing to move to. For the moved
+instances: a plugin instance that was running stops on the leaving replica, its drain state is saved, and it starts
+again on a surviving replica with the same build and generation and its drain restored. An instance that was not running
+is not moved, and the supervisor decides about it in its next sweep, the one that the departure of the silo starts or
+the backend's ensure, every 30 s. The host registry moves with its table, so host calls keep resolving their home during
+the move. A flow or workflow step that was running on the leaving replica fails once, and so do the triggers and alert
+slots of a type scope, which their owners arm again.
+
+The whole stop is bounded at 25 s: the silo stops first within 18 s, then what is left in the instance host is torn down
+within 5 s, and 2 s remain as a margin. The silo's 18 s hold the moves, and each moved instance is stopped with its drain
+capture, the release of its spec and the write of its drain before it leaves. A workload's termination grace period has to
+be longer than 25 s. Kubernetes gives a pod 30 s unless the Deployment sets another value, which fits. A Docker pool runs
+one replica, so nothing moves: Docker sends the stop signal and kills the container after its stop timeout, 10 s unless
+the container sets another, so the silo's stop is cut there. The Manual provider renders no grace period; the supervisor
+that runs the process has to wait at least 25 s after the stop signal.
+
+When the 18 s run out, the pool stops waiting: a hand-over still in flight is lost, the instance ends as after the death
+of its replica, and the supervisor starts it again in the sweep that the departure of the silo starts. A stop that fails
+on the leaving silo can also leave an instance running briefly on both silos, which is the double activation of a
+membership change ([accepted gaps](../architecture/security/known-limitations.md#pool-replicas)). Several replicas that
+stop at once, as in a scale-down, can pick one another as the target of a move, so an instance can arrive on a replica
+that is stopping too and stay stopped only until that replica leaves too: its departure starts a sweep, and the
+supervisor starts the instance on a replica that remains. These cases are accepted and have no mechanism of their own.
+
+An unplanned death of a replica moves nothing: its instances start again on a surviving silo and lose their in-memory
+state and drain. The supervisor follows the pool's membership. When a silo of the pool is declared Dead, it sends a
+start to every instance it holds as running, without waiting for the backend's ensure, so failover takes one eviction by
+Orleans plus one start. A start sent to an instance that already runs only confirms it. A sweep that a change starts
+while another runs is followed by exactly one more. A call that went to the silo while it was dead but still Active
+settles as unconfirmed, and the instance is then stopped and started again at once, without another sweep. A start
+that gave up on its time budget is not repeated at once, because the plugin may still hang.
+
+A supervisor that died with the replica comes back with the next ensure of a backend replica. Each backend replica reads
+the pool's membership every 10 s, and when a silo that was not Dead shows Dead or is gone it registers its host observer
+with the pool again and asks for an ensure at once, so a lost supervisor or registry is replaced within about the
+eviction time plus 10 s and not after the 30 s tick. The ensure every 30 s remains as the backstop.
 
 ## A pool's required process count
 
 A pool row has a required process count, 0 or 1 (1 by default), and every pool has one, the default included. The count is set when a pool is
 deployed (`requiredProcesses` in the request) and changed with
 `PATCH api/plugins/pools/{id}` and the body `{ "requiredProcesses": 0 }`. 1 means that the pool's absence raises
-the alert `plugin.pool_not_connected`. 0 means that no alert is raised for a pool that is away,
+the alert `plugin.pool_not_connected` and that fewer active replicas than its replica count raise `plugin.pool_degraded`.
+0 means that neither alert is raised for a pool that is away or short of replicas,
 for a pool that is meant to run only now and then. A count other than 0 or 1 is refused with
 `pool_required_processes_invalid` (400). The change is an audited write of the pool's row.
 

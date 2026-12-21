@@ -86,17 +86,15 @@ public sealed class PoolClientTests : IClassFixture<PoolClusterHost>
     }
 
     [Fact]
-    public async Task A_silo_of_another_build_is_refused_with_build_mismatch_and_the_build_text()
+    public async Task A_silo_of_another_build_is_connected_like_any_other_and_raises_no_fault_while_the_mismatch_is_young()
     {
         var pool = await rig.DeployAsync();
         await using var silo = await StartSiloAsync(pool, "0.0.0+other");
 
-        await EventuallyAsync(() => Clients.For(pool.Id) is PoolClientResult.BuildMismatch);
+        var connected = await ConnectedAsync(pool.Id);
 
-        Clients.For(pool.Id).Should().Be(new PoolClientResult.BuildMismatch(PoolBuild.Current, "0.0.0+other"));
-        var fault = Faults.Single(item => item.PoolId == pool.Id);
-        PoolClientFaultText.Sentences(Replica, fault).Should().Equal(
-            $"Replica {Replica} refuses pool '{pool.Id}': build_mismatch. The pool is build 0.0.0+other, this backend is build {PoolBuild.Current}.");
+        connected.Client.Should().NotBeNull();
+        Faults.Should().NotContain(fault => fault.PoolId == pool.Id);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Xunit;
 
@@ -23,7 +24,7 @@ public sealed class PoolClientViewTests
         view.Status.Since.Should().Be(started);
 
         clock.Advance(TimeSpan.FromMinutes(1));
-        view.SetRows(new PoolRows.Mismatch("new", "old"));
+        view.SetRows(new PoolRows.Unreadable("down"));
         view.Status.Since.Should().Be(clock.GetUtcNow());
 
         clock.Advance(TimeSpan.FromMinutes(1));
@@ -60,7 +61,7 @@ public sealed class PoolClientViewTests
         view.SetRows(new PoolRows.NoGateway());
         view.SetRows(new PoolRows.NoGateway());
         view.SetRows(new PoolRows.NoGateway());
-        view.SetRows(new PoolRows.Mismatch("new", "old"));
+        view.SetRows(new PoolRows.Unreadable("down"));
         view.SetRows(new PoolRows.Gateways([]));
         view.SetLink(new PoolLink.Connected());
 
@@ -115,5 +116,180 @@ public sealed class PoolClientViewTests
         view.SetRefusal("StaleToken (subject pool:garage)");
 
         view.Status.State.Should().Be(new PoolClientState.Refused("StaleToken (subject pool:garage)"));
+    }
+
+    private static readonly PoolBuildDifference Difference = new("1.6.0+new", "1.5.0+old");
+
+    private PoolClientView ConnectedView()
+    {
+        var view = new PoolClientView("garage", clock, logger);
+        var link = new PoolClientLink(view);
+        view.SetRows(new PoolRows.Gateways([], Difference));
+        link.Gateways(true);
+        link.Started();
+        return view;
+    }
+
+    [Fact]
+    public void A_mismatch_younger_than_ten_minutes_leaves_the_client_connected_with_no_fault()
+    {
+        var view = ConnectedView();
+
+        clock.Advance(TimeSpan.FromMinutes(9) + TimeSpan.FromSeconds(59));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+
+        view.Status.State.Should().BeOfType<PoolClientState.Connected>().Which.Fault.Should().BeNull();
+        view.Lost.IsCancellationRequested.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_mismatch_older_than_ten_minutes_names_the_fault_from_the_first_sighting_and_the_client_keeps_serving()
+    {
+        var view = ConnectedView();
+        var firstSeen = clock.GetUtcNow();
+        var lost = view.Lost;
+
+        clock.Advance(TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(1));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+
+        var connected = view.Status.State.Should().BeOfType<PoolClientState.Connected>().Which;
+        connected.Fault.Should().Be(PoolClientFaultKind.BuildMismatch);
+        connected.Builds.Should().Be(new PoolBuildSpread.LastingMismatch(firstSeen, Difference));
+        lost.IsCancellationRequested.Should().BeFalse();
+        view.Lost.IsCancellationRequested.Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_lasting_mismatch_is_written_once_as_a_warning_naming_both_builds()
+    {
+        var view = ConnectedView();
+        var written = logger.Entries.Count;
+
+        clock.Advance(TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(1));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+
+        var entries = logger.Entries.Skip(written).ToList();
+        entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+        entries[0].Message.Should().Contain("garage").And.Contain("1.5.0+old").And.Contain("1.6.0+new");
+    }
+
+    [Fact]
+    public void Agreeing_builds_clear_the_fault_and_a_new_mismatch_starts_a_new_ten_minutes()
+    {
+        var view = ConnectedView();
+        clock.Advance(TimeSpan.FromMinutes(11));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+        view.Status.State.Fault.Should().Be(PoolClientFaultKind.BuildMismatch);
+
+        view.SetRows(new PoolRows.Gateways([]));
+        view.Status.State.Should().BeOfType<PoolClientState.Connected>().Which.Fault.Should().BeNull();
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+        clock.Advance(TimeSpan.FromMinutes(9));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+
+        view.Status.State.Fault.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_mismatch_that_flickers_restarts_the_ten_minutes_each_time()
+    {
+        var view = ConnectedView();
+
+        clock.Advance(TimeSpan.FromMinutes(8));
+        view.SetRows(new PoolRows.Gateways([]));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+        clock.Advance(TimeSpan.FromMinutes(8));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+
+        view.Status.State.Fault.Should().BeNull();
+
+        clock.Advance(TimeSpan.FromMinutes(2) + TimeSpan.FromSeconds(1));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+
+        view.Status.State.Fault.Should().Be(PoolClientFaultKind.BuildMismatch);
+    }
+
+    [Fact]
+    public void A_failed_read_in_between_does_not_reset_the_clock_and_the_mismatch_still_becomes_lasting()
+    {
+        var view = ConnectedView();
+        var firstSeen = clock.GetUtcNow();
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        view.SetRows(new PoolRows.Unreadable("database down"));
+        view.Status.State.Fault.Should().BeNull();
+
+        clock.Advance(TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+
+        view.Status.State.Should().BeOfType<PoolClientState.Connected>().Which.Builds
+            .Should().Be(new PoolBuildSpread.LastingMismatch(firstSeen, Difference));
+    }
+
+    [Fact]
+    public void A_reconnect_during_a_lasting_mismatch_logs_the_connection_and_does_not_repeat_the_mismatch_warning()
+    {
+        var view = new PoolClientView("garage", clock, logger);
+        var link = new PoolClientLink(view);
+        view.SetRows(new PoolRows.Gateways([], Difference));
+        link.Gateways(true);
+        link.Started();
+        clock.Advance(TimeSpan.FromMinutes(11));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+        var written = logger.Entries.Count;
+
+        link.Gateways(false);
+        link.Gateways(true);
+
+        var entries = logger.Entries.Skip(written).ToList();
+        entries.Select(entry => entry.Level).Should().Equal(LogLevel.Warning, LogLevel.Information);
+        entries.Should().NotContain(entry => entry.Message.Contains("1.5.0+old"));
+        entries[1].Message.Should().Contain("connected again");
+    }
+
+    [Fact]
+    public void Builds_agreeing_again_while_connected_log_one_information_line()
+    {
+        var view = ConnectedView();
+        clock.Advance(TimeSpan.FromMinutes(11));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+        var written = logger.Entries.Count;
+
+        view.SetRows(new PoolRows.Gateways([]));
+
+        var entry = logger.Entries.Skip(written).Should().ContainSingle().Subject;
+        entry.Level.Should().Be(LogLevel.Information);
+        entry.Message.Should().Contain("garage");
+    }
+
+    [Fact]
+    public void A_mismatch_does_not_move_the_time_the_client_connected()
+    {
+        var view = ConnectedView();
+        var connectedSince = view.Status.Since;
+
+        clock.Advance(TimeSpan.FromMinutes(11));
+        view.SetRows(new PoolRows.Gateways([], Difference));
+
+        view.Status.State.Fault.Should().Be(PoolClientFaultKind.BuildMismatch);
+        view.Status.Since.Should().Be(connectedSince);
+    }
+
+    [Fact]
+    public void The_named_build_follows_a_change_of_the_other_build_while_the_clock_keeps_running()
+    {
+        var view = ConnectedView();
+        var firstSeen = clock.GetUtcNow();
+        var other = new PoolBuildDifference("1.6.0+new", "1.4.0+older");
+
+        clock.Advance(TimeSpan.FromMinutes(11));
+        view.SetRows(new PoolRows.Gateways([], other));
+
+        view.Status.State.Should().BeOfType<PoolClientState.Connected>().Which.Builds
+            .Should().Be(new PoolBuildSpread.LastingMismatch(firstSeen, other));
     }
 }

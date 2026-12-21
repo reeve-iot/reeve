@@ -34,9 +34,15 @@ public abstract record PoolClientState
 
     public sealed record Connected : PoolClientState
     {
-        public override PoolClientFaultKind? Fault => null;
+        public PoolBuildSpread Builds { get; init; } = new PoolBuildSpread.Uniform();
 
-        public override string Describe() => "the client is connected";
+        public override PoolClientFaultKind? Fault => Builds is PoolBuildSpread.LastingMismatch ? PoolClientFaultKind.BuildMismatch : null;
+
+        public override string Describe() => Builds switch
+        {
+            PoolBuildSpread.LastingMismatch lasting => $"the pool runs build {lasting.Difference.Actual} beside this backend's build {lasting.Difference.Expected} for more than {PoolBuildSpread.LastingAfter.TotalMinutes} minutes",
+            _ => "the client is connected",
+        };
     }
 
     public sealed record NoGateway : PoolClientState
@@ -60,13 +66,6 @@ public abstract record PoolClientState
         public override string Describe() => $"the certificate of a silo was refused: {Reason}";
     }
 
-    public sealed record BuildMismatch(string Expected, string Actual) : PoolClientState
-    {
-        public override PoolClientFaultKind? Fault => PoolClientFaultKind.BuildMismatch;
-
-        public override string Describe() => $"the pool runs build {Actual}, this backend runs build {Expected}";
-    }
-
     public sealed record Unreadable(string Reason) : PoolClientState
     {
         public override PoolClientFaultKind? Fault => PoolClientFaultKind.MembershipUnreadable;
@@ -81,11 +80,10 @@ public abstract record PoolClientState
         public override string Describe() => $"the client could not be created: {Reason}";
     }
 
-    public static PoolClientState Of(PoolRows rows, PoolLink link, string? refusal) => (link, rows) switch
+    public static PoolClientState Of(PoolRows rows, PoolLink link, string? refusal, PoolBuildSpread builds) => (link, rows) switch
     {
         (PoolLink.Ended ended, _) => new NotCreated(ended.Reason),
-        (_, PoolRows.Mismatch mismatch) => new BuildMismatch(mismatch.Expected, mismatch.Actual),
-        (PoolLink.Connected, _) => new Connected(),
+        (PoolLink.Connected, _) => new Connected { Builds = builds },
         (_, PoolRows.Unread) => new Connecting(),
         (_, PoolRows.NoGateway) => new NoGateway(),
         (_, PoolRows.Gateways) when refusal is not null => new Refused(refusal),

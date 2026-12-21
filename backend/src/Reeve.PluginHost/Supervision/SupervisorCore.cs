@@ -77,6 +77,21 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         }
     }
 
+    public async Task SweepAsync()
+    {
+        await mutation.WaitAsync().ConfigureAwait(true);
+        try
+        {
+            var draft = new Draft(new Dictionary<Guid, InstanceEntry>(entries), generation);
+            draft.Sweep(clock.GetUtcNow());
+            await CommitAsync(draft, strict: true).ConfigureAwait(true);
+        }
+        finally
+        {
+            mutation.Release();
+        }
+    }
+
     public async Task<OperatorAnswer> OperateAsync(Guid instanceId, InstanceOperation operation, long operatorGeneration)
     {
         Waiter waiter;

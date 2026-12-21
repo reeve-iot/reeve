@@ -1,9 +1,16 @@
+using System.Net;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+using Orleans.Runtime;
+using Reeve.Application.ReplicaStatus;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -14,6 +21,8 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
 
     private readonly string databaseName = $"pool-facts-{Guid.NewGuid():N}";
     private readonly ServiceProvider services;
+    private readonly FakeTimeProvider clock = new(Now);
+    private readonly IPoolMembership membership = Substitute.For<IPoolMembership>();
 
     public PoolAlertFactsReaderTests()
     {
@@ -31,7 +40,7 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
             new PluginPool("quiet", "Quiet", "hash", Now.AddDays(-1), requiredProcesses: 0),
             new PluginPool("busy", "Busy", "hash", Now.AddDays(-2), requiredProcesses: 1));
 
-        var facts = await new PoolAlertFactsReader(services.GetRequiredService<IServiceScopeFactory>()).ReadAsync(CancellationToken.None);
+        var facts = await Reader().ReadAsync(CancellationToken.None);
 
         facts.ConnectingPools.Select(pool => (pool.PoolId, pool.RequiredProcesses)).Should().Equal(("busy", 1), ("quiet", 0));
     }
@@ -39,10 +48,66 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
     [Fact]
     public async Task Without_rows_there_are_no_pools()
     {
-        var facts = await new PoolAlertFactsReader(services.GetRequiredService<IServiceScopeFactory>()).ReadAsync(CancellationToken.None);
+        var facts = await Reader().ReadAsync(CancellationToken.None);
 
         facts.ConnectingPools.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task A_pool_that_needs_a_process_counts_its_alive_silos_against_its_replicas()
+    {
+        await SeedAsync(PoolWithReplicas("garage", replicas: 3));
+        Table("garage", Silo(SiloStatus.Active, TimeSpan.FromSeconds(10)), Silo(SiloStatus.Dead, TimeSpan.FromSeconds(10)),
+            Silo(SiloStatus.Active, PoolSiloLiveness.FreshnessBound + TimeSpan.FromSeconds(1)));
+
+        var facts = await Reader().ReadAsync(CancellationToken.None);
+
+        var pool = facts.ConnectingPools.Should().ContainSingle().Subject;
+        (pool.Replicas, pool.Silos).Should().Be((3, new PoolSilos.Counted(1)));
+    }
+
+    [Fact]
+    public async Task A_membership_that_cannot_be_read_is_unreadable_and_does_not_fail_the_read()
+    {
+        await SeedAsync(PoolWithReplicas("garage", replicas: 2));
+        membership.ReadAllAsync("garage", Arg.Any<CancellationToken>()).Returns<Task<MembershipTableData>>(_ => throw new InvalidOperationException("store down"));
+
+        var facts = await Reader().ReadAsync(CancellationToken.None);
+
+        facts.ConnectingPools.Should().ContainSingle().Which.Silos.Should().BeOfType<PoolSilos.Unreadable>();
+    }
+
+    [Fact]
+    public async Task A_pool_that_needs_no_process_has_its_membership_left_unread()
+    {
+        await SeedAsync(new PluginPool("quiet", "Quiet", "hash", Now.AddDays(-1), requiredProcesses: 0));
+
+        var facts = await Reader().ReadAsync(CancellationToken.None);
+
+        facts.ConnectingPools.Should().ContainSingle().Which.Silos.Should().BeNull();
+        await membership.DidNotReceiveWithAnyArgs().ReadAllAsync(default!, default);
+    }
+
+    private PoolAlertFactsReader Reader() => new(services.GetRequiredService<IServiceScopeFactory>(), membership, clock);
+
+    private static PluginPool PoolWithReplicas(string id, int replicas)
+    {
+        var pool = new PluginPool(id, id, "hash", Now.AddDays(-1), requiredProcesses: 1);
+        pool.SetReplicas(replicas);
+        return pool;
+    }
+
+    private void Table(string poolId, params MembershipEntry[] entries) =>
+        membership.ReadAllAsync(poolId, Arg.Any<CancellationToken>()).Returns(_ => new MembershipTableData(
+            [.. entries.Select(entry => Tuple.Create(entry, "etag"))], new TableVersion(1, "v")));
+
+    private MembershipEntry Silo(SiloStatus status, TimeSpan sinceIAmAlive) => new()
+    {
+        SiloAddress = SiloAddress.New(new IPEndPoint(IPAddress.Loopback, 11111), 1),
+        Status = status,
+        StartTime = clock.GetUtcNow().UtcDateTime - TimeSpan.FromDays(1),
+        IAmAliveTime = clock.GetUtcNow().UtcDateTime - sinceIAmAlive,
+    };
 
     private async Task SeedAsync(params PluginPool[] pools)
     {

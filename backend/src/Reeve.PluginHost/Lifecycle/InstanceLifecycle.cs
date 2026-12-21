@@ -26,6 +26,8 @@ internal sealed partial class InstanceLifecycle(
 
     public bool IsRunning => Volatile.Read(ref live) is not null;
 
+    public (InstanceBuild Build, long Generation)? RunningBuild => Volatile.Read(ref live) is { } running ? (running.Build, running.Generation) : null;
+
     public Task<InstanceState> StartAsync(InstanceBuild build, long generation) =>
         SerializedAsync(async () => live is { } running ? await ConfirmAsync(running, build, generation).ConfigureAwait(true) : await BeginAsync(build, generation, null).ConfigureAwait(true));
 
@@ -60,7 +62,7 @@ internal sealed partial class InstanceLifecycle(
     {
         try
         {
-            var refreshed = running with { Health = HealthOf(await BoundAsync(token => runtime.HealthAsync(instanceId, token)).ConfigureAwait(true)) };
+            var refreshed = running with { Health = HealthOf(await BoundAsync(token => runtime.HealthAsync(instanceId, token)).ConfigureAwait(true)), Generation = generation };
             Volatile.Write(ref live, refreshed);
             return RunningState(refreshed);
         }
@@ -125,7 +127,7 @@ internal sealed partial class InstanceLifecycle(
             attempted = true;
             var capabilities = await BoundAsync(token => runtime.CreateAsync(spec, token)).ConfigureAwait(true);
             var health = await BoundAsync(token => runtime.StartAsync(instanceId, token)).ConfigureAwait(true);
-            var running = new Live(build, spec.BindingId, pulled.HomeReplicaId, capabilities, HealthOf(health), Interlocked.Increment(ref tokens));
+            var running = new Live(build, generation, spec.BindingId, pulled.HomeReplicaId, capabilities, HealthOf(health), Interlocked.Increment(ref tokens));
             Volatile.Write(ref live, running);
             await RestoreAsync(carried).ConfigureAwait(true);
             return RunningState(running);
@@ -314,7 +316,7 @@ internal sealed partial class InstanceLifecycle(
     [LoggerMessage(Level = LogLevel.Debug, Message = "A cleanup step of the instance {InstanceId} failed.")]
     private static partial void LogCleanupFailed(ILogger logger, Exception exception, Guid instanceId);
 
-    private sealed record Live(InstanceBuild Build, Guid Binding, string Home, InstanceCapabilities Capabilities, InstanceHealth Health, long Incarnation);
+    private sealed record Live(InstanceBuild Build, long Generation, Guid Binding, string Home, InstanceCapabilities Capabilities, InstanceHealth Health, long Incarnation);
 
     private sealed class StartRefused(Fault fault) : Exception(fault.Message)
     {

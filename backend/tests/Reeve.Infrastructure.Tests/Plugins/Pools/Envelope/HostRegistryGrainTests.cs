@@ -15,7 +15,7 @@ public sealed class HostRegistryGrainTests
     [Fact]
     public async Task A_registered_replica_is_found_by_its_id_and_an_unknown_one_is_not()
     {
-        var grain = new HostRegistryGrain(clock);
+        var grain = new HostRegistryGrain(clock, new LocalMigrants());
         var observer = Substitute.For<IPoolHostObserver>();
         await grain.Register(new BackendRegistration("replica-a", "10.0.0.1:1080", observer));
 
@@ -26,7 +26,7 @@ public sealed class HostRegistryGrainTests
     [Fact]
     public async Task A_registration_expires_after_three_missed_rounds_and_a_new_one_renews_it()
     {
-        var grain = new HostRegistryGrain(clock);
+        var grain = new HostRegistryGrain(clock, new LocalMigrants());
         var observer = Substitute.For<IPoolHostObserver>();
         await grain.Register(new BackendRegistration("replica-a", null, observer));
 
@@ -43,7 +43,7 @@ public sealed class HostRegistryGrainTests
     [Fact]
     public async Task Any_answers_the_live_replica_that_registered_last_and_never_an_expired_one()
     {
-        var grain = new HostRegistryGrain(clock);
+        var grain = new HostRegistryGrain(clock, new LocalMigrants());
         var older = Substitute.For<IPoolHostObserver>();
         var newer = Substitute.For<IPoolHostObserver>();
         await grain.Register(new BackendRegistration("replica-a", null, older));
@@ -60,7 +60,7 @@ public sealed class HostRegistryGrainTests
     [Fact]
     public async Task A_replica_that_registers_again_replaces_its_observer()
     {
-        var grain = new HostRegistryGrain(clock);
+        var grain = new HostRegistryGrain(clock, new LocalMigrants());
         var before = Substitute.For<IPoolHostObserver>();
         var after = Substitute.For<IPoolHostObserver>();
         await grain.Register(new BackendRegistration("replica-a", null, before));
@@ -72,7 +72,7 @@ public sealed class HostRegistryGrainTests
     [Fact]
     public async Task The_replicas_are_the_ids_of_the_live_registrations_in_ordinal_order_and_an_expired_one_drops_out()
     {
-        var grain = new HostRegistryGrain(clock);
+        var grain = new HostRegistryGrain(clock, new LocalMigrants());
         var observer = Substitute.For<IPoolHostObserver>();
         await grain.Register(new BackendRegistration("replica-b", null, observer));
         clock.Advance(HostRegistryTimings.Expiry - TimeSpan.FromSeconds(1));
@@ -89,7 +89,7 @@ public sealed class HostRegistryGrainTests
     [Fact]
     public async Task An_unregistered_replica_is_gone_at_once_and_unregistering_an_unknown_one_changes_nothing()
     {
-        var grain = new HostRegistryGrain(clock);
+        var grain = new HostRegistryGrain(clock, new LocalMigrants());
         var observer = Substitute.For<IPoolHostObserver>();
         await grain.Register(new BackendRegistration("replica-a", null, observer));
         await grain.Register(new BackendRegistration("replica-b", null, observer));
@@ -106,7 +106,7 @@ public sealed class HostRegistryGrainTests
     [Fact]
     public async Task A_grain_that_has_just_been_activated_does_not_know_who_is_live_until_every_replica_had_a_round_to_register_again()
     {
-        var grain = new HostRegistryGrain(clock);
+        var grain = new HostRegistryGrain(clock, new LocalMigrants());
         var observer = Substitute.For<IPoolHostObserver>();
         await grain.Register(new BackendRegistration("replica-a", null, observer));
 

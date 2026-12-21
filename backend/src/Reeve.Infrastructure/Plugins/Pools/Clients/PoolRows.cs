@@ -13,6 +13,8 @@ public sealed record PoolGateway(SiloAddress Silo, IPEndPoint Endpoint)
     public Uri Uri => SiloAddress.New(Endpoint, Silo.Generation).ToGatewayUri();
 }
 
+public sealed record PoolBuildDifference(string Expected, string Actual);
+
 public abstract record PoolRows
 {
     private PoolRows()
@@ -23,9 +25,7 @@ public abstract record PoolRows
 
     public sealed record NoGateway : PoolRows;
 
-    public sealed record Gateways(IReadOnlyList<PoolGateway> Items) : PoolRows;
-
-    public sealed record Mismatch(string Expected, string Actual) : PoolRows;
+    public sealed record Gateways(IReadOnlyList<PoolGateway> Items, PoolBuildDifference? Difference = null) : PoolRows;
 
     public sealed record Unreadable(string Reason) : PoolRows;
 
@@ -35,12 +35,17 @@ public abstract record PoolRows
             .Select(member => member.Item1)
             .Where(entry => entry.Status == SiloStatus.Active && entry.ProxyPort > 0)
             .ToList();
-        var other = active.FirstOrDefault(entry => !string.Equals(PoolSiloName.BuildOf(entry.SiloName), expectedBuild, StringComparison.Ordinal));
-        return (active, other) switch
+        var other = active
+            .Select(entry => PoolSiloName.BuildOf(entry.SiloName) ?? entry.SiloName)
+            .Where(build => !string.Equals(build, expectedBuild, StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault();
+        return active switch
         {
-            ([], _) => new NoGateway(),
-            (_, { } foreign) => new Mismatch(PoolBuild.Printable(expectedBuild), PoolBuild.Printable(PoolSiloName.BuildOf(foreign.SiloName) ?? foreign.SiloName)),
-            _ => new Gateways([.. active.Select(entry => new PoolGateway(entry.SiloAddress, new IPEndPoint(entry.SiloAddress.Endpoint.Address, entry.ProxyPort)))]),
+            [] => new NoGateway(),
+            _ => new Gateways(
+                [.. active.Select(entry => new PoolGateway(entry.SiloAddress, new IPEndPoint(entry.SiloAddress.Endpoint.Address, entry.ProxyPort)))],
+                other is null ? null : new PoolBuildDifference(PoolBuild.Printable(expectedBuild), PoolBuild.Printable(other))),
         };
     }
 }
