@@ -817,13 +817,7 @@ public sealed class DeviceService(
                 throw new InvalidDeviceCommandException($"Capability '{value.Key}' is not defined in the canonical catalog for '{deviceType}'.");
             }
 
-            if (value.Key == WaterHeaterBoostKey && value.BoolValue == true
-                && values.All(other => other.Key != WaterHeaterBoostDurationKey))
-            {
-                throw new InvalidDeviceCommandException(
-                    $"Capability '{WaterHeaterBoostKey}' cannot be turned on without '{WaterHeaterBoostDurationKey}' in the same command, so a boost always has a length.",
-                    targets.Code(value, catalogEntry));
-            }
+            ValidateWaterHeaterBoostPair(value, values, targets, catalogEntry);
 
             if (value.Kind != catalogEntry.Kind)
             {
@@ -834,6 +828,29 @@ public sealed class DeviceService(
         }
 
         return new DeviceCommand(deviceType, values);
+    }
+
+    private static void ValidateWaterHeaterBoostPair(
+        DeviceCommandValue value,
+        IReadOnlyList<DeviceCommandValue> values,
+        CommandTargets targets,
+        CanonicalCapabilityDescriptor catalogEntry)
+    {
+        if (value.Key == WaterHeaterBoostKey && value.BoolValue == true
+            && values.All(other => other.Key != WaterHeaterBoostDurationKey))
+        {
+            throw new InvalidDeviceCommandException(
+                $"Capability '{WaterHeaterBoostKey}' cannot be turned on without '{WaterHeaterBoostDurationKey}' in the same command, so a boost always has a length.",
+                targets.Code(value, catalogEntry));
+        }
+
+        if (value.Key == WaterHeaterBoostDurationKey
+            && !values.Any(other => other.Key == WaterHeaterBoostKey && other.BoolValue == true))
+        {
+            throw new InvalidDeviceCommandException(
+                $"Capability '{WaterHeaterBoostDurationKey}' is only accepted together with '{WaterHeaterBoostKey}' turned on in the same command.",
+                targets.Code(value, catalogEntry));
+        }
     }
 
     private static void ValidateKindSpecificValue(

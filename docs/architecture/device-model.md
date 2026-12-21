@@ -192,8 +192,9 @@ vendor vocabulary onto that set and cannot invent a capability or a token. Addin
   no temperature, so it takes no part in room and home temperature averages. A scene captures `chargingEnabled` and
   `mode` and leaves the other settings and the readings out.
 - A `Camera` can have a `light` and its `lightBrightness`. A `WaterHeater` can have a `boost` and its `boostDuration`
-  in seconds; turning the boost on is refused unless the same command carries `boostDuration`, and a scene does not
-  capture the boost. A `MediaPlayer` can have an `isOn`
+  in seconds. A boost is one command: `boost` on is accepted only together with `boostDuration`, and `boostDuration` only
+  together with `boost` on; `boost` off is accepted alone. A scene never captures either, and scene and automation
+  actions do not offer them. A `MediaPlayer` can have an `isOn`
   power switch.
 
 `Sensor` is deliberately wide: one record with the curated set of home-relevant measurements plus one named typed toggle

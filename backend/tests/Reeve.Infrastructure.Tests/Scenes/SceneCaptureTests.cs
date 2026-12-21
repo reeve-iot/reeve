@@ -209,7 +209,7 @@ public sealed class SceneCaptureTests
     }
 
     [Fact]
-    public async Task A_boosting_water_heater_is_captured_without_its_boost_because_a_duration_cannot_be_captured()
+    public async Task A_boosting_water_heater_is_captured_without_its_boost_or_duration()
     {
         var definition = await Capture(Detail("WaterHeater", DeviceType.WaterHeater,
             [
@@ -220,7 +220,7 @@ public sealed class SceneCaptureTests
             new()
             {
                 ["waterheater.boost"] = new(CapabilityKind.Toggle, Toggle: true),
-                ["waterheater.boostDuration"] = null,
+                ["waterheater.boostDuration"] = new(CapabilityKind.Number, Number: 3600),
                 ["waterheater.targetTemperature"] = new(CapabilityKind.Number, Number: 55),
             }));
 

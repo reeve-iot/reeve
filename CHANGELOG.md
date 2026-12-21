@@ -85,8 +85,8 @@ Upgrading:
   A command is checked against the channel's own range, an automation can trigger on a member, a scene captures the
   members that can be set, and a change of a member's range is reported like any other change of the descriptor.
 - **New members.** A `Camera` can have a `light` with a `lightBrightness`, a `WaterHeater` a `boost` with its
-  `boostDuration` (turning the boost on is refused unless the same command carries the duration, and a scene does not capture it), and a `MediaPlayer` an
-  `isOn` power switch.
+  `boostDuration` (a boost is one command: on only with the duration, the duration only with boost on; a scene
+  captures neither), and a `MediaPlayer` an `isOn` power switch.
 - **Reeve SDK 1.10.0.** SDK 1.10.0 added the `AirPurifier` device type.
 - **Air purifiers.** An `AirPurifier` device reports its fan, air readings, air quality and the life left and change
   indication of its HEPA and activated carbon filters, and takes the write-only verbs `reset_hepa_filter` and
