@@ -32,13 +32,13 @@ containment** ([constraint](../constraints.md#a-native-plugin-is-trusted-code-no
 A pool runs in a container of its own, and every native plugin type runs in the pool it is assigned to. The two shipped
 ways differ in what a plugin of the pool reaches of the backend:
 
-| | A Deployment of the chart | A service of the Compose stack (`docker-compose.yml`) |
+| | A pool on Kubernetes | A service of the Compose stack (`docker-compose.yml`) |
 |---|---|---|
-| Container, files | Its own container, with a Secret volume that holds the pool token only, an `emptyDir` for the plugin files and an `emptyDir` for `/tmp`; none of the backend's volumes | Its own container: the token secret, a volume for the plugin files and a `tmpfs` for `/tmp` |
-| Processes and environment | Its own `/proc`, in a pod of its own. Its environment is its own, the chart's and the `extraEnv` of its entry of `pools`, and none of `backend.extraEnv` | Its own `/proc` and environment |
-| Memory | Its own container's resources (the `resources` of its entry of `pools`, by default a request and no limit) | Its own limit of 1G |
-| Network | The network namespace of its own pod (the node's with `hostNetwork` on its entry of `pools`), not the backend's loopback: what the cluster's network lets a pod reach, the database and Redis included unless a network policy of your own stops it | The stack's default network: the backend and every other service of it, the database and Redis included by network, whose passwords only the backend mounts |
-| IPC namespace, user id | Its own pod's namespace, and the user id of the backend's security context | Its own IPC namespace; the image's user, the same as the backend's |
+| Container, files | Its own container in a Deployment that the workload provider creates from the `plugin-pool` manifest, with a Secret volume that holds the pool token only, an `emptyDir` on the node's disk for the plugin files and a memory `emptyDir` for `/tmp`; none of the backend's volumes | Its own container: the token secret, a volume for the plugin files and a `tmpfs` for `/tmp` |
+| Processes and environment | Its own `/proc`, in a pod of its own. Its environment is the one the manifest declares and the provider adds, and none of `backend.extraEnv` | Its own `/proc` and environment |
+| Memory | Its own container's resources (the manifest's requests of 100m CPU and 256Mi memory and limits of 2000m CPU and 1024Mi memory) | Its own limit of 1G |
+| Network | The network namespace of its own pod (never the node's), not the backend's loopback: what the cluster's network lets a pod reach, the database and Redis included unless a network policy of your own stops it | The stack's default network: the backend and every other service of it, the database and Redis included by network, whose passwords only the backend mounts |
+| IPC namespace, user id | Its own pod's namespace, and the user id 1654 of the image, which the manifest sets as `security.runAsUser` | Its own IPC namespace; the image's user, the same as the backend's |
 | ServiceAccount token | None: the pod mounts no token | Not applicable |
 
 A pool holds the token of its pool, and what its plugins reach through the envelope is what [a pool token

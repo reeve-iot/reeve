@@ -46,8 +46,8 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
   does not write there.
 - **No pool is a security boundary between its types.** All the types of one pool share its process
   ([plugin trust](../architecture/security/plugin-trust.md)).
-- **A pool has one process or several.** A pool has a replica count from 1 to 20. Kubernetes and the Manual provider's
-  artifacts run that many processes, Docker runs one ([a pool's replicas](#a-pools-replicas)). What follows from a pool
+- **A pool has one process or several.** A pool has a replica count from 1 to 20. Kubernetes and the `kubernetes` and
+  `helm-values` artifacts of the Manual provider run that many processes, Docker and the Compose artifact run one ([a pool's replicas](#a-pools-replicas)). What follows from a pool
   (the freeze of its membership during a long backend outage, an instance that can briefly run twice while a silo is
   replaced, a revoked pool that ends on its next call) is listed in [known
   limitations](../architecture/security/known-limitations.md#operational-limitations).
@@ -183,7 +183,7 @@ the ones the deploy dialog and the pool's settings form show.
 | Resources | requests 100m CPU and 256Mi memory, limits 2000m CPU and 1024Mi memory |
 | Scratch `/var/lib/reeve`, medium `disk` | 2Gi. The pool keeps the plugin files it fetched below it, in a directory of its own for each replica that starts empty with the pod. It is on disk because a `tmpfs` is mounted `noexec`, and loading an assembly needs mapped executables |
 | Scratch `/tmp`, medium `memory` | 1Gi |
-| Health | `http`, `GET /healthz` on port 8081 as liveness and readiness probe |
+| Health | `http`, `GET /healthz` on port 8081 as readiness probe only |
 | `security.runAsUser`, `security.fsGroup` | 1654, the image's own user |
 | `security.readOnlyRootFilesystem` | `true` |
 
@@ -598,10 +598,12 @@ Every pool process serves a small HTTP endpoint on `REEVE_POOL_HEALTH_PORT`, on 
 its own and while it is started again, and from the moment the pool is told to stop. Any other path answers 404. The
 endpoint carries no data and needs no token.
 
-The manifest of the `plugin-pool` application sets `health.mode: http` with `/healthz` on this port as both the
-liveness and the readiness path. Kubernetes restarts a pod whose endpoint keeps answering 503 and counts a pod as ready
-only once it answers 200, so a rollout waits for the new pods' silos and a pool with several replicas keeps serving
-while it updates. The Manual provider's `kubernetes` and `helm-values` artifacts carry the same probes. Docker has no HTTP probe: it
+The manifest of the `plugin-pool` application sets `health.mode: http` with `/healthz` on this port as the readiness
+path and declares no liveness path. Kubernetes counts a pod as ready only once it answers 200, so a rollout waits for the
+new pods' silos and a pool with several replicas keeps serving while it updates. A pod that waits for the backend, whose
+silo cannot become active until the backend answers, is shown NotReady and is not restarted: the pool process supervises
+its own silo and starts it again, trying at least every 30 seconds, so it rejoins as soon as a backend answers. The
+Manual provider's `kubernetes` and `helm-values` artifacts carry the same readiness probe. Docker has no HTTP probe: it
 judges the pool by its container and shows that as a degradation of the workload. An operator's own check on a pool run
 by hand, and the healthcheck of the end-to-end Compose stack, ask the endpoint.
 
@@ -628,7 +630,7 @@ What a provider does with the count:
   `Recreate`, a higher count with `RollingUpdate`, one pod more at a time and none fewer, so the pool keeps serving
   while it updates.
 - **Manual** accepts a count above 1 as well. The `kubernetes` artifact renders that many replicas and the
-  `helm-values` artifact sets `replicaCount`, both with the health probes. The Compose artifact renders one, because
+  `helm-values` artifact sets `replicaCount`, both with the readiness probe. The Compose artifact renders one, because
   copies on one host would collide on the container name and the published ports, and says so in its notes.
 
 - **A count outside 1 to 20** is refused with `pool_replicas_invalid` (400).
