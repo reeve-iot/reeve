@@ -9,6 +9,7 @@ using Reeve.Application.Automations;
 using Reeve.Application.Common;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Application.Secrets;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -708,6 +709,18 @@ public sealed class AutomationService(
         {
             throw new ArgumentException(
                 $"Trigger '{triggerTypeId}' is missing required configuration: {string.Join(", ", missing)}.",
+                nameof(configurationJson));
+        }
+
+        var referenced = factory.ConfigurationSchema
+            .Where(field => field.Sensitive)
+            .Select(field => field.Name)
+            .Where(name => SecretReferenceParser.IsReference(TriggerConfigJson.Text(config, name)))
+            .ToArray();
+        if (referenced.Length > 0)
+        {
+            throw new ArgumentException(
+                $"Trigger '{triggerTypeId}' takes a typed secret only, not a secret provider reference: {string.Join(", ", referenced)}.",
                 nameof(configurationJson));
         }
 
