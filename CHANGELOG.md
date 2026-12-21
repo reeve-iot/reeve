@@ -111,6 +111,16 @@ Upgrading:
   ingest address, and takes it over only when that replica drains, stops or restarts at another address
   ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
 
+## [1.6.0-alpha.5] - 2026-12-21
+
+An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
+1.6.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-alpha.5/CHANGELOG.md#unreleased)
+  lists.
+- Fixed since 1.6.0-alpha.4: with more than one backend replica, the replicas took turns re-registering a camera's
+  media-plane path at their own address, closing the live stream each time. The replicas now keep one path per camera.
+
 ## [1.6.0-alpha.4] - 2026-12-21
 
 An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
