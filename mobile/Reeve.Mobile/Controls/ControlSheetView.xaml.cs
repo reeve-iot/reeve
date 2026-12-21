@@ -63,6 +63,7 @@ public partial class ControlSheetView : ContentView
         {
             viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             viewModel.ControlRows.CollectionChanged -= OnControlRowsChanged;
+            viewModel.ReadingRows.CollectionChanged -= OnControlRowsChanged;
         }
 
         viewModel = BindingContext as DeviceDetailViewModel;
@@ -71,6 +72,7 @@ public partial class ControlSheetView : ContentView
         {
             viewModel.PropertyChanged += OnViewModelPropertyChanged;
             viewModel.ControlRows.CollectionChanged += OnControlRowsChanged;
+            viewModel.ReadingRows.CollectionChanged += OnControlRowsChanged;
         }
 
         RecomputeNumeral();

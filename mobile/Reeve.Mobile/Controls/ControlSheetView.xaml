@@ -169,6 +169,23 @@
             </VerticalStackLayout>
         </DataTemplate>
 
+        <DataTemplate x:Key="OtherReading" x:DataType="rows:ReadingControlRow">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MinimumHeightRequest="40" Padding="0,4"
+                  AutomationId="{Binding Key}">
+                <Label Grid.Column="0"
+                       Text="{Binding Label}"
+                       FontSize="14"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                <Label Grid.Column="1"
+                       Text="{Binding ValueDisplay}"
+                       FontSize="15"
+                       FontAttributes="Bold"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Grid>
+        </DataTemplate>
+
         <DataTemplate x:Key="OtherNone">
             <BoxView HeightRequest="0" />
         </DataTemplate>
@@ -181,7 +198,7 @@
                                                 ChannelTemplate="{StaticResource OtherNone}"
                                                 TextTemplate="{StaticResource OtherText}"
                                                 ColorTemplate="{StaticResource OtherNone}"
-                                                ReadingTemplate="{StaticResource OtherNone}" />
+                                                ReadingTemplate="{StaticResource OtherReading}" />
     </ContentView.Resources>
 
     <Grid RowDefinitions="Auto,*" HorizontalOptions="Fill">

@@ -64,6 +64,23 @@ public sealed partial record DeviceTileState(
 
     private const string NoValue = "—";
 
+    private const string WaterHeaterBoostKey = "waterheater.boost";
+
+    private const string BoostWord = "Boost";
+
+    private const string LastRingPrefix = "Last ring" + ClauseSeparator;
+
+    private static readonly Dictionary<string, string> EvChargerStateWords = new(StringComparer.Ordinal)
+    {
+        ["not_plugged_in"] = "Not plugged in",
+        ["plugged_in_no_demand"] = "Plugged in",
+        ["plugged_in_demand"] = "Ready to charge",
+        ["plugged_in_charging"] = "Charging",
+        ["plugged_in_discharging"] = "Discharging",
+        ["session_ending"] = "Session ending",
+        ["fault"] = "Fault",
+    };
+
     private static readonly Dictionary<DeviceCategory, string[]> StateTokenKeys = new()
     {
         [DeviceCategory.Lock] = ["lock.lockState", "lock.doorState"],
@@ -101,11 +118,14 @@ public sealed partial record DeviceTileState(
         {
             DeviceCategory.Climate => ClimateContent(s),
             DeviceCategory.Vacuum => VacuumContent(s),
-            DeviceCategory.Camera => CameraContent(s),
+            DeviceCategory.Camera => CameraContent(s, nowUtc),
             DeviceCategory.Chime => ChimeContent(s),
             DeviceCategory.Appliance => ApplianceContent(s),
             DeviceCategory.AirPurifier => AirPurifierContent(s),
             DeviceCategory.Cover => CoverContent(s),
+            DeviceCategory.EvCharger => EvChargerContent(s),
+            DeviceCategory.WaterHeater when ReadToggle(s, WaterHeaterBoostKey) == true => new Content(null, BoostWord),
+            DeviceCategory.MediaPlayer when !on.IsReading => MediaPlayerContent(s, on),
             _ when on.IsReading => ReadingContent(s, category),
             _ => ControlContent(s, category, on),
         };
@@ -149,12 +169,16 @@ public sealed partial record DeviceTileState(
             return word;
         }
 
+        return word + ClauseSeparator + Ago(at, nowUtc);
+    }
+
+    private static string Ago(DateTimeOffset at, DateTimeOffset nowUtc)
+    {
         var age = nowUtc - at;
-        var ago = age < TimeSpan.FromMinutes(1) ? "just now"
+        return age < TimeSpan.FromMinutes(1) ? "just now"
             : age < TimeSpan.FromHours(1) ? $"{(int)age.TotalMinutes} min ago"
             : age < TimeSpan.FromHours(24) ? $"{(int)age.TotalHours} h ago"
             : $"{(int)age.TotalDays} d ago";
-        return word + ClauseSeparator + ago;
     }
 
     private static (DeviceTileVisualState Visual, double Fill) ResolveVisual(DeviceOnStateInfo on, DeviceTileTaxonomy taxonomy)
@@ -359,15 +383,102 @@ public sealed partial record DeviceTileState(
             : isOn is bool on ? (on ? CanonicalValueFormatter.ToggleOn : CanonicalValueFormatter.ToggleOff)
             : NoValue;
         var remaining = ReadNumber(s, "appliance.remainingTime");
-        return remaining is double seconds && seconds > 0 && word != NoValue
-            ? new Content(null, word + ClauseSeparator + CanonicalValueFormatter.Duration(seconds) + " left")
+        var lead = remaining is double seconds && seconds > 0 && word != NoValue
+            ? word + ClauseSeparator + CanonicalValueFormatter.Duration(seconds) + " left"
+            : word;
+        var channelParts = ApplianceChannelParts(s);
+        if (channelParts.Count == 0)
+        {
+            return new Content(null, lead);
+        }
+
+        var parts = new List<string>();
+        if (lead != NoValue)
+        {
+            parts.Add(lead);
+        }
+
+        parts.AddRange(channelParts.Take(MaxStateParts - parts.Count));
+        return new Content(null, string.Join(ClauseSeparator, parts));
+    }
+
+    private const int MaxStateParts = 2;
+
+    private static List<string> ApplianceChannelParts(TypedDeviceSummaryResponse s)
+    {
+        var entry = s.AvailabilityDescriptor?.Capabilities.FirstOrDefault(c =>
+            c.Kind == CapabilityKind.Channel && c.Key == "appliance.channels");
+        if (entry is null)
+        {
+            return [];
+        }
+
+        var channels = CanonicalChannels.GetCanonicalChannels(entry, s.CanonicalState);
+        var names = ChannelNaming.Resolve(channels.Select(channel => (string?)channel.Label).ToArray());
+        var temperatures = new List<string>();
+        for (var position = 0; position < channels.Count; position++)
+        {
+            var channel = channels[position];
+            var declared = channel.Members?.Any(m => m.Member == ChannelMemberKeys.CurrentTemperature) == true;
+            var key = ChannelMemberKeys.Key(entry.Key, channel.Index, ChannelMemberKeys.CurrentTemperature);
+            if (declared && ReadNumber(s, key) is double celsius)
+            {
+                temperatures.Add(names[position].Text + " " + CanonicalValueFormatter.Number(celsius, "celsius"));
+            }
+        }
+
+        if (temperatures.Count > 0)
+        {
+            return temperatures;
+        }
+
+        var gangs = channels.Where(channel => channel.DeclaresIsOn).ToArray();
+        if (gangs.Length < 2)
+        {
+            return [];
+        }
+
+        var on = gangs.Count(channel => channel.IsOn);
+        return [on == gangs.Length ? (gangs.Length == 2 ? "Both on" : "All on") : $"{on} of {gangs.Length} on"];
+    }
+
+    private static Content CameraContent(TypedDeviceSummaryResponse s, DateTimeOffset nowUtc)
+    {
+        var word = string.Equals(ReadToken(s, "camera.streamState"), "unavailable", StringComparison.OrdinalIgnoreCase)
+            ? "Offline"
+            : "Live";
+        return s.LastEvent is { } ring
+            ? new Content(null, word + ClauseSeparator + LastRingPrefix + Ago(ring.OccurredAtUtc, nowUtc))
             : new Content(null, word);
     }
 
-    private static Content CameraContent(TypedDeviceSummaryResponse s) =>
-        new(null, string.Equals(ReadToken(s, "camera.streamState"), "unavailable", StringComparison.OrdinalIgnoreCase)
-            ? "Offline"
-            : "Live");
+    private static Content EvChargerContent(TypedDeviceSummaryResponse s)
+    {
+        var token = ReadToken(s, "evcharger.state");
+        var word = token is null ? null : EvChargerStateWords.GetValueOrDefault(token) ?? CanonicalValueFormatter.Token(token, NoValue);
+        var reading = ReadNumber(s, "evcharger.power") is double watts ? CanonicalValueFormatter.Number(watts, "watt")
+            : ReadNumber(s, "evcharger.stateOfCharge") is double charge ? CanonicalValueFormatter.Number(charge, "percent")
+            : null;
+        return (word, reading) switch
+        {
+            (null, null) => new Content(null, NoValue),
+            (null, _) => new Content(null, reading!),
+            (_, null) => new Content(null, word!),
+            _ => new Content(null, word + ClauseSeparator + reading),
+        };
+    }
+
+    private static Content MediaPlayerContent(TypedDeviceSummaryResponse s, DeviceOnStateInfo on)
+    {
+        if (!on.IsOn)
+        {
+            return new Content(null, CanonicalValueFormatter.ToggleOff);
+        }
+
+        return ReadToken(s, "mediaplayer.state") is string token
+            ? new Content(null, CanonicalValueFormatter.Token(token, NoValue))
+            : new Content(null, CanonicalValueFormatter.ToggleOn);
+    }
 
     private static Content ReadingContent(TypedDeviceSummaryResponse s, DeviceCategory category)
     {

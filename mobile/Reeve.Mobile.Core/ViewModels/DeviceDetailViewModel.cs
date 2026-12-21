@@ -939,7 +939,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             return DeviceSheetKind.Vacuum;
         }
 
-        if (ControlRows.OfType<ChannelControlRow>().Any())
+        if (ControlRows.OfType<ChannelControlRow>().Any() && !ControlRows.Concat(ReadingRows).Any(row => ChannelMemberKeys.IsMember(row.Key)))
         {
             return DeviceSheetKind.Outlet;
         }
@@ -1130,7 +1130,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
         foreach (var entry in channelEntries)
         {
-            var channels = CanonicalChannels.GetCanonicalChannels(entry, detail.CanonicalState);
+            var channels = CanonicalChannels.GetGangs(entry, detail.CanonicalState);
             var names = ChannelNaming.Resolve(channels.Select(channel => (string?)channel.Label).ToArray());
             for (var position = 0; position < channels.Count; position++)
             {
@@ -1308,7 +1308,10 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         return SetLevelStepAsync(new LevelStop(DialGeometry.Fraction(next, row.Minimum, row.Maximum), string.Empty));
     }
 
-    public ControlSheetRows SheetRows => ControlSheetRows.From(ControlRows);
+    public ControlSheetRows SheetRows => ControlSheetRows.From(ControlRows, ReadingRows.Where(IsListedOnControlSheet));
+
+    private static bool IsListedOnControlSheet(DeviceControlRow row)
+        => ChannelMemberKeys.IsMember(row.Key) || row.Key.StartsWith("evcharger.", StringComparison.Ordinal);
 
     public Task PressToggleAsync(ToggleControlRow row)
         => row.IsControllable ? PressCapabilityAsync(row.Key, DeviceCommandValue.Toggle(row.Key, !row.IsOn)) : Task.CompletedTask;
@@ -1512,6 +1515,19 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     {
         if (Device?.EffectiveAccess.CanControl != true)
         {
+            return;
+        }
+
+        if (WaterHeaterBoost.StartsBoost(value))
+        {
+            var entered = (RowOf(WaterHeaterBoost.DurationKey) as NumberControlRow)?.Draft;
+            if (!WaterHeaterBoost.TryPair(value, entered, DeclaredOf(WaterHeaterBoost.DurationKey), out var boostWithDuration))
+            {
+                StatusMessage = "Enter a boost duration within the allowed range first.";
+                return;
+            }
+
+            await PressCapabilityBatchAsync(capabilityKey, boostWithDuration);
             return;
         }
 

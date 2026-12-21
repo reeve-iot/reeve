@@ -175,7 +175,6 @@ public sealed class TileToggleTests
 
     [Theory]
     [InlineData("climate", DeviceType.Climate, "climate.isOn")]
-    [InlineData("mediaplayer", DeviceType.MediaPlayer, "mediaplayer.isOn")]
     [InlineData("vacuum", DeviceType.Vacuum, "vacuum.isOn")]
     [InlineData("camera", DeviceType.Camera, "camera.isOn")]
     [InlineData("lock", DeviceType.Lock, "lock.isOn")]
