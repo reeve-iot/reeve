@@ -107,6 +107,35 @@ public sealed class ReplicaRosterReaderTests
     }
 
     [Fact]
+    public async Task A_replica_that_drained_exactly_at_the_grace_is_still_expected()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Drained("reeve-old", ReplicaRunning.DepartureGrace));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeTrue();
+        roster.Silent.Should().Equal("reeve-old");
+    }
+
+    [Fact]
+    public async Task The_grace_is_measured_on_the_database_clock_of_the_read_not_the_local_clock()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        var drained = Drained("reeve-old", TimeSpan.FromMinutes(1));
+        status.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(new ClusterStatusRead
+        {
+            ReadAt = Now.AddMinutes(10),
+            Members = [Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), drained],
+        }));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeFalse();
+        roster.History.Should().Contain("reeve-old");
+    }
+
+    [Fact]
     public async Task A_replica_that_drained_past_the_grace_is_history()
     {
         Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));

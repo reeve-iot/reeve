@@ -5,6 +5,7 @@ using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BackendCluster;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -83,14 +84,14 @@ internal sealed partial class AutoUpdateRolloutLedger(
         {
             return await updates.PhaseBudgetAsync(cancellationToken);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (BackendClusterFaults.IsUnreadable(exception))
         {
             LogPhaseBudgetUnreadable(logger, subscriptionId, exception);
             return null;
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin auto-update: subscription {SubscriptionId} skips its stall check because the backend cluster cannot be read.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin auto-update: subscription {SubscriptionId} skips its stall check because the backend cluster cannot be read.")]
     private static partial void LogPhaseBudgetUnreadable(ILogger logger, Guid subscriptionId, Exception exception);
 
     public async Task ReportStalledAsync(

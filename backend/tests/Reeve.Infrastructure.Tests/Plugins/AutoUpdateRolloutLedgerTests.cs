@@ -280,6 +280,23 @@ public sealed class AutoUpdateRolloutLedgerTests
         (await ledger.SettleAsync(sub, Installed, CancellationToken.None)).Should().BeFalse();
 
         audited.Should().BeEmpty();
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("skips its stall check");
+    }
+
+    [Fact]
+    public async Task A_fault_that_is_not_an_unreadable_backend_cluster_is_not_swallowed_by_the_stall_check()
+    {
+        var ledger = Ledger();
+        await StageAsync(ledger);
+        Outcome(PluginUpdateOutcomeState.InProgress);
+        updates.ForTypeAsync(Type, Arg.Any<CancellationToken>()).Returns(
+            new ActivePluginUpdate(Guid.NewGuid(), Candidate, Now - TimeSpan.FromHours(3)));
+        updates.PhaseBudgetAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("unexpected"));
+
+        var settle = () => ledger.SettleAsync(sub, Installed, CancellationToken.None);
+
+        await settle.Should().ThrowAsync<InvalidOperationException>();
+        audited.Should().BeEmpty();
     }
 
     [Fact]

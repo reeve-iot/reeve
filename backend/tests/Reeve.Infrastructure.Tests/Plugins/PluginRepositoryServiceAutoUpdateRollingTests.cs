@@ -156,7 +156,7 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
 
         var sub = await RunSweepAsync();
 
-        logger.Warnings.Should().BeEmpty();
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("skips its stall check");
         sub.PendingApprovalVersion.Should().BeNull();
         await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
         await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);

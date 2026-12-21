@@ -209,7 +209,7 @@ public sealed class PluginRollStage(
         {
             activeSilos = await silos.CountActiveAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (NotCancelled(ex, cancellationToken))
+        catch (Exception ex) when (BackendClusterFaults.IsUnreadable(ex))
         {
             silosFault = ex.Message;
         }

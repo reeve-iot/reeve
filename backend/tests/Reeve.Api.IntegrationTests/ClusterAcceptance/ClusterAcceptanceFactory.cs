@@ -1,5 +1,4 @@
 using System.Net;
-using Reeve.Infrastructure.BackendCluster;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -12,6 +11,7 @@ using Reeve.Api.IntegrationTests.ClusterHost.Helpers;
 using Reeve.Application.Helpers;
 using Reeve.Cluster;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster.Units;
