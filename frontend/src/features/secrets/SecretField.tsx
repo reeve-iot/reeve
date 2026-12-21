@@ -159,21 +159,32 @@ function ProviderFields(context: ProviderFieldsContext) {
   </>
 }
 
+function useReferenceSource(allowReferences: boolean, canBind: boolean, deploymentManaged: boolean, providerMode: boolean) {
+  const providers = useQuery({ queryKey: ['secrets', 'providers'], queryFn: ({ signal }) => apiClient.secrets.providers(signal), enabled: allowReferences && canBind && !deploymentManaged })
+  const policy = useQuery({ queryKey: ['secrets', 'policy'], queryFn: ({ signal }) => apiClient.secrets.policy(signal), enabled: allowReferences && !deploymentManaged })
+  if (!allowReferences) return { providers: [], providersAvailable: false, requireReferences: false, forcedProvider: false }
+  const requireReferences = providers.data?.requireReferences ?? policy.data?.requireReferences ?? false
+  const list = providers.data?.providers ?? []
+  return { providers: list, providersAvailable: list.length > 0, requireReferences, forcedProvider: providerMode || requireReferences }
+}
+
+function parseAllowedReference(value: string, allowReferences: boolean): SecretReferenceParts | null {
+  return allowReferences ? parseReference(value) : null
+}
+
 export function SecretField({ label, value, onChange, required, disabled = false, editing = false,
   deploymentManaged = false, pinVersion = false, defaultPinned = false, maskSentinel = '***', helperText, pinHint, providerMode = false, testId, error = false, onBlur, allowReferences = true }: SecretFieldProps) {
   const permissions = useAuthStore((s) => s.user?.permissions ?? EMPTY_PERMISSIONS)
   const canBind = permissions.includes('secrets.bind')
   const revealOn = useIsCapabilityOn('secretReveal')
-  const parsed = allowReferences ? parseReference(value) : null
+  const parsed = parseAllowedReference(value, allowReferences)
   const [mode, setMode] = useState<'value' | 'provider'>(parsed ? 'provider' : 'value')
   const [parts, setParts] = useState<SecretReferenceParts>(parsed ?? { provider: '', path: '', key: '', version: '' })
   const initialValue = useRef(value)
   const defaultPinApplied = useRef(!!parsed)
   const [testResult, setTestResult] = useState<string | null>(null)
-  const providers = useQuery({ queryKey: ['secrets', 'providers'], queryFn: ({ signal }) => apiClient.secrets.providers(signal), enabled: allowReferences && canBind && !deploymentManaged })
-  const policy = useQuery({ queryKey: ['secrets', 'policy'], queryFn: ({ signal }) => apiClient.secrets.policy(signal), enabled: allowReferences && !deploymentManaged })
-  const requireReferences = allowReferences && (providers.data?.requireReferences ?? policy.data?.requireReferences ?? false)
-  const activeMode = allowReferences && (providerMode || requireReferences) ? 'provider' : mode
+  const { providers, providersAvailable, requireReferences, forcedProvider } = useReferenceSource(allowReferences, canBind, deploymentManaged, providerMode)
+  const activeMode = forcedProvider ? 'provider' : mode
   const wasReferenceRequired = useRef(false)
   useEffect(() => {
     if (shouldClearForRequiredReference(requireReferences, wasReferenceRequired.current, value, initialValue.current, maskSentinel, parsed)) {
@@ -181,7 +192,7 @@ export function SecretField({ label, value, onChange, required, disabled = false
     }
     wasReferenceRequired.current = requireReferences
   }, [editing, maskSentinel, onChange, parsed, requireReferences, value])
-  const selected = providers.data?.providers.find((provider) => provider.id === parts.provider)
+  const selected = providers.find((provider) => provider.id === parts.provider)
   const children = useMutation({ mutationFn: ({ provider, path }: { provider: string; path: string }) => apiClient.secrets.browse(provider, path) })
   const versions = useQuery({ queryKey: ['secrets', 'versions', parts.provider, parts.path], queryFn: ({ signal }) => apiClient.secrets.versions(parts.provider, parts.path, signal), enabled: activeMode === 'provider' && canBind && revealOn && !!selected?.supportsVersions && !!parts.path })
   const apply = (next: SecretReferenceParts) => {
@@ -205,7 +216,6 @@ export function SecretField({ label, value, onChange, required, disabled = false
   }, [onChange, parts, defaultPinned, selected?.supportsVersions, versions.data])
   if (deploymentManaged) return <Stack spacing={0.5}><TextField label={label} value="Managed by deployment" disabled fullWidth /><Typography variant="caption" color="textSecondary">This value is configured by the deployment.</Typography></Stack>
   if (parsed && !canBind) return <TextField label={label} value={referenceText} disabled fullWidth helperText="A secret reference is set. You need secrets.bind to change it." />
-  const providersAvailable = allowReferences && (providers.data?.providers.length ?? 0) > 0
   return <Stack spacing={1}>
     {editing && (value === maskSentinel || parsed) && <Button size="small" disabled={disabled} onClick={() => {
       setMode('value')
@@ -222,7 +232,7 @@ export function SecretField({ label, value, onChange, required, disabled = false
       pinVersion={pinVersion}
       requireReferences={requireReferences}
       providersAvailable={providersAvailable}
-      providers={providers.data?.providers ?? []}
+      providers={providers}
       disabled={disabled}
       parts={parts}
       selected={selected}
