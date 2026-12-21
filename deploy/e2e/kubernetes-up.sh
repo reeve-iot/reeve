@@ -19,10 +19,11 @@ cluster() {
   cd "${REPO_ROOT}"
   [[ -d deploy/e2e/notifications-source ]] || fail "deploy/e2e/notifications-source is missing: run deploy/e2e/fetch-device-source.sh first, kind mounts it into every node"
   kind create cluster --name "${CLUSTER}" --image "${KIND_NODE_IMAGE}" --config "${MANIFESTS}/kind.yaml" --wait 180s
+  kubectl wait --for=condition=Ready nodes --all --timeout=180s
   kubectl taint nodes -l node-role.kubernetes.io/control-plane node-role.kubernetes.io/control-plane-
   local tainted
-  tainted="$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.taints[*].key}{"\n"}{end}' | awk 'NF>1')"
-  [[ -z "${tainted}" ]] || fail "a node is still tainted, so not every node schedules pods: ${tainted}"
+  tainted="$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.taints[?(@.key=="node-role.kubernetes.io/control-plane")].key}{"\n"}{end}' | awk 'NF>1')"
+  [[ -z "${tainted}" ]] || fail "a node still has the control-plane taint, so not every node schedules pods: ${tainted}"
   [[ "$(kubectl get nodes --no-headers | wc -l)" -eq 3 ]] || fail "the cluster must have three nodes"
   kubectl create namespace "${NAMESPACE}"
 }

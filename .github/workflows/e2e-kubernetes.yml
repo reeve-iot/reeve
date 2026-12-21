@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 60
     env:
       E2E_WORKLOAD_PROVIDER: kubernetes
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
       E2E_KUBE_NAMESPACE: reeve
       E2E_KUBE_MIRROR_REGISTRY: reeve-e2e-mirror:5000
       E2E_PLUGIN_OCI_REFERENCE: reeve-e2e-mirror:5000/reeve-iot/reeve-plugin-virtual-devices
