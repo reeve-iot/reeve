@@ -1423,3 +1423,78 @@ describe('CameraPtzPad position', () => {
     expect(screen.queryByTestId('ptz-pan-position')).not.toBeInTheDocument()
   })
 })
+
+describe('CameraDeviceControl light and doorbell', () => {
+  const lightCaps = [toggle('camera.light', 'Light'), number('camera.lightBrightness', 'Light brightness', { unit: 'percent', min: 0, max: 100 })]
+  const lightState = {
+    'camera.light': { kind: CapabilityKind.Toggle, toggle: false },
+    'camera.lightBrightness': { kind: CapabilityKind.Number, number: 80 },
+  } as Record<string, CanonicalCapabilityStateValue>
+
+  beforeEach(() => {
+    vi.spyOn(apiClient.events, 'list').mockResolvedValue([])
+    stubMedia()
+  })
+
+  it('shows the light toggle and brightness only when the camera declares them', () => {
+    renderControl(<CameraDeviceControl device={makeCamera(lightCaps, lightState)} canControl />)
+    expect(screen.getByRole('switch', { name: 'Light' })).toBeInTheDocument()
+    expect(screen.getByRole('slider', { name: 'Light brightness' })).toBeInTheDocument()
+    cleanup()
+
+    renderControl(<CameraDeviceControl device={makeCamera([toggle('camera.recording', 'Recording')], {})} canControl />)
+    expect(screen.queryByRole('region', { name: 'Light' })).toBeNull()
+    expect(screen.queryByRole('slider', { name: 'Light brightness' })).toBeNull()
+  })
+
+  it('shows a light without a brightness slider when the light is not dimmable', () => {
+    renderControl(<CameraDeviceControl device={makeCamera([lightCaps[0]], lightState)} canControl />)
+    expect(screen.getByRole('switch', { name: 'Light' })).toBeInTheDocument()
+    expect(screen.queryByRole('slider', { name: 'Light brightness' })).toBeNull()
+  })
+
+  it('sends the light and its level on their own keys', async () => {
+    renderControl(<CameraDeviceControl device={makeCamera(lightCaps, lightState)} canControl />)
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Light' }))
+    await waitFor(() => expect(sendCommand).toHaveBeenCalledTimes(1))
+    expect(lastCommand()).toEqual([{ key: 'camera.light', kind: CapabilityKind.Toggle, boolValue: true }])
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Light brightness' }), { key: 'ArrowRight' })
+    await waitFor(() => expect(sendCommand).toHaveBeenCalledTimes(2))
+    expect(lastCommand()).toEqual([{ key: 'camera.lightBrightness', kind: CapabilityKind.Number, numberValue: 81 }])
+  })
+
+  it('shows the last doorbell ring from the stored events and none when there has been none', async () => {
+    const ring = new Date(Date.now() - 2 * 60_000).toISOString()
+    vi.spyOn(apiClient.events, 'list').mockResolvedValue([
+      { id: 'e1', deviceId: DEVICE_ID, eventType: 'camera.doorbellPressed', occurredAtUtc: ring },
+      { id: 'e2', deviceId: DEVICE_ID, eventType: 'camera.motionDetected', occurredAtUtc: new Date().toISOString() },
+    ] as never)
+    renderControl(<CameraDeviceControl device={makeCamera(lightCaps, lightState)} canControl />)
+
+    expect(await screen.findByTestId('camera-doorbell-last-ring')).toHaveTextContent('2 min ago')
+  })
+
+  it('shows no doorbell card without a ring', async () => {
+    renderControl(<CameraDeviceControl device={makeCamera(lightCaps, lightState)} canControl />)
+
+    await waitFor(() => expect(apiClient.events.list).toHaveBeenCalled())
+    expect(screen.queryByTestId('camera-doorbell-last-ring')).toBeNull()
+  })
+
+  it('updates the ring from a live doorbell event', async () => {
+    renderControl(<CameraDeviceControl device={makeCamera(lightCaps, lightState)} canControl />)
+    await waitFor(() => expect(apiClient.events.list).toHaveBeenCalled())
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(`reeve:deviceEvent:${DEVICE_ID}`, {
+          detail: { deviceId: DEVICE_ID, eventType: 'camera.doorbellPressed', occurredAtUtc: new Date().toISOString(), payload: {} },
+        }),
+      )
+    })
+
+    expect(await screen.findByTestId('camera-doorbell-last-ring')).toBeInTheDocument()
+  })
+})

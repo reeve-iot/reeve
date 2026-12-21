@@ -31,6 +31,7 @@ import { devicePushEpoch } from '../devices/devicePushEpoch'
 import {
   formatCanonicalToken,
   formatCanonicalUnit,
+  formatCapabilityValue,
   type CapabilityModelEntry,
 } from '../devices/controls/capabilityRendering'
 import { describeCoverStatus } from '../devices/controls/coverPresentation'
@@ -52,6 +53,10 @@ import {
 } from './tileHeadline'
 import { CameraTileBackdrop } from './CameraTileBackdrop'
 import { useLastPress } from './lastPress'
+import { useLastDoorbellRing } from '../devices/controls/useLastDoorbellRing'
+import { channelLabelOfMember } from '../devices/controls/channelMembers'
+import { EvChargerCapabilityKeys, evChargerStateOf, evChargerStateWord, isEvChargerActive } from '../devices/controls/evChargerState'
+import { formatTimestamp } from '../../lib/formatDate'
 import { criticalItemsOfCommand } from '../devices/critical/criticalCommand'
 import { requestCriticalConfirmation } from '../devices/critical/criticalConfirmation'
 
@@ -456,6 +461,9 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
   const showsOn = !unavailable && isOnTile(presented, entries)
   const climate = category === DeviceCategory.Climate ? climateActivityOf(entries) : null
   const lastPress = useLastPress(device, category === DeviceCategory.SceneController)
+  const doorbell = useLastDoorbellRing(device.id, category === DeviceCategory.Camera)
+  const lastRing =
+    doorbell.lastRingUtc === null ? undefined : `Last ring · ${formatTimestamp(doorbell.lastRingUtc, { now: doorbell.now })}`
   const tone = unavailable ? null : resolveTileTone(presented, { on: showsOn, climate })
   const isCamera = category === DeviceCategory.Camera
   const pictureReason = unavailable ? unavailablePictureReason(device.availability) : null
@@ -487,7 +495,7 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
       noWrap
       sx={tileStateSx(tone, isCamera)}
     >
-      {unavailable ? UNAVAILABLE_LABEL : describeState(entries, primary?.entry ?? null, headline, category, climate, lastPress)}
+      {unavailable ? UNAVAILABLE_LABEL : describeState(entries, primary?.entry ?? null, headline, category, climate, category === DeviceCategory.Camera ? lastRing : lastPress)}
     </Typography>
   )
 
@@ -624,6 +632,9 @@ function isOnTile(category: ReturnType<typeof normalizeDeviceCategory>, entries:
   if (category === DeviceCategory.Light) {
     return anyGangOn || entries.some((entry) => entry.key === 'light.isOn' && currentToggle(entry) === true)
   }
+  if (category === DeviceCategory.EvCharger) {
+    return isEvChargerActive(evChargerStateOf(entries.find((entry) => entry.key === EvChargerCapabilityKeys.state)))
+  }
   return (category === DeviceCategory.Outlet || category === DeviceCategory.Switch) && anyGangOn
 }
 
@@ -730,13 +741,32 @@ function hasTimeLeft(entries: CapabilityModelEntry[]): boolean {
   return remaining?.kind === CapabilityKind.Number && typeof remaining.number === 'number' && remaining.number > 0
 }
 
+const WATER_HEATER_BOOST_KEY = 'waterheater.boost'
+
+function isBoosting(entries: CapabilityModelEntry[]): boolean {
+  const boost = entries.find((entry) => entry.key === WATER_HEATER_BOOST_KEY)?.value
+  return boost?.kind === CapabilityKind.Toggle && boost.toggle === true
+}
+
+const APPLIANCE_CHANNEL_TEMPERATURE = /\.channels\[\d+\]\.currentTemperature$/
+
+function describeApplianceChannels(entries: CapabilityModelEntry[]): string[] {
+  const temperatures = entries
+    .filter((entry) => APPLIANCE_CHANNEL_TEMPERATURE.test(entry.key) && entry.value?.kind === CapabilityKind.Number && entry.value.number != null)
+    .map((entry) => `${channelLabelOfMember(entry.label)} ${formatCapabilityValue(entry)}`)
+  if (temperatures.length > 0) return temperatures
+  const fold = foldGangs(entries)
+  return fold === null ? [] : [fold]
+}
+
 function leadingStateWord(
   entries: CapabilityModelEntry[],
   primary: CapabilityModelEntry | null,
   category: ReturnType<typeof normalizeDeviceCategory>,
   token: { key: string; text: string } | null,
 ): { key: string; text: string } | null {
-  if (category === DeviceCategory.Appliance && token !== null) return null
+  if ((category === DeviceCategory.Appliance || category === DeviceCategory.EvCharger) && token !== null) return null
+  if (category === DeviceCategory.WaterHeater && isBoosting(entries)) return { key: WATER_HEATER_BOOST_KEY, text: 'Boost' }
   return describeStateWord(entries, primary)
 }
 
@@ -793,7 +823,10 @@ function describeStateToken(
   for (const key of tokenKeys) {
     const entry = entries.find((candidate) => candidate.key === key)
     if (entry?.value?.kind !== CapabilityKind.Enum) continue
-    const text = formatCanonicalToken(entry.value.text)
+    const text =
+      key === EvChargerCapabilityKeys.state
+        ? (evChargerStateWord(entry.value.text) ?? formatCanonicalToken(entry.value.text))
+        : formatCanonicalToken(entry.value.text)
     if (text !== '') return { key, text }
   }
   return null
@@ -861,7 +894,7 @@ function describeSpecialState(
     const byMode = describeClimateMode(entries, (entry) => getTreatment(entry).format(entry))
     if (byMode !== null) return byMode
   }
-  if (category === DeviceCategory.SceneController && lastPress !== undefined) return lastPress
+  if ((category === DeviceCategory.SceneController || category === DeviceCategory.Camera) && lastPress !== undefined) return lastPress
   const chimeEnabled = category === DeviceCategory.Chime ? entries.find((entry) => entry.key === 'chime.enabled') : undefined
   if (chimeEnabled !== undefined) {
     return chimeEnabled.value?.kind === CapabilityKind.Toggle && chimeEnabled.value.toggle === false ? 'Disabled' : 'Ready'
@@ -903,6 +936,13 @@ function describeState(
     if (parts.length >= 2) break
     parts.push(part.text)
     spokenFor.add(part.key)
+  }
+
+  if (category === DeviceCategory.Appliance) {
+    for (const channelPart of describeApplianceChannels(entries)) {
+      if (parts.length >= 2) break
+      parts.push(channelPart)
+    }
   }
 
   if (parts.length < 2) {

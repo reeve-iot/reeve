@@ -11,7 +11,7 @@ const GROUPS: { key: string; label: string; categories: string[] }[] = [
   { key: 'lighting', label: 'Lighting', categories: ['Light'] },
   { key: 'climate', label: 'Climate & comfort', categories: ['Climate', 'Valve', 'WaterHeater', 'Humidifier', 'Fan', 'AirPurifier'] },
   { key: 'covers', label: 'Covers', categories: ['Cover'] },
-  { key: 'plugs', label: 'Switches & plugs', categories: ['Switch', 'Outlet'] },
+  { key: 'plugs', label: 'Switches & plugs', categories: ['Switch', 'Outlet', 'EvCharger'] },
   { key: 'safety', label: 'Safety', categories: ['SmokeCoDetector', 'GasDetector', 'Siren', 'AlarmControlPanel', 'Camera'] },
   { key: 'sensors', label: 'Sensors', categories: ['Sensor'] },
   { key: 'other', label: 'Other', categories: ['Lock', 'MediaPlayer', 'Vacuum', 'SceneController', 'Coordinator', 'Chime', 'Appliance', 'Unknown'] },

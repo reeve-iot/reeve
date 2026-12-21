@@ -41,6 +41,7 @@ import {
 } from '../../../contracts/capabilityAvailability'
 import { getCategoryIcon } from '../deviceCategory'
 import { useCommandErrorMeta } from './commandErrorCopy'
+import { ToggleConfigControl } from './ConfigCapabilityControls'
 import { formatNumber } from '../../../lib/formatNumber'
 
 interface MediaPlayerDeviceControlProps {
@@ -60,6 +61,7 @@ const MediaPlayerCapabilityKeys = {
   command: 'mediaplayer.command',
   position: 'mediaplayer.position',
   duration: 'mediaplayer.duration',
+  isOn: 'mediaplayer.isOn',
 } as const
 
 function formatTime(seconds: number | null): string {
@@ -86,6 +88,7 @@ function readMediaPlayerView(device: TypedMediaPlayerDevice, canControl: boolean
   const commandEntry = getCapability(model, MediaPlayerCapabilityKeys.command)
   const positionEntry = getCapability(model, MediaPlayerCapabilityKeys.position)
   const durationEntry = getCapability(model, MediaPlayerCapabilityKeys.duration)
+  const powerEntry = getCapability(model, MediaPlayerCapabilityKeys.isOn)
 
   const state = stateEntry?.value?.kind === CapabilityKind.Enum ? (stateEntry.value.text ?? null) : null
 
@@ -99,6 +102,8 @@ function readMediaPlayerView(device: TypedMediaPlayerDevice, canControl: boolean
   const mediaArtist = textValue(artistEntry)
 
   return {
+    powerEntry,
+    canPower: isControllable(canControl, powerEntry),
     volumeEntry,
     sourceEntry,
     soundModeEntry,
@@ -160,6 +165,9 @@ function createMediaPlayerHandlers(
       if (!canSeek) return
       const num = Array.isArray(value) ? value[0] : value
       mutation.mutate([canonicalNumber(MediaPlayerCapabilityKeys.position, num)])
+    },
+    handlePowerToggle(current: boolean) {
+      mutation.mutate([canonicalToggle(MediaPlayerCapabilityKeys.isOn, !current)])
     },
     handleMuteToggle() {
       if (!canToggleMute) return
@@ -296,6 +304,19 @@ function renderNowPlaying(c: MediaPlayerContext) {
   )
 }
 
+function renderPower(c: MediaPlayerContext) {
+  const { canPower, handlePowerToggle, isCommandPending, powerEntry } = c
+  return (
+    <ToggleConfigControl
+      entry={powerEntry}
+      canControl={canPower && !isCommandPending}
+      onToggle={handlePowerToggle}
+      fallbackLabel="Power"
+      testId="mediaplayer-power-switch"
+    />
+  )
+}
+
 function renderVolumeRow(c: MediaPlayerContext) {
   const { canChangeVolume, canToggleMute, handleMuteToggle, handleVolumeCommit, isCommandPending, isMuted, setVolumeLocal, showMuted, showVolume, volume, volumeEntry, volumeLocal, volumeMax, volumeMin } = c
   if (!(showVolume || showMuted)) return null
@@ -425,6 +446,8 @@ export function MediaPlayerDeviceControl({
 
   return (
     <Stack spacing={3} sx={{ width: '100%', py: 1 }}>
+      {renderPower(context)}
+
       {renderNowPlaying(context)}
 
       {renderTransport(context)}

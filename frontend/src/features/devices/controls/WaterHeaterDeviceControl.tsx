@@ -32,6 +32,7 @@ import {
   type DeviceCommandValue,
 } from '../../../contracts/capabilityAvailability'
 import { formatNumber } from '../../../lib/formatNumber'
+import { formatRemainingTime } from './applianceState'
 
 interface WaterHeaterDeviceControlProps {
   device: TypedWaterHeaterDevice
@@ -45,6 +46,8 @@ const WaterHeaterCapabilityKeys = {
   targetTemperature: 'waterheater.targetTemperature',
   mode: 'waterheater.mode',
   awayMode: 'waterheater.awayMode',
+  boost: 'waterheater.boost',
+  boostDuration: 'waterheater.boostDuration',
 } as const
 
 function readWaterHeaterView(device: TypedWaterHeaterDevice, canControl: boolean) {
@@ -55,6 +58,11 @@ function readWaterHeaterView(device: TypedWaterHeaterDevice, canControl: boolean
   const targetTempEntry = getCapability(model, WaterHeaterCapabilityKeys.targetTemperature)
   const modeEntry = getCapability(model, WaterHeaterCapabilityKeys.mode)
   const awayModeEntry = getCapability(model, WaterHeaterCapabilityKeys.awayMode)
+
+  const boostEntry = getCapability(model, WaterHeaterCapabilityKeys.boost)
+  const boostDurationEntry = getCapability(model, WaterHeaterCapabilityKeys.boostDuration)
+  const boostDurationMin = boostDurationEntry?.min ?? 60
+  const boostDurationMax = boostDurationEntry?.max ?? 86400
 
   const availableModes = modeEntry?.allowedTokens ?? null
 
@@ -73,6 +81,16 @@ function readWaterHeaterView(device: TypedWaterHeaterDevice, canControl: boolean
     showTargetTemp: targetTempEntry !== undefined && (targetTempEntry?.controllable ?? false),
     showMode: modeEntry !== undefined && availableModes && availableModes.length > 0,
     showAwayMode: awayModeEntry !== undefined,
+    boostEntry,
+    boostDurationEntry,
+    boost: toggleValue(boostEntry) ?? false,
+    boostDuration: numberValue(boostDurationEntry),
+    boostDurationMin,
+    boostDurationMax,
+    boostDurationStep: boostDurationEntry?.step ?? 60,
+    showBoost: boostEntry !== undefined && boostDurationEntry !== undefined,
+    canBoost: canControl && (boostEntry?.controllable ?? false),
+    canSetBoostDuration: canControl && (boostDurationEntry?.controllable ?? false),
     targetMin: targetTempEntry?.min ?? 30,
     targetMax: targetTempEntry?.max ?? 80,
     targetStep: targetTempEntry?.step ?? 0.5,
@@ -103,6 +121,20 @@ function createWaterHeaterHandlers(view: WaterHeaterView, mutation: WaterHeaterM
       if (!canSetMode) return
       mutation.mutate([canonicalOpenEnum(WaterHeaterCapabilityKeys.mode, value)])
     },
+    handleBoostChange(checked: boolean) {
+      if (!view.canBoost) return
+      const duration = view.boostDuration ?? view.boostDurationMin
+      const boostCommand = canonicalToggle(WaterHeaterCapabilityKeys.boost, checked)
+      mutation.mutate(
+        checked
+          ? [canonicalNumber(WaterHeaterCapabilityKeys.boostDuration, duration), boostCommand]
+          : [boostCommand],
+      )
+    },
+    handleBoostDurationCommit(_: Event | React.SyntheticEvent, value: number | number[]) {
+      if (!view.canSetBoostDuration) return
+      mutation.mutate([canonicalNumber(WaterHeaterCapabilityKeys.boostDuration, Array.isArray(value) ? value[0] : value)])
+    },
     handleAwayModeChange(checked: boolean) {
       if (!canSetAwayMode) return
       mutation.mutate([canonicalToggle(WaterHeaterCapabilityKeys.awayMode, checked)])
@@ -116,6 +148,7 @@ function useWaterHeaterControl(device: TypedWaterHeaterDevice, canControl: boole
   const view = readWaterHeaterView(device, canControl)
 
   const [targetTempDraft, setTargetTempDraft] = useServerSyncedState(view.targetTemperature, view.targetMin)
+  const [boostDurationDraft, setBoostDurationDraft] = useServerSyncedState(view.boostDuration, view.boostDurationMin)
 
   const commandErrorMeta = useCommandErrorMeta()
   const commands = useDeviceCommandTarget()
@@ -134,6 +167,8 @@ function useWaterHeaterControl(device: TypedWaterHeaterDevice, canControl: boole
     isCommandPending: canonicalCommandMutation.isPending,
     targetTempDraft,
     setTargetTempDraft,
+    boostDurationDraft,
+    setBoostDurationDraft,
   }
 }
 
@@ -284,6 +319,59 @@ function renderMode(c: WaterHeaterContext) {
   )
 }
 
+function renderBoost(c: WaterHeaterContext) {
+  const {
+    boost,
+    boostDurationDraft,
+    boostDurationEntry,
+    boostDurationMax,
+    boostDurationMin,
+    boostDurationStep,
+    boostEntry,
+    canBoost,
+    canSetBoostDuration,
+    handleBoostChange,
+    handleBoostDurationCommit,
+    isCommandPending,
+    setBoostDurationDraft,
+    showBoost,
+  } = c
+  if (!showBoost) return null
+  const durationLabel = boostDurationEntry?.label ?? 'Boost duration'
+  return (
+    <Box sx={{ px: 1 }}>
+      <FormControlLabel
+        control={
+          <Switch
+            checked={boost}
+            onChange={(e) => handleBoostChange(e.target.checked)}
+            disabled={!canBoost || isCommandPending}
+            slotProps={{ input: { 'aria-label': boostEntry?.label ?? 'Boost', role: 'switch' } }}
+            data-testid="waterheater-boost-switch"
+          />
+        }
+        label={boostEntry?.label ?? 'Boost'}
+      />
+      <Typography variant="body2" sx={{ fontWeight: 600, mt: 1 }}>
+        {`${durationLabel} — ${formatRemainingTime(boostDurationDraft)}`}
+      </Typography>
+      <Slider
+        value={boostDurationDraft}
+        min={boostDurationMin}
+        max={boostDurationMax}
+        step={boostDurationStep}
+        onChange={(_, v) => setBoostDurationDraft(v as number)}
+        onChangeCommitted={handleBoostDurationCommit}
+        disabled={!canSetBoostDuration || isCommandPending}
+        valueLabelDisplay="auto"
+        valueLabelFormat={(v) => formatRemainingTime(v)}
+        aria-label={durationLabel}
+        data-testid="waterheater-boost-duration-slider"
+      />
+    </Box>
+  )
+}
+
 function renderAwayMode(c: WaterHeaterContext) {
   const { awayMode, awayModeEntry, canSetAwayMode, handleAwayModeChange, isCommandPending, showAwayMode } = c
   if (!showAwayMode) return null
@@ -323,6 +411,8 @@ export function WaterHeaterDeviceControl({
       {renderTargetTemperature(context)}
 
       {renderMode(context)}
+
+      {renderBoost(context)}
 
       {renderAwayMode(context)}
     </Stack>

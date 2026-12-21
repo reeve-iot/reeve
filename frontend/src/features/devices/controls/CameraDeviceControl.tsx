@@ -34,6 +34,9 @@ import { isDiagnosticCapability, isSettingCapability } from '../capabilityRole'
 import { useDeviceCommandTarget } from '../commandTarget'
 import { CameraCapabilityKeys, cameraSkipKeys } from './cameraCapabilities'
 import { CameraPtzPad } from './CameraPtzPad'
+import { useLastDoorbellRing } from './useLastDoorbellRing'
+import { formatTimestamp } from '../../../lib/formatDate'
+import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined'
 import { CapabilityGroup } from './CapabilityGroup'
 import {
   buildCapabilityModel,
@@ -346,6 +349,7 @@ function useCameraControl({
   const send = (values: DeviceCommandValue[], options?: { onError?: () => void }) =>
     commandMutation.mutate(values, options)
 
+  const { lastRingUtc, now } = useLastDoorbellRing(target.logicalDeviceId ?? device.id, !compact)
   const isMoving = toggleValue(getCapability(model, CameraCapabilityKeys.ptzMoving)) ?? false
   const streamStateToken = streamState?.value?.kind === CapabilityKind.Enum ? streamState.value.text : null
 
@@ -381,6 +385,8 @@ function useCameraControl({
     shownModel,
     send,
     isMoving,
+    lastRingUtc,
+    now,
     streamStateToken,
     badges,
     livestreamPrivate,
@@ -553,8 +559,35 @@ function renderCapabilityGroups(c: CameraContext) {
   const controllableAxis = (axis: typeof pan) => ((axis?.controllable ?? true) ? axis : undefined)
   const readOnlyAxis = (axis: typeof pan) => ((axis?.controllable ?? true) ? undefined : axis)
   const foldedSettings = inDrawer && model !== null ? [...model.values()].filter((item) => isSettingCapability(item.key)) : []
+  const light = entry(CameraCapabilityKeys.light)
+  const lightBrightness = entry(CameraCapabilityKeys.lightBrightness)
   return (
     <>
+    {c.lastRingUtc !== null && (
+      <Box component="section" aria-label="Doorbell">
+        <Typography variant="overline" color="textSecondary" sx={{ fontSize: '0.65rem', letterSpacing: 1, fontWeight: 700 }}>
+          Doorbell
+        </Typography>
+        <Stack
+          direction="row"
+          spacing={1.5}
+          data-testid="camera-doorbell-last-ring"
+          sx={{ mt: 1, p: 1.5, alignItems: 'center', borderRadius: 2, bgcolor: 'action.selected', border: '1px solid', borderColor: 'divider' }}
+        >
+          <NotificationsActiveOutlinedIcon fontSize="small" />
+          <Box>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>Last ring</Typography>
+            <Typography variant="caption" color="textSecondary">{formatTimestamp(c.lastRingUtc, { now: c.now })}</Typography>
+          </Box>
+        </Stack>
+      </Box>
+    )}
+
+    <CapabilityGroup title="Light" entries={[light, lightBrightness]}>
+      <CapabilityControl entry={light} canControl={canControl} onSend={send} fallbackLabel="Light" />
+      <CapabilityControl entry={lightBrightness} canControl={canControl} onSend={send} fallbackLabel="Light brightness" />
+    </CapabilityGroup>
+
     <CapabilityGroup title="Pan, tilt & zoom" entries={[pan, tilt, zoom, entry(CameraCapabilityKeys.ptzPreset)]}>
       <CameraPtzPad
         pan={controllableAxis(pan)}

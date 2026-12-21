@@ -26,7 +26,7 @@ interface CategoryHeadline {
   stateTokens: readonly string[]
   readings: readonly string[]
   position?: string
-  primaryReading?: string
+  primaryReading?: string | readonly string[]
 }
 
 const NO_HEADLINE: CategoryHeadline = { action: [], stateTokens: [], readings: [] }
@@ -41,7 +41,8 @@ const HEADLINES: Readonly<Record<DeviceCategoryKey, CategoryHeadline>> = {
   [DeviceCategory.Outlet]: {
     action: ['outlet.channels[].isOn'],
     stateTokens: [],
-    readings: ['outlet.power.power'],
+    readings: ['outlet.power.power', 'outlet.channels[].brightness'],
+    primaryReading: ['outlet.power.power', 'outlet.channels[].brightness'],
   },
   [DeviceCategory.Sensor]: {
     action: [],
@@ -151,6 +152,11 @@ const HEADLINES: Readonly<Record<DeviceCategoryKey, CategoryHeadline>> = {
     stateTokens: ['airpurifier.airQuality', 'airpurifier.fanMode'],
     readings: ['airpurifier.pm25', 'airpurifier.airQualityIndex', 'airpurifier.percent'],
   },
+  [DeviceCategory.EvCharger]: {
+    action: ['evcharger.chargingEnabled'],
+    stateTokens: ['evcharger.state'],
+    readings: ['evcharger.power', 'evcharger.stateOfCharge'],
+  },
   [DeviceCategory.Coordinator]: NO_HEADLINE,
   [DeviceCategory.Presence]: NO_HEADLINE,
   [DeviceCategory.Unknown]: NO_HEADLINE,
@@ -178,6 +184,12 @@ export function tileCapabilityEntries(
   return model === null ? [] : [...model.values()]
 }
 
+const CHANNEL_MEMBER_KEY = /\.channels\[\d+\]\.(?!isOn$)/
+
+export function isChannelMemberReading(key: string): boolean {
+  return CHANNEL_MEMBER_KEY.test(key)
+}
+
 const CHANNEL_GANG_KEY = /\.channels\[\d+\]\.isOn$/
 
 export function isChannelGang(key: string): boolean {
@@ -199,7 +211,7 @@ export function isReadingCandidate(entry: CapabilityModelEntry): boolean {
   return false
 }
 
-const POWER_TOGGLE_NAMES = new Set(['isOn', 'isOpen'])
+const POWER_TOGGLE_NAMES = new Set(['isOn', 'isOpen', 'chargingEnabled'])
 const POWER_GANG_KEY = /^(outlet|switch)\.channels\[\d+\]\.isOn$/
 
 function isPowerToggle(key: string): boolean {
@@ -254,8 +266,15 @@ export function chooseTileHeadline(
   const named = (list: readonly string[]) => (entry: CapabilityModelEntry) =>
     list.indexOf(headlineShape(entry.key))
   const readingIndex = named(headline.readings)
+  const manyChannels = entries.filter((entry) => isChannelGang(entry.key)).length > 1
   const readingKeys = rankedKeys(
-    entries.filter((entry) => readingIndex(entry) >= 0 && isReadingCandidate(entry) && !isDiagnosticCapability(entry.key)),
+    entries.filter(
+      (entry) =>
+        readingIndex(entry) >= 0 &&
+        isReadingCandidate(entry) &&
+        !isDiagnosticCapability(entry.key) &&
+        !(manyChannels && isChannelMemberReading(entry.key)),
+    ),
     readingIndex,
   )
 
@@ -264,8 +283,11 @@ export function chooseTileHeadline(
       ? headline.position
       : null
 
-  const primaryShape = headline.primaryReading ?? headline.readings[0]
-  const primaryReadingKey = entries.find((entry) => headlineShape(entry.key) === primaryShape)?.key ?? null
+  const primaryShapes = [headline.primaryReading ?? headline.readings[0]].flat()
+  const primaryReadingKey =
+    primaryShapes
+      .map((shape) => entries.find((entry) => headlineShape(entry.key) === shape)?.key)
+      .find((key) => key !== undefined) ?? null
 
   return { quickActionKey, stateTokenKeys, readingKeys, positionKey, chosenReadingKeys: null, primaryReadingKey }
 }
