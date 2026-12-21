@@ -434,4 +434,62 @@ public sealed class DescriptorModelChangeTests
         var act = () => ChannelMatcher.Match(null, duplicateNumbers);
         act.Should().Throw<ArgumentException>();
     }
+
+    private static ChannelMemberDeclaration M(string member, bool controllable, double? min = null, double? max = null, double? step = null) =>
+        new(member, controllable, min, max, step);
+
+    private static CapabilityAvailabilityDescriptor Outlet(params ChannelMemberDeclaration[] members) =>
+        new(DeviceType.Outlet,
+        [
+            new CapabilityAvailability("outlet.channels", CapabilityKind.Channel, true, "Channels")
+            {
+                Channels = [new ChannelDeclaration(0, null, "Plug") { Members = members }],
+            },
+        ]);
+
+    [Fact]
+    public void A_narrower_range_on_a_channel_member_is_a_breaking_value_domain_change()
+    {
+        var diff = DescriptorDiff.Compute(
+            Outlet(M("isOn", true), M("brightness", true, 0, 100, 1)),
+            Outlet(M("isOn", true), M("brightness", true, 0, 80, 1)),
+            DeviceType.Outlet);
+
+        var delta = diff.Deltas.Should().ContainSingle().Subject;
+        delta.Kind.Should().Be(DescriptorDeltaKind.ValueDomainChanged);
+        delta.Key.Should().Be("outlet.channels[0].brightness");
+        diff.Classification.Should().Be(DescriptorChangeClassification.Breaking);
+    }
+
+    [Fact]
+    public void A_channel_member_that_appears_is_additive_and_one_that_disappears_is_breaking()
+    {
+        var withBrightness = Outlet(M("isOn", true), M("brightness", true, 0, 100, 1));
+        var without = Outlet(M("isOn", true));
+
+        DescriptorDiff.Compute(without, withBrightness, DeviceType.Outlet).Deltas.Single()
+            .Should().Match<DescriptorDelta>(d => d.Kind == DescriptorDeltaKind.CapabilityAdded && d.Category == DescriptorDeltaCategory.Additive);
+        DescriptorDiff.Compute(withBrightness, without, DeviceType.Outlet).Deltas.Single()
+            .Should().Match<DescriptorDelta>(d => d.Kind == DescriptorDeltaKind.CapabilityRemoved && d.Category == DescriptorDeltaCategory.Breaking);
+    }
+
+    [Fact]
+    public void The_order_of_channel_members_does_not_make_two_descriptors_differ()
+    {
+        CanonicalDescriptor.Equals(
+            Outlet(M("isOn", true), M("brightness", true, 0, 100, 1)),
+            Outlet(M("brightness", true, 0, 100, 1), M("isOn", true))).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_range_change_on_a_channel_member_marks_the_channel_list_as_changed_for_the_references_that_use_it()
+    {
+        var diff = DescriptorDiff.Compute(
+            Outlet(M("isOn", true), M("brightness", true, 0, 100, 1)),
+            Outlet(M("isOn", true), M("brightness", true, 0, 80, 1)),
+            DeviceType.Outlet);
+
+        ModelChangePath.Decide(ModelChangeOrigin.CapabilitiesChanged, storedIsNull: false, diff).ChangedKeys
+            .Should().Contain(["outlet.channels", "outlet.channels[0].brightness"]);
+    }
 }

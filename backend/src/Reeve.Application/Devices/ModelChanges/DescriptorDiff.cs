@@ -146,7 +146,7 @@ public static class DescriptorDiff
                 continue;
             }
 
-            if (old.Controllable != next.Controllable)
+            if (member != ChannelMemberDeclarations.IsOnMember && old.Controllable != next.Controllable)
                 changes.Add(new(DescriptorDeltaKind.CapabilityControllabilityChanged, DescriptorDeltaCategory.Additive, memberKey, prior.Number, current.Number));
             if (old.Min != next.Min || old.Max != next.Max || old.Step != next.Step)
                 changes.Add(new(DescriptorDeltaKind.ValueDomainChanged, DescriptorDeltaCategory.Breaking, memberKey, prior.Number, current.Number));

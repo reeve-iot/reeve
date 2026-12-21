@@ -185,7 +185,71 @@ public sealed class TypedDeviceSnapshotsTests
                 HepaFilterChange: "warning", CarbonFilterChange: "ok", Command: "reset_hepa_filter"),
             """{"on":true,"fanMode":"auto","percent":60,"presetMode":"sleep","oscillating":true,"direction":"forward","temperature":21.5,"humidity":45,"co2":800,"voc":120,"pm1":3,"pm25":8.5,"pm10":12,"formaldehyde":0.02,"airQualityIndex":42,"airQuality":"good","hepaFilterLife":72,"carbonFilterLife":90,"hepaFilterChange":"warning","carbonFilterChange":"ok"}"""
         },
+        {
+            new EvChargerDevice(Guid.NewGuid(), "charger-1", "Wallbox", Online: true, At, State: "plugged_in_charging", ChargingEnabled: true,
+                MaximumChargeCurrent: 16, CircuitCapacity: 32, SessionEnergy: 4200, SessionDuration: 1800, Power: 7400, Energy: 90000,
+                Mode: "eco", Fault: "none", StateOfCharge: 55),
+            """{"state":"plugged_in_charging","chargingEnabled":true,"maximumChargeCurrent":16,"circuitCapacity":32,"sessionEnergy":4200,"sessionDuration":1800,"power":7400,"energy":90000,"mode":"eco","fault":"none","stateOfCharge":55}"""
+        },
+        {
+            new WaterHeaterDevice(Guid.NewGuid(), "wh-1", "Heater", Online: true, At, IsOn: true) { Boost = true, BoostDuration = 3600 },
+            """{"on":true,"boost":true,"boostDuration":3600}"""
+        },
+        {
+            new MediaPlayerDevice(Guid.NewGuid(), "tv-1", "TV", Online: true, At) { IsOn = true },
+            """{"on":true}"""
+        },
+        {
+            new CameraDevice(Guid.NewGuid(), "cam-1", "Camera", Online: true, At) { Light = true, LightBrightness = 70 },
+            """{"light":true,"lightBrightness":70}"""
+        },
     };
+
+    [Fact]
+    public void Declared_channel_members_are_carried_beside_isOn_and_undeclared_ones_are_left_out()
+    {
+        var plug = new OutletDevice(Guid.NewGuid(), "plug-1", "Plug", Online: true, At,
+            [new OutletChannel(0, true) { Brightness = 40 }, new OutletChannel(1, false) { Brightness = 20 }]);
+        var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Outlet,
+        [
+            new CapabilityAvailability("outlet.channels", CapabilityKind.Channel, true, "Channels")
+            {
+                Channels =
+                [
+                    new ChannelDeclaration(0, "a", "A") { Members = [new("isOn", true), new("brightness", true, 0, 100, 1)] },
+                    new ChannelDeclaration(1, "b", "B"),
+                ],
+            },
+        ]);
+
+        var snapshot = TypedDeviceSnapshots.Build(
+            Guid.NewGuid(), "plug-1", "Outlet", DeviceAvailability.Online, CanonicalDeviceStateReader.From(plug), At, descriptor);
+
+        snapshot.Properties["brightness"].GetInt32().Should().Be(40);
+        snapshot.Properties.Keys.Should().NotContain("brightness_l2");
+    }
+
+    [Fact]
+    public void An_appliance_cabinet_snapshot_carries_only_the_members_it_declared()
+    {
+        var fridge = new ApplianceDevice(Guid.NewGuid(), "fridge-1", "Fridge", Online: true, At, "refrigerator", "idle")
+        {
+            Channels = [new ApplianceChannel(0, "Fridge") { TargetTemperature = 4, CurrentTemperature = 5, IsOn = true }],
+        };
+        var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Appliance,
+        [
+            new CapabilityAvailability("appliance.channels", CapabilityKind.Channel, true, "Channels")
+            {
+                Channels = [new ChannelDeclaration(0, "f", "Fridge") { Members = [new("targetTemperature", true, 2, 8, 1)] }],
+            },
+        ]);
+
+        var snapshot = TypedDeviceSnapshots.Build(
+            Guid.NewGuid(), "fridge-1", "Appliance", DeviceAvailability.Online, CanonicalDeviceStateReader.From(fridge), At, descriptor);
+
+        snapshot.Properties["targetTemperature"].GetDouble().Should().Be(4);
+        snapshot.Properties.Keys.Should().NotContain(["currentTemperature", "isOn_l1"]);
+    }
 
     [Theory]
     [MemberData(nameof(ReportedStateOfEveryActuatorType))]

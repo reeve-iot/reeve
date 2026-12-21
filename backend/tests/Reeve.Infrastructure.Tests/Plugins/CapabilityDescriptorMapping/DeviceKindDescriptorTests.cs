@@ -81,6 +81,8 @@ public sealed class DeviceKindDescriptorTests
             ("waterheater.targetTemperature", CapabilityKind.Number, false),
             ("waterheater.mode", CapabilityKind.OpenEnum, false),
             ("waterheater.awayMode", CapabilityKind.Toggle, false),
+            ("waterheater.boost", CapabilityKind.Toggle, false),
+            ("waterheater.boostDuration", CapabilityKind.Number, false),
         ],
         ["alarmpanel"] =
         [
@@ -120,6 +122,8 @@ public sealed class DeviceKindDescriptorTests
             ("camera.statusLightBrightness", CapabilityKind.Enum, false),
             ("camera.chimeEnabled", CapabilityKind.Toggle, false),
             ("camera.chimeSound", CapabilityKind.OpenEnum, false),
+            ("camera.light", CapabilityKind.Toggle, false),
+            ("camera.lightBrightness", CapabilityKind.Number, false),
         ],
         ["light"] =
         [
@@ -310,6 +314,7 @@ public sealed class DeviceKindDescriptorTests
         ],
         ["mediaplayer"] =
         [
+            ("mediaplayer.isOn", CapabilityKind.Toggle, false),
             ("mediaplayer.state", CapabilityKind.Enum, false),
             ("mediaplayer.volume", CapabilityKind.Number, false),
             ("mediaplayer.isMuted", CapabilityKind.Toggle, false),
@@ -320,6 +325,20 @@ public sealed class DeviceKindDescriptorTests
             ("mediaplayer.command", CapabilityKind.Enum, false),
             ("mediaplayer.position", CapabilityKind.Number, false),
             ("mediaplayer.duration", CapabilityKind.Number, true),
+        ],
+        ["evcharger"] =
+        [
+            ("evcharger.state", CapabilityKind.Enum, true),
+            ("evcharger.chargingEnabled", CapabilityKind.Toggle, false),
+            ("evcharger.maximumChargeCurrent", CapabilityKind.Number, false),
+            ("evcharger.circuitCapacity", CapabilityKind.Number, true),
+            ("evcharger.sessionEnergy", CapabilityKind.Number, true),
+            ("evcharger.sessionDuration", CapabilityKind.Number, true),
+            ("evcharger.power", CapabilityKind.Number, true),
+            ("evcharger.energy", CapabilityKind.Number, true),
+            ("evcharger.mode", CapabilityKind.OpenEnum, false),
+            ("evcharger.fault", CapabilityKind.Text, true),
+            ("evcharger.stateOfCharge", CapabilityKind.Number, true),
         ],
         ["scenecontroller"] =
         [
@@ -352,6 +371,7 @@ public sealed class DeviceKindDescriptorTests
         ["airpurifier"] = (DeviceType.AirPurifier, ["airpurifier.isOn"]),
         ["appliance"] = (DeviceType.Appliance, []),
         ["mediaplayer"] = (DeviceType.MediaPlayer, []),
+        ["evcharger"] = (DeviceType.EvCharger, []),
         ["scenecontroller"] = (DeviceType.SceneController, []),
     };
 
@@ -421,6 +441,95 @@ public sealed class DeviceKindDescriptorTests
         fullTokens.Should().Equal("opening", "closing", "stopped");
     }
 
+    [Fact]
+    public void An_EV_charger_reports_its_state_without_declaring_any_feature_it_lacks()
+    {
+        var descriptor = DiscoveredDeviceDescriptors.Build(new DiscoveredEvChargerDevice("charger", "Charger", null,
+            State: new DiscoveredEnumFeature("state", "State", false, ["plugged_in_charging", "vendor-only"]),
+            ChargingEnabled: Toggle(true)))!;
+
+        descriptor.DeviceType.Should().Be(DeviceType.EvCharger);
+        descriptor.Capabilities.Select(c => (c.Key, c.Controllable)).Should().Equal(
+            ("evcharger.state", false), ("evcharger.chargingEnabled", true));
+        descriptor.Capabilities[0].AllowedTokens.Should().Equal("plugged_in_charging");
+    }
+
+    [Fact]
+    public void An_outlet_channel_declares_its_brightness_range_beside_isOn()
+    {
+        var outlet = new DiscoveredOutletDevice("outlet", "Outlet", null,
+            Channels:
+            [
+                new DiscoveredSwitchChannel(0, "Plug", "s0", true)
+                {
+                    Members = [new DiscoveredChannelMember("brightness", "b0", "Brightness", true, 0, 80, 1)],
+                },
+            ]);
+
+        var channels = DiscoveredDeviceDescriptors.Build(outlet)!.Capabilities.Single(c => c.Key == "outlet.channels");
+
+        channels.Controllable.Should().BeTrue();
+        channels.Channels!.Single().Members.Should().BeEquivalentTo(new[]
+        {
+            new ChannelMemberDeclaration("isOn", true),
+            new ChannelMemberDeclaration("brightness", true, 0, 80, 1),
+        });
+    }
+
+    [Fact]
+    public void A_switch_channel_declaring_a_member_the_switch_does_not_list_is_refused()
+    {
+        var gang = new DiscoveredSwitchDevice("switch", "Switch", null,
+            Channels:
+            [
+                new DiscoveredSwitchChannel(0, "One", "s0", true)
+                {
+                    Members = [new DiscoveredChannelMember("brightness", "b0", "Brightness", true, 0, 100, 1)],
+                },
+            ]);
+
+        var build = () => DiscoveredDeviceDescriptors.Build(gang);
+
+        build.Should().Throw<ArgumentException>().WithMessage("*brightness*");
+    }
+
+    [Fact]
+    public void An_appliance_cabinet_declares_only_the_members_it_lists_and_controls_only_the_ones_it_can_set()
+    {
+        var fridge = new DiscoveredApplianceDevice("fridge", "Fridge", null)
+        {
+            Channels =
+            [
+                new DiscoveredApplianceChannel(0, "Fridge")
+                {
+                    Members =
+                    [
+                        new DiscoveredChannelMember("targetTemperature", "t0", "Target", true, 2, 8, 1),
+                        new DiscoveredChannelMember("currentTemperature", "c0", "Current", false),
+                    ],
+                },
+            ],
+        };
+
+        var channels = DiscoveredDeviceDescriptors.Build(fridge)!.Capabilities.Single(c => c.Key == "appliance.channels");
+        var cabinet = channels.Channels!.Single();
+
+        cabinet.Members!.Select(m => (m.Member, m.Controllable)).Should().Equal(("targetTemperature", true), ("currentTemperature", false));
+        cabinet.Controllable.Should().BeFalse("the cabinet declares no isOn, so it has no power to switch");
+        channels.Controllable.Should().BeTrue("one of its members can be set");
+    }
+
+    [Fact]
+    public void A_cabinet_declaring_only_readings_makes_the_channel_list_read_only()
+    {
+        var fridge = new DiscoveredApplianceDevice("fridge", "Fridge", null)
+        {
+            Channels = [new DiscoveredApplianceChannel(0, "Fridge") { Members = [new DiscoveredChannelMember("currentTemperature", "c0", "Current", false)] }],
+        };
+
+        DiscoveredDeviceDescriptors.Build(fridge)!.Capabilities.Single(c => c.Key == "appliance.channels").Controllable.Should().BeFalse();
+    }
+
     private static TypedDiscoveredDevice FullyFeatured(string kind, bool c) => kind switch
     {
         "cover" => new DiscoveredCoverDevice("cover", "Cover", null, Numeric(c),
@@ -437,7 +546,11 @@ public sealed class DeviceKindDescriptorTests
         "humidifier" => new DiscoveredHumidifierDevice("humidifier", "Humidifier", null, Toggle(c),
             CurrentHumidity: Numeric(c), TargetHumidity: Numeric(c), Mode: Enum(c), DeviceClass: Enum(c), BatteryLow: Toggle(c)),
         "waterheater" => new DiscoveredWaterHeaterDevice("waterheater", "Water heater", null, Toggle(c),
-            CurrentTemperature: Numeric(c), TargetTemperature: Numeric(c), Mode: Enum(c), AwayMode: Toggle(c)),
+            CurrentTemperature: Numeric(c), TargetTemperature: Numeric(c), Mode: Enum(c), AwayMode: Toggle(c))
+        {
+            Boost = Toggle(c),
+            BoostDuration = Numeric(c),
+        },
         "alarmpanel" => new DiscoveredAlarmControlPanelDevice("alarmpanel", "Alarm", null, Enum(c), BatteryLow: Toggle(c)),
         "camera" => new DiscoveredCameraDevice("camera", "Camera", null,
             StreamState: Enum(c), Motion: Toggle(c), MotionDetection: Toggle(c), MotionSensitivity: Numeric(c),
@@ -447,7 +560,11 @@ public sealed class DeviceKindDescriptorTests
             Pan: Numeric(c), Tilt: Numeric(c), Zoom: Numeric(c), PtzPreset: Enum(c), PtzMoving: Toggle(c),
             MicrophoneMuted: Toggle(c), MicrophoneVolume: Numeric(c), MicrophoneAgc: Toggle(c), SpeakerMuted: Toggle(c),
             SpeakerVolume: Numeric(c), TwoWayTalk: Enum(c), StatusLight: Toggle(c), StatusLightBrightness: Enum(c),
-            ChimeEnabled: Toggle(c), ChimeSound: Enum(c)),
+            ChimeEnabled: Toggle(c), ChimeSound: Enum(c))
+        {
+            Light = Toggle(c),
+            LightBrightness = Numeric(c),
+        },
         "light" => new DiscoveredLightDevice("light", "Light", null,
             State: Toggle(c),
             Brightness: Numeric(c),
@@ -625,7 +742,14 @@ public sealed class DeviceKindDescriptorTests
             MediaArtist: Text(c),
             Command: Enum(c),
             Position: Numeric(c),
-            Duration: Numeric(c)),
+            Duration: Numeric(c))
+        {
+            IsOn = Toggle(c),
+        },
+        "evcharger" => new DiscoveredEvChargerDevice("evcharger", "EvCharger", null,
+            State: Enum(c), ChargingEnabled: Toggle(c), MaximumChargeCurrent: Numeric(c), CircuitCapacity: Numeric(c),
+            SessionEnergy: Numeric(c), SessionDuration: Numeric(c), Power: Numeric(c), Energy: Numeric(c),
+            Mode: Enum(c), Fault: Text(c), StateOfCharge: Numeric(c)),
         "scenecontroller" => new DiscoveredSceneControllerDevice("scenecontroller", "SceneController", null,
             AvailableEventTypes: [],
             BatteryLevel: Numeric(c),
@@ -657,6 +781,7 @@ public sealed class DeviceKindDescriptorTests
         "appliance" => new DiscoveredApplianceDevice("appliance", "Appliance", null),
         "airpurifier" => new DiscoveredAirPurifierDevice("airpurifier", "AirPurifier", null, State: Toggle(c)),
         "mediaplayer" => new DiscoveredMediaPlayerDevice("mediaplayer", "MediaPlayer", null),
+        "evcharger" => new DiscoveredEvChargerDevice("evcharger", "EvCharger", null),
         "scenecontroller" => new DiscoveredSceneControllerDevice("scenecontroller", "SceneController", null, AvailableEventTypes: []),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };

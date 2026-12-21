@@ -272,11 +272,10 @@ public class CanonicalDevicesTests
     }
 
     [Fact]
-    public void Camera_catalog_has_the_expected_31_keys_and_no_url_capability()
+    public void Camera_catalog_lists_the_camera_keys_and_no_url_capability()
     {
         var keys = CanonicalCapabilityCatalog.Camera.Select(c => c.Key).ToArray();
 
-        keys.Should().HaveCount(31);
         keys.Should().Contain(new[]
         {
             "camera.streamState", "camera.motion", "camera.motionDetection", "camera.motionSensitivity",
@@ -290,6 +289,7 @@ public class CanonicalDevicesTests
             "camera.speakerMuted", "camera.speakerVolume", "camera.twoWayTalk",
             "camera.statusLight", "camera.statusLightBrightness",
             "camera.chimeEnabled", "camera.chimeSound",
+            "camera.light", "camera.lightBrightness",
         });
 
         keys.Should().NotContain(k => k.Contains("url", StringComparison.OrdinalIgnoreCase));

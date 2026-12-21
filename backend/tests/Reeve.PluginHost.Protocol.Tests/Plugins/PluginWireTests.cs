@@ -248,7 +248,14 @@ public sealed class PluginWireTests
         var toggle = new DiscoveredToggleFeature("isOn", "Power", true);
         var numeric = new DiscoveredNumericFeature("level", "Level", true, 0, 100, 1, "%");
         var options = new DiscoveredEnumFeature("mode", "Mode", true, ["a", "b"]) { Options = [new CapabilityOption("a", "src-a", ["x"])] };
-        var channels = new[] { new DiscoveredSwitchChannel(1, "One", "state_l1", true) { SourceId = "ch1" } };
+        var channels = new[]
+        {
+            new DiscoveredSwitchChannel(1, "One", "state_l1", true)
+            {
+                SourceId = "ch1",
+                Members = [new DiscoveredChannelMember("brightness", "brightness_l1", "Brightness", true, 0, 100, 1)],
+            },
+        };
         IReadOnlyCollection<DiscoveredUnmappedProperty> unmapped =
             [new DiscoveredUnmappedProperty("vendor", "Vendor", false, "string", "x", ["x", "y"], "u", "d")];
         var replacements = new[] { new SourceChannelReplacement("old", "oldCh", "new", 3) };
@@ -267,16 +274,20 @@ public sealed class PluginWireTests
             new DiscoveredGasDetectorDevice("s", "n", "t", toggle, UnmappedProperties: unmapped),
             new DiscoveredValveDevice("s", "n", "t", toggle, options, UnmappedProperties: unmapped),
             new DiscoveredHumidifierDevice("s", "n", "t", toggle, numeric, UnmappedProperties: unmapped),
-            new DiscoveredWaterHeaterDevice("s", "n", "t", toggle, numeric, UnmappedProperties: unmapped),
+            new DiscoveredWaterHeaterDevice("s", "n", "t", toggle, numeric, UnmappedProperties: unmapped) { Boost = toggle, BoostDuration = numeric },
             new DiscoveredSirenDevice("s", "n", "t", toggle, options, UnmappedProperties: unmapped, WarningComposite: true),
-            new DiscoveredMediaPlayerDevice("s", "n", "t", options, numeric, toggle, UnmappedProperties: unmapped),
+            new DiscoveredMediaPlayerDevice("s", "n", "t", options, numeric, toggle, UnmappedProperties: unmapped) { IsOn = toggle },
             new DiscoveredAlarmControlPanelDevice("s", "n", "t", options, toggle, unmapped),
             new DiscoveredSceneControllerDevice("s", "n", "t", ["button.singleClick"], unmapped, Channels: [new DiscoveredSceneControllerChannel(1, "Top", ["button.singleClick"])]),
             new DiscoveredCoordinatorDevice("s", "n", "t", new DiscoveredTextFeature("fw", "Firmware", false), UnmappedProperties: unmapped),
             new DiscoveredVacuumDevice("s", "n", "t", options, UnmappedProperties: unmapped) { SelectedAreas = new DiscoveredTokenSetFeature("areas", "Areas", true, ["kitchen"]) },
-            new DiscoveredCameraDevice("s", "n", "t", options, toggle),
+            new DiscoveredCameraDevice("s", "n", "t", options, toggle) { Light = toggle, LightBrightness = numeric, AvailableEventTypes = ["camera.doorbellPressed"] },
             new DiscoveredChimeDevice("s", "n", "t", options, options, toggle, unmapped),
-            new DiscoveredApplianceDevice("s", "n", "t", options, options, options, options, RemainingTime: numeric, IsOn: toggle, UnmappedProperties: unmapped),
+            new DiscoveredApplianceDevice("s", "n", "t", options, options, options, options, RemainingTime: numeric, IsOn: toggle, UnmappedProperties: unmapped)
+            {
+                Channels = [new DiscoveredApplianceChannel(0, "Fridge") { Members = [new DiscoveredChannelMember("targetTemperature", "t0", "Target", true, 2, 8, 1, ["a"])] }],
+            },
+            new DiscoveredEvChargerDevice("s", "n", "t", options, toggle, numeric, numeric, numeric, numeric, numeric, numeric, options, new DiscoveredTextFeature("fault", "Fault", false), numeric, unmapped),
             new DiscoveredAirPurifierDevice("s", "n", "t", toggle, options, toggle, numeric, options, options, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, options, numeric, numeric, options, options, options, unmapped),
             new DiscoveredUnknownDevice("s", "n", "t", unmapped),
         }.ToDictionary(device => device.GetType().Name);

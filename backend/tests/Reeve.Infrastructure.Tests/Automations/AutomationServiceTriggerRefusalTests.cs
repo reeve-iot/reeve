@@ -196,4 +196,26 @@ public sealed class AutomationServiceTriggerRefusalTests : IAsyncDisposable
         await act.Should().ThrowAsync<ArgumentException>();
         db.AutomationTriggers.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData("outlet.channels[0].power")]
+    [InlineData("outlet.channels[0].brightness")]
+    public async Task A_state_change_trigger_on_a_channel_member_the_channel_does_not_declare_is_refused(string key)
+    {
+        var plug = new OutletDevice(Guid.NewGuid(), "0x00124b0022aa5601", "Plug", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch,
+            [new OutletChannel(0, true) { Brightness = 40 }]);
+        var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Outlet,
+            [new CapabilityAvailability("outlet.channels", CapabilityKind.Channel, Controllable: true, "Channels")
+            {
+                Channels = [new ChannelDeclaration(0, "plug", "Plug") { Members = [new("isOn", true)] }],
+            }]);
+        await SeedAutomationAsync();
+        var deviceId = await SeedDeviceAsync(DeviceTypes.Outlet, plug, descriptor);
+
+        var act = () => Service().AddTriggerAsync(userId, automationId, new CreateAutomationTriggerRequest(
+            "StateChange", $$"""{"toValue":"40","deviceId":"{{deviceId}}","canonicalCapabilityKey":"{{key}}"}"""));
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        db.AutomationTriggers.Should().BeEmpty();
+    }
 }

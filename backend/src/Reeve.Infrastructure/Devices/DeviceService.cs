@@ -779,7 +779,7 @@ public sealed class DeviceService(
         }
     }
 
-    private static DeviceCommand BuildValidatedCanonicalCommand(
+    internal static DeviceCommand BuildValidatedCanonicalCommand(
         Reeve.Contracts.Devices.Canonical.DeviceType deviceType,
         IReadOnlyList<DeviceCommandValue> values,
         CapabilityAvailabilityDescriptor descriptor,
@@ -1141,7 +1141,7 @@ public sealed class DeviceService(
         return targets.Code(first, catalog.FirstOrDefault(entry => entry.Key == first?.Key));
     }
 
-    private sealed record CommandTargets(
+    internal sealed record CommandTargets(
         CapabilityAvailabilityDescriptor? Commanded, IReadOnlyList<CapabilityAvailabilityDescriptor?> Others)
     {
         public string? Code(DeviceCommandValue? value, CanonicalCapabilityDescriptor? catalogEntry) =>
