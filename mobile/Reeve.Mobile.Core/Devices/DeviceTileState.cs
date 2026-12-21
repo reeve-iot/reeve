@@ -68,8 +68,6 @@ public sealed partial record DeviceTileState(
 
     private const string BoostWord = "Boost";
 
-    private const string LastRingPrefix = "Last ring" + ClauseSeparator;
-
     private static readonly Dictionary<string, string> EvChargerStateWords = new(StringComparer.Ordinal)
     {
         ["not_plugged_in"] = "Not plugged in",
@@ -118,7 +116,7 @@ public sealed partial record DeviceTileState(
         {
             DeviceCategory.Climate => ClimateContent(s),
             DeviceCategory.Vacuum => VacuumContent(s),
-            DeviceCategory.Camera => CameraContent(s, nowUtc),
+            DeviceCategory.Camera => CameraContent(s),
             DeviceCategory.Chime => ChimeContent(s),
             DeviceCategory.Appliance => ApplianceContent(s),
             DeviceCategory.AirPurifier => AirPurifierContent(s),
@@ -442,15 +440,10 @@ public sealed partial record DeviceTileState(
         return [on == gangs.Length ? (gangs.Length == 2 ? "Both on" : "All on") : $"{on} of {gangs.Length} on"];
     }
 
-    private static Content CameraContent(TypedDeviceSummaryResponse s, DateTimeOffset nowUtc)
-    {
-        var word = string.Equals(ReadToken(s, "camera.streamState"), "unavailable", StringComparison.OrdinalIgnoreCase)
+    private static Content CameraContent(TypedDeviceSummaryResponse s) =>
+        new(null, string.Equals(ReadToken(s, "camera.streamState"), "unavailable", StringComparison.OrdinalIgnoreCase)
             ? "Offline"
-            : "Live";
-        return s.LastEvent is { } ring
-            ? new Content(null, word + ClauseSeparator + LastRingPrefix + Ago(ring.OccurredAtUtc, nowUtc))
-            : new Content(null, word);
-    }
+            : "Live");
 
     private static Content EvChargerContent(TypedDeviceSummaryResponse s)
     {

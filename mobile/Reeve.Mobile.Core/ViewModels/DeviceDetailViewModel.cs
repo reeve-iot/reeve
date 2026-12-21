@@ -798,6 +798,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
     private void ApplyTypedControls(TypedDeviceDetailResponse detail)
     {
+        var enteredDuration = (RowOf(WaterHeaterBoost.DurationKey) as NumberControlRow)?.Draft;
         ControlRows.Clear();
         ReadingRows.Clear();
 
@@ -805,6 +806,11 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         foreach (var row in result.Controls)
         {
             row.Edited = NoteEdit;
+            if (row is NumberControlRow { Key: WaterHeaterBoost.DurationKey } duration && enteredDuration is { Length: > 0 })
+            {
+                duration.Draft = enteredDuration;
+            }
+
             ControlRows.Add(row);
         }
 
@@ -939,7 +945,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             return DeviceSheetKind.Vacuum;
         }
 
-        if (ControlRows.OfType<ChannelControlRow>().Any() && !ControlRows.Concat(ReadingRows).Any(row => ChannelMemberKeys.IsMember(row.Key)))
+        if (ControlRows.OfType<ChannelControlRow>().Any())
         {
             return DeviceSheetKind.Outlet;
         }

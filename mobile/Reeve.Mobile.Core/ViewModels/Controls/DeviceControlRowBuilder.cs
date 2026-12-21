@@ -32,20 +32,28 @@ public static class DeviceControlRowBuilder
             string.Equals(capability.Key, ColorModeKey, StringComparison.OrdinalIgnoreCase)
             && capability.AllowedTokens?.Contains(HueSaturationToken, StringComparer.OrdinalIgnoreCase) == true);
 
-        var boostDurationDeclared = descriptor.Capabilities.Any(c => c.Key == WaterHeaterBoost.DurationKey);
+        var boostDuration = descriptor.Capabilities.FirstOrDefault(c => c.Key == WaterHeaterBoost.DurationKey);
+        var boostEnterable = boostDuration is { Controllable: true };
 
         foreach (var declared in descriptor.Capabilities)
         {
-            var capability = declared.Key == WaterHeaterBoost.BoostKey && !boostDurationDeclared
+            var capability = declared.Key == WaterHeaterBoost.BoostKey && !boostEnterable
                 ? declared with { Controllable = false }
                 : declared;
 
             if (capability.Key == WaterHeaterBoost.DurationKey)
             {
-                controls.Add(new NumberControlRow(
-                    capability.Key, capability.Label, capability.Controllable && canControl,
-                    min: null, max: null, capability.Step, capability.Unit, value: 0,
-                    _ => Task.CompletedTask, reported: false));
+                if (capability.Controllable)
+                {
+                    controls.Add(new NumberControlRow(
+                        capability.Key, WaterHeaterBoost.DurationLabel, canControl,
+                        min: null, max: null, step: null, unit: null, value: 0,
+                        _ => Task.CompletedTask, reported: false)
+                    {
+                        EntryHint = WaterHeaterBoost.RangeHint(capability),
+                    });
+                }
+
                 continue;
             }
 

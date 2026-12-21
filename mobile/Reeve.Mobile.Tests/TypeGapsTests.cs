@@ -130,17 +130,6 @@ public sealed class TypeGapsTests
     }
 
     [Fact]
-    public void A_camera_tile_names_the_last_ring_only_after_one_was_seen()
-    {
-        var camera = Detail("Camera", DeviceType.Camera, [Cap("camera.streamState", CapabilityKind.Enum)]);
-        var summary = camera.ToSummary();
-
-        DeviceTileState.From(summary, Now).StatusLine.Should().Be("Live");
-        DeviceTileState.From(summary with { LastEvent = new DeviceLastEventResponse(Now.AddMinutes(-2), null) }, Now)
-            .StatusLine.Should().Be("Live · Last ring · 2 min ago");
-    }
-
-    [Fact]
     public void A_boosting_water_heater_tile_leads_with_boost()
     {
         TypedDeviceDetailResponse Heater(bool boost) => Detail(
@@ -249,24 +238,124 @@ public sealed class TypeGapsTests
         result.Controls.OfType<ChannelControlRow>().Single().Gangs.Select(g => g.Key).Should().Equal("outlet.channels[1].isOn");
     }
 
-    [Fact]
-    public async Task A_device_with_channel_members_opens_the_generic_sheet_and_a_plain_strip_keeps_the_outlet_sheet()
+    private static async Task<DeviceDetailViewModel> Open(TypedDeviceDetailResponse detail)
     {
-        async Task<DeviceSheetKind> KindOf(TypedDeviceDetailResponse detail)
+        var api = new FakeReeveApiClient
         {
-            var api = new FakeReeveApiClient
-            {
-                DeviceHandler = (_, _) => Task.FromResult(detail),
-                HistoryHandler = (deviceId, _, _) => Task.FromResult(TestData.CreateHistory(deviceId)),
-            };
-            var sut = new DeviceDetailViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
-            await sut.LoadAsync(detail.Id);
-            return sut.SheetKind;
-        }
+            DeviceHandler = (_, _) => Task.FromResult(detail),
+            HistoryHandler = (deviceId, _, _) => Task.FromResult(TestData.CreateHistory(deviceId)),
+        };
+        var sut = new DeviceDetailViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
+        await sut.LoadAsync(detail.Id);
+        return sut;
+    }
 
-        (await KindOf(DimmableOutlet(1))).Should().Be(DeviceSheetKind.Control);
-        (await KindOf(Refrigerator())).Should().Be(DeviceSheetKind.Control);
-        (await KindOf(TestData.CreateSwitchDeviceDetail(Guid.NewGuid(), gangCount: 2))).Should().Be(DeviceSheetKind.Outlet);
+    private static TypedDeviceDetailResponse MeteredDimmableStrip()
+    {
+        var strip = DimmableOutlet(1, 2);
+        var capabilities = strip.AvailabilityDescriptor!.Capabilities.Concat(
+        [
+            Cap("outlet.power.power", CapabilityKind.Number, unit: "watt"),
+            Cap("outlet.power.energy", CapabilityKind.Number, unit: "kilowatt_hour"),
+        ]).ToArray();
+        return strip with
+        {
+            AvailabilityDescriptor = strip.AvailabilityDescriptor with { Capabilities = capabilities },
+            CanonicalState = new Dictionary<string, CanonicalCapabilityStateValue?>(strip.CanonicalState!)
+            {
+                ["outlet.power.power"] = Number(12),
+                ["outlet.power.energy"] = Number(3),
+            },
+        };
+    }
+
+    [Fact]
+    public async Task A_dimmable_metered_strip_keeps_the_outlet_sheet_with_its_readings_and_turn_all_off()
+    {
+        var sut = await Open(MeteredDimmableStrip());
+
+        sut.SheetKind.Should().Be(DeviceSheetKind.Outlet);
+        sut.HasTurnAllOff.Should().BeTrue();
+        sut.ReadingRows.Select(row => row.Key).Should().Contain(["outlet.power.power", "outlet.power.energy"]);
+    }
+
+    [Fact]
+    public async Task The_outlet_sheet_lists_the_channel_members_of_every_socket()
+    {
+        var sut = await Open(MeteredDimmableStrip());
+
+        ChannelMemberRows.From(sut.ControlRows, sut.ReadingRows).Select(row => row.Key).Should().Equal(
+            "outlet.channels[1].brightness", "outlet.channels[2].brightness");
+    }
+
+    [Fact]
+    public async Task A_read_only_member_of_a_switchable_socket_is_listed_on_the_outlet_sheet()
+    {
+        var detail = Detail(
+            "Outlet", DeviceType.Outlet,
+            [
+                new CapabilityAvailability("outlet.channels", CapabilityKind.Channel, true, "Channels")
+                {
+                    Channels = [Declared(1, "Socket", true,
+                        new ChannelMemberDeclaration("isOn", true),
+                        new ChannelMemberDeclaration("brightness", false, 1, 100, 1))],
+                },
+            ],
+            ("outlet.channels[1].isOn", Toggle(true)), ("outlet.channels[1].brightness", Number(40)));
+
+        var sut = await Open(detail);
+
+        sut.SheetKind.Should().Be(DeviceSheetKind.Outlet);
+        ChannelMemberRows.From(sut.ControlRows, sut.ReadingRows).Select(row => row.Key).Should().Equal("outlet.channels[1].brightness");
+    }
+
+    [Fact]
+    public async Task A_cooktop_whose_zones_are_not_switchable_keeps_the_outlet_sheet()
+    {
+        (await Open(Cooktop(on: 2))).SheetKind.Should().Be(DeviceSheetKind.Outlet);
+    }
+
+    [Fact]
+    public async Task Compartments_without_a_switch_open_the_generic_sheet()
+    {
+        var sut = await Open(Refrigerator());
+
+        sut.SheetKind.Should().Be(DeviceSheetKind.Control);
+        sut.SheetRows.Others.Select(row => row.Key).Should().Contain("appliance.channels[1].currentTemperature");
+    }
+
+    [Fact]
+    public async Task A_read_only_channel_strip_opens_the_reading_sheet_with_every_socket_state()
+    {
+        var detail = Detail(
+            "Outlet", DeviceType.Outlet,
+            [
+                new CapabilityAvailability("outlet.channels", CapabilityKind.Channel, false, "Channels")
+                {
+                    Channels = [Declared(1, "Socket 1", false, new ChannelMemberDeclaration("isOn", false)),
+                        Declared(2, "Socket 2", false, new ChannelMemberDeclaration("isOn", false))],
+                },
+            ],
+            ("outlet.channels[1].isOn", Toggle(true)), ("outlet.channels[2].isOn", Toggle(false)));
+
+        var sut = await Open(detail);
+
+        sut.SheetKind.Should().Be(DeviceSheetKind.Reading);
+        sut.ReadingRows.Select(row => row.Key).Should().Equal("outlet.channels[1].isOn", "outlet.channels[2].isOn");
+    }
+
+    [Fact]
+    public async Task An_ev_charger_opens_the_generic_sheet_and_lists_its_readings()
+    {
+        var detail = Detail(
+            "EvCharger", DeviceType.EvCharger,
+            [Cap("evcharger.chargingEnabled", CapabilityKind.Toggle, controllable: true), Cap("evcharger.power", CapabilityKind.Number, unit: "watt")],
+            ("evcharger.chargingEnabled", Toggle(true)), ("evcharger.power", Number(7200)));
+
+        var sut = await Open(detail);
+
+        sut.SheetKind.Should().Be(DeviceSheetKind.Control);
+        sut.SheetRows.Others.Select(row => row.Key).Should().Contain("evcharger.power");
     }
 
     [Fact]
@@ -282,7 +371,7 @@ public sealed class TypeGapsTests
             ["outlet.channels[1].isOn", "outlet.channels[2].isOn", "outlet.channels[2].brightness"]);
     }
 
-    private static async Task<(DeviceDetailViewModel Sut, List<DeviceCommand> Commands)> LoadHeater(bool declareDuration, bool boostOn)
+    private static async Task<(DeviceDetailViewModel Sut, List<DeviceCommand> Commands)> LoadHeater(bool declareDuration, bool boostOn, bool durationControllable = true)
     {
         var capabilities = new List<CapabilityAvailability>
         {
@@ -291,7 +380,7 @@ public sealed class TypeGapsTests
         var state = new List<(string, CanonicalCapabilityStateValue)> { ("waterheater.boost", Toggle(boostOn)) };
         if (declareDuration)
         {
-            capabilities.Add(Cap("waterheater.boostDuration", CapabilityKind.Number, controllable: true, unit: "second", min: 60, max: 86400));
+            capabilities.Add(Cap("waterheater.boostDuration", CapabilityKind.Number, controllable: durationControllable, unit: "second", min: 60, max: 86400));
         }
 
         var detail = Detail("WaterHeater", DeviceType.WaterHeater, [.. capabilities], [.. state]);
@@ -318,7 +407,7 @@ public sealed class TypeGapsTests
     public async Task Switching_boost_on_sends_the_duration_the_user_entered_in_the_same_command()
     {
         var (sut, commands) = await LoadHeater(declareDuration: true, boostOn: false);
-        sut.ControlRows.OfType<NumberControlRow>().Single(row => row.Key == "waterheater.boostDuration").Draft = "1800";
+        sut.ControlRows.OfType<NumberControlRow>().Single(row => row.Key == "waterheater.boostDuration").Draft = "30";
 
         await sut.PressToggleAsync(BoostRow(sut));
 
@@ -329,8 +418,9 @@ public sealed class TypeGapsTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("10")]
-    [InlineData("100000")]
+    [InlineData("0.5")]
+    [InlineData("1441")]
+    [InlineData("1.5555")]
     [InlineData("soon")]
     public async Task Boost_on_without_a_valid_entered_duration_sends_nothing(string entered)
     {
@@ -370,6 +460,37 @@ public sealed class TypeGapsTests
         var (sut, commands) = await LoadHeater(declareDuration: false, boostOn: false);
 
         sut.ControlRows.OfType<ToggleControlRow>().Should().BeEmpty();
+        sut.ReadingRows.Select(row => row.Key).Should().Contain("waterheater.boost");
+        commands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_duration_entry_states_the_declared_range_in_minutes()
+    {
+        var (sut, _) = await LoadHeater(declareDuration: true, boostOn: false);
+        var duration = sut.ControlRows.OfType<NumberControlRow>().Single(row => row.Key == "waterheater.boostDuration");
+
+        duration.Label.Should().Contain("minutes");
+        duration.EntryHint.Should().Contain("1").And.Contain("1440");
+        duration.ShowEntry.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_duration_is_never_the_dial_even_when_it_is_the_only_number()
+    {
+        var (sut, commands) = await LoadHeater(declareDuration: true, boostOn: false);
+
+        sut.SheetRows.Vessel.Should().BeNull();
+        VesselCaption.VesselRowOf(sut.ControlRows).Should().BeNull();
+        commands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Boost_is_not_offered_when_the_duration_cannot_be_entered()
+    {
+        var (sut, commands) = await LoadHeater(declareDuration: true, boostOn: false, durationControllable: false);
+
+        sut.ControlRows.Should().BeEmpty();
         sut.ReadingRows.Select(row => row.Key).Should().Contain("waterheater.boost");
         commands.Should().BeEmpty();
     }

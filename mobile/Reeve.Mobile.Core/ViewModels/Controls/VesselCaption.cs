@@ -5,7 +5,7 @@ public static class VesselCaption
     public const string Generic = "Level";
 
     public static NumberControlRow? VesselRowOf(IEnumerable<DeviceControlRow> rows) =>
-        rows.OfType<NumberControlRow>().FirstOrDefault(row => row.IsControllable);
+        rows.OfType<NumberControlRow>().FirstOrDefault(row => row.IsControllable && row.Key != WaterHeaterBoost.DurationKey);
 
     public static string For(IEnumerable<DeviceControlRow> rows) => Describe(VesselRowOf(rows));
 
