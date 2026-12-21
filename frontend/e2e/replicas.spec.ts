@@ -8,6 +8,7 @@ import {
   restartWorkloadDeployment,
   waitForPodDeletion,
   workloadPodOn,
+  workloadPods,
 } from './support/kubernetes'
 import { readPlacement } from './support/placement'
 import {
@@ -24,6 +25,16 @@ const POD_REPLACEMENT_DEADLINE_MS = 180_000
 const ROLLOUT_DEADLINE_SECONDS = 240
 const PLACEMENT_ATTEMPTS = 8
 const VIRTUAL_DEVICES_TYPE_ID = 'virtual-devices'
+const ACCEPTED_STATUSES = ['Accepted', 'Succeeded']
+const SIMULATOR_DEADLINE_MS = 30_000
+
+interface CommandAttempt {
+  at: string
+  durationMs: number
+  status: number | null
+  body: string
+  accepted: boolean
+}
 
 test.describe('a pooled virtual device on a pool of several replicas', () => {
   test.skip(!KUBERNETES_STACK, 'Runs only on the Kubernetes stack: set E2E_WORKLOAD_PROVIDER=kubernetes (.github/workflows/e2e-kubernetes.yml).')
@@ -33,8 +44,10 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
   let virtual: APIRequestContext
   let device: { id: string; sourceId: string }
   let poolWorkloadId: string
+  let refusedAttempts: CommandAttempt[]
 
   test.beforeEach(async () => {
+    refusedAttempts = []
     api = await newApiContext()
     virtual = await newVirtualDevicesContext()
     await resetDatabase(api)
@@ -43,16 +56,42 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
   })
 
   test.afterEach(async () => {
+    await test.info().attach('refused-command-attempts', {
+      body: JSON.stringify(refusedAttempts, null, 2),
+      contentType: 'application/json',
+    })
     await virtual?.dispose()
     await api?.dispose()
   })
 
+  async function sendCommand(on: boolean): Promise<CommandAttempt> {
+    const at = new Date().toISOString()
+    const startedAt = Date.now()
+    let status: number | null = null
+    let body: string
+    let accepted = false
+    try {
+      const response = await api.post(`/api/devices/${device.id}/canonical-commands`, {
+        data: { deviceType: 'Light', values: [{ key: 'light.isOn', kind: 'Toggle', boolValue: on }] },
+      })
+      status = response.status()
+      body = await response.text()
+      accepted = response.ok() && ACCEPTED_STATUSES.includes((JSON.parse(body) as { status: string }).status)
+    } catch (error) {
+      body = String(error)
+    }
+    const attempt = { at, durationMs: Date.now() - startedAt, status, body, accepted }
+    if (!accepted) {
+      refusedAttempts.push(attempt)
+      console.log(`refused command attempt: ${JSON.stringify(attempt)}`)
+    }
+    return attempt
+  }
+
   async function commandOutcome(on: boolean) {
-    const command = await api.post(`/api/devices/${device.id}/canonical-commands`, {
-      data: { deviceType: 'Light', values: [{ key: 'light.isOn', kind: 'Toggle', boolValue: on }] },
-    })
-    if (!command.ok()) {
-      return `command refused with ${command.status()}`
+    const attempt = await sendCommand(on)
+    if (!attempt.accepted) {
+      return `command refused with ${attempt.status}: ${attempt.body}`
     }
     const simulated = await virtual.get(`/api/devices/${device.sourceId}`)
     if (!simulated.ok()) {
@@ -83,9 +122,13 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     await expectDeviceAnswers(true)
     const instanceId = await virtualDevicesInstanceId()
     const before = await requireWorkloadPods(poolWorkloadId, REPLICAS_POOL_SIZE)
-    const host = (await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)).instance
-    expect(host, 'the virtual devices instance is activated in the pool').not.toBeNull()
-    const victim = (await workloadPodOn(poolWorkloadId, host!.ip)).name
+    await expect
+      .poll(async () => (await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)).instances.length, {
+        message: 'the virtual devices instance is activated on exactly one silo of the pool',
+      })
+      .toBe(1)
+    const [host] = (await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)).instances
+    const victim = (await workloadPodOn(poolWorkloadId, host.ip)).name
 
     const deletedAt = Date.now()
     await deletePod(victim)
@@ -93,9 +136,9 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
       .poll(
         async () => {
           try {
-            const { instance } = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
-            if (!instance || instance.address === host!.address) {
-              return `the instance is ${instance ? `still on ${instance.address}` : 'not activated'}`
+            const { instances } = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
+            if (instances.length !== 1 || instances[0].address === host.address) {
+              return `the instance is on ${instances.map((silo) => silo.address).join(', ') || 'no silo'}`
             }
             return await commandOutcome(false)
           } catch (error) {
@@ -123,6 +166,9 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     const before = await requireWorkloadPods(poolWorkloadId, REPLICAS_POOL_SIZE)
 
     await restartWorkloadDeployment(poolWorkloadId, ROLLOUT_DEADLINE_SECONDS)
+    for (const name of before) {
+      await waitForPodDeletion(name)
+    }
 
     const after = await requireWorkloadPods(poolWorkloadId, REPLICAS_POOL_SIZE)
     expect(after.filter((name) => before.includes(name)), 'no pod of the old rollout is left').toEqual([])
@@ -133,7 +179,20 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
       })
       .toBe(REPLICAS_POOL_SIZE)
 
-    await expectDeviceAnswers(false)
+    const instanceId = await virtualDevicesInstanceId()
+    await expect
+      .poll(async () => {
+        const { instances } = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
+        const ips = (await workloadPods(poolWorkloadId)).map((pod) => pod.ip)
+        return instances.length === 1 && ips.includes(instances[0].ip)
+          ? 'on one new pod'
+          : `the instance is on ${instances.map((silo) => silo.address).join(', ') || 'no silo'}; pods ${ips.join(', ')}`
+      }, { timeout: POD_REPLACEMENT_DEADLINE_MS, intervals: [1_000] })
+      .toBe('on one new pod')
+
+    const command = await sendCommand(false)
+    expect(command.accepted, `the first command after the rollout is accepted: ${JSON.stringify(command)}`).toBe(true)
+    await expectVirtualDeviceState(virtual, device.sourceId, { on: false }, SIMULATOR_DEADLINE_MS)
   })
 
   test('an action step reaches the instance from a type scope on another silo @replicas', async () => {
@@ -142,9 +201,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     try {
       for (let attempt = 0; attempt < PLACEMENT_ATTEMPTS; attempt++) {
         const instanceId = await createProbeInstance(api)
-        const { held, result } = await runHeldProbe(api, instanceId)
-        const instance = held.instance!
-        const [scope] = held.scopes
+        const { instance, scope, result } = await runHeldProbe(api, instanceId)
         if (scope.address === instance.address) {
           tried.push(`instance and scope on ${instance.address}`)
           continue
@@ -156,8 +213,8 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
         expect(result.done, 'the action flow finished').toBe(true)
         expect(result.actionResult?.instanceId, 'the step answered from the instance').toBe(instanceId)
         expect(result.actionResult?.machine, 'the step ran in the pod of the instance').toBe(instancePod.name)
-        const after = (await readPlacement(api, instanceId, PROBE_TYPE_ID)).instance
-        expect(after?.address, 'the instance stayed on its silo while the flow ran').toBe(instance.address)
+        const after = (await readPlacement(api, instanceId, PROBE_TYPE_ID)).instances
+        expect(after.map((silo) => silo.address), 'the instance stayed on its silo while the flow ran').toEqual([instance.address])
         return
       }
       throw new Error(

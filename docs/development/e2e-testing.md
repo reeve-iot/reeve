@@ -244,7 +244,9 @@ Service with client-IP affinity, so the test clock and the other per-replica tes
 
 The specs that only run here (`frontend/e2e/replicas.spec.ts`) skip themselves unless `E2E_WORKLOAD_PROVIDER=kubernetes`.
 They delete the pool pod that hosts the virtual devices instance and assert that within a minute of the deletion the
-instance runs on another silo and a command then reaches its device, and they roll the pool.
+instance runs on another silo and a command then reaches its device. Every refused command attempt is attached to the
+test as `refused-command-attempts`. They also roll the pool, wait for the old pods to be gone and for the instance to
+sit on one new pod, and then send one command that has to be accepted and to reach the device.
 
 One spec runs an action flow of a pooled type while the type scope of its step and the instance are on different silos.
 The type is the probe fixture (`tools/roll-harness/plugins/RollProbe`), which the job builds with the fixtures'
@@ -408,7 +410,7 @@ one before running.
 | `POST /api/test/clock` | Stops the clock at an absolute instant, body `{ "nowUtc": "…" }` |
 | `POST /api/test/clock/reset` | Makes the clock follow the real time again |
 | `POST /api/test/time/advance?seconds=N` | Stops the clock at its current answer plus `N` seconds |
-| `GET /api/test/pools/{poolId}/placement?instanceId=…&pluginTypeId=…` | Answers which silo of the pool holds the instance's activation (`instance`, null when it is not activated) and which silos hold type scopes of the type (`scopes`, empty when no step or other scope is open), each with its silo address and IP. 404 when the answering replica is not connected to the pool |
+| `GET /api/test/pools/{poolId}/placement?instanceId=…&pluginTypeId=…` | Answers which silos of the pool list an activation of the instance (`instances`: empty when it is not activated, two while it moves) and which silos hold type scopes of the type (`scopes`, empty when no step or other scope is open), each with its silo address and IP. 404 when the answering replica is not connected to the pool |
 
 `POST /api/workflows/{id}/execute` is not test-only. It runs a workflow without a trigger for any caller holding the
 automation-management permission, and defaults to debug mode so execution logs and step errors are available.

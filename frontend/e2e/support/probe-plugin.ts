@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext } from '@playwright/test'
-import { installRelease, json, waitFor } from './api'
+import { FatalWaitError, installRelease, json, waitFor } from './api'
 import { KUBE_MIRROR_REGISTRY } from './env'
 import { readPlacement, type PoolPlacement } from './placement'
 import { ensureReplicatedPool, REPLICAS_POOL_ID } from './pools'
@@ -86,21 +86,41 @@ export async function createProbeInstance(api: APIRequestContext) {
 
 export async function runHeldProbe(api: APIRequestContext, instanceId: string) {
   const probe = await startAction(api, instanceId, 'probe')
-  const submitted = submitAction(api, probe)
-  submitted.catch(() => undefined)
+  await waitFor(`no type scope of ${PROBE_TYPE_ID} to be left before the probe step`, async () => {
+    const { scopes } = await readPlacement(api, instanceId, PROBE_TYPE_ID)
+    if (scopes.length === 0) {
+      return true
+    }
+    throw new Error(`scopes still active: ${JSON.stringify(scopes)}`)
+  }, HELD_DEADLINE_MS)
 
+  let ended: string | undefined
+  const submitted = submitAction(api, probe)
+  submitted.then(
+    (result) => { ended = `it answered ${JSON.stringify(result)}` },
+    (error: unknown) => { ended = String(error) },
+  )
+
+  const release = async () => submitAction(api, await startAction(api, instanceId, 'release'))
   let held: PoolPlacement
   try {
     held = await waitFor('the held step to show one type scope beside the instance', async () => {
+      if (ended) {
+        throw new FatalWaitError(`the probe step ended before it was released: ${ended}`)
+      }
       const placement = await readPlacement(api, instanceId, PROBE_TYPE_ID)
-      if (placement.instance && placement.scopes.length === 1) {
+      if (placement.instances.length === 1 && placement.scopes.length === 1) {
         return placement
       }
       throw new Error(`placement: ${JSON.stringify(placement)}`)
     }, HELD_DEADLINE_MS)
-  } finally {
-    await submitAction(api, await startAction(api, instanceId, 'release'))
+  } catch (error) {
+    if (!ended) {
+      await release()
+    }
+    throw error
   }
+  await release()
 
-  return { held, result: await submitted }
+  return { instance: held.instances[0], scope: held.scopes[0], result: await submitted }
 }

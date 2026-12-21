@@ -8,15 +8,14 @@ export interface SiloPlacement {
 }
 
 export interface PoolPlacement {
-  instance: SiloPlacement | null
+  instances: SiloPlacement[]
   scopes: SiloPlacement[]
 }
 
 export async function readPlacement(api: APIRequestContext, instanceId: string, pluginTypeId: string): Promise<PoolPlacement> {
   const query = new URLSearchParams({ instanceId, pluginTypeId })
-  const body = await json<{ instance?: SiloPlacement | null; scopes: SiloPlacement[] }>(
+  return json<PoolPlacement>(
     await api.get(`/api/test/pools/${REPLICAS_POOL_ID}/placement?${query}`),
     `read where the pool ${REPLICAS_POOL_ID} holds ${pluginTypeId}`,
   )
-  return { instance: body.instance ?? null, scopes: body.scopes }
 }
