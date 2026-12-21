@@ -79,7 +79,7 @@ public sealed class ReplicaRosterTests
     }
 
     [Fact]
-    public void A_replica_that_departed_cleanly_is_history_however_recently_it_was_seen()
+    public void A_replica_that_has_left_is_history_however_recently_it_was_seen()
     {
         var roster = ReplicaRoster.Compose(Self, [Row(Self), Row("reeve-1", silentFor: TimeSpan.FromMinutes(1))], [Member(Self)],
             new Dictionary<string, ReplicaStatusReport> { [Self] = ReportOf(Self) }, Now, Window,

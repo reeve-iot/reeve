@@ -71,6 +71,19 @@ public sealed class BackendSiloClusterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_silo_that_stopped_gracefully_has_left_the_active_count_when_its_stop_returns()
+    {
+        var backend = Substitute.For<IBackendCluster>();
+        backend.Grains.Returns(cluster.Silos[0].Grains);
+        var silos = new BackendSilos(backend, TimeProvider.System);
+        (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(3);
+
+        await cluster.StopGracefullyAsync(cluster.Silos[2]);
+
+        (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(2);
+    }
+
+    [Fact]
     public async Task A_grain_reaches_the_main_host_singleton_and_a_scoped_service_of_the_silo_it_runs_on()
     {
         var caller = cluster.Silos[0];

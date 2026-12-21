@@ -83,7 +83,7 @@ internal sealed partial class AutoUpdateRolloutLedger(
         {
             return await updates.PhaseBudgetAsync(cancellationToken);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             LogPhaseBudgetUnreadable(logger, subscriptionId, exception);
             return null;

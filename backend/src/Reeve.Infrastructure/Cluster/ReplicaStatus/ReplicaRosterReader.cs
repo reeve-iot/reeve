@@ -36,7 +36,7 @@ public sealed class ReplicaRosterReader(
                 leaseLive.Add(member.ReplicaId);
             if (ReplicaRunning.CountsForAgreement(member, read.ReadAt))
                 agreeing.Add(member.ReplicaId);
-            if (member.State == "draining")
+            if (ReplicaRunning.HasLeft(member, read.ReadAt))
                 departed.Add(member.ReplicaId);
             if (ReplicaRunning.IsRunning(member))
                 members.Add(new ReplicaMember(member.ReplicaId, member.Version, report?.ReportedAtUtc ?? (member.LeaseValid ? read.ReadAt : null)));

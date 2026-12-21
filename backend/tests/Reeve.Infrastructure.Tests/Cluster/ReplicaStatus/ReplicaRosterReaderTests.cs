@@ -78,11 +78,39 @@ public sealed class ReplicaRosterReaderTests
     private static ReplicaBootStateRow SeenMinutesAgo(string id, int minutes) =>
         new(id, 0, Now.AddDays(-99), null, null, Now.AddMinutes(-minutes));
 
+    private static ClusterMemberStatus Drained(string id, TimeSpan leaseEndedAgo) =>
+        Member(id, "draining", false) with { LeaseExpiresAt = Now - leaseEndedAgo };
+
+    private static ReplicaBootStateRow Reporting(string id) => new(id, 0, Now.AddMinutes(-5), null, null, Now);
+
     [Fact]
-    public async Task A_replaced_replica_that_drained_is_history_and_not_missing()
+    public async Task A_replica_that_drained_within_the_grace_is_still_expected_and_silent_so_nothing_clears()
     {
-        Rows(new ReplicaBootStateRow("reeve-0", 0, Now.AddMinutes(-5), null, null, Now), SeenMinutesAgo("reeve-old", 3));
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Drained("reeve-old", TimeSpan.FromMinutes(4)));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-old").Should().BeTrue();
+        roster.Silent.Should().Equal("reeve-old");
+    }
+
+    [Fact]
+    public async Task A_replica_that_drained_with_its_lease_still_valid_is_still_expected()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Member("reeve-old", "draining", leaseValid: true));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.Silent.Should().Equal("reeve-old");
+    }
+
+    [Fact]
+    public async Task A_replica_that_drained_past_the_grace_is_history()
+    {
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Drained("reeve-old", TimeSpan.FromMinutes(6)));
 
         var roster = await Reader().ReadAsync();
 
@@ -92,9 +120,20 @@ public sealed class ReplicaRosterReaderTests
     }
 
     [Fact]
+    public async Task A_replica_whose_own_row_reads_draining_under_the_same_id_is_expected()
+    {
+        Rows(Reporting("reeve-0"));
+        Members(Drained("reeve-0", TimeSpan.FromMinutes(30)));
+
+        var roster = await Reader().ReadAsync();
+
+        roster.IsExpected("reeve-0").Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_replica_that_crashed_with_an_expired_lease_is_still_missing()
     {
-        Rows(new ReplicaBootStateRow("reeve-0", 0, Now.AddMinutes(-5), null, null, Now), SeenMinutesAgo("reeve-old", 3));
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
         Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Member("reeve-old", "active", leaseValid: false));
 
         var roster = await Reader().ReadAsync();
@@ -104,14 +143,15 @@ public sealed class ReplicaRosterReaderTests
     }
 
     [Fact]
-    public async Task A_fenced_replica_is_still_missing()
+    public async Task A_fenced_replica_stays_missing_however_long_its_lease_has_ended()
     {
-        Rows(new ReplicaBootStateRow("reeve-0", 0, Now.AddMinutes(-5), null, null, Now), SeenMinutesAgo("reeve-old", 3));
-        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Fenced("reeve-old", TimeSpan.FromSeconds(30)));
+        Rows(Reporting("reeve-0"), SeenMinutesAgo("reeve-old", 3));
+        Members(Member("reeve-0", sections: Reeve(TimeSpan.FromSeconds(5))), Fenced("reeve-old", TimeSpan.FromMinutes(30)));
 
         var roster = await Reader().ReadAsync();
 
         roster.IsExpected("reeve-old").Should().BeTrue();
+        roster.Silent.Should().Equal("reeve-old");
     }
 
     [Fact]

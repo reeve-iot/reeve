@@ -349,9 +349,9 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
                 "a stopped replica leaves the census");
             await Waits.UntilAsync(
                 async () => (await stage.UpAsync(context, CancellationToken.None)).Detail is { } detail
-                    && !detail.Contains("waiting for the fleet", StringComparison.Ordinal)
-                    && !detail.Contains("not readable", StringComparison.Ordinal),
-                "a stopped replica leaves the active silos too, so the roll does not wait for it");
+                    && detail.Contains("'s turn", StringComparison.Ordinal)
+                    && !detail.Contains(id, StringComparison.Ordinal),
+                "the roll moves on to the turn of a replica that is still running, without waiting for the stopped one");
             await PageWhenAsync(
                 page => ReplicasOf(page).TryGetValue(id, out var row) && row.GetProperty("bootState").GetString() == "Stopped",
                 "A lists the cleanly stopped replica as stopped, not running");

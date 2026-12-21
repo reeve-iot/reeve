@@ -1,4 +1,5 @@
 using System.Net;
+using Reeve.Infrastructure.BackendCluster;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -54,8 +55,8 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         builder.UseSetting("Redis:ConnectionString", FleetRedisLink.ConnectionString);
         builder.ConfigureServices(services =>
         {
-            services.AddSingleton<Reeve.Infrastructure.BackendCluster.IBackendSilos>(
-                provider => new ClusterStatusSilos(provider.GetRequiredService<Reeve.Cluster.IClusterStatus>()));
+            services.AddSingleton<IBackendSilos>(
+                provider => new ClusterStatusSilos(provider.GetRequiredService<IClusterStatus>()));
             ReconcilerFaults.Install(services);
             Mutexes.Install(services);
             ArmedTriggers.Install(services);

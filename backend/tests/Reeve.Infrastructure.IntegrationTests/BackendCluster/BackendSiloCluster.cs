@@ -102,6 +102,14 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
         return silo;
     }
 
+    public async Task StopGracefullyAsync(ClusterSilo silo)
+    {
+        silos.Remove(silo);
+        using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        await silo.Host.StopAsync(budget.Token);
+        silo.Dispose();
+    }
+
     public async Task StopUngracefullyAsync(ClusterSilo silo)
     {
         silos.Remove(silo);
