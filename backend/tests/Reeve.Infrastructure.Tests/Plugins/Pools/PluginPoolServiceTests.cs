@@ -1041,9 +1041,25 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task An_update_whose_replica_change_the_workload_refuses_saves_neither_count_nor_audit_entry()
+    {
+        OfferReplicas();
+        applications.SetPluginPoolReplicasAsync(actor, EdgeApplication, 2, Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new ApplicationRefusedException(ApplicationRefusedException.Busy, "The pool is being updated.")));
+
+        var act = () => Sut().UpdateAsync(actor, "edge", 0, 2);
+
+        await act.Should().ThrowAsync<ApplicationRefusedException>();
+        var row = await db.PluginPools.AsNoTracking().SingleAsync();
+        (row.RequiredProcesses, row.Replicas).Should().Be((1, 1));
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task One_update_may_change_the_required_count_and_the_replicas_each_with_its_own_audit_entry()
     {
         OfferReplicas();
+        RunTheRecordingStep();
 
         await Sut().UpdateAsync(actor, "edge", 0, 2).WaitAsync(HangGuard);
 
