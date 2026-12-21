@@ -8,7 +8,7 @@ echo "==> pushing the plugin pool image to the mirror" >&2
 docker tag "${POOL_IMAGE}" "${POOL_MIRROR_REF}"
 docker push --quiet "${POOL_MIRROR_REF}" >/dev/null
 digest="$(docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "${POOL_MIRROR_REF}" \
-  | grep -F "${POOL_MIRROR_REF%:*}@" | head -n 1 | cut -d@ -f2)"
+  | awk -F@ -v repository="${POOL_MIRROR_REF%:*}" '$1 == repository && !digest { digest = $2 } END { print digest }')"
 [[ "${digest}" == sha256:* ]] \
   || { echo "the mirror gave no digest for ${POOL_MIRROR_REF}" >&2; exit 1; }
 printf '%s\n' "${digest}"

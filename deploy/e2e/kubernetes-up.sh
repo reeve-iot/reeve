@@ -37,11 +37,12 @@ deploy() {
   : "${E2E_POOL_IMAGE_DIGEST:?E2E_POOL_IMAGE_DIGEST is the digest push-pool-image.sh printed}"
   cd "${REPO_ROOT}"
 
-  local nodes node
+  local nodes node networks
   nodes="$(kind get nodes --name "${CLUSTER}")"
   [[ -n "${nodes}" ]] || fail "kind cluster ${CLUSTER} has no nodes"
 
-  if ! docker inspect -f '{{json .NetworkSettings.Networks}}' "${MIRROR_CONTAINER}" | grep -q '"kind"'; then
+  networks="$(docker inspect -f '{{json .NetworkSettings.Networks}}' "${MIRROR_CONTAINER}")"
+  if [[ "${networks}" != *'"kind"'* ]]; then
     docker network connect kind "${MIRROR_CONTAINER}"
   fi
 
@@ -60,7 +61,6 @@ TOML
 
   kind load docker-image "${BACKEND_IMAGE}" --name "${CLUSTER}"
 
-  local secrets
   secrets="$(mktemp -d)"
   trap 'rm -rf "${secrets}"' EXIT
   umask 077
