@@ -248,7 +248,9 @@ The specs that only run here (`frontend/e2e/replicas.spec.ts`) skip themselves u
 They delete the pool pod that hosts the virtual devices instance and assert that within a minute of the deletion the
 instance runs on another silo and a command then reaches its device. Every refused command attempt is attached to the
 test as `refused-command-attempts`. They also roll the pool, wait for the old pods to be gone and for the instance to
-sit on one new pod, and then send one command that has to be accepted and to reach the device.
+sit on one new pod, and then send a command that has to be accepted and to reach the device. The command is repeated,
+for a bounded time, only when the pool answers that the instance is not running in it, which it does while the plugin of
+a freshly activated instance is still starting; any other refusal or a slow attempt fails the spec.
 
 One spec runs an action flow of a pooled type while the type scope of its step and the instance are on different silos.
 The type is the probe fixture (`tools/roll-harness/plugins/RollProbe`), which the job builds with the fixtures'

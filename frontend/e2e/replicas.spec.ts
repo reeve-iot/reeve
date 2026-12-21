@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { json, newApiContext, newVirtualDevicesContext } from './support/api'
+import { FatalWaitError, json, newApiContext, newVirtualDevicesContext, waitFor } from './support/api'
 import { KUBERNETES_STACK } from './support/env'
 import { expectVirtualDeviceState, resetDatabase, seedDevice } from './support/functional-fixtures'
 import {
@@ -27,6 +27,8 @@ const PLACEMENT_ATTEMPTS = 8
 const VIRTUAL_DEVICES_TYPE_ID = 'virtual-devices'
 const ACCEPTED_STATUSES = ['Accepted', 'Succeeded']
 const SIMULATOR_DEADLINE_MS = 30_000
+const PLUGIN_START_DEADLINE_MS = 30_000
+const COMMAND_ATTEMPT_LIMIT_MS = 10_000
 
 interface CommandAttempt {
   at: string
@@ -34,6 +36,15 @@ interface CommandAttempt {
   status: number | null
   body: string
   accepted: boolean
+}
+
+function refusedBeforePluginStart(attempt: CommandAttempt, instanceId: string) {
+  if (attempt.status !== 502) {
+    return false
+  }
+  const problem = JSON.parse(attempt.body) as { errorCode?: string; detail?: string }
+  return problem.errorCode === 'device.command.failed'
+    && problem.detail === `The command was not carried out: The instance ${instanceId.replaceAll('-', '')} is not running in this pool.`
 }
 
 test.describe('a pooled virtual device on a pool of several replicas', () => {
@@ -64,7 +75,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     await api?.dispose()
   })
 
-  async function sendCommand(on: boolean): Promise<CommandAttempt> {
+  async function sendCommand(on: boolean, timeout?: number): Promise<CommandAttempt> {
     const at = new Date().toISOString()
     const startedAt = Date.now()
     let status: number | null = null
@@ -73,6 +84,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     try {
       const response = await api.post(`/api/devices/${device.id}/canonical-commands`, {
         data: { deviceType: 'Light', values: [{ key: 'light.isOn', kind: 'Toggle', boolValue: on }] },
+        timeout,
       })
       status = response.status()
       body = await response.text()
@@ -190,8 +202,16 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
       }, { timeout: POD_REPLACEMENT_DEADLINE_MS, intervals: [1_000] })
       .toBe('on one new pod')
 
-    const command = await sendCommand(false)
-    expect(command.accepted, `the first command after the rollout is accepted: ${JSON.stringify(command)}`).toBe(true)
+    await waitFor('the first command after the rollout to be accepted', async () => {
+      const command = await sendCommand(false, COMMAND_ATTEMPT_LIMIT_MS)
+      if (command.accepted) {
+        return true
+      }
+      if (refusedBeforePluginStart(command, instanceId)) {
+        throw new Error(`the plugin never got the command: ${command.body}`)
+      }
+      throw new FatalWaitError(`the command after the rollout failed: ${JSON.stringify(command)}`)
+    }, PLUGIN_START_DEADLINE_MS, 1_000)
     await expectVirtualDeviceState(virtual, device.sourceId, { on: false }, SIMULATOR_DEADLINE_MS)
   })
 
