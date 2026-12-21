@@ -107,7 +107,7 @@ secretProviders:
 | `...__Auth__Kubernetes__ServiceAccountTokenFile` | unset | Path of the projected token file |
 | `...__Auth__AppRole__RoleId__File`, `...__Auth__AppRole__SecretId__File` | unset | Files holding the AppRole ids |
 | `...__Auth__Token__File` | unset | Token sink file, read during requests and maintenance ticks |
-| `SecretReferences__RequireReferences` | `false` | Requires new values of Password and Sensitive plugin fields, workload password parameters and secret headers of workflow nodes to be provider references. No effect when no provider is declared. An unchanged stored value and the `***` keep marker stay valid. In value mode an empty string clears an optional stored secret. The management UI offers provider mode when this is on. `GET /api/secrets/policy` exposes only this boolean to users who cannot list providers |
+| `SecretReferences__RequireReferences` | `false` | Requires new values of Password and Sensitive plugin fields, workload password parameters and secret headers of workflow nodes to be provider references. Sensitive automation trigger fields are exempt and take typed values only. No effect when no provider is declared. An unchanged stored value and the `***` keep marker stay valid. In value mode an empty string clears an optional stored secret. The management UI offers provider mode when this is on. `GET /api/secrets/policy` exposes only this boolean to users who cannot list providers |
 | `SecretReferences__RefreshIntervalSeconds` | `900` | How often the runtime references (plugin and workload secrets, not start-up settings) are resolved again |
 
 A reference is `<provider>:<path>#<key>`, with an optional pinned version as a positive decimal after the

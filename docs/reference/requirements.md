@@ -548,6 +548,7 @@ instead of a value.
   Start-up continues. Health details show the last count and scan time to callers with `home.manage`.
 - `SecretReferences:RequireReferences` (off by default) rejects new typed values while a provider is declared.
   Existing values, the `***` keep marker and references stay valid. A blank value clears an optional secret.
+  Sensitive automation trigger fields are exempt: they take typed values only and refuse a `ref:` value.
 - Provider tests report only whether resolution worked and the length of the value.
 
 `secrets.bind` also covers moving stored secrets to a provider. An operator can list the plugin and workload

@@ -151,7 +151,9 @@ Reeve can keep plugin credentials and workload password parameters in its databa
 read them through references to a configured provider. Providers are read-only: write each value to the
 provider before replacing it in Reeve. Keep a database backup with its matching Data Protection key ring
 until every moved integration works with its reference. Some plugin fields need a plugin version that reads
-references; the host resolves references for every other field without a plugin change.
+references; the host resolves references for every other field without a plugin change. Sensitive fields of
+automation triggers, such as the `Webhook` secret, stay in the database: they take typed values only, are not
+listed for moving, and are exempt from `SecretReferences:RequireReferences`.
 
 ### Provider status
 
