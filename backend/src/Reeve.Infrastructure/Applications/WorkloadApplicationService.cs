@@ -478,15 +478,15 @@ public sealed partial class WorkloadApplicationService(
                 "The pool is being updated. Change its replica count once the update ends.");
         }
 
+        RefuseIfLost(admission);
         foreach (var row in await workloadInstances.ListByPluginInstanceAsync(applicationId, cancellationToken).ConfigureAwait(false))
         {
-            RefuseIfLost(admission);
             await lifecycle.SetParametersAsync(
                     row.Id, PluginPoolApplication.WithReplicas(row.GetResolvedParameters(), replicas)!, cancellationToken)
                 .ConfigureAwait(false);
+            RefuseIfLost(admission, LostAfterPoolReplicasWritten);
         }
 
-        RefuseIfLost(admission);
         await recordTheChange(cancellationToken).ConfigureAwait(false);
     }
 
@@ -1036,6 +1036,9 @@ public sealed partial class WorkloadApplicationService(
             ?? throw new ApplicationRefusedException(
                 ApplicationRefusedException.Busy,
                 "Another change to the application is in progress. Try again once it finishes.");
+
+    private const string LostAfterPoolReplicasWritten =
+        "The hold on the pool was lost after its workloads were given the new count; the pool's row was not updated. Set the count again.";
 
     private const string LostBeforeDeployText =
         "This replica lost its hold on the application before it deployed it, so nothing was deployed. Try again.";

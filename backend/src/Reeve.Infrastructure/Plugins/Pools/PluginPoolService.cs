@@ -48,6 +48,7 @@ public sealed partial class PluginPoolService(
     PoolDeleteLimit deleteLimit,
     Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership> membership,
     TimeProvider timeProvider,
+    PoolMembershipReadings membershipReadings,
     ILogger<PluginPoolService> logger) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
@@ -607,17 +608,18 @@ public sealed partial class PluginPoolService(
         {
             var table = await membership().ReadAllAsync(poolId, cancellationToken);
             var now = timeProvider.GetUtcNow().UtcDateTime;
+            membershipReadings.BecameReadable(poolId);
             return table.Members.Count(member => PoolSiloLiveness.IsAlive(member.Item1, now));
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            LogMembershipUnreadable(logger, poolId, exception);
+            LogMembershipUnreadable(logger, membershipReadings.BecameUnreadable(poolId) ? LogLevel.Warning : LogLevel.Debug, poolId, exception);
             return null;
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The silo membership of the pool '{PoolId}' cannot be read, so its active replica count is not shown.")]
-    private static partial void LogMembershipUnreadable(ILogger logger, string poolId, Exception exception);
+    [LoggerMessage(Message = "The silo membership of the pool '{PoolId}' cannot be read, so its active replica count is not shown.")]
+    private static partial void LogMembershipUnreadable(ILogger logger, LogLevel level, string poolId, Exception exception);
 
     private PluginPoolView ViewOf(
         string poolId, string name, bool isDefault, IReadOnlyList<PluginPoolTypeView> types, int requiredProcesses,

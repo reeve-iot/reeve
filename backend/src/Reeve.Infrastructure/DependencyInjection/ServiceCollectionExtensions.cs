@@ -800,6 +800,7 @@ public static class ServiceCollectionExtensions
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.PoolTokenRateLimiter>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolFailures>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPooledCopyRule, Reeve.Infrastructure.Plugins.Pools.PooledCopyRule>();
         services.AddPooledInstances();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginTypes(

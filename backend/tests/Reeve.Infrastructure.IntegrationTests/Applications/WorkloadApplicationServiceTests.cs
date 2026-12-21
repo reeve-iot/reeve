@@ -1641,7 +1641,9 @@ public sealed class WorkloadApplicationServiceTests
         var change = () => Service(db).SetPluginPoolReplicasAsync(
             ActorId, application.Id, 3, _ => { recorded = true; return Task.CompletedTask; }, CancellationToken.None);
 
-        (await change.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        var refused = (await change.Should().ThrowAsync<ApplicationRefusedException>()).Which;
+        refused.Code.Should().Be(ApplicationRefusedException.Busy);
+        refused.Message.Should().Contain("after its workloads were given the new count").And.Contain("the pool's row was not updated");
         recorded.Should().BeFalse();
     }
 

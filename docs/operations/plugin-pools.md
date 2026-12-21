@@ -621,8 +621,9 @@ What a provider does with the count:
 - **Kubernetes** accepts a count above 1, but the pool mounts the `files` volume, which only one pod may write, so the
   library holds the workload at one replica and the workload reports the degradation `persistentVolume`. The pool's
   Deployment has one pod whatever the count.
-- **Manual** accepts a count above 1. The Compose artifact runs one replica and says in a note that more than one needs
-  Kubernetes; the Kubernetes artifact renders one replica for the same reason as on Kubernetes.
+- **Manual** accepts a count above 1, but the `files` volume holds the workload at one replica as on Kubernetes and the
+  workload reports the degradation `persistentVolume`. Both artifacts, Compose and Kubernetes, render one replica with
+  no note.
 
 So a pool has more than one process only when its workload is changed to drop the volume, which the manifest of this
 build does not.
