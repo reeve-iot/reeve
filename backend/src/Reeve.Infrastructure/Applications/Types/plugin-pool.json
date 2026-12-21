@@ -10,7 +10,12 @@
       },
       "kind": "service",
       "health": {
-        "mode": "container"
+        "mode": "http",
+        "http": {
+          "port": 8081,
+          "livenessPath": "/healthz",
+          "readinessPath": "/healthz"
+        }
       },
       "resources": {
         "requests": {
@@ -29,16 +34,12 @@
           { "name": "health", "port": 8081, "protocol": "tcp" }
         ]
       },
-      "volumes": [
+      "scratch": [
         {
-          "id": "files",
           "mountPath": "/var/lib/reeve",
           "size": "2Gi",
-          "criticality": "cache",
-          "description": "The plugin files the pool fetches from the backend. The pool empties it at every start."
-        }
-      ],
-      "scratch": [
+          "medium": "disk"
+        },
         {
           "mountPath": "/tmp",
           "size": "1Gi"
@@ -58,8 +59,8 @@
           "type": "integer",
           "required": true,
           "default": 1654,
-          "displayName": "Volume group ID",
-          "description": "The numeric group that owns the pool's files volume."
+          "displayName": "File group ID",
+          "description": "The numeric group that owns the pool's writable directories."
         },
         {
           "name": "security.readOnlyRootFilesystem",

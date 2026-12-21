@@ -425,7 +425,7 @@ again.
 | "The file '…' in this pool's copy of the plugin '…' is missing or no longer matches its listed size and hash. Restart the pool to fetch its files again." | A file of the copy was removed or changed after the fetch | Restart the pool. Two pool processes on one files directory empty each other's copy: give each pool its own |
 | "This pool's copy of the plugin '…' cannot be read in full. Restart the pool to fetch its files again." | The directory is unreadable | Restart the pool; check that the files directory is writable and not shared |
 | "The files of the plugin '…' could not be fetched from the backend: …" | The transfer failed; the reason names the backend's code or "the fetch was cancelled" | Try again; if it repeats, read the backend's log |
-| "The files of the plugin '…' could not be written to this pool's files directory. Check the free space of the directory `REEVE_POOL_FILES_DIR` names. A restart of the pool empties that directory." | The pool's own file system refused the write: the directory is full or not writable for the pool's user. The pool's Warning carries the exception | Raise the size of the pool's `files` volume in its workload's settings, or free it by stopping and starting the pool |
+| "The files of the plugin '…' could not be written to this pool's files directory. Check the free space of the directory `REEVE_POOL_FILES_DIR` names. A restart of the pool empties that directory." | The pool's own file system refused the write: the directory is full or not writable for the pool's user. The pool's Warning carries the exception | Free the directory by stopping and starting the pool, or move the pool to a node with more free disk: the directory is the pool's disk scratch directory, bounded by its 2Gi size limit, and a pod that exceeds it is evicted |
 | "The file '…' of the plugin '…' does not match its listed size or hash as fetched from the backend." | The backend served a file that does not match its own list | Try again; if it repeats, reinstall the plugin |
 | "The file list of the plugin '…' is refused: …" | The pool refused the list (empty, a repeated or unsafe path) | Update the plugin; report it to its publisher |
 | "The entry assembly of the plugin '…' is not among the files fetched for it." | The list does not hold the entry | Reinstall the plugin |
@@ -438,7 +438,7 @@ entry assembly '…' is not among the files of the plugin build." and "The list 
 786432 bytes. Publish the plugin with fewer or shorter-named files." They fail the request with
 `plugin_files_unreadable` or the start with the text, and the publisher of the plugin fixes the build. A pool that
 cannot start because its files directory is a link or cannot be prepared ends with exit code 2 and a line on its
-standard error that names the directory; Reeve mounts the pool's `files` volume there for the user 1654, so a volume that user cannot write is one a hand-made
+standard error that names the directory; Reeve mounts the pool's disk scratch directory there for the user 1654, so a directory that user cannot write is one a hand-made
 change or a provider without `fsGroup` support left behind: redeploy the pool's workload.
 
 A workflow block that meets `plugin_files_unavailable` fails with `block-failed` and a message that starts with the

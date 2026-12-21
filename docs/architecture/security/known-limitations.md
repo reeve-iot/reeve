@@ -13,7 +13,7 @@ and [secrets and audit](secrets-and-audit.md).
 A native plugin is a .NET assembly that runs in the process of a
 [pool](../plugins.md#the-connection-of-a-pool), a process in a container of its own. Reeve deploys the pool as an
 application through the workload provider, which runs it as the user and group 1654 with a read-only root file system,
-its own `files` volume and a scratch `/tmp`, on the provider's network ([the pool's
+a disk scratch directory for its files and a memory scratch `/tmp`, on the provider's network ([the pool's
 settings](../../operations/plugin-pools.md#settings-of-the-pool)). It has the network of its own container or pod and
 none of the backend's files, secrets, environment, loopback or ServiceAccount token (what a pool
 shares is [stated in plugin trust](plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend)). The
@@ -23,7 +23,7 @@ let run any program on the server, and pin or trust signing keys. See
 [plugin trust](plugin-trust.md#how-a-plugin-runs).
 
 A pool runs a plugin from its own copy of the build, which it fetches into
-`reeve-pool-files/{pool id}` on its `files` volume, mounted at `/var/lib/reeve`. Four limits follow
+`reeve-pool-files/{pool id}` in its disk scratch directory, mounted at `/var/lib/reeve`. Four limits follow
 ([the pool's directory](../plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)):
 
 - The pool holds a copy of every build it has run until its process starts again, and it empties the directory only
@@ -32,11 +32,11 @@ A pool runs a plugin from its own copy of the build, which it fetches into
   one build per version the pool has run. Restart the pool to free the space and to remove the files of a type that must
   be gone.
 - One pool process uses one directory, and nothing locks it. A second process started on the same directory empties
-  it, and the first refuses its next load with a text that says to restart the pool. Containers share a files
-  directory only through a volume; the case is one volume mounted by hand into two containers of one pool.
+  it, and the first refuses its next load with a text that says to restart the pool. Each replica of a pool has a
+  directory of its own, so the case is a directory mounted by hand into two containers of one pool.
 - The operating system maps a native library as executable, so a library of such a plugin fails to load from a file
   system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. The pool's
-  `files` volume is a volume and not a `tmpfs` for that reason.
+  files directory is a disk directory and not a `tmpfs` for that reason.
 - A plugin writes nothing in the directory of its build, in any pool. A pool refuses the next
   load of a build whose copy holds a file that is not listed. The check runs when the pool loads the build: a start and
   a scope open that has to load it fail with a text that names the file and says to use a release that does not write
@@ -530,10 +530,9 @@ These are not security boundaries, but an operator reading the figures they affe
   without calling the plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
-- **A pool runs as one process.** A pool's required process count is 0 or 1 ([plugin
-  pools](../../operations/plugin-pools.md#a-pools-required-process-count)) and its replica count is 1 to 20, but no
-  provider runs more than one replica of a pool today: Docker refuses a count above 1, and on Kubernetes and in the
-  Manual provider's artifacts the pool's `files` volume holds the workload at one replica
+- **A pool's processes share no work.** A pool's required process count is 0 or 1 ([plugin
+  pools](../../operations/plugin-pools.md#a-pools-required-process-count)) and its replica count is 1 to 20. Kubernetes
+  and the Manual provider's artifacts run that many replicas of a pool, and Docker refuses a count above 1
   ([a pool's replicas](../../operations/plugin-pools.md#a-pools-replicas)). Nothing places, spreads or moves instances
   over several processes of one pool or shares a type's statics between processes. A plugin that needs exactly one
   process of its code gets a pool of its own.

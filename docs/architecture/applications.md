@@ -185,7 +185,7 @@ artifact refers to the Secret its one-liner creates.
 
 `POST api/plugins/pools` writes the pool row with a new application id and then deploys the application through the
 same deploy as above, with the same preview, consent and refusals; a refused deploy removes the row again. Deleting the
-pool tears the application down, its files volume included, and then removes the row. A new token restarts the
+pool tears the application down and then removes the row. A new token restarts the
 pool's workload, so the provider creates it again with the token; with the Manual provider the operator applies the
 artifact again. A new token is refused while the pools are being updated. A pool deploy and a pool delete hold the same
 change admission of the application, and a deploy whose pool row was deleted meanwhile is refused.
