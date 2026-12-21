@@ -286,6 +286,8 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "waterheater.targetTemperature": "thermostat.occupiedHeatingSetpoint",
     "waterheater.mode": ["waterHeaterMode.currentMode", "reeveRaw:mode"],
     "waterheater.awayMode": "reeveRaw:awayMode",
+    "waterheater.boost": "reeveRaw:boost",
+    "waterheater.boostDuration": "reeveRaw:boostDuration",
   },
   Vacuum: {
     "vacuum.activity": ["rvcOperationalState.operationalState", "rvcRunMode.currentMode"],
@@ -296,6 +298,7 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "vacuum.currentArea": "serviceArea.currentArea",
   },
   MediaPlayer: {
+    "mediaplayer.isOn": "reeveRaw:isOn",
     "mediaplayer.volume": "levelControl.currentLevel",
     "mediaplayer.isMuted": "onOff.onOff",
     "mediaplayer.state": "mediaPlayback.currentState",
@@ -352,6 +355,19 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "airpurifier.carbonFilterChange": "activatedCarbonFilterMonitoring.changeIndication",
     "airpurifier.command": "COMMAND_ONLY",
   },
+  EvCharger: {
+    "evcharger.state": "NOT_EXPORTED",
+    "evcharger.chargingEnabled": "NOT_EXPORTED",
+    "evcharger.maximumChargeCurrent": "NOT_EXPORTED",
+    "evcharger.circuitCapacity": "NOT_EXPORTED",
+    "evcharger.sessionEnergy": "NOT_EXPORTED",
+    "evcharger.sessionDuration": "NOT_EXPORTED",
+    "evcharger.power": "NOT_EXPORTED",
+    "evcharger.energy": "NOT_EXPORTED",
+    "evcharger.mode": "NOT_EXPORTED",
+    "evcharger.fault": "NOT_EXPORTED",
+    "evcharger.stateOfCharge": "NOT_EXPORTED",
+  },
   Appliance: {
     "appliance.deviceClass": "STRUCTURAL_ONLY",
     "appliance.operationalState": {
@@ -366,6 +382,7 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "appliance.remainingTime": "operationalState.countdownTime",
     "appliance.error": "reeveRaw:error",
     "appliance.isOn": "onOff.onOff",
+    "appliance.channels": "NOT_EXPORTED",
   },
   Camera: {
     "camera.streamState": "reeveRaw:streamState",
@@ -399,6 +416,8 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "camera.statusLightBrightness": "reeveRaw:statusLightBrightness",
     "camera.chimeEnabled": "reeveRaw:chimeEnabled",
     "camera.chimeSound": "reeveRaw:chimeSound",
+    "camera.light": "reeveRaw:light",
+    "camera.lightBrightness": "reeveRaw:lightBrightness",
   },
 };
 

@@ -22,7 +22,8 @@ export type DeviceType =
   | "Camera"
   | "Chime"
   | "Appliance"
-  | "AirPurifier";
+  | "AirPurifier"
+  | "EvCharger";
 
 export type CapabilityKind =
   | "Toggle"
