@@ -5,6 +5,7 @@ using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Grains.Supervision;
@@ -25,9 +26,13 @@ public sealed class SpecVerificationTests
     private readonly Guid instanceId = Guid.NewGuid();
     private readonly List<PooledTypeRefusal> raised = [];
     private readonly PooledTypeVerification verification;
+    private PoolClientResult clientResult = new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>());
 
     public SpecVerificationTests()
     {
+        var clients = Substitute.For<IPoolClients>();
+        clients.For(Pool).Returns(_ => clientResult);
+        var callers = new Reeve.Infrastructure.Plugins.Pools.Envelope.GrainPoolCallers(clients, new PooledBindings(), TimeProvider.System);
         var provider = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
         verification = new PooledTypeVerification(
             TimeProvider.System,
@@ -35,7 +40,7 @@ public sealed class SpecVerificationTests
             Substitute.For<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists>(),
             () => TestPluginRuntimeRecords.Create(),
             provider.GetRequiredService<IServiceScopeFactory>(),
-            () => throw new InvalidOperationException("A judgement describes nothing."),
+            () => callers,
             () => throw new InvalidOperationException("A judgement registers nothing."),
             "test-replica",
             NullLogger<PooledTypeVerification>.Instance);
@@ -145,6 +150,48 @@ public sealed class SpecVerificationTests
 
         check.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
         raised.Should().BeEmpty();
+    }
+
+    private static readonly PoolBuildDifference Difference = new("1.6.0+new", "1.5.0+old");
+
+    private void RunsTwoBuilds() =>
+        clientResult = new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>())
+        {
+            Builds = new PoolBuildSpread.MixedSince(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero), Difference),
+        };
+
+    [Fact]
+    public void A_description_that_differs_while_the_pool_runs_two_builds_is_retried_and_kept_by_no_one()
+    {
+        RunsTwoBuilds();
+        var other = Described(PooledFactories.MinimalDeclaration with { Factory = PooledFactories.MinimalDeclaration.Factory with { DisplayName = "Another" } });
+
+        var check = () => SpecVerification.Check(verification, Request(other), Read(caughtUp: true), Source(), Pool);
+        var between = check.Should().Throw<PoolCallException>().Which;
+        between.Code.Should().Be(InstanceFaults.SpecUnavailable);
+        between.Message.Should().Contain("runs a build other than this replica's").And.Contain("next ensure repeats it").And.NotContain("Reinstall");
+        clientResult = new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>());
+        var later = () => SpecVerification.Check(verification, Request(Described(PooledFactories.MinimalDeclaration)), Read(caughtUp: true), Source(), Pool);
+
+        raised.Should().BeEmpty();
+        later.Should().NotThrow();
+    }
+
+    [Fact]
+    public void A_description_failure_that_judges_the_build_while_the_pool_runs_two_builds_is_retried_and_kept_by_no_one()
+    {
+        RunsTwoBuilds();
+        var request = Request(null) with { Refused = new DescribeRefusal(PoolCallCodes.MalformedResponse, "does not fit") };
+
+        var check = () => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool);
+        var between = check.Should().Throw<PoolCallException>().Which;
+        between.Code.Should().Be(InstanceFaults.SpecUnavailable);
+        between.Message.Should().Contain("runs a build other than this replica's").And.Contain("next ensure repeats it");
+        clientResult = new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>());
+        var again = () => SpecVerification.Check(verification, request, Read(caughtUp: true), Source(), Pool);
+
+        again.Should().Throw<PoolCallException>().Which.Code.Should().Be(InstanceFaults.NotStartable);
+        raised.Should().ContainSingle();
     }
 
     private InstanceSpecRequest Request(PluginTypeDescriptor? described) => new(instanceId, TypeId, 5, Sha, described, null);

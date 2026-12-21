@@ -107,7 +107,9 @@ where a path should. A config flow's OAuth client secret reference that the prov
 the same bad request; an unreachable provider is a server error, and the OAuth callback names only the kind.
 
 With `SecretReferences:RequireReferences` on and a provider configured, a value that would be stored
-protected is refused and only a reference passes.
+protected is refused and only a reference passes. Sensitive fields of automation triggers are the exception: they
+take typed values only, a `ref:` value is refused, and the policy does not apply to them (see
+[trigger secrets](../../reference/automation-and-workflows.md)).
 
 **Refresh and rotation.** One replica per kind owns refreshing references. It runs passes on an interval and on
 request, and the first pass runs immediately, so a request lost in a hand-over waits for the new owner rather

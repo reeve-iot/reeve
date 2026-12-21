@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220102222_MovePluginRollTurnsToIntegrationSchema";
+    public override string LastMigrationId => "20261220233140_AddPluginPoolReplicas";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2871,6 +2871,12 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ProtectedToken")
                     .HasColumnType("text")
                     .HasColumnName("protected_token");
+
+                b.Property<int>("Replicas")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(1)
+                    .HasColumnName("replicas");
 
                 b.Property<int>("RequiredProcesses")
                     .ValueGeneratedOnAdd()

@@ -70,8 +70,8 @@ deploys a pool built from the same checkout:
 4. In Settings > Plugins > Pools deploy a pool, make it the default and assign the native types the backend's start
    lists.
 
-Rebuild and push the pool image whenever you rebuild the backend: a pool of another build is refused with
-`build_mismatch`.
+Rebuild and push the pool image whenever you rebuild the backend: a pool of another build is served, calls between the
+two builds may fail, and the pool is named in an alert after 10 minutes.
 
 ## Running the backend from source
 

@@ -24,10 +24,10 @@ import { PageHeader } from '../../components/PageHeader'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import type { PluginPoolResponse, PluginPoolTypeResponse } from '../../contracts/generated/plugins'
-import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { PageTabs } from '../layout/PageTabs'
 import { PLUGIN_TABS } from '../layout/pageTabsConfig'
-import { DeployPoolDialog, PoolApplicationSection, PoolsUpdateSection } from './PluginPoolDeployment'
+import { DeployPoolDialog, PoolApplicationSection, PoolReplicasDialog, PoolsUpdateSection } from './PluginPoolDeployment'
 import { usePluginPoolApplications } from './pluginPoolApplications'
 import { NO_PLUGIN_POOL_TEXT } from './NoPluginPoolNotice'
 
@@ -48,6 +48,15 @@ function sortedPools(pools: PluginPoolResponse[]): PluginPoolResponse[] {
     ...pools.filter((p) => p.isDefault),
     ...pools.filter((p) => !p.isDefault).sort(byId),
   ]
+}
+
+function PoolReplicas({ pool }: { pool: PluginPoolResponse }) {
+  return (
+    <Typography variant="body2" color="textSecondary" data-testid={`pool-${pool.id}-replicas`}>
+      {pool.replicas === 1 ? '1 replica' : `${pool.replicas} replicas`}
+      {pool.activeReplicas !== null ? `, ${pool.activeReplicas} of ${pool.replicas} active` : null}
+    </Typography>
+  )
 }
 
 function PoolState({ pool }: { pool: PluginPoolResponse }) {
@@ -195,14 +204,18 @@ function PoolTypes({
   )
 }
 
+const APPROVE_REQUIRED_TITLE = 'Changing the replica count needs the workloads.approve permission.'
+
 export function PluginPoolsPage() {
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const canChange = pluginInstallOn
+  const canApprove = hasPermission('workloads.approve', permissions)
   const queryClient = useQueryClient()
 
   const [deployOpen, setDeployOpen] = useState(false)
+  const [replicasTarget, setReplicasTarget] = useState<PluginPoolResponse | null>(null)
   const [rotateTarget, setRotateTarget] = useState<PluginPoolResponse | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<PluginPoolResponse | null>(null)
   const [moving, setMoving] = useState<{ type: PluginPoolTypeResponse; pool: PluginPoolResponse | null } | null>(null)
@@ -368,6 +381,7 @@ export function PluginPoolsPage() {
                 </Stack>
                 <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>{pool.id}</Typography>
                 <PoolState pool={pool} />
+                <PoolReplicas pool={pool} />
               </Box>
               <Stack direction="row" spacing={1}>
                 {pool.isDefault ? (
@@ -392,6 +406,16 @@ export function PluginPoolsPage() {
                     Make default
                   </Button>
                 )}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={!canChange || !canApprove || pool.applicationId === null}
+                  title={writeTitle ?? (canApprove ? undefined : APPROVE_REQUIRED_TITLE)}
+                  aria-label={`Change replicas of ${pool.name}`}
+                  onClick={() => setReplicasTarget(pool)}
+                >
+                  Replicas
+                </Button>
                 <Button
                   size="small"
                   variant="outlined"
@@ -443,6 +467,8 @@ export function PluginPoolsPage() {
           }}
         />
       )}
+
+      {replicasTarget && <PoolReplicasDialog pool={replicasTarget} onClose={() => setReplicasTarget(null)} />}
 
       <DeployPoolDialog
         open={deployOpen}

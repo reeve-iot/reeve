@@ -37,12 +37,27 @@ public static class DeviceOnState
             var entry = descriptor?.Capabilities.FirstOrDefault(c =>
                 c.Kind == CapabilityKind.Channel &&
                 c.Key.Equals($"{type}.channels", StringComparison.OrdinalIgnoreCase));
-            var channels = CanonicalChannels.GetCanonicalChannels(entry, state);
+            var channels = CanonicalChannels.GetGangs(entry, state);
+            if (entry is not null && channels.Count == 1)
+            {
+                var (declared, level) = DimmableLevel(entry, channels[0], state);
+                if (declared)
+                {
+                    level01 = level;
+                    isSettable = true;
+                }
+            }
+
             var gangs = channels.Count;
             var gangsOn = channels.Count(channel => channel.IsOn);
             var isOn = gangsOn > 0;
             var isPartial = gangsOn > 0 && gangsOn < gangs;
             return new DeviceOnStateInfo(isOn, level01, isSettable, IsReading: false, isPartial, gangsOn, gangs);
+        }
+
+        if (type == EvChargerType)
+        {
+            return EvCharger(descriptor, state);
         }
 
         var onKey = ResolveOnKey(type);
@@ -65,6 +80,47 @@ public static class DeviceOnState
 
         return new DeviceOnStateInfo(
             scalarOn, level01, isSettable, IsReading: false, IsPartial: false, GangsOn: 0, Gangs: 0);
+    }
+
+    private const string EvChargerType = "evcharger";
+
+    private const string EvChargerStateKey = "evcharger.state";
+
+    private const string EvChargerEnabledKey = "evcharger.chargingEnabled";
+
+    private static readonly string[] ActiveEvChargerStates = ["plugged_in_charging", "plugged_in_discharging"];
+
+    private static DeviceOnStateInfo EvCharger(
+        CapabilityAvailabilityDescriptor? descriptor,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state)
+    {
+        var declared = descriptor?.Capabilities.Any(c => c.Key is EvChargerStateKey or EvChargerEnabledKey) ?? false;
+        var reported = state is not null && (state.ContainsKey(EvChargerStateKey) || state.ContainsKey(EvChargerEnabledKey));
+        var active = state is not null
+            && state.TryGetValue(EvChargerStateKey, out var token)
+            && token is { Text: string text }
+            && ActiveEvChargerStates.Contains(text, StringComparer.Ordinal);
+        return new DeviceOnStateInfo(
+            active, Level01: null, IsSettable: false, IsReading: !declared && !reported,
+            IsPartial: false, GangsOn: 0, Gangs: 0);
+    }
+
+    private static (bool Declared, double? Level01) DimmableLevel(
+        CapabilityAvailability entry,
+        CanonicalChannel channel,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state)
+    {
+        var declaration = channel.Members?.FirstOrDefault(member => member.Member == ChannelMemberKeys.Brightness);
+        if (declaration is not { Controllable: true } || !entry.Controllable)
+        {
+            return (false, null);
+        }
+
+        var key = ChannelMemberKeys.Key(entry.Key, channel.Index, ChannelMemberKeys.Brightness);
+        var level = state is not null && state.TryGetValue(key, out var value) && value is { Kind: CapabilityKind.Number, Number: double number }
+            ? Math.Clamp(number / 100.0, 0.0, 1.0)
+            : (double?)null;
+        return (true, level);
     }
 
     private static double? ReadLevel01(

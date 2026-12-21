@@ -57,6 +57,8 @@ internal static class TypedDeviceSnapshots
                 break;
             case OutletDevice outlet:
                 AddDeclaredChannels(members, descriptor, "outlet.channels", outlet.Channels.Select(channel => (channel.Index, channel.IsOn)));
+                AddDeclaredMembers(members, descriptor, "outlet.channels",
+                    outlet.Channels.Select(channel => (channel.Index, "brightness", (object?)channel.Brightness)));
                 AddPower(members, outlet.Power ?? outlet.Channels.Select(c => c.Power).FirstOrDefault(p => p != null));
                 break;
             case SensorDevice sensor:
@@ -171,6 +173,8 @@ internal static class TypedDeviceSnapshots
                 members.Add("targetTemperature", waterHeaterSnap.TargetTemperature);
                 members.Add("mode", waterHeaterSnap.Mode);
                 members.Add("awayMode", waterHeaterSnap.AwayMode);
+                members.Add("boost", waterHeaterSnap.Boost);
+                members.Add("boostDuration", waterHeaterSnap.BoostDuration);
                 break;
             case VacuumDevice vacuumSnap:
                 members.Add("activity", vacuumSnap.Activity);
@@ -178,6 +182,7 @@ internal static class TypedDeviceSnapshots
                 members.Add(BatteryLevelKey, vacuumSnap.BatteryLevel);
                 break;
             case MediaPlayerDevice mediaSnap:
+                members.Add("on", mediaSnap.IsOn);
                 members.Add(StateKey, mediaSnap.State);
                 members.Add("volume", mediaSnap.Volume);
                 members.Add("muted", mediaSnap.IsMuted);
@@ -208,6 +213,7 @@ internal static class TypedDeviceSnapshots
                 members.Add("remainingTime", applianceSnap.RemainingTime);
                 members.Add("error", applianceSnap.Error);
                 members.Add("on", applianceSnap.IsOn);
+                AddDeclaredMembers(members, descriptor, "appliance.channels", ApplianceChannelMembers(applianceSnap));
                 break;
             case AirPurifierDevice airPurifierSnap:
                 members.Add("on", airPurifierSnap.IsOn);
@@ -263,6 +269,21 @@ internal static class TypedDeviceSnapshots
                 members.Add("statusLightBrightness", cameraSnap.StatusLightBrightness);
                 members.Add("chimeEnabled", cameraSnap.ChimeEnabled);
                 members.Add("chimeSound", cameraSnap.ChimeSound);
+                members.Add("light", cameraSnap.Light);
+                members.Add("lightBrightness", cameraSnap.LightBrightness);
+                break;
+            case EvChargerDevice evChargerSnap:
+                members.Add(StateKey, evChargerSnap.State);
+                members.Add("chargingEnabled", evChargerSnap.ChargingEnabled);
+                members.Add("maximumChargeCurrent", evChargerSnap.MaximumChargeCurrent);
+                members.Add("circuitCapacity", evChargerSnap.CircuitCapacity);
+                members.Add("sessionEnergy", evChargerSnap.SessionEnergy);
+                members.Add("sessionDuration", evChargerSnap.SessionDuration);
+                members.Add("power", evChargerSnap.Power);
+                members.Add("energy", evChargerSnap.Energy);
+                members.Add("mode", evChargerSnap.Mode);
+                members.Add("fault", evChargerSnap.Fault);
+                members.Add("stateOfCharge", evChargerSnap.StateOfCharge);
                 break;
         }
     }
@@ -292,6 +313,32 @@ internal static class TypedDeviceSnapshots
             members.Add(ChannelStateKey(channel.Index), channel.IsOn);
         }
     }
+
+    private static IEnumerable<(int Index, string Member, object? Value)> ApplianceChannelMembers(ApplianceDevice appliance) =>
+        (appliance.Channels ?? []).SelectMany(channel => new (int, string, object?)[]
+        {
+            (channel.Index, "isOn", channel.IsOn),
+            (channel.Index, "targetTemperature", channel.TargetTemperature),
+            (channel.Index, "currentTemperature", channel.CurrentTemperature),
+            (channel.Index, "temperatureLevel", channel.TemperatureLevel),
+        });
+
+    private static void AddDeclaredMembers(SnapshotMembers members, CapabilityAvailabilityDescriptor? descriptor, string key,
+        IEnumerable<(int Index, string Member, object? Value)> channelMembers)
+    {
+        var capability = descriptor?.Capabilities.FirstOrDefault(candidate =>
+            candidate.Kind == CapabilityKind.Channel && string.Equals(candidate.Key, key, StringComparison.Ordinal));
+        if (capability is null) return;
+        foreach (var (index, member, value) in channelMembers)
+        {
+            if (value is not null && ChannelMemberDeclarations.IsDeclared(capability, index, member))
+            {
+                members.Add(ChannelMemberStateKey(member, index), value);
+            }
+        }
+    }
+
+    private static string ChannelMemberStateKey(string member, int index) => index <= 0 && member != "isOn" ? member : $"{member}_l{index + 1}";
 
     private static bool IsDeclaredChannel(CapabilityAvailabilityDescriptor? descriptor, string key, int number)
     {

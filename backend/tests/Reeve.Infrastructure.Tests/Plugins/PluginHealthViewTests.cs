@@ -476,10 +476,25 @@ public sealed class PluginHealthViewTests
         health.Message.Should().NotContain("is not connected");
     }
 
-    private void PublishWithPoolFault(string replicaId, string poolId) =>
+    [Fact]
+    public async Task On_a_clustered_backend_a_build_mismatch_on_every_serving_replica_shows_the_plugins_own_fault_and_not_a_lost_pool()
+    {
+        RegisterPooledType();
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-0", AdapterSessionReading.Present);
+        PublishWithPoolFault("backend-0", PoolIds.Default, PoolClientFaultKind.BuildMismatch, PluginHealthStatus.Faulted, "Assembly load failed.");
+        PublishWithPoolFault("backend-1", PoolIds.Default, PoolClientFaultKind.BuildMismatch, PluginHealthStatus.Faulted, "Assembly load failed.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Faulted, "Assembly load failed.");
+
+        health.Cause.Should().Be(PluginHealthCause.Plugin);
+        health.Status.Should().Be(PluginHealthStatus.Faulted);
+        health.Message.Should().Be("Assembly load failed.");
+    }
+
+    private void PublishWithPoolFault(string replicaId, string poolId, PoolClientFaultKind kind = PoolClientFaultKind.NoGateway, PluginHealthStatus health = PluginHealthStatus.Faulted, string message = "pool unreachable") =>
         published[replicaId] = new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
-            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, PluginHealthStatus.Faulted.ToString(), "pool unreachable")],
-            PoolClientFaults: [new PoolClientFaultStatus(poolId, PoolClientFaultKind.NoGateway, Now.AddMinutes(-5), [])]);
+            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, health.ToString(), message)],
+            PoolClientFaults: [new PoolClientFaultStatus(poolId, kind, Now.AddMinutes(-5), [])]);
 
     private void RegisterPooledType()
     {

@@ -1,3 +1,4 @@
+using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Application.Devices.ModelChanges;
@@ -128,7 +129,47 @@ public static class DescriptorDiff
             changes.Add(new(DescriptorDeltaKind.ChannelIdentityChanged, DescriptorDeltaCategory.Breaking, key, prior.Number, current.Number, prior.Label));
         if (prior.Label != current.Label) changes.Add(new(DescriptorDeltaKind.ChannelLabelChanged, DescriptorDeltaCategory.Additive, key, prior.Number, current.Number));
         if (prior.Controllable != current.Controllable) changes.Add(new(DescriptorDeltaKind.ChannelControllabilityChanged, DescriptorDeltaCategory.Additive, key, prior.Number, current.Number));
+        CompareMembers(key, prior, current, changes);
     }
+
+    private static void CompareMembers(string key, ChannelDeclaration prior, ChannelDeclaration current, List<DescriptorDelta> changes)
+    {
+        var root = key[..key.LastIndexOf(".channels", StringComparison.Ordinal)];
+        var before = MembersOf(prior);
+        var after = MembersOf(current);
+        foreach (var (member, old) in before)
+        {
+            var memberKey = CanonicalPropertyKey.Format(root, current.Number, member);
+            if (!after.TryGetValue(member, out var next))
+            {
+                changes.Add(new(DescriptorDeltaKind.CapabilityRemoved, DescriptorDeltaCategory.Breaking, memberKey, prior.Number, current.Number));
+                continue;
+            }
+
+            if (member != ChannelMemberDeclarations.IsOnMember && old.Controllable != next.Controllable)
+                changes.Add(new(DescriptorDeltaKind.CapabilityControllabilityChanged, DescriptorDeltaCategory.Additive, memberKey, prior.Number, current.Number));
+            if (!SameDeclaredValue(old.Min, next.Min) || !SameDeclaredValue(old.Max, next.Max) || !SameDeclaredValue(old.Step, next.Step))
+                changes.Add(new(DescriptorDeltaKind.ValueDomainChanged, DescriptorDeltaCategory.Breaking, memberKey, prior.Number, current.Number));
+            var tokenDelta = TokenDelta(old.AllowedTokens, next.AllowedTokens);
+            if (tokenDelta is not null)
+                changes.Add(new(tokenDelta.Value.Kind, tokenDelta.Value.Category, memberKey, prior.Number, current.Number));
+        }
+
+        foreach (var member in after.Keys.Where(member => !before.ContainsKey(member)))
+            changes.Add(new(DescriptorDeltaKind.CapabilityAdded, DescriptorDeltaCategory.Additive,
+                CanonicalPropertyKey.Format(root, current.Number, member), prior.Number, current.Number));
+    }
+
+    private static bool SameDeclaredValue(double? prior, double? current) =>
+        EqualityComparer<double?>.Default.Equals(prior, current);
+
+    private static Dictionary<string, ChannelMemberDeclaration> MembersOf(ChannelDeclaration channel) =>
+        channel.Members is { } members
+            ? members.ToDictionary(member => member.Member, StringComparer.Ordinal)
+            : new Dictionary<string, ChannelMemberDeclaration>(StringComparer.Ordinal)
+            {
+                [ChannelMemberDeclarations.IsOnMember] = new(ChannelMemberDeclarations.IsOnMember, channel.Controllable),
+            };
 
     private static DescriptorDelta? TypeDelta(DeviceType stored, DeviceType reported, DeviceType logical)
     {

@@ -14,7 +14,6 @@ public sealed partial class PoolConnectSettingsTests
     private const string TokenVariable = "REEVE_POOL_TOKEN";
     private const string TokenFileVariable = "REEVE_POOL_TOKEN_FILE";
     private const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
-    private const string ReadyFileVariable = "REEVE_POOL_READY_FILE";
 
     private readonly string token = NewToken();
 
@@ -50,40 +49,54 @@ public sealed partial class PoolConnectSettingsTests
     }
 
     [Fact]
-    public void Without_the_ready_file_variable_there_is_no_marker()
+    public void The_health_port_is_read_beside_the_silo_ports()
     {
         var read = Read(Environment_(token: token));
 
         read.Error.Should().BeNull();
-        read.Settings!.ReadyMarker.Should().BeNull();
+        read.Settings!.Health.Port.Should().Be(8080);
     }
 
     [Fact]
-    public void An_absolute_ready_file_is_read_as_the_path_of_the_marker()
-    {
-        var path = Path.GetFullPath("pool-ready");
-        var variables = Environment_(token: token);
-        variables[ReadyFileVariable] = path;
-
-        var read = Read(variables);
-
-        read.Error.Should().BeNull();
-        read.Settings!.ReadyMarker!.Path.Should().Be(path);
-    }
-
-    [Theory]
-    [InlineData("pool-ready")]
-    [InlineData("./pool-ready")]
-    [InlineData("")]
-    public void A_ready_file_that_is_not_an_absolute_path_is_refused_by_the_name_of_its_variable(string path)
+    public void A_health_port_that_is_not_set_is_refused_by_the_name_of_its_variable()
     {
         var variables = Environment_(token: token);
-        variables[ReadyFileVariable] = path;
+        variables.Remove(PoolHealthSettings.PortVariable);
 
         var read = Read(variables);
 
         read.Settings.Should().BeNull();
-        read.Error.Should().Contain(ReadyFileVariable).And.NotContain(token);
+        read.Error.Should().Contain(PoolHealthSettings.PortVariable).And.Contain("must be set").And.NotContain(token);
+    }
+
+    [Theory]
+    [InlineData("11111")]
+    [InlineData("30000")]
+    public void A_health_port_that_a_silo_port_uses_is_refused(string port)
+    {
+        var variables = Environment_(token: token);
+        variables[PoolHealthSettings.PortVariable] = port;
+
+        var read = Read(variables);
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(PoolHealthSettings.PortVariable).And.Contain(PoolSiloEndpointSettings.SiloPortVariable).And.Contain(PoolSiloEndpointSettings.GatewayPortVariable);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("0")]
+    [InlineData("65536")]
+    [InlineData("health")]
+    public void A_health_port_that_is_not_a_tcp_port_is_refused_by_the_name_of_its_variable(string port)
+    {
+        var variables = Environment_(token: token);
+        variables[PoolHealthSettings.PortVariable] = port;
+
+        var read = Read(variables);
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(PoolHealthSettings.PortVariable);
     }
 
     [Fact]
@@ -283,6 +296,7 @@ public sealed partial class PoolConnectSettingsTests
             [FilesDirectoryVariable] = Path.GetFullPath("pool-files"),
             [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
             [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
+            [PoolHealthSettings.PortVariable] = "8080",
         };
         if (token is not null)
         {

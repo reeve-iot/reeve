@@ -1514,6 +1514,62 @@ public sealed class AutomationServiceTests
         now.GetProperty("secret").GetString().Should().Be(before.GetProperty("secret").GetString());
     }
 
+    private const string WebhookSecretReference = "ref:home:reeve/hooks#front-door";
+
+    [Fact]
+    public async Task CreateAutomationAsync_refuses_a_secret_reference_in_a_sensitive_trigger_field_without_echoing_it()
+    {
+        var (service, db, _) = CreateService(nameof(CreateAutomationAsync_refuses_a_secret_reference_in_a_sensitive_trigger_field_without_echoing_it), [WebhookFactory()]);
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, _clock.UtcNow, null);
+        await db.SeedWorkflowAsync(workflow);
+
+        var create = async () => await service.CreateAutomationAsync(userId, new CreateAutomationRequest("Auto", null, workflow.Id, null, new[]
+        {
+            new CreateAutomationTriggerRequest("Webhook", $$"""{"webhookId":"wh-ref","secret":"{{WebhookSecretReference}}"}"""),
+        }));
+
+        (await create.Should().ThrowAsync<ArgumentException>()).And.Message
+            .Should().Contain("secret").And.NotContain(WebhookSecretReference);
+        db.Automations.AsNoTracking().Where(a => a.CreatedByUserId == userId).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UpdateTriggerAsync_refuses_a_secret_reference_in_a_sensitive_field_and_leaves_the_row_alone()
+    {
+        var (service, db, registry) = CreateService(nameof(UpdateTriggerAsync_refuses_a_secret_reference_in_a_sensitive_field_and_leaves_the_row_alone), [WebhookFactory()]);
+        var userId = Guid.NewGuid();
+        var (_, automation) = await SeedAutomationAsync(db, userId);
+        var triggerId = Guid.NewGuid();
+        var original = TestTriggerConfigProtector.For(registry).ProtectNew("Webhook", """{"webhookId":"wh-1","secret":"typed-secret"}""");
+        db.AutomationTriggers.Add(new AutomationTrigger(triggerId, automation.Id, "Webhook", original, true, _clock.UtcNow));
+        await db.SaveChangesAsync();
+
+        var edit = async () => await service.UpdateTriggerAsync(userId, automation.Id, triggerId,
+            new UpdateAutomationTriggerRequest("Webhook", $$"""{"webhookId":"wh-1","secret":"{{WebhookSecretReference}}"}"""));
+
+        (await edit.Should().ThrowAsync<ArgumentException>()).And.Message.Should().NotContain(WebhookSecretReference);
+        var after = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.Id == triggerId);
+        var now = System.Text.Json.JsonElement.Parse(after.ConfigurationJson);
+        now.GetProperty("secret").GetString().Should().Be(System.Text.Json.JsonElement.Parse(original).GetProperty("secret").GetString());
+        now.GetProperty("webhookId").GetString().Should().Be("wh-1");
+    }
+
+    [Fact]
+    public async Task UpdateAutomationAsync_refuses_a_secret_reference_in_a_sensitive_trigger_field()
+    {
+        var (service, db, _) = CreateService(nameof(UpdateAutomationAsync_refuses_a_secret_reference_in_a_sensitive_trigger_field), [WebhookFactory()]);
+        var userId = Guid.NewGuid();
+        var (workflow, automation) = await SeedAutomationAsync(db, userId);
+
+        var action = async () => await service.UpdateAutomationAsync(userId, automation.Id, UpdateWith(automation, workflow.Id,
+            new UpdateAutomationTriggerItem(null, "Webhook", $$"""{"webhookId":"wh-1","secret":"{{WebhookSecretReference}}"}""")));
+
+        (await action.Should().ThrowAsync<ArgumentException>()).And.Message.Should().NotContain(WebhookSecretReference);
+        db.AutomationTriggers.AsNoTracking().Where(t => t.AutomationId == automation.Id).Should().BeEmpty();
+    }
+
     private static string StateChangeConfig(Guid deviceId) =>
         $$"""{"toValue":"on","deviceId":"{{deviceId}}","canonicalCapabilityKey":"sensor.motionDetected"}""";
 

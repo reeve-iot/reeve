@@ -19,7 +19,8 @@ public sealed class OrleansPoolClientFactory(
     IPoolMembership membership,
     ILoggerFactory loggers,
     TimeProvider clock,
-    PoolClientSettings settings) : IPoolClientFactory
+    PoolClientSettings settings,
+    IPoolMembershipWatch watch) : IPoolClientFactory
 {
     public async Task<IPoolClient> CreateAsync(string poolId, string tokenFingerprint, CancellationToken cancellationToken)
     {
@@ -38,7 +39,7 @@ public sealed class OrleansPoolClientFactory(
         var link = new PoolClientLink(view);
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Services.AddSingleton<ILoggerFactory>(new OrleansLoggerFactory(loggers));
-        builder.Services.AddSingleton<IGatewayListProvider>(new PoolGatewayListProvider(poolId, membership, settings.ExpectedBuild, view, settings.GatewayRefresh));
+        builder.Services.AddSingleton<IGatewayListProvider>(new PoolGatewayListProvider(poolId, membership, settings.ExpectedBuild, view, watch, settings.GatewayRefresh));
         builder.UseOrleansClient(client =>
         {
             client.Configure<ClusterOptions>(options =>

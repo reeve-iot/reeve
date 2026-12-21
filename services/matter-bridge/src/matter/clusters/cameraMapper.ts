@@ -62,6 +62,8 @@ const CAMERA_RAW_KEYS: ReadonlyArray<[string, string, RawRead]> = [
   ["camera.statusLightBrightness", "statusLightBrightness", "text"],
   ["camera.chimeEnabled", "chimeEnabled", "toggle"],
   ["camera.chimeSound", "chimeSound", "text"],
+  ["camera.light", "light", "toggle"],
+  ["camera.lightBrightness", "lightBrightness", "number"],
 ];
 
 export class CameraMapper implements DeviceMapper {

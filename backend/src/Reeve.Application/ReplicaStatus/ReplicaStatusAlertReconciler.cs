@@ -23,6 +23,8 @@ public sealed partial class ReplicaStatusAlertReconciler(
 {
     private const string LoadFault = "plugin.load_fault";
     private const string PoolNotConnected = "plugin.pool_not_connected";
+    private const string PoolDegraded = "plugin.pool_degraded";
+    private const string PoolParameter = "poolId";
     private const string ProviderUnhealthy = "secrets.provider_unhealthy";
     private const string ReferencesUnresolved = "secrets.references_unresolved";
     private const string SafeMode = "cluster.safe_mode";
@@ -37,20 +39,33 @@ public sealed partial class ReplicaStatusAlertReconciler(
     private const int SingleReasonLength = 1000;
     private const int MessageLength = 1900;
 
-    private static readonly string[] Kinds = [LoadFault, PoolNotConnected, ProviderUnhealthy, ReferencesUnresolved, SafeMode, StartRefused, ConfigurationInvalid, ConfigurationPending];
+    private static readonly string[] Kinds = [LoadFault, PoolNotConnected, PoolDegraded, ProviderUnhealthy, ReferencesUnresolved, SafeMode, StartRefused, ConfigurationInvalid, ConfigurationPending];
+
+    private IReadOnlyDictionary<string, PoolReplicaWatch> watches = new Dictionary<string, PoolReplicaWatch>(StringComparer.Ordinal);
 
     private sealed record Desired(AlertKindDefinition Kind, AlertFingerprint Fingerprint, string Message, string MetadataJson, string? DocsUrl);
 
     private sealed record Evidence(
         IReadOnlyList<ReplicaStatusReport> Reports, IReadOnlyList<string> Silent, IReadOnlyList<ReplicaRefusal> Refusals,
-        IReadOnlySet<string> RequiredPoolIds)
+        IReadOnlySet<string> RequiredPoolIds, IReadOnlyDictionary<string, PoolReplicaWatch> Watches)
     {
         public ReplicaStatusReport? LatestReferenceScan { get; } = Reports.Where(report => report.UnresolvedSecretReferences is not null)
             .OrderByDescending(report => report.UnresolvedSecretReferencesScannedAtUtc ?? DateTimeOffset.MinValue)
             .ThenByDescending(report => report.UnresolvedSecretReferences)
             .FirstOrDefault();
 
-        public bool MayClear(OpenAlertRef alert) => alert.Kind == StartRefused || (Silent.Count == 0 && alert.Kind switch
+        public bool MayClear(OpenAlertRef alert) => alert.Kind switch
+        {
+            StartRefused => true,
+            PoolDegraded => PoolIsFullOrNoLongerJudged(alert),
+            _ => Silent.Count == 0 && MayClearWithEveryReplicaHeard(alert),
+        };
+
+        private bool PoolIsFullOrNoLongerJudged(OpenAlertRef alert) =>
+            !alert.Parameters.TryGetValue(PoolParameter, out var poolId) || poolId is null
+            || !Watches.TryGetValue(poolId, out var watch) || watch is PoolReplicaWatch.Full;
+
+        private bool MayClearWithEveryReplicaHeard(OpenAlertRef alert) => alert.Kind switch
         {
             LoadFault => Reports.All(report => report.PluginFaultsKnown),
             PoolNotConnected => Reports.All(report => report.PoolClientFaults is not null),
@@ -63,8 +78,10 @@ public sealed partial class ReplicaStatusAlertReconciler(
             ConfigurationPending => alert.Parameters.ContainsKey(ReplicaParameter)
                 && Reports.All(report => report.ManagedConfigurationAwaitingRestart is not null),
             _ => false,
-        });
+        };
     }
+
+    public void ResetOwnership() => watches = new Dictionary<string, PoolReplicaWatch>(StringComparer.Ordinal);
 
     public async Task<ReplicaStatusReconcileResult> ReconcileAsync(CancellationToken cancellationToken)
     {
@@ -114,11 +131,15 @@ public sealed partial class ReplicaStatusAlertReconciler(
         try
         {
             var roster = await rosterReader.ReadAsync(cancellationToken).ConfigureAwait(false);
-            var reportsClientFaults = roster.Reports.Values.Any(report => report.PoolClientFaults is { Count: > 0 });
-            var facts = reportsClientFaults ? await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false) : null;
+            var facts = await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var required = facts.ConnectingPools.Where(pool => pool.RequiredProcesses > 0).ToList();
+            var now = clock.UtcNow;
+            watches = required.ToDictionary(pool => pool.PoolId,
+                pool => PoolReplicaWatch.Of(pool.Silos ?? throw new InvalidOperationException($"The pool {pool.PoolId} needs a process and has no silo reading."), pool.Replicas, watches.GetValueOrDefault(pool.PoolId) ?? new PoolReplicaWatch.Unobserved(), now),
+                StringComparer.Ordinal);
             return new Evidence(roster.Reports.Values.OrderBy(report => report.ReplicaId, StringComparer.Ordinal).ToList(), SilentReplicas(roster),
                 roster.Refusals.Values.OrderBy(refusal => refusal.ReplicaId, StringComparer.Ordinal).ToList(),
-                facts is null ? new HashSet<string>(StringComparer.Ordinal) : facts.ConnectingPools.Where(pool => pool.RequiredProcesses > 0).Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal));
+                required.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal), watches);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -147,6 +168,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
         await AddLoadFaultsAsync(desired, reports, cancellationToken).ConfigureAwait(false);
         var everywhere = PoolsLostEverywhere(evidence, now);
         AddPoolClientFaults(desired, evidence, now, everywhere);
+        AddDegradedPools(desired, evidence);
         AddUnhealthyProviders(desired, reports);
         AddUnresolvedReferences(desired, evidence, open, now);
         AddSafeMode(desired, reports);
@@ -198,7 +220,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
     {
         var serving = evidence.Reports.Where(report => !report.SafeMode).Select(report => report.ReplicaId).ToHashSet(StringComparer.Ordinal);
         var everywhere = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var group in AgedClientFaults(evidence, now).GroupBy(item => item.Fault.PoolId, StringComparer.Ordinal))
+        foreach (var group in AgedClientFaults(evidence, now).Where(item => item.Fault.Reach() == PoolClientReach.NotConnected).GroupBy(item => item.Fault.PoolId, StringComparer.Ordinal))
         {
             if (serving.Count > 0 && serving.IsSubsetOf(group.Select(item => item.ReplicaId)))
                 everywhere.Add(group.Key);
@@ -216,6 +238,24 @@ public sealed partial class ReplicaStatusAlertReconciler(
             Add(desired, PoolNotConnected, new() { ["poolId"] = group.Key },
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string> { [ReasonParameter] = text }),
                 new PoolAlertMetadata(replicas, group.Key, everywhere.Contains(group.Key)), ApplicationJsonContext.Default.PoolAlertMetadata);
+        }
+    }
+
+    private static void AddDegradedPools(Dictionary<string, Desired> desired, Evidence evidence)
+    {
+        foreach (var (poolId, watch) in evidence.Watches)
+        {
+            if (watch is PoolReplicaWatch.Degraded degraded)
+            {
+                Add(desired, PoolDegraded, new() { [PoolParameter] = poolId },
+                    kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
+                    {
+                        ["pool"] = poolId,
+                        ["active"] = degraded.Active.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["replicas"] = degraded.Replicas.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    }),
+                    new PoolDegradedAlertMetadata(poolId, degraded.Active, degraded.Replicas, degraded.Since), ApplicationJsonContext.Default.PoolDegradedAlertMetadata);
+            }
         }
     }
 

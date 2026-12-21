@@ -14,6 +14,7 @@ export const ApplianceCapabilityKeys = {
   remainingTime: 'appliance.remainingTime',
   error: 'appliance.error',
   isOn: 'appliance.isOn',
+  channels: 'appliance.channels',
 } as const
 
 export const APPLIANCE_COMMANDS = ['start', 'pause', 'resume', 'stop'] as const
@@ -55,4 +56,13 @@ const CLASS_ICONS: Readonly<Record<string, ComponentType<SvgIconProps>>> = {
 
 export function applianceClassIcon(deviceClass: string | null): ComponentType<SvgIconProps> {
   return (deviceClass !== null ? CLASS_ICONS[deviceClass] : undefined) ?? KitchenOutlinedIcon
+}
+
+const CHANNEL_GROUP_TITLES: Readonly<Record<string, string>> = {
+  refrigerator: 'Compartments',
+  cooktop: 'Cook surfaces',
+}
+
+export function applianceChannelGroupTitle(deviceClass: string | null): string {
+  return (deviceClass !== null ? CHANNEL_GROUP_TITLES[deviceClass] : undefined) ?? 'Channels'
 }

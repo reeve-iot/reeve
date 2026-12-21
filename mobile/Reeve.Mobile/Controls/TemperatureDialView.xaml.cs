@@ -87,10 +87,14 @@ public partial class TemperatureDialView : ContentView
 
     private string DescribeCurrent()
     {
-        var current = viewModel?.ReadingRows
-            .OfType<ReadingControlRow>()
-            .FirstOrDefault(r => r.Key.Contains("currentTemperature", StringComparison.OrdinalIgnoreCase) ||
-                                 r.Key.Contains("temperature", StringComparison.OrdinalIgnoreCase));
+        var readings = viewModel?.ReadingRows.OfType<ReadingControlRow>().ToList() ?? [];
+        var sibling = Row is { } row ? ChannelMemberKeys.Sibling(row.Key, ChannelMemberKeys.CurrentTemperature) : null;
+        var current = sibling is not null
+            ? readings.FirstOrDefault(r => string.Equals(r.Key, sibling, StringComparison.Ordinal))
+            : readings
+                .Where(r => !ChannelMemberKeys.IsChannelKey(r.Key))
+                .FirstOrDefault(r => r.Key.Contains("currentTemperature", StringComparison.OrdinalIgnoreCase) ||
+                                     r.Key.Contains("temperature", StringComparison.OrdinalIgnoreCase));
 
         return current is null ? string.Empty : $"Now {current.ValueDisplay}";
     }

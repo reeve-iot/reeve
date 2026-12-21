@@ -57,3 +57,16 @@ describe('hasTemperatureReading', () => {
     }))).toBe(false)
   })
 })
+
+describe('channel member temperatures', () => {
+  it('never counts a channel member, so a freezer does not drag a room average down', () => {
+    const device = source(['appliance.channels[2].currentTemperature'], {
+      'appliance.channels[2].currentTemperature': -18.4,
+      'appliance.channels[1].currentTemperature': 3.8,
+      'sensor.temperature': 20,
+    })
+
+    expect(temperatureReadings(device)).toEqual([{ key: 'sensor.temperature', celsius: 20 }])
+    expect(hasTemperatureReading(source(['appliance.channels[2].currentTemperature'], {}))).toBe(false)
+  })
+})

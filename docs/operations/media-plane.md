@@ -214,7 +214,9 @@ backend.
 A Matter camera has no address anything can pull; it negotiates. The plane pulls such a camera from the backend, which
 negotiates with the device on its behalf, with a per-camera credential derived from the plane's ingest secret. The
 backend serves this only when it knows its own address, `Cameras:MediaPlane:IngestAddress`: the chart sets it to the
-pod's own IP, because a negotiation lives on the replica that answered and its teardown has to find it there, and the
+pod's own IP, because a negotiation lives on the replica that answered and its teardown has to find it there (the
+camera's path stays on the replica that registered it while that replica runs, whichever replica a viewer reaches:
+[replicas share one path](../architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)), and the
 Compose files set it to the backend service: `http://backend:8080/` in the base file, `http://reeve-backend:8080/`
 (the backend's alias on the `reeve-workloads` network) with the Docker workloads overlay. The multi-replica overlay
 sets `http://backend2:8080/` and `http://backend3:8080/` for its other replicas, but the Docker workload provider runs

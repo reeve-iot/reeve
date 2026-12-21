@@ -54,6 +54,8 @@ static JsonObject BuildFixture()
 
     root["distinctKeyCount"] = distinctKeys.Count;
 
+    root["channelMembers"] = BuildChannelMembers();
+
     root["optionSemantics"] = BuildOptionSemantics();
 
     return root;
@@ -80,6 +82,23 @@ static JsonObject BuildCatalog(HashSet<string> distinctKeys)
     }
 
     return catalog;
+}
+
+static JsonObject BuildChannelMembers()
+{
+    var members = new JsonObject();
+    foreach (var (deviceType, entries) in CanonicalCapabilityCatalog.ChannelMembers.OrderBy(entry => entry.Key))
+    {
+        var list = new JsonArray();
+        foreach (var member in entries)
+        {
+            list.Add(BuildCapabilityEntry(member));
+        }
+
+        members[deviceType.ToString()] = list;
+    }
+
+    return members;
 }
 
 static JsonObject BuildCapabilityEntry(CanonicalCapabilityDescriptor cap)

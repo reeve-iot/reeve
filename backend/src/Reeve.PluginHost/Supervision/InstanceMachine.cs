@@ -162,13 +162,18 @@ internal static class InstanceMachine
     {
         InstanceState.Running running when reloadAfter && entry.Want == Want.Wanted => Restart(entry with { Phase = new InstancePhase.Running(running) }),
         InstanceState.Running running => Reconcile(entry with { Phase = new InstancePhase.Running(running) }, now, sweep: false),
-        InstanceState.Failed failed => Reconcile(entry with { Phase = Failure(started, at, attempts, failed.Fault, now) }, now, sweep: false),
-        _ => Reconcile(entry with { Phase = Failure(started, at, attempts, Unexpected(result), now) }, now, sweep: false),
+        InstanceState.Failed failed => Failed(entry with { Phase = Failure(started, at, attempts, failed.Fault, now) }, now),
+        _ => Failed(entry with { Phase = Failure(started, at, attempts, Unexpected(result), now) }, now),
     };
+
+    private static InstanceStep Failed(InstanceEntry entry, DateTimeOffset now) =>
+        Reconcile(entry, now, sweep: entry.Phase is InstancePhase.Unknown unknown && IsDue(unknown.After, now));
+
+    private static bool IsDue(InstancePhase phase, DateTimeOffset now) => phase is InstancePhase.BackingOff backingOff && backingOff.RetryAt <= now && backingOff.Fault.Code == InstanceFaults.LifecycleUnconfirmed;
 
     private static InstanceStep StopSettled(InstanceEntry entry, Fault? failure, DateTimeOffset now) => (entry.Phase, failure) switch
     {
-        (InstancePhase.Stopping stopping, null) => Reconcile(entry with { Phase = stopping.After }, now, sweep: false),
+        (InstancePhase.Stopping stopping, null) => Reconcile(entry with { Phase = stopping.After }, now, sweep: IsDue(stopping.After, now)),
         (InstancePhase.Stopping stopping, { } fault) => Keep(entry with { Phase = new InstancePhase.Unknown(fault, stopping.After) }),
         _ => Keep(entry),
     };

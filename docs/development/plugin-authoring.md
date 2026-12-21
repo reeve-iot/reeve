@@ -1059,7 +1059,7 @@ new PluginConfigField("nodeId", "Device", PluginConfigFieldType.Select, Required
 }
 ```
 
-Options are sent for `Select` fields only. The automation editor does not render trigger configuration from the field list, so a trigger field declared `Select` gets no select there. The companion app renders no config forms, so it needs nothing.
+Options are sent for `Select` fields only. The automation editor renders a trigger type's fields the same way, so a trigger field declared `Select` gets the same select (see [configuring a trigger in the editor](../reference/automation-and-workflows.md#trigger-types)). The companion app renders no config forms, so it needs nothing.
 
 ### Client-gated flows and client-value steps
 

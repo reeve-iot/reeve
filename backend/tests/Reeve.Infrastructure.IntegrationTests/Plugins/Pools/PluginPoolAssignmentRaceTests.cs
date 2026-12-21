@@ -281,7 +281,8 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
             db, Substitute.For<IAuthorizationService>(), clock ?? fixedClock, registry, view, DeploymentCapabilities.All,
             Substitute.For<IPoolPlacements>(), new PoolFailures(), new FixedPartsPlacement(),
             Substitute.For<Reeve.Infrastructure.Applications.IWorkloadApplicationService>(), new PoolTokenProtector(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(), Substitute.For<Reeve.Workloads.Abstractions.IWorkloadOperationsService>(), Substitute.For<Reeve.Workloads.Abstractions.IActiveWorkloadIntentProvider>(), () => clients,
-            new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System));
+            new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System),
+            Substitute.For<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(), TimeProvider.System, new Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>.Instance);
     }
 
     private sealed class MeetingClock(Barrier barrier) : ISystemClock

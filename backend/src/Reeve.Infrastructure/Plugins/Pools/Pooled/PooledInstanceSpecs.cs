@@ -8,6 +8,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -83,10 +84,14 @@ internal static class SpecVerification
                 $"This replica holds another build of '{request.PluginTypeId}' than the desired set names; the next ensure asks again.");
         }
 
+        var between = judge.IsBetweenBuilds(poolId);
         var refusal = request switch
         {
+            { Refused: { } refused } when PooledTypeVerification.RefusesTheBuild(refused.Code) && between => throw BetweenBuilds(request, $"{refused.Code}: {refused.Message}"),
             { Refused: { } refused } when PooledTypeVerification.RefusesTheBuild(refused.Code) => judge.Refuse(poolId, source, refused),
             { Refused: { } refused } => throw new PoolCallException(InstanceFaults.NotStartable, $"The start of plugin instance {request.InstanceId} reports a description failure '{refused.Code}' that does not judge a build."),
+            { Described: { } described } when between && PluginDeclarations.FirstDifference(source.Declared, PluginDeclarations.Of(described)) is { } difference =>
+                throw BetweenBuilds(request, $"its declaration differs at {difference}."),
             { Described: { } described } => judge.Judge(poolId, source, described),
             _ => throw new PoolCallException(InstanceFaults.NotStartable, $"The start of plugin instance {request.InstanceId} carries no description of '{request.PluginTypeId}'."),
         };
@@ -95,6 +100,10 @@ internal static class SpecVerification
             throw InstanceSpecAdmission.VerificationRefusal(read, request.Generation, refusal);
         }
     }
+
+    private static PoolCallException BetweenBuilds(InstanceSpecRequest request, string problem) =>
+        InstanceSpecAdmission.Unavailable(
+            $"The pool runs a build other than this replica's and the description of '{request.PluginTypeId}' it reported does not hold: {problem} This is not kept as a verdict; the next ensure repeats it.");
 }
 
 internal sealed partial class PooledInstanceSpecs(

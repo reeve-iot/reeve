@@ -30,7 +30,7 @@ public static class DeviceControlGangs
             return [];
         }
 
-        var channels = CanonicalChannels.GetCanonicalChannels(entry, canonicalState);
+        var channels = CanonicalChannels.GetGangs(entry, canonicalState);
         var isSingleGang = channels.Count == 1;
         var names = ChannelNaming.Resolve(channels.Select(channel => (string?)channel.Label).ToArray());
 

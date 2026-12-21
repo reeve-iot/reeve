@@ -13,7 +13,7 @@ and [secrets and audit](secrets-and-audit.md).
 A native plugin is a .NET assembly that runs in the process of a
 [pool](../plugins.md#the-connection-of-a-pool), a process in a container of its own. Reeve deploys the pool as an
 application through the workload provider, which runs it as the user and group 1654 with a read-only root file system,
-its own `files` volume and a scratch `/tmp`, on the provider's network ([the pool's
+a disk scratch directory for its files and a memory scratch `/tmp`, on the provider's network ([the pool's
 settings](../../operations/plugin-pools.md#settings-of-the-pool)). It has the network of its own container or pod and
 none of the backend's files, secrets, environment, loopback or ServiceAccount token (what a pool
 shares is [stated in plugin trust](plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend)). The
@@ -23,7 +23,7 @@ let run any program on the server, and pin or trust signing keys. See
 [plugin trust](plugin-trust.md#how-a-plugin-runs).
 
 A pool runs a plugin from its own copy of the build, which it fetches into
-`reeve-pool-files/{pool id}` on its `files` volume, mounted at `/var/lib/reeve`. Four limits follow
+`reeve-pool-files/{pool id}` in its disk scratch directory, mounted at `/var/lib/reeve`. Four limits follow
 ([the pool's directory](../plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)):
 
 - The pool holds a copy of every build it has run until its process starts again, and it empties the directory only
@@ -32,11 +32,11 @@ A pool runs a plugin from its own copy of the build, which it fetches into
   one build per version the pool has run. Restart the pool to free the space and to remove the files of a type that must
   be gone.
 - One pool process uses one directory, and nothing locks it. A second process started on the same directory empties
-  it, and the first refuses its next load with a text that says to restart the pool. Containers share a files
-  directory only through a volume; the case is one volume mounted by hand into two containers of one pool.
+  it, and the first refuses its next load with a text that says to restart the pool. Each replica of a pool has a
+  directory of its own, so the case is a directory mounted by hand into two containers of one pool.
 - The operating system maps a native library as executable, so a library of such a plugin fails to load from a file
   system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. The pool's
-  `files` volume is a volume and not a `tmpfs` for that reason.
+  files directory is a disk directory and not a `tmpfs` for that reason.
 - A plugin writes nothing in the directory of its build, in any pool. A pool refuses the next
   load of a build whose copy holds a file that is not listed. The check runs when the pool loads the build: a start and
   a scope open that has to load it fail with a text that names the file and says to use a release that does not write
@@ -150,8 +150,8 @@ that stops registering is rare and the values are only an export. Mitigation: re
 
 ### Two pool processes of one version can be different builds
 
-A pool process and the backend must be the same build, and the build identity is the informational version and the
-source identity described in [both sides are one build](../plugins.md#both-sides-are-one-build). The sources of
+A pool process and the backend should be the same build, and the build identity is the informational version and the
+source identity described in [builds that meet in a pool](../plugins.md#builds-that-meet-in-a-pool). The sources of
 `Reeve.PluginHost` are not in it, so two pool processes of one version that differ only there are admitted as one build, and
 a hand-built pool process with stale host code runs against a backend of the same version string. It is accepted because a
 released image has its own version, and hashing the host's sources into a project the host references would change the
@@ -159,12 +159,34 @@ build order. Mitigation: run a pool from the image of the release, never from a 
 
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 
-After its stop begins, a pool process ends within 15 s whatever its plugins do, through `Environment.Exit`. A
+After its stop begins, a pool process ends within 25 s whatever its plugins do, through `Environment.Exit`. A
 `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is not covered: a handler that never returns keeps
 the process alive: nothing asks it to stop and it does not exit, so the workload provider does not restart it either. It is accepted
 because a handler that never returns is a defect of the plugin, and the case is rare. Mitigation: none that acts by
 itself; an operator who finds a pool still running after its stop began stops and starts it on its card in the Pools
 tab, and the container's stop timeout then ends the process.
+
+### Pool replicas
+
+A pool with several replicas accepts these gaps in availability, because each is rare and a refusal is cheaper than a
+mechanism:
+
+- An instance can briefly run on two silos at once, during a membership change and when a stop that fails on the leaving
+  silo lets the instance run there while its successor starts on another.
+- The silo stop of a leaving replica has a budget of 18 s. A hand-over still in flight when it runs out is lost, and the
+  instance ends as after the death of its replica, and the sweep that the silo's departure starts, or the next ensure of
+  a backend replica, starts it again.
+- A scale-down of several replicas at once can leave instances stopped until the departure of the replica they arrived
+  on starts a sweep, because a replica that is also stopping can be chosen as the target of a move.
+- During a rolling update, a describe of a plugin type answered by a silo of the new build can land up to 10 s before the
+  client's gateway refresh sees the mixed membership, and the end of a rollout has the mirror case: a describe answered by
+  the last silo of the old build can land after the refresh that made the pool uniform. A backend that judges the answer
+  as coming from a pool of one build keeps the verdict. It does harm only when the two builds judge the plugin
+  differently, and then the pooled instance stays Refused ("does not match its manifest") after the upgrade, until its
+  next configuration write or a restart.
+
+Mitigation: none for the first three; the supervisor's sweep on a silo's death, or the backend's ensure, starts the
+instances again. For the last, restart the instance. Do not reinstall the plugin.
 
 ### Workflow scripts run with full trust
 
@@ -530,14 +552,19 @@ These are not security boundaries, but an operator reading the figures they affe
   without calling the plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
-- **A pool runs as one process.** Reeve starts one process for each pool, and a pool's required process count is 0 or
-  1 ([plugin pools](../../operations/plugin-pools.md#a-pools-required-process-count)). Nothing places, spreads or moves
-  instances over several processes of one pool, shares a type's statics between processes or lets the workload ask for
-  a replica count. A plugin that needs exactly one process of its code gets a pool of its own.
+- **A pool's processes share no work.** A pool's required process count is 0 or 1 ([plugin
+  pools](../../operations/plugin-pools.md#a-pools-required-process-count)) and its replica count is 1 to 20. Kubernetes
+  and the `kubernetes` and `helm-values` artifacts of the Manual provider run that many replicas of a pool, the Compose
+  artifact runs one, and Docker refuses a count above 1
+  ([a pool's replicas](../../operations/plugin-pools.md#a-pools-replicas)). Nothing places, spreads or moves instances
+  over several processes of one pool or shares a type's statics between processes. A plugin that needs exactly one
+  process of its code gets a pool of its own.
 - **A long backend outage freezes a pool's membership.** The silos of a pool join and leave through the backend, so
   while no backend answers, no dead silo is removed and no new silo joins. Silos that run keep serving the backend
   replicas that are connected to them, and a pool process that restarts during the outage rejoins once a backend
-  answers again.
+  answers again. A pool that waits for the backend is shown as Degraded by Reeve ("Health signal lost while running")
+  and as NotReady by Kubernetes, because its probe is a readiness probe only, and it is not restarted: the pool process
+  starts its silo again by itself, at least every 30 seconds.
 - **An instance can briefly run twice during a membership change.** Orleans guarantees one activation of a grain only
   eventually, so while a silo is declared dead or a pool process is replaced, the old and the new copy of an instance
   can both run for a moment, and both can act on a connection of the plugin's own.

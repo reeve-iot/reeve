@@ -79,6 +79,32 @@ public sealed class MatterMappingCoverageTests
         root["catalog"] = catalog;
         root["distinctKeyCount"] = distinctKeys.Count;
 
+        var channelMembers = new JsonObject();
+        foreach (var (deviceType, entries) in CanonicalCapabilityCatalog.ChannelMembers.OrderBy(entry => entry.Key))
+        {
+            var list = new JsonArray();
+            foreach (var member in entries)
+            {
+                var entry = new JsonObject { ["key"] = member.Key, ["kind"] = member.Kind.ToString() };
+                if (member.AllowedTokens is { Count: > 0 })
+                {
+                    var tokens = new JsonArray();
+                    foreach (var t in member.AllowedTokens)
+                    {
+                        tokens.Add(t);
+                    }
+
+                    entry["allowedTokens"] = tokens;
+                }
+
+                list.Add(entry);
+            }
+
+            channelMembers[deviceType.ToString()] = list;
+        }
+
+        root["channelMembers"] = channelMembers;
+
         var optionSemantics = new JsonObject();
         foreach (var (key, tokens) in CanonicalOptionSemantics.All.OrderBy(kvp => kvp.Key, StringComparer.Ordinal))
         {
@@ -102,7 +128,7 @@ public sealed class MatterMappingCoverageTests
         var fixture = LoadFixture();
         var live = BuildLiveProjection();
 
-        foreach (var section in new[] { "deviceTypes", "capabilityKinds", "catalog", "distinctKeyCount", "optionSemantics" })
+        foreach (var section in new[] { "deviceTypes", "capabilityKinds", "catalog", "distinctKeyCount", "channelMembers", "optionSemantics" })
         {
             Assert.True(
                 GoldenFixture.DeepEquals(fixture[section], live[section]),

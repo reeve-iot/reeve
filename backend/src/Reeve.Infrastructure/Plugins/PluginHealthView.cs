@@ -97,7 +97,7 @@ public sealed partial class PluginHealthView(
         if (serving.Length == 0)
             return [];
         return serving
-            .Select(report => (report.PoolClientFaults ?? []).Select(fault => fault.PoolId).ToHashSet(StringComparer.Ordinal))
+            .Select(report => (report.PoolClientFaults ?? []).Where(fault => fault.Reach() == PoolClientReach.NotConnected).Select(fault => fault.PoolId).ToHashSet(StringComparer.Ordinal))
             .Aggregate((common, next) => { common.IntersectWith(next); return common; });
     }
 

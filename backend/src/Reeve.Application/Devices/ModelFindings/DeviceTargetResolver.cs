@@ -1,3 +1,4 @@
+using Reeve.Application.Devices.Canonical;
 using System.Globalization;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
@@ -37,7 +38,7 @@ public static class ChannelRenumberKeys
     {
         var key = reference.Kind == DeviceReferenceKind.ButtonEvent ? DeviceTargetResolver.ButtonListKey : reference.CapabilityKey;
         var number = reference.ChannelNumber ?? reference.ButtonIndex;
-        if (key is not null && CanonicalPropertyKey.TryParse(key, out var path, out var parsed, out _))
+        if (key is not null && ChannelMemberKeys.TryParse(key, out var path, out var parsed, out _))
         {
             key = $"{path}.channels";
             number ??= parsed;
@@ -65,10 +66,12 @@ public static class DeviceTargetResolver
         var channelNumber = reference.ChannelNumber ?? reference.ButtonIndex;
         if (reference.Kind == DeviceReferenceKind.ButtonEvent
             && !buttonListDropped && !anySourceListsButtons(sources)) return null;
-        if (key is not null && CanonicalPropertyKey.TryParse(key, out var path, out var parsedNumber, out _))
+        var member = ChannelMemberDeclarations.IsOnMember;
+        if (key is not null && ChannelMemberKeys.TryParse(key, out var path, out var parsedNumber, out var parsedMember))
         {
             key = $"{path}.channels";
             channelNumber ??= parsedNumber;
+            member = parsedMember;
         }
         var renumberKey = ChannelRenumberKeys.For(reference);
         var descriptors = sources.Where(source => source.Descriptor is not null).Select(source => source.Descriptor!).ToArray();
@@ -78,7 +81,7 @@ public static class DeviceTargetResolver
 
         foreach (var descriptor in descriptors)
         {
-            var reason = ReasonOf(descriptor, reference, key, channelNumber, write);
+            var reason = ReasonOf(descriptor, reference, key, channelNumber, write, member);
             if (reason is null) return null;
             candidates.Add(reason);
         }
@@ -104,7 +107,8 @@ public static class DeviceTargetResolver
         DeviceReference reference,
         string? key,
         int? channelNumber,
-        bool write)
+        bool write,
+        string member)
     {
         if (!channelNumber.HasValue)
             return key is null ? DeviceModelFindingCodes.CapabilityMissing
@@ -116,7 +120,8 @@ public static class DeviceTargetResolver
             ? descriptor.Capabilities.FirstOrDefault(item => item.Kind == CapabilityKind.Channel
                 && DeclaredChannelNumbersHelper.GetDeclaredNumbers(item)?.Contains(channelNumber.Value) == true)
             : descriptor.Capabilities.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal));
-        return DeviceTargetReason.ForChannel(list, channelNumber.Value, write);
+        return DeviceTargetReason.ForChannel(list, channelNumber.Value, write, member,
+            capability => ValueFits(capability, reference, descriptor));
     }
 
     private static bool anySourceListsButtons(IReadOnlyList<DeviceSourceModel> sources) =>
@@ -131,6 +136,8 @@ public static class DeviceTargetResolver
         var catalogueEntry = CanonicalCapabilityCatalog.All.TryGetValue(descriptor.DeviceType, out var catalog)
             ? catalog.FirstOrDefault(item => string.Equals(item.Key, capability.Key, StringComparison.Ordinal))
             : null;
+        if (catalogueEntry is null && CanonicalPropertyKey.TryParseMember(capability.Key, out _, out _, out var memberEntry))
+            catalogueEntry = memberEntry;
 
         var unit = capability.Unit ?? catalogueEntry?.Unit;
         if (reference.ExpectedUnit is not null && unit is not null

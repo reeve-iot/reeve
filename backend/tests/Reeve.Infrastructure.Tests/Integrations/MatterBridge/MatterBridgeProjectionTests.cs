@@ -71,6 +71,13 @@ public sealed class MatterBridgeProjectionTests
     }
 
     [Fact]
+    public void An_EV_charger_is_never_eligible_because_the_bridge_builds_no_endpoint_for_it()
+    {
+        MatterBridgeProjection.IsEligibleType(DeviceType.EvCharger, exposeCoordinators: false).Should().BeFalse();
+        MatterBridgeProjection.IsEligibleType(DeviceType.EvCharger, exposeCoordinators: true).Should().BeFalse();
+    }
+
+    [Fact]
     public void Unknown_is_never_eligible_as_a_real_device()
     {
         MatterBridgeProjection.IsEligibleType(DeviceType.Unknown, exposeCoordinators: false).Should().BeFalse();
@@ -78,14 +85,14 @@ public sealed class MatterBridgeProjectionTests
     }
 
     [Fact]
-    public void Every_real_type_except_the_coordinator_is_eligible_by_default()
+    public void Every_real_type_the_bridge_can_build_an_endpoint_for_is_eligible_by_default()
     {
         var eligible = Enum.GetValues<DeviceType>()
             .Where(t => MatterBridgeProjection.IsEligibleType(t, exposeCoordinators: false))
             .ToList();
 
         eligible.Should().BeEquivalentTo(
-            Enum.GetValues<DeviceType>().Where(t => t is not (DeviceType.Coordinator or DeviceType.Unknown)));
+            Enum.GetValues<DeviceType>().Where(t => t is not (DeviceType.Coordinator or DeviceType.Unknown or DeviceType.EvCharger)));
         eligible.Should().Contain(DeviceType.Camera);
         eligible.Should().Contain(DeviceType.Light);
         eligible.Should().Contain(DeviceType.AlarmControlPanel);

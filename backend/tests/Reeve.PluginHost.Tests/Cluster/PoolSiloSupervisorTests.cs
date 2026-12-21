@@ -40,26 +40,24 @@ public sealed class PoolSiloSupervisorTests : IDisposable
     }
 
     [Fact]
-    public async Task A_silo_that_is_active_marks_the_pool_ready_and_a_stop_ends_it_and_the_mark()
+    public async Task A_silo_that_is_active_makes_the_pool_ready_and_a_stop_ends_it()
     {
-        var marker = new PoolReadyMarker(directory.Combine("ready"));
-        var readiness = new PoolReadiness(marker);
+        var readiness = new PoolReadiness();
         var silo = new FakeRun();
         var run = Supervisor(new Launches(silo), readiness).RunAsync(stop.Token);
 
         await silo.EndedRead.WaitAsync(HangGuard);
 
-        File.Exists(marker.Path).Should().BeTrue();
+        readiness.IsActive.Should().BeTrue();
         await StopAsync(run);
         silo.Disposed.Should().BeTrue();
-        File.Exists(marker.Path).Should().BeFalse();
+        readiness.IsActive.Should().BeFalse();
     }
 
     [Fact]
     public async Task A_silo_that_stops_on_its_own_is_started_again_and_the_pool_is_not_ready_meanwhile()
     {
-        var marker = new PoolReadyMarker(directory.Combine("ready"));
-        var readiness = new PoolReadiness(marker);
+        var readiness = new PoolReadiness();
         var first = new FakeRun();
         var launches = new Launches(first, new FakeRun());
         var run = Supervisor(launches, readiness).RunAsync(stop.Token);
@@ -68,7 +66,7 @@ public sealed class PoolSiloSupervisorTests : IDisposable
         first.End();
         await time.WhenTimersCreated(1);
 
-        File.Exists(marker.Path).Should().BeFalse();
+        readiness.IsActive.Should().BeFalse();
         first.Disposed.Should().BeTrue();
         time.Advance(FirstDelay);
         await launches.Started(2);
@@ -110,7 +108,7 @@ public sealed class PoolSiloSupervisorTests : IDisposable
     private PoolSiloSupervisor Supervisor(Launches launches, PoolReadiness readiness) =>
         new(launches.LaunchAsync, readiness, () => new ReconnectBackoff(nextUnitSample: () => 0.5), time, logs.CreateLogger("supervisor"));
 
-    private static PoolReadiness Readiness() => new(null);
+    private static PoolReadiness Readiness() => new();
 
     private async Task StopAsync(Task run)
     {

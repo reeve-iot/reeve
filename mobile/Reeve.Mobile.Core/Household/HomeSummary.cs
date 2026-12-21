@@ -153,7 +153,8 @@ internal static class HomeReadings
     {
         foreach (var key in device.CanonicalState?.Keys ?? [])
         {
-            if (TemperatureReadingSuffixes.Any(suffix => key.EndsWith(suffix, StringComparison.Ordinal))
+            if (!ChannelMemberKeys.IsChannelKey(key)
+                && TemperatureReadingSuffixes.Any(suffix => key.EndsWith(suffix, StringComparison.Ordinal))
                 && ReadNumber(device, key) is { } celsius)
             {
                 yield return (key, celsius);

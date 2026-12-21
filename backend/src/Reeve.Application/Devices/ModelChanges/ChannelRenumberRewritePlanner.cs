@@ -1,3 +1,4 @@
+using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices.Canonical;
 
@@ -42,7 +43,7 @@ public static class ChannelRenumberRewritePlanner
 
     private static string? Rekey(string? capabilityKey, int oldNumber, int newNumber)
         => capabilityKey is not null
-            && CanonicalPropertyKey.TryParse(capabilityKey, out var path, out var parsed, out var member) && parsed == oldNumber
+            && ChannelMemberKeys.TryParse(capabilityKey, out var path, out var parsed, out var member) && parsed == oldNumber
             ? CanonicalPropertyKey.Format(path, newNumber, member)
             : null;
 }

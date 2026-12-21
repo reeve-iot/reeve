@@ -141,12 +141,12 @@ public static class PropertyTargets
             return true;
         }
 
-        if (CanonicalPropertyKey.TryParse(key, out var path, out _, out _)
+        if (CanonicalPropertyKey.TryParseMember(key, out var path, out _, out var member)
             && Catalogue.TryGetValue($"{path}.channels", out var channels)
             && channels.Kind == CapabilityKind.Channel
-            && channels.Type != DeviceType.SceneController)
+            && TermOf(member.Kind) is { } memberTerm)
         {
-            entry = new PropertyKeyEntry(key, channels.Type, CapabilityKind.Toggle, BooleanTerm);
+            entry = new PropertyKeyEntry(key, channels.Type, member.Kind, memberTerm);
             return true;
         }
 

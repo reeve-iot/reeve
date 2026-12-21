@@ -115,6 +115,64 @@ public sealed class ReplicaStatusAlertJobTests
         }
     }
 
+    private sealed record Tenures(ReplicaStatusAlertJob Job, IAlertRegistry Registry, FixedPoolAlertFacts Facts, IReplicaBootStateStore Stamps);
+
+    private Tenures PoolJob(IReadOnlyList<OpenAlertRef> open)
+    {
+        var stampStore = Substitute.For<IReplicaBootStateStore>();
+        var roster = Substitute.For<IReplicaRosterReader>();
+        roster.ReadAsync(default).ReturnsForAnyArgs(_ => Task.FromResult(ReplicaRoster.Compose("reeve-0", true, [], [], new Dictionary<string, ReplicaStatusReport>(), time.GetUtcNow(), TimeSpan.FromHours(24))));
+        var registry = Substitute.For<IAlertRegistry>();
+        registry.ClearAsync(default!, default, default, default).ReturnsForAnyArgs(true);
+        var reader = Substitute.For<IOpenAlertReader>();
+        reader.ListOpenAsync(default!, default).ReturnsForAnyArgs(Task.FromResult(open));
+        var facts = new FixedPoolAlertFacts();
+        var clock = Substitute.For<ISystemClock>();
+        clock.UtcNow.Returns(_ => time.GetUtcNow());
+        var reconciler = new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), registry, reader, facts, clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
+        return new Tenures(Service(reconciler, stampStore: stampStore), registry, facts, stampStore);
+    }
+
+    private async Task Tenure(Tenures rig, int number)
+    {
+        using var stop = new CancellationTokenSource();
+        var run = rig.Job.RunAsync(new Reeve.Tests.Shared.TestOwnedContext(ReplicaStatusAlertJob.Key), stop.Token);
+        time.Advance(ReplicaStatusAlertJob.Interval);
+        await Spin.UntilAsync(() => rig.Stamps.ReceivedCalls().Count() >= number, TimeSpan.FromSeconds(30));
+        await stop.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private static ConnectingPoolFact Pool(PoolSilos silos) => new("garage", 1, 3, silos);
+
+    [Fact]
+    public async Task A_new_tenure_judges_a_short_pool_afresh_and_does_not_raise_the_degraded_alert_from_the_last_tenure()
+    {
+        var rig = PoolJob([]);
+        rig.Facts.Pools.Add(Pool(new PoolSilos.Counted(1)));
+        await Tenure(rig, 1);
+        time.Advance(TimeSpan.FromMinutes(10));
+
+        await Tenure(rig, 2);
+
+        var raised = rig.Registry.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IAlertRegistry.RaiseAsync));
+        raised.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_new_tenure_does_not_clear_a_standing_degraded_alert_on_a_failed_first_read_after_a_full_last_tenure()
+    {
+        var rig = PoolJob([new OpenAlertRef("standing", "plugin.pool_degraded", new Dictionary<string, string> { ["poolId"] = "garage" }, null)]);
+        rig.Facts.Pools.Add(Pool(new PoolSilos.Counted(3)));
+        await Tenure(rig, 1);
+        rig.Registry.ClearReceivedCalls();
+        rig.Facts.Pools[0] = Pool(new PoolSilos.Unreadable());
+
+        await Tenure(rig, 2);
+
+        await rig.Registry.DidNotReceiveWithAnyArgs().ClearAsync(default!, default, default, default);
+    }
+
     [Fact]
     public async Task Rows_of_replicas_that_left_are_pruned_by_the_owner_once_an_hour()
     {

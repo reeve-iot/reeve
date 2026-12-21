@@ -30,6 +30,8 @@ export const CameraCapabilityKeys = {
   statusLightBrightness: 'camera.statusLightBrightness',
   chimeEnabled: 'camera.chimeEnabled',
   chimeSound: 'camera.chimeSound',
+  light: 'camera.light',
+  lightBrightness: 'camera.lightBrightness',
 } as const
 
 const CameraStateOnlyKeys: readonly string[] = [

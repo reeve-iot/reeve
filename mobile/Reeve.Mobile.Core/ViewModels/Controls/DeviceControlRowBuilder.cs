@@ -32,74 +32,196 @@ public static class DeviceControlRowBuilder
             string.Equals(capability.Key, ColorModeKey, StringComparison.OrdinalIgnoreCase)
             && capability.AllowedTokens?.Contains(HueSaturationToken, StringComparer.OrdinalIgnoreCase) == true);
 
-        foreach (var capability in descriptor.Capabilities)
-        {
-            var interactive = capability.Controllable && canControl;
+        var boostDuration = descriptor.Capabilities.FirstOrDefault(c => c.Key == WaterHeaterBoost.DurationKey);
+        var boostEnterable = boostDuration is { Controllable: true };
 
-            if (!capability.Controllable)
+        foreach (var declared in descriptor.Capabilities)
+        {
+            var capability = declared.Key == WaterHeaterBoost.BoostKey && !boostEnterable
+                ? declared with { Controllable = false }
+                : declared;
+
+            if (capability.Key == WaterHeaterBoost.DurationKey)
             {
-                readings.Add(new ReadingControlRow(capability.Key, capability.Label, capability.Kind, ReadDisplay(state, capability, areas), capability.Unit));
+                if (capability.Controllable)
+                {
+                    controls.Add(new NumberControlRow(
+                        capability.Key, WaterHeaterBoost.DurationLabel, canControl,
+                        min: null, max: null, step: null, unit: null, value: 0,
+                        _ => Task.CompletedTask, reported: false)
+                    {
+                        EntryHint = WaterHeaterBoost.RangeHint(capability),
+                    });
+                }
+
                 continue;
             }
 
-            switch (capability.Kind)
+            if (capability.Kind == CapabilityKind.Channel && DeclaresMembers(capability))
             {
-                case CapabilityKind.Toggle:
-                    controls.Add(new ToggleControlRow(capability.Key, capability.Label, interactive, ReadToggleOrNull(state, capability.Key), send) { IsCritical = capability.IsCritical });
-                    break;
-
-                case CapabilityKind.Number:
-                    var reported = ReadNumber(state, capability.Key);
-                    controls.Add(new NumberControlRow(
-                        capability.Key, capability.Label, interactive,
-                        capability.Min, capability.Max, capability.Step, capability.Unit,
-                        reported ?? capability.Min ?? 0,
-                        send,
-                        reported is not null) { IsCritical = capability.IsCritical });
-                    break;
-
-                case CapabilityKind.Enum when (capability.AllowedTokens?.Count ?? 0) == 0:
-                    readings.Add(new ReadingControlRow(capability.Key, capability.Label, capability.Kind, ReadDisplay(state, capability, areas), capability.Unit));
-                    break;
-
-                case CapabilityKind.Enum:
-                    controls.Add(new EnumControlRow(
-                        capability.Key, capability.Label, interactive,
-                        capability.AllowedTokens ?? [], ReadText(state, capability.Key), isOpenEnum: false, send) { IsCritical = capability.IsCritical });
-                    break;
-
-                case CapabilityKind.OpenEnum when (capability.AllowedTokens?.Count ?? 0) == 0:
-                    controls.Add(new TextControlRow(capability.Key, capability.Label, interactive, ReadText(state, capability.Key), send, CapabilityKind.OpenEnum) { IsCritical = capability.IsCritical });
-                    break;
-
-                case CapabilityKind.OpenEnum:
-                    controls.Add(new EnumControlRow(
-                        capability.Key, capability.Label, interactive,
-                        capability.AllowedTokens ?? [], ReadText(state, capability.Key), isOpenEnum: true, send) { IsCritical = capability.IsCritical });
-                    break;
-
-                case CapabilityKind.Text:
-                    controls.Add(new TextControlRow(capability.Key, capability.Label, interactive, ReadText(state, capability.Key), send) { IsCritical = capability.IsCritical });
-                    break;
-
-                case CapabilityKind.Channel:
-                    controls.Add(BuildChannelRow(capability, detail.CanonicalState, interactive, send));
-                    break;
-
-                case CapabilityKind.Color:
-                    controls.Add(new ColorControlRow(
-                        capability.Key, capability.Label, interactive,
-                        ReadColor(state, capability.Key), send, supportsHueSaturation) { IsCritical = capability.IsCritical });
-                    break;
-
-                default:
-                    readings.Add(new ReadingControlRow(capability.Key, capability.Label, capability.Kind, ReadDisplay(state, capability, areas), capability.Unit));
-                    break;
+                AddMemberChannel(capability, state, canControl, send, areas, controls, readings, supportsHueSaturation);
+                continue;
             }
+
+            AddRow(capability, state, canControl, send, areas, controls, readings, supportsHueSaturation);
         }
 
         return new Result(controls, readings);
     }
+
+    private static void AddRow(
+        CapabilityAvailability capability,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state,
+        bool canControl,
+        Func<DeviceCommandValue, Task> send,
+        AreaNaming areas,
+        List<DeviceControlRow> controls,
+        List<DeviceControlRow> readings,
+        bool supportsHueSaturation)
+    {
+        var interactive = capability.Controllable && canControl;
+
+        if (!capability.Controllable)
+        {
+            readings.Add(new ReadingControlRow(capability.Key, capability.Label, capability.Kind, ReadDisplay(state, capability, areas), capability.Unit));
+            return;
+        }
+
+        switch (capability.Kind)
+        {
+            case CapabilityKind.Toggle:
+                controls.Add(new ToggleControlRow(capability.Key, capability.Label, interactive, ReadToggleOrNull(state, capability.Key), send) { IsCritical = capability.IsCritical });
+                break;
+
+            case CapabilityKind.Number:
+                var reported = ReadNumber(state, capability.Key);
+                controls.Add(new NumberControlRow(
+                    capability.Key, capability.Label, interactive,
+                    capability.Min, capability.Max, capability.Step, capability.Unit,
+                    reported ?? capability.Min ?? 0,
+                    send,
+                    reported is not null) { IsCritical = capability.IsCritical });
+                break;
+
+            case CapabilityKind.Enum when (capability.AllowedTokens?.Count ?? 0) == 0:
+                readings.Add(new ReadingControlRow(capability.Key, capability.Label, capability.Kind, ReadDisplay(state, capability, areas), capability.Unit));
+                break;
+
+            case CapabilityKind.Enum:
+                controls.Add(new EnumControlRow(
+                    capability.Key, capability.Label, interactive,
+                    capability.AllowedTokens ?? [], ReadText(state, capability.Key), isOpenEnum: false, send) { IsCritical = capability.IsCritical });
+                break;
+
+            case CapabilityKind.OpenEnum when (capability.AllowedTokens?.Count ?? 0) == 0:
+                controls.Add(new TextControlRow(capability.Key, capability.Label, interactive, ReadText(state, capability.Key), send, CapabilityKind.OpenEnum) { IsCritical = capability.IsCritical });
+                break;
+
+            case CapabilityKind.OpenEnum:
+                controls.Add(new EnumControlRow(
+                    capability.Key, capability.Label, interactive,
+                    capability.AllowedTokens ?? [], ReadText(state, capability.Key), isOpenEnum: true, send) { IsCritical = capability.IsCritical });
+                break;
+
+            case CapabilityKind.Text:
+                controls.Add(new TextControlRow(capability.Key, capability.Label, interactive, ReadText(state, capability.Key), send) { IsCritical = capability.IsCritical });
+                break;
+
+            case CapabilityKind.Channel:
+                controls.Add(BuildChannelRow(capability, state, interactive, send));
+                break;
+
+            case CapabilityKind.Color:
+                controls.Add(new ColorControlRow(
+                    capability.Key, capability.Label, interactive,
+                    ReadColor(state, capability.Key), send, supportsHueSaturation) { IsCritical = capability.IsCritical });
+                break;
+
+            default:
+                readings.Add(new ReadingControlRow(capability.Key, capability.Label, capability.Kind, ReadDisplay(state, capability, areas), capability.Unit));
+                break;
+        }
+    }
+
+    private static bool DeclaresMembers(CapabilityAvailability capability) =>
+        capability.Channels?.Any(channel => channel.Members is not null) == true;
+
+    private const string ChannelsSuffix = ".channels";
+
+    private const string MemberLabelSeparator = " · ";
+
+    private static void AddMemberChannel(
+        CapabilityAvailability capability,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state,
+        bool canControl,
+        Func<DeviceCommandValue, Task> send,
+        AreaNaming areas,
+        List<DeviceControlRow> controls,
+        List<DeviceControlRow> readings,
+        bool supportsHueSaturation)
+    {
+        var channels = CanonicalChannels.GetCanonicalChannels(capability, state);
+        var names = ChannelNaming.Resolve(channels.Select(channel => (string?)channel.Label).ToArray());
+        var root = capability.Key.EndsWith(ChannelsSuffix, StringComparison.Ordinal) ? capability.Key[..^ChannelsSuffix.Length] : capability.Key;
+
+        var gangs = new List<ToggleControlRow>();
+        var memberCapabilities = new List<CapabilityAvailability>();
+        for (var position = 0; position < channels.Count; position++)
+        {
+            var channel = channels[position];
+            foreach (var declaration in channel.Members ?? [])
+            {
+                if (declaration.Member == ChannelMemberKeys.IsOn)
+                {
+                    var key = ChannelMemberKeys.Key(capability.Key, channel.Index, ChannelMemberKeys.IsOn);
+                    gangs.Add(new ToggleControlRow(
+                        key, names[position].Text,
+                        ChannelCommandability.IsCommandableChannel(capability.Controllable && canControl, channel.Controllable),
+                        ReadToggleOrNull(state, key), send) { IsCritical = capability.IsCritical });
+                    continue;
+                }
+
+                if (!CanonicalChannelMembers.TryGet(root, declaration.Member, out var entry))
+                {
+                    continue;
+                }
+
+                var label = channels.Count == 1 ? entry.Label : names[position].Text + MemberLabelSeparator + entry.Label;
+                var instance = new CapabilityAvailability(
+                    ChannelMemberKeys.Key(capability.Key, channel.Index, declaration.Member),
+                    entry.Kind,
+                    capability.Controllable && declaration.Controllable,
+                    label,
+                    AllowedTokens: declaration.AllowedTokens ?? entry.AllowedTokens,
+                    Unit: entry.Unit,
+                    Min: Narrowed(declaration.Min, entry.Min, Math.Max),
+                    Max: Narrowed(declaration.Max, entry.Max, Math.Min),
+                    Step: declaration.Step) { IsCritical = capability.IsCritical };
+                memberCapabilities.Add(instance);
+            }
+        }
+
+        if (gangs.Count > 0)
+        {
+            if (capability.Controllable)
+            {
+                controls.Add(new ChannelControlRow(capability.Key, capability.Label, capability.Controllable && canControl, gangs, names.Any(name => name.IsFallback)) { IsCritical = capability.IsCritical });
+            }
+            else
+            {
+                readings.AddRange(gangs.Select(gang => new ReadingControlRow(
+                    gang.Key, gang.Label, CapabilityKind.Toggle, ReadDisplay(state, new CapabilityAvailability(gang.Key, CapabilityKind.Toggle, false, gang.Label), areas))));
+            }
+        }
+
+        foreach (var memberCapability in memberCapabilities)
+        {
+            AddRow(memberCapability, state, canControl, send, areas, controls, readings, supportsHueSaturation);
+        }
+    }
+
+    private static double? Narrowed(double? declared, double? catalogue, Func<double, double, double> pick) =>
+        declared is double d ? (catalogue is double c ? pick(d, c) : d) : catalogue;
 
     private static ChannelControlRow BuildChannelRow(
         CapabilityAvailability capability,

@@ -3,12 +3,13 @@ import {
   type CapabilityAvailability,
   type CanonicalCapabilityStateValue,
 } from '../../../contracts/capabilityAvailability'
-import { type CanonicalColorValue } from '../../../contracts/generated/devices'
+import { type CanonicalColorValue, type ChannelDeclaration } from '../../../contracts/generated/devices'
 import type { TypedLightDevice } from '../../../contracts/typedDeviceContracts'
 import { canonicalCapabilityCatalog } from '../../../contracts/generated/canonicalDevices'
 import { formatEnumLabel } from '../../../lib/enumLabel'
 import { CHANNEL_FALLBACK_LABEL, isUnlabelledChannel } from '../../../lib/fallbackNames'
 import { formatCanonicalUnit, formatNumber } from '../../../lib/formatNumber'
+import { CHANNEL_MEMBER_LABEL_SEPARATOR, channelMemberAvailability } from './channelMembers'
 
 const catalogNumberDomain = new Map<string, { min?: number; max?: number }>()
 for (const descriptors of Object.values(canonicalCapabilityCatalog)) {
@@ -50,7 +51,7 @@ export interface CapabilityModelEntry {
   step?: number | null
   unit?: string | null
   allowedTokens?: string[] | null
-  channels?: { number: number; sourceId?: string | null; label: string; controllable: boolean }[] | null
+  channels?: ChannelDeclaration[] | null
   channelLabels?: { index: number; label: string }[] | null
 }
 
@@ -182,6 +183,12 @@ export function getDeclaredCanonicalChannels(
   }, null)
 }
 
+const PAIRED_COMMAND_KEYS: ReadonlySet<string> = new Set(['waterheater.boost', 'waterheater.boostDuration'])
+
+export function isPairedCommandKey(key: string): boolean {
+  return PAIRED_COMMAND_KEYS.has(key)
+}
+
 export function expandChannelCapabilities(
   capabilities: readonly CapabilityAvailability[],
 ): CapabilityAvailability[] {
@@ -192,14 +199,63 @@ export function expandChannelCapabilities(
     const declared = getDeclaredCanonicalChannels(cap)
     const labels = resolveChannelLabels(declared)
 
-    return declared.map((gang, position) => ({
-      key: `${cap.key}[${gang.index}].isOn`,
-      kind: CapabilityKind.Toggle,
-      controllable: gang.controllable,
-      label: labels[position],
-      isCritical: cap.isCritical,
-    }))
+    return declared.flatMap((gang, position) =>
+      channelMemberAvailability(cap, { number: gang.index, controllable: gang.controllable, members: membersDeclaredFor(cap, gang.index) }).map(
+        (member) => ({
+          ...member,
+          label: member.key.endsWith('.isOn') ? labels[position] : `${labels[position]}${CHANNEL_MEMBER_LABEL_SEPARATOR}${member.label}`,
+          isCritical: cap.isCritical,
+        }),
+      ),
+    )
   })
+}
+
+function membersDeclaredFor(
+  capability: Extract<CapabilityAvailability, { kind: typeof CapabilityKind.Channel }>,
+  number: number,
+): ChannelDeclaration['members'] {
+  return capability.channels?.find((channel) => channel.number === number)?.members
+}
+
+export interface ChannelMemberView {
+  number: number
+  label: string
+  isFallback: boolean
+  members: Map<string, CapabilityModelEntry>
+}
+
+export function buildChannelMemberViews(
+  entry: CapabilityModelEntry | undefined,
+  canonicalState: Record<string, CanonicalCapabilityStateValue | null> | null | undefined,
+): ChannelMemberView[] {
+  if (entry === undefined || entry.kind !== CapabilityKind.Channel) return []
+  const capability: Extract<CapabilityAvailability, { kind: typeof CapabilityKind.Channel }> = {
+    key: entry.key,
+    kind: CapabilityKind.Channel,
+    controllable: entry.controllable,
+    label: entry.label,
+    isCritical: false,
+    channels: entry.channels ?? null,
+    channelLabels: entry.channelLabels ?? null,
+  }
+  const gangs = getDeclaredCanonicalChannels(capability)
+  const labels = describeChannelLabels(gangs)
+  return gangs.map((gang, position) => ({
+    number: gang.index,
+    label: labels[position].label,
+    isFallback: labels[position].isFallback,
+    members: new Map(
+      channelMemberAvailability(capability, {
+        number: gang.index,
+        controllable: gang.controllable,
+        members: membersDeclaredFor(capability, gang.index),
+      }).map((availability) => [
+        availability.key.slice(availability.key.lastIndexOf('.') + 1),
+        zipEntry(availability, canonicalState?.[availability.key]),
+      ]),
+    ),
+  }))
 }
 
 export interface CanonicalCapabilityChoice {

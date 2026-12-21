@@ -1,6 +1,17 @@
 namespace Reeve.Application.ReplicaStatus;
 
-public sealed record ConnectingPoolFact(string PoolId, int RequiredProcesses);
+public abstract record PoolSilos
+{
+    private PoolSilos()
+    {
+    }
+
+    public sealed record Counted(int Active) : PoolSilos;
+
+    public sealed record Unreadable : PoolSilos;
+}
+
+public sealed record ConnectingPoolFact(string PoolId, int RequiredProcesses, int Replicas, PoolSilos? Silos);
 
 public sealed record PoolAlertFacts(IReadOnlyList<ConnectingPoolFact> ConnectingPools);
 

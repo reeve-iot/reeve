@@ -14,6 +14,8 @@ public sealed class PoolProcessTests : IAsyncDisposable
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
+    private static readonly int HealthPort = FreePort();
+
     private readonly FilesTestDirectory files = new();
     private readonly CancellationTokenSource stop = new();
 
@@ -41,6 +43,22 @@ public sealed class PoolProcessTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_health_endpoint_answers_200_while_the_silo_runs_and_the_process_ends_after_the_silo_stops()
+    {
+        var silo = new ScriptedSilo();
+        var (process, _) = StartAsync(silo, HttpStatusCode.NotFound);
+        var run = process.RunAsync(stop.Token);
+        await silo.Read.WaitAsync(HangGuard);
+        using var http = new HttpClient();
+
+        using var answer = await http.GetAsync(new Uri($"http://127.0.0.1:{HealthPort}{PoolHealthServer.Path}")).WaitAsync(HangGuard);
+
+        answer.StatusCode.Should().Be(HttpStatusCode.OK);
+        await stop.CancelAsync();
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
+    }
+
+    [Fact]
     public async Task A_401_during_the_stop_of_the_silo_makes_the_process_exit_with_the_revoked_token_code()
     {
         var silo = new ScriptedSilo { RefusedDuringStop = true };
@@ -63,6 +81,7 @@ public sealed class PoolProcessTests : IAsyncDisposable
             [PoolConnectSettings.FilesDirectoryVariable] = files.Root,
             [PoolSiloEndpointSettings.SiloPortVariable] = "11111",
             [PoolSiloEndpointSettings.GatewayPortVariable] = "30000",
+            [PoolHealthSettings.PortVariable] = HealthPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
         PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error).Should().BeTrue(error);
         var exits = new List<int>();
@@ -79,6 +98,13 @@ public sealed class PoolProcessTests : IAsyncDisposable
             out error);
         created.Should().BeTrue(error);
         return (process!, exits);
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private sealed class ScriptedSilo : IPoolSiloRun

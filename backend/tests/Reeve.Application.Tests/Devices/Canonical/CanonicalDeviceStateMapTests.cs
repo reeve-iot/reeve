@@ -1719,6 +1719,71 @@ public sealed class CanonicalDeviceStateMapTests
         return device;
     }
 
+    [Fact]
+    public void EvCharger_ReportedMembersResolveAndUnreportedOnesStayEmpty()
+    {
+        var charger = new CanonicalContracts.EvChargerDevice(
+            Guid.NewGuid(), "charger-1", "Wallbox", Online: true, LastUpdateUtc: Now,
+            State: "plugged_in_charging", ChargingEnabled: true, MaximumChargeCurrent: 16, SessionEnergy: 4200,
+            SessionDuration: 1800, Power: 7400, Mode: "eco", Fault: "none");
+
+        var descriptor = CanonicalAvailabilityDescriptor(
+            DeviceType.EvCharger,
+            ("evcharger.state", CapabilityKind.Enum),
+            ("evcharger.chargingEnabled", CapabilityKind.Toggle),
+            ("evcharger.maximumChargeCurrent", CapabilityKind.Number),
+            ("evcharger.sessionEnergy", CapabilityKind.Number),
+            ("evcharger.sessionDuration", CapabilityKind.Number),
+            ("evcharger.power", CapabilityKind.Number),
+            ("evcharger.mode", CapabilityKind.OpenEnum),
+            ("evcharger.fault", CapabilityKind.Text),
+            ("evcharger.stateOfCharge", CapabilityKind.Number));
+
+        var map = CanonicalDeviceStateMap.Build(StateOf(charger), descriptor);
+
+        map["evcharger.state"]!.Text.Should().Be("plugged_in_charging");
+        map["evcharger.chargingEnabled"]!.Toggle.Should().BeTrue();
+        map["evcharger.maximumChargeCurrent"]!.Number.Should().Be(16);
+        map["evcharger.sessionEnergy"]!.Number.Should().Be(4200);
+        map["evcharger.sessionDuration"]!.Number.Should().Be(1800);
+        map["evcharger.power"]!.Number.Should().Be(7400);
+        map["evcharger.mode"]!.Text.Should().Be("eco");
+        map["evcharger.fault"]!.Text.Should().Be("none");
+        map["evcharger.stateOfCharge"].Should().BeNull("the charger reports no vehicle charge");
+    }
+
+    [Fact]
+    public void Camera_light_waterheater_boost_and_mediaplayer_power_resolve_their_reported_values()
+    {
+        var camera = new CanonicalContracts.CameraDevice(Guid.NewGuid(), "cam", "Cam", true, Now) { Light = true, LightBrightness = 70 };
+        var heater = new CanonicalContracts.WaterHeaterDevice(Guid.NewGuid(), "wh", "Heater", true, Now, true) { Boost = true, BoostDuration = 3600 };
+        var player = new CanonicalContracts.MediaPlayerDevice(Guid.NewGuid(), "tv", "TV", true, Now) { IsOn = true };
+
+        var cameraMap = CanonicalDeviceStateMap.Build(StateOf(camera),
+            CanonicalAvailabilityDescriptor(DeviceType.Camera, ("camera.light", CapabilityKind.Toggle), ("camera.lightBrightness", CapabilityKind.Number)));
+        var heaterMap = CanonicalDeviceStateMap.Build(StateOf(heater),
+            CanonicalAvailabilityDescriptor(DeviceType.WaterHeater, ("waterheater.boost", CapabilityKind.Toggle), ("waterheater.boostDuration", CapabilityKind.Number)));
+        var playerMap = CanonicalDeviceStateMap.Build(StateOf(player),
+            CanonicalAvailabilityDescriptor(DeviceType.MediaPlayer, ("mediaplayer.isOn", CapabilityKind.Toggle)));
+
+        cameraMap["camera.light"]!.Toggle.Should().BeTrue();
+        cameraMap["camera.lightBrightness"]!.Number.Should().Be(70);
+        heaterMap["waterheater.boost"]!.Toggle.Should().BeTrue();
+        heaterMap["waterheater.boostDuration"]!.Number.Should().Be(3600);
+        playerMap["mediaplayer.isOn"]!.Toggle.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Members_a_device_does_not_report_resolve_to_nothing()
+    {
+        var camera = new CanonicalContracts.CameraDevice(Guid.NewGuid(), "cam", "Cam", true, Now);
+        var player = new CanonicalContracts.MediaPlayerDevice(Guid.NewGuid(), "tv", "TV", true, Now);
+
+        StateOf(camera).TryGetToggle("camera.light", out _).Should().BeFalse();
+        StateOf(camera).TryGetNumber("camera.lightBrightness", out _).Should().BeFalse();
+        StateOf(player).TryGetToggle("mediaplayer.isOn", out _).Should().BeFalse();
+    }
+
     private static CapabilityAvailabilityDescriptor CanonicalAvailabilityDescriptor(
         DeviceType deviceType,
         params (string Key, CapabilityKind Kind)[] capabilities)

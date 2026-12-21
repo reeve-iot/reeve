@@ -50,7 +50,7 @@ One per-device flag controls exposure across every mechanism, so toggling it any
 to off, so a device is bridged only once it is marked exported. A coordinator needs both the global
 `ExposeCoordinators` switch and its per-device flag, and the unknown type is never exposed.
 
-- Every canonical device type is exportable except the coordinator and the unknown type. A coordinator bridges as a
+- Every canonical device type is exportable except the coordinator, the EV charger and the unknown type. A coordinator bridges as a
   raw-only node. A scene is sent as a device carrying raw properties and becomes a scene activator.
 - Each exposed device takes an exported-name override. A blank name means the Reeve friendly name, and a blank name or
   type override clears it.
@@ -388,7 +388,13 @@ Per-type rules:
 | Vacuum | The OperationalState list includes an Error entry. Identify maps to `vacuum.command=locate`. RVC operation completion is emitted because the type mandates it. The clean-mode list contains a Vacuum- or Mop-tagged mode, and the `Vacuum` plus `Mop` tags mean "at once". Area names are capped at 128 octets, and same-named rooms collapse, because matter.js rejects a repeated AreaInfo. An unknown current room is null. A refused area selection is rejected before `selectAreas` writes. |
 | Water heater | Needs an Off- and a Manual-tagged mode (reserved base modes seeded first, instance tokens offset by two) and boost and cancel-boost implemented, or construction fails. |
 | Smoke/CO | A boolean detect maps to Normal, Warning or Critical from `alarmState`. Anything but "warning", absent included, is Critical, and test mode never masks a real alarm. |
+| EV charger | Not bridged: no endpoint is built and nothing is projected. |
 | Camera | The full `camera` type mandates a WebRTC transport provider and video plus audio. `snapshot-camera` disallows them. Whether the bridge's WebRTC media module is enabled decides which is composed, and it is a runtime capability, not an operator setting. Commands the specification forbids while streams are allocated are refused, and releasing an unknown stream id is `NOT_FOUND`. |
+
+A camera's `light` and `lightBrightness`, a water heater's `boost` and `boostDuration` and a media player's `isOn` ride
+the raw cluster like the other members that have no Matter counterpart on their endpoint, and are not writable from
+Matter. A member of a channel that is not an on/off state (an outlet channel's `brightness`, the members of an appliance
+channel) is not bridged: the channel's On/Off follows `isOn`, and the other members change nothing on the endpoint.
 
 For gang and button fan-out, the bridge reads the static `channels` declarations in descriptor order and uses each
 declaration's `Number` as the endpoint member identity. `channelLabels` are a fallback only when declarations are

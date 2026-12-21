@@ -333,14 +333,13 @@ The orchestrator settings are read from `integration.workload_settings` (one jso
 pause from `core.runtime_settings`. Every write takes the advisory lock `WorkloadGatewaySettings_Writers`, writes
 the rows and the pause, and appends the `workload_settings` change entry in the same transaction.
 
-### The pool protocol is private and both sides are one build
+### The pool protocol is private and adjacent builds may meet
 
 The protocol between the backend and `Reeve.PluginHost` is one that nothing else speaks and that is not a contract: it
 has no version negotiation and may change in any release. It travels over two carriers, both used by a pool process an operator starts from the backend's image and that
-presents a token: the Orleans silo and gateway ports, which speak mTLS with certificates the backend issues, and the pool cluster's HTTP store (`/api/pool-cluster/`), which holds a silo's membership table and grain state. The pool puts its build in its silo's metadata, the backend's clients compare it
-ordinally, and a different build is refused with `build_mismatch`. The pool executable therefore ships in the same artefact as the
+presents a token: the Orleans silo and gateway ports, which speak mTLS with certificates the backend issues, and the pool cluster's HTTP store (`/api/pool-cluster/`), which holds a silo's membership table and grain state. The pool puts its build in its silo's metadata and name, and the backend's clients connect to every active silo whatever its build: during a rolling update the backends and the pools of two adjacent builds meet in one pool. Nothing reads the build to place a call, and there is no compatibility shim and no versioned record: a call between two builds may fail (`malformed_request`, `malformed_response`, a refused call), and the next ensure or the caller repeats it. A pool that has had an active silo of another build than the replica's for more than 10 minutes is named by the pool client fault `BuildMismatch`, and the pool alert carries it. The pool executable ships in the same artefact as the
 backend, and nothing but that image and the pool process that presents a token to the backend may start it or talk to it. A change to
-a frame or message needs no compatibility shim, because the two sides are never different builds.
+a frame or message needs no compatibility shim: a call between two builds that cannot carry it fails and is repeated by the side that made it. While a pool runs a build other than the replica's, a describe failure that would judge a type's build is not kept as a verdict, and the next ensure repeats it. The sides can also differ for much longer than one rollout, as a pool that was forgotten on an old image, and that is the case the fault `BuildMismatch` names.
 
 One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the
 parts descriptor and every record they reach, are persisted in a native plugin's `reeve-plugin.json` under
@@ -1103,6 +1102,11 @@ These are shared between builds by name and are never renamed or reshaped outsid
 - the `plugin.holder-call` payload, including the typed `DeviceCommand` inside it. A holder refuses a field or enum value it does not know, so an addition reaches a holder only once its build knows it.
 - bus channels, hub types and method names
 - the required fields of the `reeve` status section, the `poolClientFaults` member, its entry fields (`poolId`, `kind`, `sinceUtc`, `gateways`, `reason`, `expectedBuild`, `actualBuild`) and the numbers of `PoolClientFaultKind` (`NoGateway` 0, `GatewayUnreachable` 1, `BuildMismatch` 2, `MembershipUnreadable` 3, `ClientNotCreated` 4, `CertificateRefused` 5; a reader that meets another number words it generically), the process-identity keys and the Data Protection purposes
+
+The kind `BuildMismatch` (2) means that the client of the pool is connected and the pool runs a build other than the
+replica's for more than 10 minutes. A backend of the previous build still reads kind 2 as "not connected": while a mixed
+pool lasts more than 10 minutes and backends of both builds serve, the older reconciler can count the pool as lost
+everywhere, which faults its instances as "pool unreachable" and opens the gate of a moved type.
 
 A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed
 slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. An

@@ -54,6 +54,7 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(ChimeDevice))]
 [JsonSerializable(typeof(ApplianceDevice))]
 [JsonSerializable(typeof(AirPurifierDevice))]
+[JsonSerializable(typeof(EvChargerDevice))]
 [JsonSerializable(typeof(HumidifierDevice))]
 [JsonSerializable(typeof(WaterHeaterDevice))]
 [JsonSerializable(typeof(VacuumDevice))]

@@ -22,9 +22,10 @@ public sealed class ControlSheetRows
 
     public IReadOnlyList<DeviceControlRow> Others { get; }
 
-    public static ControlSheetRows From(IEnumerable<DeviceControlRow> rows)
+    public static ControlSheetRows From(IEnumerable<DeviceControlRow> rows, IEnumerable<DeviceControlRow>? readings = null)
     {
         var parts = rows
+            .SelectMany(row => row is ChannelControlRow channel ? channel.Gangs.Cast<DeviceControlRow>() : [row])
             .Where(row => row is ToggleControlRow or NumberControlRow or EnumControlRow or TextControlRow or ColorControlRow)
             .ToArray();
         var controllable = parts.Where(row => row.IsControllable).ToArray();
@@ -41,6 +42,7 @@ public sealed class ControlSheetRows
                 ToggleControlRow toggle => !ReferenceEquals(toggle, primary),
                 _ => false,
             })
+            .Concat((readings ?? []).OfType<ReadingControlRow>())
             .ToArray();
         return new ControlSheetRows(vessel, primary, colour, others);
     }

@@ -48,7 +48,7 @@ public static class CanonicalCapabilityValueReader
     private static bool TryReadPath(CanonicalDeviceState state, string canonicalCapabilityKey, out string? value)
     {
         value = null;
-        if (CanonicalPropertyKey.TryParse(canonicalCapabilityKey, out _, out _, out _)
+        if (ChannelMemberKeys.TryParse(canonicalCapabilityKey, out _, out _, out _)
             && !state.IsChannelDeclared(canonicalCapabilityKey))
         {
             return false;

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -35,6 +36,8 @@ internal interface IPooledTypeJudge
     PooledTypeRefusal? Judge(string poolId, PooledTypeSource source, PluginTypeDescriptor described);
 
     PooledTypeRefusal Refuse(string poolId, PooledTypeSource source, DescribeRefusal refused);
+
+    bool IsBetweenBuilds(string poolId);
 }
 
 internal sealed class PooledTypeVerification(
@@ -171,6 +174,8 @@ internal sealed class PooledTypeVerification(
         return refusal;
     }
 
+    public bool IsBetweenBuilds(string poolId) => callers().For(poolId).Builds is not PoolBuildSpread.Uniform;
+
     public bool IsVerifying(PoolReplicaId replicaId, string pluginTypeId)
     {
         lock (sync)
@@ -208,6 +213,13 @@ internal sealed class PooledTypeVerification(
             var answer = await DescribeAsync(poolId, source).ConfigureAwait(false);
             if (PluginDeclarations.FirstDifference(source.Declared, PluginDeclarations.Of(answer)) is { } difference)
             {
+                if (IsBetweenBuilds(poolId))
+                {
+                    throw failures.DescribeBetweenBuilds(
+                        source.PluginTypeId, poolId, PluginCallCodes.DeclarationMismatch,
+                        $"its declaration differs at {difference}.");
+                }
+
                 refusal = new PooledTypeRefusal(
                     poolId,
                     source.PluginTypeId,
@@ -218,11 +230,15 @@ internal sealed class PooledTypeVerification(
                         NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference), poolId));
             }
         }
-        catch (PooledPluginCallException exception) when (JudgingCodes.Contains(exception.Code))
+        catch (PooledPluginCallException exception) when (JudgingCodes.Contains(exception.Code) && !IsBetweenBuilds(poolId))
         {
             refusal = new PooledTypeRefusal(
                 poolId, source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code,
                 PooledCallFailures.RefusedInPool(PoolCallLimits.CutMessage(exception.Message), poolId));
+        }
+        catch (PooledPluginCallException exception) when (JudgingCodes.Contains(exception.Code))
+        {
+            transient = failures.DescribeBetweenBuilds(source.PluginTypeId, poolId, exception.Code, exception.Message);
         }
         catch (Exception exception)
         {

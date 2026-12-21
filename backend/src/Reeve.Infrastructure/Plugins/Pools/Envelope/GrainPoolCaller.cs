@@ -51,6 +51,8 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
         return Deserialize(Settle(result, connected.Lost.IsCancellationRequested), PoolPluginJson.Default.PluginTypeDescriptor);
     }
 
+    public PoolBuildSpread Builds => clients.For(poolId) is PoolClientResult.Connected connected ? connected.Builds : new PoolBuildSpread.Uniform();
+
     public bool IsConnected => clients.For(poolId) is PoolClientResult.Connected { Lost.IsCancellationRequested: false };
 
     public async Task<ReadOnlyMemory<byte>> OpenScopeAsync(PooledBinding binding, ScopeOpen open, TimeSpan deadline, CancellationToken cancellationToken)
@@ -110,7 +112,6 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
     {
         PoolClientResult.Connected connected => connected,
         PoolClientResult.NotConnected notConnected => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The pool {poolId} is not connected: {notConnected.Reason}"),
-        PoolClientResult.BuildMismatch mismatch => throw new PoolCallException(PoolCallCodes.SessionEnded, $"The pool {poolId} runs build {mismatch.Actual}, and this replica is build {mismatch.Expected}."),
         PoolClientResult.Unknown => throw new PoolCallException(PoolCallCodes.SessionEnded, $"This replica holds no client for the pool {poolId}."),
         _ => throw new InvalidOperationException($"The pool client result {result.GetType().Name} is not a known case."),
     };

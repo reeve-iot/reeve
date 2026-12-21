@@ -21,3 +21,9 @@ internal sealed record PoolAlertMetadata(
     [property: JsonPropertyName("replicas")] IReadOnlyList<string> Replicas,
     [property: JsonPropertyName("poolId")] string PoolId,
     [property: JsonPropertyName("lostEverywhere"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool LostEverywhere = false);
+
+internal sealed record PoolDegradedAlertMetadata(
+    [property: JsonPropertyName("poolId")] string PoolId,
+    [property: JsonPropertyName("active")] int Active,
+    [property: JsonPropertyName("replicas")] int Replicas,
+    [property: JsonPropertyName("sinceUtc")] DateTimeOffset SinceUtc);

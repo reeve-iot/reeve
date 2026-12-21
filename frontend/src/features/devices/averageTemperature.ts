@@ -3,6 +3,8 @@ import type { CanonicalCapabilitySource } from './controls/capabilityRendering'
 
 const TEMPERATURE_READING_SUFFIXES = ['.temperature', '.currentTemperature']
 
+const CHANNEL_MEMBER_KEY = /\.channels\[\d+\]\./
+
 export const THERMOSTAT_TEMPERATURE_KEY = 'climate.currentTemperature'
 
 export interface TemperatureReading {
@@ -11,7 +13,7 @@ export interface TemperatureReading {
 }
 
 export function isTemperatureReadingKey(key: string): boolean {
-  return TEMPERATURE_READING_SUFFIXES.some((suffix) => key.endsWith(suffix))
+  return !CHANNEL_MEMBER_KEY.test(key) && TEMPERATURE_READING_SUFFIXES.some((suffix) => key.endsWith(suffix))
 }
 
 export function temperatureReadings(device: CanonicalCapabilitySource): TemperatureReading[] {

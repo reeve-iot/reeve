@@ -17,6 +17,7 @@ public sealed class InstanceMachineTests
     private static readonly IReadOnlyList<string> Contracts = ["input"];
     private static readonly Fault Transient = new(InstanceFaults.StartFailed, "It broke.", NoData);
     private static readonly Fault Secrets = new(InstanceFaults.SecretsUnreadable, "The key ring cannot read them.", NoData);
+    private static readonly Fault Unconfirmed = new(InstanceFaults.LifecycleUnconfirmed, "It was not confirmed.", NoData);
     private static readonly Fault Overrun = new(InstanceFaults.LifecycleTimeout, "It overran.", NoData);
     private static readonly Fault Refusal = new(InstanceFaults.NotStartable, "It is not startable.", NoData);
 
@@ -99,6 +100,10 @@ public sealed class InstanceMachineTests
         new("a confirmation that fails backs off", Entry(Want.Wanted, V1, Confirming(V1)), new InstanceEvent.StartSettled(Failed(Transient)), Entry(Want.Wanted, V1, BackingOff(1, T0, 1))),
         new("a dismissal during a confirmation waits for it", Entry(Want.Wanted, V1, Confirming(V1)), new InstanceEvent.Dismiss(), Entry(Want.Unwanted, V1, Confirming(V1))),
         new("a start that outruns its budget leaves the instance unknown until it is stopped", Entry(Want.Wanted, V1, Starting()), new InstanceEvent.StartSettled(Failed(Overrun)), Entry(Want.Wanted, V1, Unknown(Overrun, BackingOff(1, T0, 1, Overrun)))),
+        new("the stop of an instance whose start outran its budget does not start it again at once", Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0, 1, Overrun))), new InstanceEvent.StopSettled(null), Entry(Want.Wanted, V1, BackingOff(1, T0, 1, Overrun))),
+        new("a first call that is not confirmed leaves the instance to be stopped at once because its back-off is due", Entry(Want.Wanted, V1, Starting()), new InstanceEvent.StartSettled(Failed(Unconfirmed)), Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0, 1, Unconfirmed))), new InstanceEffect.Stop()),
+        new("a later call that is not confirmed leaves the instance unknown until the sweep after its back-off", Entry(Want.Wanted, V1, Starting(1)), new InstanceEvent.StartSettled(Failed(Unconfirmed)), Entry(Want.Wanted, V1, Unknown(Unconfirmed, BackingOff(2, T0 + Unit, 1, Unconfirmed)))),
+        new("the stop of an instance whose call was not confirmed starts it again at once when its back-off is due", Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0, 1, Unconfirmed))), new InstanceEvent.StopSettled(null), Entry(Want.Wanted, V1, Starting(1)), Start(V1)),
         new("an unknown instance is stopped at the sweep and then backs off", Entry(Want.Wanted, V1, Unknown(Overrun, BackingOff(1, T0 + Unit, 1, Overrun))), new InstanceEvent.Sweep(), Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0 + Unit, 1, Overrun))), new InstanceEffect.Stop()),
         new("the stop of an unknown instance leads to its back-off", Entry(Want.Wanted, V1, Stopping(BackingOff(1, T0 + Unit, 1, Overrun))), new InstanceEvent.StopSettled(null), Entry(Want.Wanted, V1, BackingOff(1, T0 + Unit, 1, Overrun))),
         new("a dismissed unknown instance is stopped and then forgotten", Entry(Want.Unwanted, V1, Unknown(Overrun, BackingOff(1, T0 + Unit, 1, Overrun))), new InstanceEvent.Sweep(), Entry(Want.Unwanted, V1, Stopping()), new InstanceEffect.Stop()),

@@ -21,6 +21,11 @@ internal interface IPoolObserverRegistrations
     Task RegisterNowAsync(CancellationToken cancellationToken);
 }
 
+internal interface IPoolReregistrations
+{
+    Task<bool> ReregisterAsync(string poolId, CancellationToken cancellationToken);
+}
+
 internal sealed partial class PoolObserverRegistrar(
     IPoolClientRoster roster,
     IPoolClientRemovals removals,
@@ -32,7 +37,7 @@ internal sealed partial class PoolObserverRegistrar(
     IReplicaPhase phase,
     ISafeModeState safeMode,
     TimeProvider clock,
-    ILogger<PoolObserverRegistrar> logger) : BackgroundService, IPoolObserverRegistrations
+    ILogger<PoolObserverRegistrar> logger) : BackgroundService, IPoolObserverRegistrations, IPoolReregistrations
 {
     public static readonly TimeSpan UnregisterDeadline = TimeSpan.FromSeconds(5);
 
@@ -69,6 +74,21 @@ internal sealed partial class PoolObserverRegistrar(
         while (!await RoundAsync(cancellationToken).ConfigureAwait(false))
         {
             await Task.Delay(RetryAfterFailure, clock, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<bool> ReregisterAsync(string poolId, CancellationToken cancellationToken)
+    {
+        await round.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return !PoolClientDemand.Serves(phase.Current, safeMode.IsActive)
+                || roster.Connected().FirstOrDefault(pool => pool.PoolId == poolId) is not { } connected
+                || await RegisterAsync(connected, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            round.Release();
         }
     }
 

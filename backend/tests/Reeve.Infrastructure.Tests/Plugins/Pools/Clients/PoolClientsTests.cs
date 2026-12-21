@@ -1,8 +1,13 @@
+using System.Net;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+using Orleans;
+using Orleans.Runtime;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.PluginHost.Grains.PoolCluster;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Clients;
@@ -124,12 +129,61 @@ public sealed class PoolClientsTests
     }
 
     [Fact]
-    public async Task A_pool_whose_silos_run_another_build_answers_build_mismatch()
+    public async Task A_pool_with_a_silo_of_another_build_is_not_refused_for_the_build_before_or_after_ten_minutes()
     {
-        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
-        factory.Created[0].Status = new PoolClientStatus(new PoolClientState.BuildMismatch("new", "old"), clock.GetUtcNow());
+        var membership = Substitute.For<IPoolMembership>();
+        membership.ReadAllAsync("garage", Arg.Any<CancellationToken>()).Returns(new MembershipTableData(
+            [Tuple.Create(new MembershipEntry
+            {
+                SiloAddress = SiloAddress.New(new IPEndPoint(IPAddress.Parse("10.0.0.7"), 11111), 1),
+                ProxyPort = 30000,
+                SiloName = PoolSiloName.Of("1.5.0+old"),
+                Status = SiloStatus.Active,
+            }, "etag")],
+            new TableVersion(1, "v")));
+        var view = new PoolClientView("garage", clock, NullLogger.Instance);
+        var provider = new PoolGatewayListProvider("garage", membership, "1.6.0+new", view, Substitute.For<IPoolMembershipWatch>(), TimeSpan.FromSeconds(10));
+        var viewed = new PoolClients(new ViewBackedPoolClientFactory(view, clock), PoolClientSettings.Default, clock, NullLogger<PoolClients>.Instance);
+        await viewed.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        var link = new PoolClientLink(view);
+        await provider.GetGateways();
+        link.Gateways(true);
+        link.Started();
 
-        clients.For("garage").Should().Be(new PoolClientResult.BuildMismatch("new", "old"));
+        viewed.For("garage").Should().BeOfType<PoolClientResult.Connected>();
+        clock.Advance(TimeSpan.FromMinutes(11));
+        await provider.GetGateways();
+
+        viewed.For("garage").Should().BeOfType<PoolClientResult.Connected>();
+        viewed.Connected().Should().ContainSingle().Which.PoolId.Should().Be("garage");
+        viewed.Current().Should().ContainSingle().Which.Kind.Should().Be(PoolClientFaultKind.BuildMismatch);
+    }
+
+    [Fact]
+    public async Task A_connected_pool_beside_another_build_for_more_than_ten_minutes_is_a_build_fault_since_the_first_sighting()
+    {
+        var difference = new PoolBuildDifference("1.6.0+new", "1.5.0+old");
+        var firstSeen = clock.GetUtcNow();
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created[0].Status = new PoolClientStatus(
+            new PoolClientState.Connected { Builds = new PoolBuildSpread.LastingMismatch(firstSeen, difference) },
+            clock.GetUtcNow() + TimeSpan.FromMinutes(11));
+
+        clients.For("garage").Should().BeOfType<PoolClientResult.Connected>();
+        clients.Current().Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new PoolClientFaultStatus("garage", PoolClientFaultKind.BuildMismatch, firstSeen, [], null, "1.6.0+new", "1.5.0+old"));
+    }
+
+    [Fact]
+    public async Task A_connected_pool_beside_another_build_for_less_than_ten_minutes_has_no_fault()
+    {
+        var difference = new PoolBuildDifference("1.6.0+new", "1.5.0+old");
+        await clients.ApplyAsync(Wanted(("garage", "f1")), CancellationToken.None);
+        factory.Created[0].Status = new PoolClientStatus(
+            new PoolClientState.Connected { Builds = new PoolBuildSpread.MixedSince(clock.GetUtcNow(), difference) },
+            clock.GetUtcNow());
+
+        clients.Current().Should().BeEmpty();
     }
 
     [Fact]

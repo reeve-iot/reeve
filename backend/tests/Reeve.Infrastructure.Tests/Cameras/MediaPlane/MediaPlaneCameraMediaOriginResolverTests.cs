@@ -172,6 +172,7 @@ public class MediaPlaneCameraMediaOriginResolverTests
             Holding(plugin),
             new MediaMtxControlClient(client, options, new MediaPlaneAddRefusals(TimeProvider.System), new MediaPlaneUnreadyPaths(clock ?? TimeProvider.System), new MediaPlaneRegisteredCredentials(), NullLogger<MediaMtxControlClient>.Instance),
             options,
+            MediaPlaneCameraPathsTests.NoPeers(),
             NullLogger<MediaPlaneCameraPaths>.Instance);
 
         var asked = switches ?? new MediaPlaneEffectiveSwitches(true, true, true, false);

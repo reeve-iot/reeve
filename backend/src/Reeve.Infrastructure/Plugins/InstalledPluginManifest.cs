@@ -105,7 +105,7 @@ public sealed partial record InstalledPluginManifest(
 
             var (deployment, deploymentErrors) = ReadDeployment(root);
 
-            var declaration = ManifestDeclarationReader.Read(root, native: true, pluginTypeId);
+            var declaration = ManifestDeclarationReader.Read(root, pluginTypeId);
 
             return new InstalledPluginManifest(
                 pluginTypeId, dllAssetName, directory,

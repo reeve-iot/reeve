@@ -184,7 +184,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPluginInstanceNames, Reeve.Infrastructure.Plugins.EfPluginInstanceNames>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IReplicaRosterReader, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaRosterReader>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolAlertFacts>(sp => new Reeve.Infrastructure.Plugins.Pools.PoolAlertFactsReader(
-            sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()));
+            sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaLivenessStamper>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaBootStatePruner>();
         services.TryAddSingleton<HeldUnitKinds>();
@@ -800,6 +801,7 @@ public static class ServiceCollectionExtensions
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.PoolTokenRateLimiter>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolFailures>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPooledCopyRule, Reeve.Infrastructure.Plugins.Pools.PooledCopyRule>();
         services.AddPooledInstances();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginTypes(
@@ -1501,6 +1503,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Reeve.PluginAbstractions.Devices.IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
         services.AddScoped<Reeve.Infrastructure.Cameras.ICameraMediaAccess, Reeve.Infrastructure.Cameras.CameraMediaAccess>();
         services.AddScoped<Reeve.Infrastructure.Cameras.CameraMediaOriginResolver>();
+        services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestPeers>();
+        services.AddClusterStatusSection<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestStatusSection>();
         services.AddScoped<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraPaths>();
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraCodecs>();
         services.AddScoped<Reeve.Infrastructure.Cameras.ICameraTransportObstacles,

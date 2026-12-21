@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -18,6 +19,7 @@ using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -26,7 +28,7 @@ using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
 
-public sealed class PluginPoolService(
+public sealed partial class PluginPoolService(
     ReeveDbContext db,
     IAuthorizationService authorizationService,
     ISystemClock clock,
@@ -43,7 +45,11 @@ public sealed class PluginPoolService(
     IActiveWorkloadIntentProvider activeIntents,
     Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients,
     IPoolClusterErasure erasure,
-    PoolDeleteLimit deleteLimit) : IPluginPoolService
+    PoolDeleteLimit deleteLimit,
+    Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership membership,
+    TimeProvider timeProvider,
+    PoolMembershipReadings membershipReadings,
+    ILogger<PluginPoolService> logger) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -52,6 +58,7 @@ public sealed class PluginPoolService(
     public const string DefaultSetAuditEvent = "plugin.pool.default-set";
     public const string DefaultClearedAuditEvent = "plugin.pool.default-cleared";
     public const string RequiredProcessesChangedAuditEvent = "plugin.pool.required-processes-changed";
+    public const string ReplicasChangedAuditEvent = "plugin.pool.replicas-changed";
 
     public async Task<PluginPoolView> DeployAsync(
         Guid actorUserId, PluginPoolDeployRequest request, CancellationToken cancellationToken = default)
@@ -75,15 +82,23 @@ public sealed class PluginPoolService(
             throw PoolRequestRefusals.RequiredProcessesInvalid();
         }
 
+        var replicas = request.Replicas ?? PluginPool.DefaultReplicas;
+        if (!PluginPool.IsReplicas(replicas))
+        {
+            throw PoolRequestRefusals.ReplicasInvalid();
+        }
+
         if (await db.PluginPools.AnyAsync(pool => pool.Id == poolId, cancellationToken))
         {
             throw PoolRequestRefusals.PoolExists(poolId);
         }
 
+        await RefuseUnsupportedReplicasAsync(null, replicas, cancellationToken);
         var applicationId = Guid.NewGuid();
         var token = PoolTokens.Generate();
         var row = PluginPool.ForApplication(poolId, trimmed, token.Hash, tokenProtector.Protect(token), applicationId, clock.UtcNow);
         row.SetRequiredProcesses(count);
+        row.SetReplicas(replicas);
         db.PluginPools.Add(row);
         try
         {
@@ -102,7 +117,7 @@ public sealed class PluginPoolService(
                 new ApplicationDeployRequest
                 {
                     DisplayName = row.Name,
-                    Parameters = request.Parameters,
+                    Parameters = PluginPoolApplication.WithReplicas(request.Parameters, replicas),
                     RequirementsFingerprint = request.RequirementsFingerprint ?? string.Empty,
                 },
                 cancellationToken);
@@ -114,9 +129,9 @@ public sealed class PluginPoolService(
         }
 
         db.AuditEntries.Add(AuditEntryOf(
-            actorUserId, CreatedAuditEvent, new { poolId, name = row.Name, requiredProcesses = row.RequiredProcesses, applicationId }));
+            actorUserId, CreatedAuditEvent, new { poolId, name = row.Name, requiredProcesses = row.RequiredProcesses, replicas = row.Replicas, applicationId }));
         await db.SaveChangesAsync(cancellationToken);
-        return ViewOf(row.Id, row.Name, false, [], row.RequiredProcesses, applicationId);
+        return ViewOf(row.Id, row.Name, false, [], row.RequiredProcesses, row.Replicas, 0, applicationId);
     }
 
     private async Task ForgetUndeployedAsync(Guid actorUserId, string poolId, Guid applicationId)
@@ -132,7 +147,7 @@ public sealed class PluginPoolService(
         if (await db.WorkloadApplications.AnyAsync(application => application.Id == applicationId, CancellationToken.None))
         {
             db.AuditEntries.Add(AuditEntryOf(
-                actorUserId, CreatedAuditEvent, new { poolId, name = row.Name, requiredProcesses = row.RequiredProcesses, applicationId }));
+                actorUserId, CreatedAuditEvent, new { poolId, name = row.Name, requiredProcesses = row.RequiredProcesses, replicas = row.Replicas, applicationId }));
         }
         else
         {
@@ -149,25 +164,91 @@ public sealed class PluginPoolService(
         }
     }
 
-    public async Task UpdateAsync(Guid actorUserId, string poolId, int? requiredProcesses, CancellationToken cancellationToken = default)
+    public async Task UpdateAsync(
+        Guid actorUserId, string poolId, int? requiredProcesses, int? replicas = null, CancellationToken cancellationToken = default)
     {
         await EnsureMayRevokeAsync(actorUserId, cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
-        if (requiredProcesses is not { } count || !PluginPool.IsRequiredProcesses(count))
+        if (requiredProcesses is null && replicas is null)
+        {
+            throw PoolRequestRefusals.UpdateEmpty();
+        }
+
+        if (requiredProcesses is { } processes && !PluginPool.IsRequiredProcesses(processes))
         {
             throw PoolRequestRefusals.RequiredProcessesInvalid();
         }
 
-        if (row.RequiredProcesses == count)
+        if (replicas is { } count && !PluginPool.IsReplicas(count))
+        {
+            throw PoolRequestRefusals.ReplicasInvalid();
+        }
+
+        var changed = false;
+        if (requiredProcesses is { } wanted && row.RequiredProcesses != wanted)
+        {
+            var from = row.RequiredProcesses;
+            row.SetRequiredProcesses(wanted);
+            db.AuditEntries.Add(AuditEntryOf(
+                actorUserId, RequiredProcessesChangedAuditEvent, new { poolId = row.Id, fromRequiredProcesses = from, toRequiredProcesses = wanted }));
+            changed = true;
+        }
+
+        if (replicas is { } target)
+        {
+            await ChangeReplicasAsync(actorUserId, row, target, cancellationToken);
+            changed = false;
+        }
+
+        if (changed)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private async Task ChangeReplicasAsync(Guid actorUserId, PluginPool row, int replicas, CancellationToken cancellationToken)
+    {
+        if (row.ApplicationId is not { } applicationId)
+        {
+            throw PoolRequestRefusals.PoolNotDeployed(row.Id);
+        }
+
+        await RefuseUnsupportedReplicasAsync(applicationId, replicas, cancellationToken);
+        await applications.SetPluginPoolReplicasAsync(
+            actorUserId, applicationId, replicas, token => RecordReplicasAsync(actorUserId, row, replicas, token), cancellationToken);
+    }
+
+    private async Task RecordReplicasAsync(Guid actorUserId, PluginPool row, int replicas, CancellationToken cancellationToken)
+    {
+        var from = row.Replicas;
+        row.SetReplicas(replicas);
+        db.AuditEntries.Add(AuditEntryOf(
+            actorUserId, ReplicasChangedAuditEvent, new { poolId = row.Id, fromReplicas = from, toReplicas = replicas }));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            throw PoolRequestRefusals.PoolUnknown(row.Id);
+        }
+    }
+
+    private async Task RefuseUnsupportedReplicasAsync(Guid? applicationId, int replicas, CancellationToken cancellationToken)
+    {
+        if (replicas <= PluginPool.DefaultReplicas)
         {
             return;
         }
 
-        var from = row.RequiredProcesses;
-        row.SetRequiredProcesses(count);
-        db.AuditEntries.Add(AuditEntryOf(
-            actorUserId, RequiredProcessesChangedAuditEvent, new { poolId = row.Id, fromRequiredProcesses = from, toRequiredProcesses = count }));
-        await db.SaveChangesAsync(cancellationToken);
+        switch (await applications.PluginPoolReplicaSupportAsync(applicationId, cancellationToken))
+        {
+            case PoolReplicaSupport.NotOffered notOffered:
+                throw PoolRequestRefusals.ReplicasUnsupported(notOffered.Provider);
+            case PoolReplicaSupport.Offered:
+                return;
+        }
     }
 
     public async Task RotateTokenAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
@@ -333,12 +414,18 @@ public sealed class PluginPoolService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
         var rows = await db.PluginPools.AsNoTracking()
-            .Select(pool => new { pool.Id, pool.Name, pool.RequiredProcesses, pool.IsDefault, pool.ApplicationId })
+            .Select(pool => new { pool.Id, pool.Name, pool.RequiredProcesses, pool.Replicas, pool.IsDefault, pool.ApplicationId })
             .ToListAsync(cancellationToken);
         var types = (await TypesByPoolAsync(cancellationToken)).Placed;
-        return rows.OrderBy(row => row.Id, StringComparer.Ordinal)
-            .Select(row => ViewOf(row.Id, row.Name, row.IsDefault, TypesOf(types, row.Id), row.RequiredProcesses, row.ApplicationId))
-            .ToList();
+        var views = new List<PluginPoolView>(rows.Count);
+        foreach (var row in rows.OrderBy(row => row.Id, StringComparer.Ordinal))
+        {
+            views.Add(ViewOf(
+                row.Id, row.Name, row.IsDefault, TypesOf(types, row.Id), row.RequiredProcesses, row.Replicas,
+                await ActiveReplicasAsync(row.Id, cancellationToken), row.ApplicationId));
+        }
+
+        return views;
     }
 
     public async Task<IReadOnlyList<PluginPoolTypeView>> ListUnplacedAsync(Guid actorUserId, CancellationToken cancellationToken = default)
@@ -515,13 +602,33 @@ public sealed class PluginPoolService(
             : null)
         ?? throw PoolRequestRefusals.PoolUnknown(poolId);
 
+    private async Task<int?> ActiveReplicasAsync(string poolId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var table = await membership.ReadAllAsync(poolId, cancellationToken);
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            membershipReadings.BecameReadable(poolId);
+            return table.Members.Count(member => PoolSiloLiveness.IsAlive(member.Item1, now));
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogMembershipUnreadable(logger, membershipReadings.BecameUnreadable(poolId) ? LogLevel.Warning : LogLevel.Debug, poolId, exception);
+            return null;
+        }
+    }
+
+    [LoggerMessage(Message = "The silo membership of the pool '{PoolId}' cannot be read, so its active replica count is not shown.")]
+    private static partial void LogMembershipUnreadable(ILogger logger, LogLevel level, string poolId, Exception exception);
+
     private PluginPoolView ViewOf(
-        string poolId, string name, bool isDefault, IReadOnlyList<PluginPoolTypeView> types, int requiredProcesses, Guid? applicationId)
+        string poolId, string name, bool isDefault, IReadOnlyList<PluginPoolTypeView> types, int requiredProcesses,
+        int replicas, int? activeReplicas, Guid? applicationId)
     {
         var roster = clients();
         var connected = roster.Connected().Any(pool => string.Equals(pool.PoolId, poolId, StringComparison.Ordinal));
         return new PluginPoolView(
-            poolId, name, connected, roster.SinceOf(poolId), connected ? PoolBuild.Current : null, types, requiredProcesses, isDefault, applicationId);
+            poolId, name, connected, roster.SinceOf(poolId), connected ? PoolBuild.Current : null, types, requiredProcesses, isDefault, applicationId, replicas, activeReplicas);
     }
 
     private Domain.Entities.AuditEntry AuditEntryOf(Guid actorUserId, string eventType, object metadata) =>

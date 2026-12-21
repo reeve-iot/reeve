@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Files;
@@ -10,6 +11,7 @@ using Reeve.Workloads.Abstractions;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -66,11 +68,16 @@ internal sealed class GrainTypeScopes(
             answer = await caller.OpenScopeAsync(
                 bound, new ScopeOpen(bound.BindingId, request.Run is null ? request.Kind : ScopeKind.Run, backendReplicaId, opening, request.SubjectId, describe, backendIncarnation), PoolDeadlines.Call, cancellationToken).ConfigureAwait(false);
         }
-        catch (PoolCallException exception) when (describe && PooledTypeVerification.RefusesTheBuild(exception.Code))
+        catch (PoolCallException exception) when (describe && PooledTypeVerification.RefusesTheBuild(exception.Code) && !judge.IsBetweenBuilds(poolId))
         {
             bindings.Unbind(bound);
             var refusal = judge.Refuse(poolId, source, new DescribeRefusal(exception.Code, exception.Message));
             throw PooledCallFailures.Verification(refusal.Code, refusal.Problem);
+        }
+        catch (PoolCallException exception) when (describe && PooledTypeVerification.RefusesTheBuild(exception.Code))
+        {
+            bindings.Unbind(bound);
+            throw failures.DescribeBetweenBuilds(request.PluginTypeId, poolId, exception.Code, exception.Message);
         }
         catch (PoolCallException exception) when (exception.Code is PoolCallCodes.DeadlineExceeded or PoolCallCodes.SessionEnded)
         {
@@ -108,6 +115,13 @@ internal sealed class GrainTypeScopes(
         {
             var described = JsonSerializer.Deserialize(answer.Span, PoolPluginJson.Default.PluginTypeDescriptor)
                 ?? throw new PoolCallException(PoolCallCodes.MalformedResponse, "The pool described the plugin type with an empty answer.");
+            if (judge.IsBetweenBuilds(poolId) && PluginDeclarations.FirstDifference(source.Declared, PluginDeclarations.Of(described)) is { } difference)
+            {
+                throw failures.DescribeBetweenBuilds(
+                    pluginTypeId, poolId, PluginCallCodes.DeclarationMismatch,
+                    $"its declaration differs at {difference}.");
+            }
+
             refusal = judge.Judge(poolId, source, described);
         }
         catch

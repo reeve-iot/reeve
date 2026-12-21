@@ -746,12 +746,29 @@ replica. The program takes no argument and reads its settings from the environme
 settings](../operations/plugin-pools.md#settings-of-the-pool)); the image build starts the published pool executable once
 without settings and fails unless it exits with 2.
 
-### Both sides are one build
+### Builds that meet in a pool
 
-The pool's silo carries its build in its name, and a backend replica's client compares it ordinally with its own. A
-different build is not connected: the pool's state for that replica is a build mismatch, which raises the replica's pool
-client fault. `Reeve.PluginHost.dll` ships beside the backend, in the same image and the same publish output, so the two
-are the same build.
+The pool's silo carries its build in its name. A backend replica's client connects to every active silo of the pool
+whatever its build, so during a rolling update the two adjacent builds meet in one pool; there is no version negotiation
+and no shim, and a call between two builds may fail like any call the other side cannot read (`malformed_request`,
+`malformed_response`, a refused call) and is repeated by the next ensure or by the caller. A pool that has had an active
+silo of another build than the replica's for more than 10 minutes is named by the replica's pool client fault
+(`BuildMismatch`), which the pool alert carries. `Reeve.PluginHost.dll` ships beside the backend, in the same image and
+the same publish output, so a backend and the pool of its own image are the same build.
+
+While the pool runs a build other than this replica's (the client's build spread is not `Uniform`, whether the mismatch is younger or older than 10 minutes), a failure that would
+judge a type's build is no verdict: a `malformed_response`, a `response_too_large`, a declaration that differs, an
+assembly the pool cannot load, a type it does not find, a factory or plugin failure, whether the backend's own describe
+met it (`PooledTypeVerification`), the describe of a type's first scope (`GrainTypeScopes`) or the description that a
+pool's instance reports with its start (`SpecVerification`). It is not kept, raises no type refusal, no audit entry and
+no halt of a plugin roll, and the next ensure repeats it; a failure from a pool of one build is kept as before. The
+backend learns the spread from its own client of the pool (`PoolClientResult.Connected.Builds`), not from a second
+reading of the membership. The pool side needs no such rule: an instance grain describes its type on its own silo with
+the host code that silo runs, and the files come from the backend, so no judging code of another silo's build reaches it;
+what crosses builds is the description it reports, which the backend judges under the rule above. The rule rests on the
+client's view of the membership, which is refreshed every 10 seconds, so a describe answered by a silo of another build
+can still be judged as from a uniform pool, at the start of a rollout and at its end; the kept verdict is an accepted gap
+([pool replicas](security/known-limitations.md#pool-replicas)).
 
 The build is the informational version, a `+`, and the source identity of the protocol assembly, stamped into it as a
 constant at compile time. The identity is a 16-character hash over the source files of the protocol project, then `.sdk`
@@ -761,10 +778,9 @@ contracts and the adapter protocol enter the identity through the SDK version al
 project of the host, the pool process's own code included, is part of the identity. When the informational version
 already has a `+` part, the identity follows it after a `.`. A change to a record that crosses the envelope in the
 protocol project, or a change of the SDK version the host takes, gives a different build, so a pool and a backend built
-from different protocol sources or against different SDK versions refuse each other. The hash covers source text with
+from different protocol sources or against different SDK versions are different builds, which the clients name when the difference lasts. The hash covers source text with
 line endings normalised, never a path, a time or a machine name, so the two ends of one build agree; builds made on
-other machines or operating systems are not promised to agree. A peer that reports only the version number is refused.
-The backend and the pool process load the protocol assembly of the same build.
+other machines or operating systems are not promised to agree. The backend and the pool process load the protocol assembly of the same build.
 
 A payload record that the pool deserializes is checked against its type: every member of a record of the protocol
 library is required, even when it is nullable (then it is present as `null`), and a member that is not nullable does not
@@ -805,18 +821,99 @@ calls). A feature with calls in both directions either holds both in one class (
 `BlockHostTargets`, `TriggerTargets` and `TriggerHostTargets`, `CameraTargets` and `CameraHostTargets`). The pool's own
 built-in calls are `PoolTargets`.
 
+### A graceful stop moves the instances
+
+The pool silo runs Orleans' distributed grain directory (`AddDistributedGrainDirectory`), not the default local one.
+With the local directory, a silo that starts to stop makes the other silos deactivate every activation whose directory
+entry it owned, which also ends an activation that has just arrived by migration. The distributed directory hands its
+ranges over when a silo stops and stays up until the migrations that the stop started have finished, so the activations
+of the other replicas stay where they are. The API is marked experimental in Orleans 10 (`ORLEANSEXP003`, suppressed on
+that one call).
+
+Orleans by itself migrates a shutting-down silo's activation only when it has queued requests and deactivates an idle
+one, so the pool silo asks for the move. `SiloMigration` is a silo lifecycle participant whose stop runs at the `Active`
+stage, before the catalog deactivates the silo's activations. For each running `PluginInstanceGrain`, the
+`HostRegistryGrain` and the `PoolSupervisorGrain` active on the silo (they enter and leave a silo-local set,
+`LocalMigrants`, as they become movable and stop), it sets a placement hint for a peer that is Active in the membership
+and present in the cluster manifest (what placement uses; otherwise the hint is dropped), chosen from the grain id's
+hash, and calls `MigrateOnIdle`, all within the silo's stop budget. A grain whose request fails is logged once and
+deactivates with the silo. A silo with no Active peer migrates nothing. `PluginInstanceGrain` is a migration
+participant: `OnDeactivateAsync` stops the instance and keeps its drain bytes in grain storage, as for any deactivation,
+and remembers whether the instance was running when the deactivation began. `OnDehydrate` writes the build and the
+generation of a running instance under a versioned context key and writes nothing for any other instance. `OnRehydrate`
+reads them, and `OnActivateAsync` on the new silo only records the carried build and generation. A one-shot grain timer,
+due at once, then starts the instance as a turn of the activated grain through the normal start path, so a long start
+neither runs against the activation timeout nor holds the stop of the silo that sent it: the spec is pulled through a
+host call and the drain is restored from grain storage. A start that fails leaves the instance as a failed `Start` does,
+with no retry. An instance that arrives without a context, or with one it cannot read (written by another build; one
+warning is logged), arrives idle, and the supervisor's next sweep (a departure's, or an ensure's) decides about it.
+`HostRegistryGrain` is a participant as well: it carries its live entries, observer references and registration times
+included, so `Home`, `Any`, `Replicas` and `Incarnations` answer at once on the new silo, which is not in warmup when it
+arrives with a table. `TypeScopeGrain` holds plugin objects that cannot be dehydrated and is marked
+`[Immovable(ImmovableKind.Rebalancer)]`; on a stop its activations end and their owners arm triggers and alert slots
+again.
+
+### The supervisor follows the membership
+
+`PoolSupervisorGrain` does not wait for the backend's ensure when a silo leaves. On activation it takes the current
+snapshot before `ResumeAsync` (which already sweeps), so a silo that turns Dead during the resume is a departure of the
+first update, and then starts a `MembershipSweeper` over `IClusterMembershipService.MembershipUpdates` from that
+snapshot, and ends it, with its cancellation, in `OnDeactivateAsync` before the core closes. The enumeration is
+awaited in the activation's own turns, so every sweep runs as a turn of the grain, and no timer or thread of Reeve
+polls. `SiloDepartures` decides over two consecutive snapshots: a silo that has turned Dead, or a silo that is absent
+now without having been Dead (Dead rows are pruned), is a departure. ShuttingDown and Stopping are not: the calls to a
+silo that is closing down are broken, and its directory entries are freed, only when the silo is declared Dead, so a
+sweep before that would send its starts into a silo that cannot answer them. A departure runs `SupervisorCore.SweepAsync`, the sweep `EnsureAsync` runs too: every
+entry wanted and running gets a start (a confirm when the instance runs), a running entry of another build is reloaded,
+an entry of unknown outcome is stopped, and a backed-off entry whose retry time has passed starts again. An explicit
+phase (`SweepPhase`: Idle, Sweeping, SweepingWithAnotherPending) runs one sweep at a time and exactly one more after it
+for any number of departures that arrived meanwhile. A failed sweep is logged and not retried. If the membership
+enumeration faults or ends while the activation lives, one Warning says that the supervisor no longer follows the
+membership, and the backend's ensure still drives it. A supervisor with no desired state yet sweeps nothing. The
+supervisor needs no new grain method.
+
+A start or confirm that was sent to a silo that had died but was still Active (the cluster evicts it about 6 s later)
+settles as unconfirmed (`instance_lifecycle_unconfirmed`), and an instance machine step finishes the job without
+waiting for a sweep: an entry whose back-off is already due (the first failure of a streak) is stopped, and the settled
+stop starts it at once. A start that gave up on its own time budget (`instance_lifecycle_timeout`) is not treated so:
+the plugin may still hang, so it waits for a sweep. A second failure backs off for an interval, as every failing start
+does, so a start that keeps failing does not loop. An entry whose start or confirm is still in flight during a sweep is left alone by that sweep, and when Orleans
+breaks the call at the silo's death it settles the same way and is stopped and started again.
+
+A backend replica is an Orleans client of each pool. It reads the pool's membership rows through its own
+`PoolGatewayListProvider`, which Orleans calls every `PoolClientSettings.GatewayRefresh` (10 s) and which hands each
+successful read to `IPoolMembershipWatch`. `GatewayLoss.Between` compares the silo statuses of the previous read with
+the current one and reports a loss for a silo that was not Dead and is now Dead or absent, the rule of `SiloDepartures`; a
+first read, a gain, or a silo that is only shutting down or stopping is none. A closed connection is not a loss: it happens while the silo is still Active, before its
+registry and supervisor have left the directory. `PoolGatewayLossReactions` keeps a phase per pool (`PoolRoundPhase`,
+the same three cases as the supervisor's) and runs a round: `PoolObserverRegistrar.ReregisterAsync` registers the
+replica's host observer with that pool's host registry again, which covers a registry that died with the replica and was
+not moved, and then `IPooledInstances.Ensure` asks for an ensure, which also brings a supervisor that died back. A
+registration that does not succeed is logged and the ensure still follows. Losses that arrive during a round give
+exactly one more round after it. A loss is seen up to one refresh period after the table shows the silo Dead, so a
+supervisor that died with the replica is brought back within about the eviction time plus 10 s. The ensure every 30 s
+and the registration every `HostRegistryTimings.RegisterInterval` remain as the backstop.
+
 ### A pool process ends when it is stopped
 
 The pool process exits after its teardown, within a bound, so it never keeps running detached, and it ends through
 `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. A budget of
-`PoolDeadlines.ShutdownTeardown` (5 s) covers the close of the scopes and the stop and dispose of the instances, and
-ends the wait for plugin code, never the code. The silo stops in parallel with that teardown, with a budget of
-`PoolDeadlines.ExitBound` less the teardown budget and a margin of 2 s (`PoolSilo.StopBudget`). One
-hard bound, `PoolDeadlines.ExitBound` (15 s), covers every wait from the request to stop to the last disposal:
-`PoolProcess` arms the `PoolExitBound` that `Program` owns with the exit code it will return, and `Program` disposes the
-bound as its last statement. When it fires before the process has ended, it writes one line to the standard error stream
-and ends the process with that code. A `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is not
-covered. What starts the process again is the container's own restart.
+`PoolDeadlines.ShutdownTeardown` (5 s) covers the close of the scopes and the stop and dispose of the instances that are
+still in the instance host once the silo has stopped, and ends the wait for plugin code, never the code. The silo stops
+first, with a budget of `PoolDeadlines.ExitBound` less the teardown budget and a margin of 2 s (`PoolSilo.StopBudget`,
+18 s), and the teardown follows it. One hard bound, `PoolDeadlines.ExitBound` (25 s), covers every wait from the request
+to stop to the last disposal: `PoolProcess` arms the `PoolExitBound` that `Program` owns with the exit code it will
+return, and `Program` disposes the bound as its last statement. The sizes are chosen so that the stop of one instance
+with a drain capture (`SupervisorTimings.CaptureBudget`, 5 s), the teardown of the instance host (5 s) and the margin (2
+s) fit inside the bound with room left, and so that the bound stays below the 30 s that Kubernetes gives a pod by
+default. The silo's budget does not limit the single steps. The stop of an instance in the grain path is bounded by the
+lifecycle step budget and the teardown clock of the instance host, it includes the release of the spec through a host
+call and the write of the drain, and the deactivation of a grain that moves is bounded by Orleans' deactivation timeout.
+When the 18 s run out, Orleans stops waiting for the silo: a hand-over still in flight is lost, the instance ends as
+after the death of its replica, and the supervisor starts it again in the sweep that the departure of the silo starts.
+That case is refused as rare and has no mechanism of its own. When the bound fires before the process has ended, it
+writes one line to the standard error stream and ends the process with that code. A `ProcessExit` handler of a plugin
+runs inside `Environment.Exit` and is not covered. What starts the process again is the container's own restart.
 
 A handler's cancellation token is cancelled through `CancellationTokenSource.CancelAsync`, so the callbacks a plugin
 registered on it run on the thread pool, whether the cancel comes from the caller, from the handler's deadline or from
@@ -3519,9 +3616,9 @@ Started with no argument and with `REEVE_POOL_ID` set, `Reeve.PluginHost` starts
 takes the working directory of its image and the environment of its container, and reads its settings once at start.
 The names of the variables live in one class, `PoolConnectSettings`. Started with an argument, or with no argument and
 without `REEVE_POOL_ID`, it says that no argument is taken and that `REEVE_POOL_ID`, `REEVE_POOL_URL`,
-`REEVE_POOL_FILES_DIR`, `REEVE_POOL_SILO_PORT`, `REEVE_POOL_GATEWAY_PORT` and a token make it start as that
+`REEVE_POOL_FILES_DIR`, `REEVE_POOL_SILO_PORT`, `REEVE_POOL_GATEWAY_PORT`, `REEVE_POOL_HEALTH_PORT` and a token make it start as that
 pool, and exits with 2, the code the image build's check relies on. Every log line starts with a UTC time. The pool application sets `REEVE_POOL_ID`,
-`REEVE_POOL_URL`, `REEVE_POOL_TOKEN`, `REEVE_POOL_FILES_DIR`, `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT` on the pool's workload ([settings of the
+`REEVE_POOL_URL`, `REEVE_POOL_TOKEN`, `REEVE_POOL_FILES_DIR`, `REEVE_POOL_SILO_PORT`, `REEVE_POOL_GATEWAY_PORT` and `REEVE_POOL_HEALTH_PORT` on the pool's workload ([settings of the
 pool](../operations/plugin-pools.md#settings-of-the-pool)); the file forms below are read by the program and set by no
 workload Reeve deploys.
 
@@ -3536,7 +3633,7 @@ workload Reeve deploys.
 | `REEVE_POOL_GATEWAY_PORT` | The TCP port of the silo's gateway, which the backend's clients of the pool dial |
 | `REEVE_POOL_ADVERTISED_ADDRESS` | Optional, an IP address: what the silo advertises in place of the container's address |
 | `REEVE_POOL_ADVERTISED_SILO_PORT`, `REEVE_POOL_ADVERTISED_GATEWAY_PORT` | Optional, with the advertised address only: the ports advertised, each defaulting to its listen port |
-| `REEVE_POOL_READY_FILE` | Optional, an absolute path: the file the pool writes while its silo is active |
+| `REEVE_POOL_HEALTH_PORT` | The TCP port of the pool's health endpoint, a port other than the silo's and the gateway's. `GET /healthz` there answers 200 while the silo is active and 503 otherwise (`PoolHealthServer`, over `PoolReadiness`, which the silo supervisor raises when a silo has started and lowers when it ends or when the pool is told to stop) |
 
 Exactly one of the two token variables is set, and a token has only visible ASCII characters. A
 `REEVE_POOL_FILES_DIR` that is not set, or is not an absolute path, is a setting that is wrong. A setting that is wrong
@@ -3560,7 +3657,7 @@ Information line that says so.
 | 5 | The backend answered 401 to a call of the pool cluster's store: the token was revoked, rotated, or its pool was deleted ([the pool cluster's store](#the-pool-clusters-store-and-certificates)) |
 
 Only the container's runtime reads the codes, so its restart policy must restart the container on every code, 0 included.
-The teardown after a stop is bounded by `PoolDeadlines.ExitBound` (15 s), armed through `PoolExitBound` when the pool
+The teardown after a stop is bounded by `PoolDeadlines.ExitBound` (25 s), armed through `PoolExitBound` when the pool
 is asked to stop and disposed as the last statement of `Program`, so a plugin member that never returns does not keep the
 container from restarting; the `ProcessExit` handler of a plugin is not covered ([a pool process ends when it is
 stopped](#a-pool-process-ends-when-it-is-stopped);
@@ -3679,7 +3776,7 @@ logs one Warning with the reason and starts it again after a `ReconnectBackoff` 
 therefore never ends the process, and the supervisor starts it again on its own. A silo that the cluster declares dead does
 not take the process with it: the silo's `IFatalErrorHandler` (`PoolSiloFatalErrorHandler`) replaces Orleans' own, which
 would call `Environment.FailFast`. It logs one Warning that names the context and the reason and completes the silo's
-end signal, and the supervisor then disposes that silo and starts a new one. The ready file is written while the silo is active, and removed as soon as it ends. Orleans logs at Warning and above; the pool's
+end signal, and the supervisor then disposes that silo and starts a new one. The health endpoint answers 200 while the silo is active, and 503 as soon as it ends. Orleans logs at Warning and above; the pool's
 own lines stay at Information.
 
 **A revoked token.** The 401 of any call of the silo, a graceful stop's last membership update included, goes to
@@ -3695,8 +3792,8 @@ revoked token goes through the bound, and a fatal error of the silo goes through
 
 Every backend replica that serves holds one Orleans `IClusterClient` per pool, each in a small host of its own
 (`OrleansPoolClient`, built by `OrleansPoolClientFactory`). `IPoolClients.For(pool id)` is the lookup that later code
-uses to get a grain reference. It answers a closed `PoolClientResult`: `Connected(client)`, `NotConnected(reason)`,
-`BuildMismatch(expected, actual)` or `Unknown` (no pool of that id is live on this replica).
+uses to get a grain reference. It answers a closed `PoolClientResult`: `Connected(client)`, `NotConnected(reason)`
+or `Unknown` (no pool of that id is live on this replica). No result is a refusal because of a build.
 
 **Which clients exist.** The set follows the `plugin_pool` state, which every replica reads
 ([pools and the assignment of a type](#pools-and-the-assignment-of-a-type)). The deferred step of
@@ -3758,15 +3855,22 @@ carry their own `[ResponseTimeout]`. The client's gateways carry no silo generat
 gateway to it; the reconnection is what tells the backend. It makes the reconciler send the desired set at once, and
 the supervisor grain, activated on the new silo by that call, resumes from its stored state with the next epoch and
 starts its instances again. The Orleans categories of the client host log at Error; Reeve's own `PoolClientView` writes
-one Warning per change of the fault kind, with the reason, and one Information line when the pool connects again.
+one Warning per change of the fault kind, with the reason, and one Information line when the pool connects again. A lasting build mismatch is not a change of the fault kind that disconnects: it writes one Warning naming both builds when it becomes lasting (not again when the client reconnects during it) and one Information line, "runs the build of this backend again", when the builds agree again while the client is connected.
 
-**The build.** Each active row's silo name carries the pool's build. `PoolRows.Judge` compares it with
-`PoolBuild.Current`, the build the pool handshake compares. One active silo of another build refuses the pool: `For`
-answers `BuildMismatch`, and the provider lists no gateway until every active silo runs the replica's build.
+**The build.** Each active row's silo name carries the pool's build. `PoolRows.Judge` lists every active silo with a
+gateway, whatever its build, and when one of them runs another build than `PoolBuild.Current` it names the pair (the
+replica's build and, of the other builds, the first in ordinal order). `PoolBuildSpread.Of(rows, previous, now)` turns
+that into a closed state: `Uniform`, `MixedSince(since, difference)` or `LastingMismatch(since, difference)`, lasting
+once the first sighting is more than 10 minutes old. Rows that show the builds agree (gateways with no difference) and
+rows with no active silo end a mismatch, and the next one starts a new 10 minutes; a membership that could not be read
+tells nothing about builds, so the state is kept and keeps aging. The first sighting lives in memory in the pool's
+client view, so a restart of the replica and a rebuild of the client (a rotated pool token, the yearly renewal of the backend's certificate, a pool created again) restart the 10 minutes, which no routine event does within 10 minutes; it is judged when the gateway list is refreshed
+(every 10 seconds) or the link changes. A lasting mismatch does not stop the client: it stays `Connected`, carries the
+spread, and reports the fault `BuildMismatch` from the first sighting, with both builds.
 
-**One state machine.** `PoolClientState.Of(rows, link, refusal)` derives the state from what the rows say, what the
-link is and the last verdict of the certificate validator. A client whose start ended for good is `NotCreated`; then a
-mismatch wins; a gateway link makes the client `Connected` whatever the other rows say; otherwise the state is
+**One state machine.** `PoolClientState.Of(rows, link, refusal, builds)` derives the state from what the rows say, what the
+link is, the last verdict of the certificate validator and the build spread. A client whose start ended for good is `NotCreated`; a
+gateway link makes the client `Connected` (carrying the spread) whatever the other rows say; otherwise the state is
 `Connecting` (nothing read yet), `NoGateway`, `Refused(reason)` (a silo's certificate was refused, as a rotated-out
 token or an expired certificate), `Unreachable(gateways)` or `Unreadable(reason)`. `PoolClientLink` sets the link: it is
 connected when the gateway-count handler reports a connected gateway and the client has finished starting. Orleans reports
@@ -3902,14 +4006,14 @@ phase:
 | `BackingOff` | The last start failed; the next try is due at `RetryAt` |
 | `Refused` | The spec was refused for good (`instance_not_startable`, or `type_not_found` for an assembly that exports no plugin of the type); it stands until the build changes, a set of a newer generation lists the instance, or an operator starts it |
 | `Stopping` | A stop is in flight; it records the phase that follows it |
-| `Unknown` | The outcome of a step is not known (a lifecycle timeout or an unconfirmed call) or a stop failed; the next sweep, dismissal or operator stop issues an idempotent `Stop` first, and the phase that follows is the back-off of the failed start, which is stored with it and resumed after a restart |
+| `Unknown` | The outcome of a step is not known (a lifecycle timeout or an unconfirmed call) or a stop failed; the next sweep, dismissal or operator stop issues an idempotent `Stop` first (after an unconfirmed call whose back-off is already due it is issued at once, and the stop's result starts the instance), and the phase that follows is the back-off of the failed start, which is stored with it and resumed after a restart |
 
 At most one effect is in flight per instance: an event that arrives meanwhile only changes the want or the build, and the
 completion decides what follows from the want at that moment, so a set that arrived during a start decides what the start's
 result leads to. A running instance whose loaded build differs from the desired one is reloaded. A dismissed, held or backing-off instance is stopped before it is forgotten, so nothing keeps running without an entry.
 
 **The start back-off** is today's rule (`StartBackoff`, also used by `PluginRecoveryBackoff`): after the nth failed start the
-retry waits `(2^(n-1) - 1)` intervals, at most 15 minutes, and the interval is the ensure interval. The first retry is the next sweep. A sweep
+retry waits `(2^(n-1) - 1)` intervals, at most 15 minutes, and the interval is the ensure interval. The first retry is the next sweep, except after an unconfirmed call (see [the supervisor follows the membership](#the-supervisor-follows-the-membership)), which is retried at once. A sweep
 with the same generation retries a start that is due. A desired configuration version newer than the one the failed start
 ran on ends the back-off at once and resets the attempts. A started instance resets it.
 
@@ -3959,6 +4063,10 @@ The pool reads the files of a build by digest through `plugin.files.list` and `p
 
 ### Who drives the supervisor
 
+Besides the backend, the supervisor drives itself on the membership of its pool: it sweeps when a silo of the pool turns
+Dead ([the supervisor follows the membership](#the-supervisor-follows-the-membership)). The backend's loop below stays
+as the backstop and is the only driver that sends a desired set.
+
 Every serving backend replica runs `PoolInstanceReconciler`. For each connected pool, on each change of the configuration generation (instances, assignments, plugin types or grants), when a pool client connects, and every 30 seconds, it waits until its own observer is registered with the pool and then sends `Ensure`. A replica that is not serving, is fenced or is in safe mode sends nothing, and nothing in the backend starts or stops a pooled instance except this loop; an operator's stop or reload of an instance goes through the supervisor's `Operate(operation, generation)` from the replica that took the request, which writes the audit entries once. An enable or a disable is a write of the row: the supervisor starts the instance from the next desired set, and a disable stops it through `Operate(Stop)`. The call has its own deadline, the cluster's `ActionTimeBudget` (55 s by default) less 2 s, as the connection-lease holder call has. An `Operate` that does not answer in time answers 504 `plugin_operation_unconfirmed` while the supervisor carries on, and a pool that this replica has no client for answers 503 `plugin_pool_unreachable` because nothing was sent. A stop first waits, within the deadline, until this replica's generation shows the row disabled or gone, and is sent at that `Head`, so that no newer set can want the instance; a `Stale` answer to a stop goes straight to the confirmation, and every other `Stale` is sent again once with the head this replica reads now, and a second one answers 409. A `Refused` start or reload answers 409 with the supervisor's code and text (`instance_not_running`, `instance_not_enabled`, or the failure of the start), and a stop the supervisor refuses because the instance's state is unknown answers as unconfirmed. A stop that the supervisor accepted is confirmed by one read-only `Observe()` that is not older than the stop's head and shows the instance stopped (an instance with an unknown outcome is not stopped); the delete of an instance tears down only after that, and a stop that cannot be confirmed fails as a stop that did not finish. The boot pass leaves a supervised instance to the supervisor. A create or an enable of an instance whose type is assigned to a pool that this replica has a connected client for answers once this replica holds the instance's proxy, at once when an observation of the pool at the generation this replica read when the wait began, or a newer one, lists the instance failed, or after 20 seconds (`PluginInstanceManager.StartedWait`), so a request made right after it finds the instance running or failed as it would an in-process one. The wait and the lane's start of a supervised instance share one answer, `PooledStart` (`Running`, `Failed` with the pool's fault, `Unconfirmed`): a start answers the pool's fault as a failure and is unconfirmed only when neither came within `PluginLifecycleCall.Budget`; the demo content seeder waits within 30 seconds for the proxy of an instance it started.
 
 **The generation of a set.** A set is built from one `IGeneration` and carries its `Head`. The set holds the enabled instances of the types the generation assigns to the pool; an instance's build is the type's assembly digest, the digest and the entry path of its files, the instance's configuration revision, and a fingerprint of the grants of the type, so that a change of configuration or of a grant is a different build and reloads the instance. An install or an upgrade commits the `plugin_type` aggregate with the installed version, so the head moves. A replica sends a set for a pool only when, for every installed type in it, the version it loaded equals the version the generation names, and when it has loaded every type of the set; otherwise it sends nothing for that pool and says why once at Information, so that a replica that has not yet applied an upgrade stays silent and never moves an instance back to an old build. A type the generation names as uninstalled leaves the set. A type this replica refused is a different case from a type that is behind. It is refused when this replica holds a registration refusal that carries a refusal code (`NativePluginRefusals`) for the very version the generation names, or when the type is registered without running in a pool; a refusal of another version, a note such as "kind changed" and a raw exception of an install are not counted, and everything else that is not loaded yet is behind. The instances of a refused type leave the set, each stands faulted with the text of the refusal, and the other types of the pool keep converging. A start verification that rejects a build leaves the type registered, so its instances stay in the set and fail as `instance_not_startable`. The first set a replica sends at a head is final for that head: the supervisor treats a set of the held generation as a sweep and ignores its content. A replica therefore sends only what it is sure of, and when it is unsure it stays silent. When the replica finishes applying a generation (the type catch-up, the grant convergence, the assignment and instance convergence) it sends again.
@@ -3997,8 +4105,8 @@ process (see [what a pool does not do](#what-a-pool-does-not-do)).
 
 ### The build identity
 
-The pool says its build in the hello and the backend compares it ordinally ([both sides are one
-build](#both-sides-are-one-build), which says what the identity covers). The sources of `Reeve.PluginHost` are not
+The pool says its build in its silo's name and the backend compares it ordinally ([builds that meet in a
+pool](#builds-that-meet-in-a-pool), which says what the identity covers). The sources of `Reeve.PluginHost` are not
 in it, so two pool processes of one version that differ only there are admitted as one build, and a hand-built pool process
 with stale host code runs against a backend of the same version string. A released image has its own version, which is
 what tells its builds apart.
@@ -4016,11 +4124,11 @@ request live in `PoolRequestRefusals`; the exception is `PluginPoolRefusedExcept
 
 | Request and route | Answer | What it does | Refusals |
 | --- | --- | --- | --- |
-| `DeployAsync`, `POST api/plugins/pools` with `{ id, name, parameters, requiredProcesses, requirementsFingerprint }` | 201, the pool (`PluginPoolResponse`) | stores the row with the hash of a generated token, its copy protected with Data Protection (purpose `Reeve.PluginPools.Token.v1`) and the id of a new application, with the audit entry `plugin.pool.created` (the id, the name, the required process count, 1 when the request names none, and the application) in one save, then deploys the application of the type `plugin-pool` with the parameters and the fingerprint of the preview `POST api/applications/types/plugin-pool/preview`. A deploy the applications refuse removes the row again and answers their refusal | `pool_id_invalid`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_required_processes_invalid` (a count other than 0 or 1), `pool_exists`, and the refusals of an application deploy, among them a changed `plugin-pool` manifest the deployed pools are not updated to yet ([updating the pools](../operations/plugin-pools.md#updating-the-pools)); a new pool otherwise joins the others at their installed version |
-| `UpdateAsync`, `PATCH api/plugins/pools/{id}` with `{ requiredProcesses }` | 204 | sets the pool's required process count and writes `plugin.pool.required-processes-changed` (the pool, the count it had and the count it has) in one save; a request for the count the pool has writes nothing. The count is not part of any state a replica holds, so the write appends no change entry and its answer waits for no replica | `pool_unknown`, `pool_required_processes_invalid` |
+| `DeployAsync`, `POST api/plugins/pools` with `{ id, name, parameters, requiredProcesses, replicas, requirementsFingerprint }` | 201, the pool (`PluginPoolResponse`) | stores the row with the hash of a generated token, its copy protected with Data Protection (purpose `Reeve.PluginPools.Token.v1`) and the id of a new application, with the audit entry `plugin.pool.created` (the id, the name, the required process count, 1 when the request names none, the replica count, 1 when the request names none, and the application) in one save, then deploys the application of the type `plugin-pool` with the parameters and the fingerprint of the preview `POST api/applications/types/plugin-pool/preview`. A deploy the applications refuse removes the row again and answers their refusal | `pool_id_invalid`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_required_processes_invalid` (a count other than 0 or 1), `pool_replicas_invalid` (a count outside 1 to 20), `pool_replicas_unsupported` (a count above 1 while the effective workload provider does not offer `workload.replicas`, checked through the provider's descriptor), `pool_exists`, and the refusals of an application deploy, among them a changed `plugin-pool` manifest the deployed pools are not updated to yet ([updating the pools](../operations/plugin-pools.md#updating-the-pools)); a new pool otherwise joins the others at their installed version |
+| `UpdateAsync`, `PATCH api/plugins/pools/{id}` with `{ requiredProcesses, replicas }`, each optional and at least one given | 204 | sets the pool's required process count and writes `plugin.pool.required-processes-changed` (the pool, the count it had and the count it has) and sets its replica count and writes `plugin.pool.replicas-changed` (the pool, the count it had and the count it has) in one save; a request for the required process count the pool has writes nothing, and a request for the replica count the row has still reaches the workload. A new replica count first reaches the pool's workload: `IWorkloadApplicationService.SetPluginPoolReplicasAsync` needs `workloads.approve`, takes the application's change admission, stores `workload.replicas` in the parameters of the pool's workloads (a count of 1 removes it) and, with the admission still held and checked, saves the row and the audit entry through a callback of the pool service; the reconciler then applies the new spec. It refuses with `busy` while an update of the pool runs. Neither count is part of any state a replica holds, so the write appends no change entry and its answer waits for no replica | `pool_unknown`, `pool_update_empty` (neither field given), `pool_required_processes_invalid`, `pool_replicas_invalid`, `pool_replicas_unsupported`, `pool_not_deployed`, `busy` |
 | `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | replaces the hash and the protected copy and writes `plugin.pool.token-rotated` in one save, then has the provider apply the pool's workload again, so the pool restarts with the new token. The old token's next call to `/api/pool-cluster/` answers 401 and the old process ends with exit code 5; every replica rebuilds its client for the fingerprint of the new token, so it refuses the certificate of a silo that still runs on the old one (`CertificateRefused`) until a silo started with the new token joins | `pool_unknown`, `pool_not_deployed` for a row that has no application |
-| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | refuses a pool that holds types, revokes the pool's token and erases its cluster ([deleting a pool's cluster](#the-backends-pool-clients)), tears down the pool's application, its files volume included, then removes the row, and the rows of its types that are neither installed nor loaded by this host (a type that declares parts and no factory is loaded), and writes `plugin.pool.deleted` (with `wasDefault`) in one save. The default pool may be deleted and then no pool is the default. The whole delete is bound by `Cluster:ActionTimeBudget` less 2 s from the moment the service starts it | `pool_unknown`, `pool_has_types` (the installed types it holds, sorted, ten named and the count of the rest; for an assignment that lands during the delete, every type the pool is assigned then), `pool_cluster_busy`, `pool_delete_timed_out` |
-| `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers the rows by id, each with `isDefault`, with the connection of each pool from `IPoolClientRoster`, its required process count and the types it holds | none |
+| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | refuses a pool that holds types, revokes the pool's token and erases its cluster ([deleting a pool's cluster](#the-backends-pool-clients)), tears down the pool's application, then removes the row, and the rows of its types that are neither installed nor loaded by this host (a type that declares parts and no factory is loaded), and writes `plugin.pool.deleted` (with `wasDefault`) in one save. The default pool may be deleted and then no pool is the default. The whole delete is bound by `Cluster:ActionTimeBudget` less 2 s from the moment the service starts it | `pool_unknown`, `pool_has_types` (the installed types it holds, sorted, ten named and the count of the rest; for an assignment that lands during the delete, every type the pool is assigned then), `pool_cluster_busy`, `pool_delete_timed_out` |
+| `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers the rows by id, each with `isDefault`, with the connection of each pool from `IPoolClientRoster`, its required process count, its replica count, the number of Active rows of its membership table that reported alive within `PoolSiloLiveness.FreshnessBound` (`activeReplicas`) and the types it holds | none |
 
 Three more routes complete the pool API. `POST api/plugins/pools/{id}/default` makes the pool the default: in one
 transaction it clears the flag of the current default and sets the pool's, writes `plugin.pool.default-set` (the pool and
@@ -4036,8 +4144,8 @@ instances (`PluginPoolTypeResponse`); it needs the permission only.
 The assignment of a type, `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, has no body and no contract record and is
 described under [moving a type](#moving-a-type). The records are in `Reeve.Api.Contracts`. A refused request is answered
 with the refusal's code as `errorCode` and its text as the detail: `pool_unknown` is 404; `pool_id_invalid`,
-`pool_name_invalid` and `pool_required_processes_invalid` are 400;
-`pool_exists`, `pool_not_deployed`, `pool_has_types`, `pool_default_changed`, `pool_cluster_busy` and `pool_delete_timed_out` are 409. A blank or missing `id` or `name` reaches the service
+`pool_name_invalid`, `pool_required_processes_invalid`, `pool_replicas_invalid` and `pool_update_empty` are 400;
+`pool_exists`, `pool_not_deployed`, `pool_replicas_unsupported`, `pool_has_types`, `pool_default_changed`, `pool_cluster_busy` and `pool_delete_timed_out` are 409. A blank or missing `id` or `name` reaches the service
 and is refused as `pool_id_invalid` or `pool_name_invalid`; a code the controller does not map is answered as a 500.
 The request bounds its strings at the transport, an `id` at 256 and a `name` at 200 characters, to guard against
 absurd input; a value over them is answered 400 by the framework, without an `errorCode`, before the capability check. The domain's rules stay in the service, which also answers an id of 64 to 256 characters
@@ -4051,8 +4159,8 @@ of the request: the pool exists, the hash is replaced or the row is gone. The an
 ([configuration writes](cluster.md#configuration-writes)).
 
 The list answers, for each pool, whether it is connected, the build of a connected pool, `Since`
-and the types it holds. `Build` is the backend's build, which a connected pool shares by the exact match of the
-client ([both sides are one build](#both-sides-are-one-build)); `Since` is
+and the types it holds. `Build` is the backend's own build, not one read from the pool: a connected pool shares it except while a rolling update
+has two builds in the pool ([builds that meet in a pool](#builds-that-meet-in-a-pool)); `Since` is
 the time the pool's client connected on this replica, and is absent for a pool that has not connected
 since the backend started. `Types` holds the pooled types the list of plugin types answers (a `PooledPluginFactory` of
 the registry whose state offers the type) whose assignment row names the pool, and each row whose type is not such a type (not offered, or offered and not pooled), with no display name
@@ -4080,11 +4188,11 @@ follows the backend's version at every reconcile, so the update is needed only w
 The alert kind `plugin.pool_not_connected` has the fingerprint `poolId`, the severity Error, the lifecycle Condition,
 the box `plugins` and the route `/app/admin/plugin-pools`. `ReplicaStatusAlertReconciler` raises it from one input, the
 report member `PoolClientFaults` of each replica ([the backend's pool clients](#the-backends-pool-clients)): a pool whose
-client on that replica has been faulted for two minutes, while the pool's required process count is 1. It needs no
+client on that replica has been faulted for two minutes, while the pool's required process count is 1. The kinds of fault are classified by `PoolClientFaultReach` into whether the client stays connected: a `BuildMismatch` does, every other kind does not, and a kind this build does not know counts as not connected. Only a fault that leaves the client not connected counts for `lostEverywhere`, for the health cause `Pool` and for everything that follows from them; a build mismatch is carried by the alert's text alone, from its first sighting (more than 10 minutes old, so it never waits for the two minutes). It needs no
 waiting instance and works on a single-node install as on a clustered one. The alert names the replicas that report the
 fault, and its metadata `lostEverywhere` is true when every replica that serves (a replica in safe mode does not) reports a
 fault for the pool, which is the case that opens the gate of [a type moved to another pool](#a-type-moved-to-another-pool-waits-for-the-copy-it-left).
-The text is the sentences of the faults, one per replica. A pool whose count is 0 raises nothing. The alert clears at the
+The text is the sentences of the faults, one per replica. A pool whose count is 0 raises nothing, a build mismatch of it included (only the log names it). The alert clears at the
 reconciler's first pass in which no replica reports a fault for the pool, under the rule that clears `plugin.load_fault`
 (no silent replica, faults known); the reconciler runs every 30 s, so it outlives the reconnect by up to that long. A
 report without the member raises nothing, and while one is present no pool alert clears.
@@ -4102,6 +4210,29 @@ count and no `plugin.load_fault`. An instance whose own create, start or describ
 counted under the pool: it keeps its own text and cause, raises its `plugin.load_fault`, counts in
 `reeve_plugin_errors_total` and backs off. The words in the log line, in the health text and in the refusal of an
 assignment, "not connected", come from `PoolFailures`, and the Pools tab words a pool "Connected" and "Not connected".
+
+### A pool with fewer active silos than replicas raises one alert
+
+The alert kind `plugin.pool_degraded` has the fingerprint `poolId`, the severity Warning, the lifecycle Condition, the box
+`plugins` and the route `/app/admin/plugin-pools`; its text is "Pool '{pool}' runs {active} of {replicas} replicas.".
+`ReplicaStatusAlertReconciler` judges it from the facts it reads once per pass (`IPoolAlertFacts`, implemented by
+`PoolAlertFactsReader`): each pool's `replicas` and `requiredProcesses` from the pool row, and the count of the silos
+that `PoolSiloLiveness.IsAlive` accepts in the pool cluster's membership, read through `IPoolMembership`, the same count
+as `activeReplicas` of the pool list. A pool whose `requiredProcesses` is 0 is not judged. A membership that cannot be
+read is `PoolSilos.Unreadable` and does not fail the pass; a pool whose `requiredProcesses` is 0 is not read and not judged, and a deleted pool has no entry at all.
+
+The wait is the closed state `PoolReplicaWatch`: `Unobserved` (no reading yet), `Full`, `ShortSince(since, active,
+replicas)` and `Degraded(since, active, replicas)`. `PoolReplicaWatch.Of(silos, replicas, previous, now)` is a pure
+function: a count at or above `replicas` is `Full`; a lower one keeps the `since` of the stretch it continues, or starts
+one at `now` after `Full` or `Unobserved`, and is `Degraded` once more than 2 minutes have passed; an unreadable
+membership keeps the previous state and keeps it ageing. The states live in the memory of the reconciler, which only the
+replica that runs the replica status alert job holds. The job empties them when its ownership starts (`ResetOwnership`),
+so every new tenure, on a replica that restarted or not, starts every pool `Unobserved` and restarts the 2 minutes.
+
+The alert is raised for `Degraded` and, as for the other kinds, cleared by the pass that no longer
+wants it, with its own rule: it clears when the pool's state is `Full` or the pool is not judged any more (deleted, or
+its required process count is 0), and it does not wait for silent replicas, because no replica report enters it. A
+state that is not yet known keeps a standing alert open.
 
 ### Every replica runs the instances of a pool
 
@@ -4201,7 +4332,7 @@ is refused after the type's builds are listed once more.
 #### The pool's directory for plugin files and its fetch
 
 `PoolFileDirectory` resolves the directory of a pool as `reeve-pool-files/{pool id}` below the value of
-`REEVE_POOL_FILES_DIR`, which a pool must set and which the pool application sets to its `files` volume,
+`REEVE_POOL_FILES_DIR`, which a pool must set and which the pool application sets to its disk scratch directory,
 `/var/lib/reeve`. Before it starts its silo the pool process deletes that directory with
 everything in it and creates it, for its owner only where the platform has file modes; it touches nothing beside it, so
 a directory shared with other files loses only that folder. It refuses to start, with exit code 2 and a line on standard

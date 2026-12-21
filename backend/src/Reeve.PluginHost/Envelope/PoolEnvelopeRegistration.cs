@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Orleans;
 using Orleans.Configuration;
 using Orleans.Hosting;
+using Orleans.Runtime;
 using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Envelope;
@@ -16,9 +17,14 @@ internal static class PoolEnvelopeRegistration
             options.WaitForCancellationAcknowledgement = true;
             options.MaxMessageBodySize = PoolPayloadLimits.MaxEnvelopeMessageBytes;
         });
+#pragma warning disable ORLEANSEXP003
+        silo.AddDistributedGrainDirectory();
+#pragma warning restore ORLEANSEXP003
         silo.Services.AddPlacementDirector<SiloKeyPlacement, SiloKeyPlacementDirector>();
         silo.Services.TryAddSingleton(TimeProvider.System);
         silo.Services.AddSingleton(runtime);
+        silo.Services.AddSingleton<LocalMigrants>();
+        silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>, SiloMigration>();
         return silo;
     }
 }

@@ -32,6 +32,16 @@ import type {
 } from '../../contracts/generated/applications'
 import type { PluginPoolResponse } from '../../contracts/generated/plugins'
 
+const REPLICAS_MIN = 1
+const REPLICAS_MAX = 20
+const REPLICAS_BOUNDS_TEXT = `The replica count is a whole number from ${REPLICAS_MIN} to ${REPLICAS_MAX}.`
+
+function parseReplicas(text: string): number | null {
+  if (!/^\d+$/.test(text.trim())) return null
+  const value = Number(text)
+  return value >= REPLICAS_MIN && value <= REPLICAS_MAX ? value : null
+}
+
 const ID_MAX_LENGTH = 256
 const NAME_MAX_LENGTH = 200
 
@@ -100,6 +110,8 @@ function DeployPoolSteps({
   const manifestJson = useMemo(() => manifestJsonOf(type.deploymentJson), [type.deploymentJson])
   const [id, setId] = useState('')
   const [name, setName] = useState('')
+  const [replicasText, setReplicasText] = useState('1')
+  const replicas = parseReplicas(replicasText)
   const [missingIdentity, setMissingIdentity] = useState(false)
   const [chosen, setChosen] = useState<Record<string, string | null>>({})
   const [review, setReview] = useState<Review | null>(null)
@@ -131,6 +143,7 @@ function DeployPoolSteps({
       apiClient.pluginPools.deploy({
         id: id.trim(),
         name: name.trim(),
+        replicas: replicas ?? 1,
         parameters: accepted.parameters,
         requirementsFingerprint: accepted.preview.requirementsFingerprint ?? '',
       }),
@@ -148,6 +161,7 @@ function DeployPoolSteps({
       setMissingIdentity(true)
       return
     }
+    if (replicas === null) return
     setMissingIdentity(false)
     previewMutation.mutate(parameters)
   }
@@ -177,6 +191,17 @@ function DeployPoolSteps({
               value={name}
               onChange={(e) => setName(e.target.value)}
               slotProps={{ htmlInput: { maxLength: NAME_MAX_LENGTH } }}
+            />
+            <TextField
+              label="Replicas"
+              size="small"
+              fullWidth
+              type="number"
+              value={replicasText}
+              onChange={(e) => setReplicasText(e.target.value)}
+              error={replicas === null}
+              helperText={replicas === null ? REPLICAS_BOUNDS_TEXT : 'How many copies of the pool run.'}
+              slotProps={{ htmlInput: { min: REPLICAS_MIN, max: REPLICAS_MAX, step: 1 } }}
             />
             {baselineQuery.isLoading ? (
               <CircularProgress size={24} />
@@ -283,6 +308,56 @@ function DeployPoolSteps({
         </Button>
       </DialogActions>
     </>
+  )
+}
+
+export function PoolReplicasDialog({ pool, onClose }: { pool: PluginPoolResponse; onClose: () => void }) {
+  const invalidate = useInvalidatePools()
+  const [text, setText] = useState(String(pool.replicas))
+  const replicas = parseReplicas(text)
+
+  const mutation = useMutation({
+    mutationFn: (count: number) => apiClient.pluginPools.change(pool.id, { replicas: count }),
+    onSuccess: () => {
+      invalidate()
+      onClose()
+    },
+  })
+
+  return (
+    <Dialog open onClose={mutation.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pool-replicas-title">
+      <DialogTitle id="pool-replicas-title">Replicas of {pool.name}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField
+            label="Replicas"
+            size="small"
+            fullWidth
+            type="number"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            error={replicas === null}
+            helperText={replicas === null ? REPLICAS_BOUNDS_TEXT : undefined}
+            slotProps={{ htmlInput: { min: REPLICAS_MIN, max: REPLICAS_MAX, step: 1 } }}
+          />
+          {mutation.error ? (
+            <Alert severity="error" role="alert">
+              {errorMessage(mutation.error, 'The replica count could not be changed.')}
+            </Alert>
+          ) : null}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} variant="outlined" disabled={mutation.isPending}>Cancel</Button>
+        <Button
+          variant="contained"
+          disabled={replicas === null || mutation.isPending}
+          onClick={() => { if (replicas !== null) mutation.mutate(replicas) }}
+        >
+          Save
+        </Button>
+      </DialogActions>
+    </Dialog>
   )
 }
 

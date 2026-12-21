@@ -56,6 +56,9 @@ public sealed class PoolFailures
             poolId,
             Absent(poolId));
 
+    public PooledPluginCallException DescribeBetweenBuilds(string pluginTypeId, string poolId, string code, string problem) =>
+        new(code, $"The plugin type '{pluginTypeId}' could not be verified: the pool '{poolId}' runs a build other than this replica's and its description failed ({code}): {problem} This is not kept as a verdict; the next ensure repeats it.");
+
     public PooledPluginCallException PoolEndedDuringVerification(string pluginTypeId, string poolId) =>
         PooledCallFailures.Verification(
             PoolCallCodes.SessionEnded,

@@ -1,3 +1,4 @@
+using Reeve.Application.Devices.Canonical;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Devices.ModelFindings;
@@ -56,7 +57,7 @@ public sealed class SceneActionReferenceSource(ReeveDbContext db) : IDeviceRefer
     {
         if (!Enum.TryParse<DeviceType>(deviceType, ignoreCase: true, out var type)
             || !CanonicalCapabilityCatalog.All.TryGetValue(type, out var catalog)) return false;
-        var catalogKey = CanonicalPropertyKey.TryParse(key, out var path, out _, out _) ? $"{path}.channels" : key;
+        var catalogKey = ChannelMemberKeys.TryParse(key, out var path, out _, out _) ? $"{path}.channels" : key;
         return catalog.Any(entry => string.Equals(entry.Key, catalogKey, StringComparison.OrdinalIgnoreCase));
     }
 }

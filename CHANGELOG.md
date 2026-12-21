@@ -9,6 +9,44 @@ checked against.
 
 Upgrading:
 
+- **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
+  'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and
+  clears at the first check in which every replica is active. A pool whose required process count is 0 raises
+  neither this alert nor `plugin.pool_not_connected`
+  ([plugin pools](docs/operations/plugin-pools.md#when-fewer-replicas-run-than-configured)).
+
+- **A backend connects to a pool of another build.** A replica's pool client connects to every active silo of the pool
+  whatever its build, so a rolling update no longer leaves a type unavailable on a replica whose build differs from the
+  pool's. There is no version negotiation: a call between two builds may fail and is repeated by the next ensure or by
+  the caller, and a type's describe that fails while the pool runs a build other than the replica's is not kept as a refusal. A pool that has had a silo of another build than the replica's for more than 10 minutes raises the pool
+  alert (the client stays connected, so the instances stay healthy) with the text "Pool 'garage' runs build X beside this replica's build Y for more than 10 minutes", which clears
+  when the builds agree; finish the rollout or remove the replica of the old build. The `build_mismatch` text of the
+  pool alert is gone
+  ([plugin pools](docs/operations/plugin-pools.md#updating-the-pools)).
+
+- **A pool's supervisor and the backend react at once when a replica dies.** The supervisor starts the instances of a
+  silo that the membership shows Dead, and a backend replica registers its host observer again and asks for an ensure
+  when the pool's membership shows a silo gone, so failover no longer waits for the 30 s ensure
+  ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
+
+- **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
+  process that stops gracefully move to a surviving replica with their build, generation and drain. The pool process's
+  exit bound is now 25 s, so a workload's termination grace period must be longer (Kubernetes' default of 30 s is).
+  The pool silo runs Orleans' distributed grain directory, so a stopping silo does not end the activations of the others
+  ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
+
+- **A pool has a replica count and a health port.** `PATCH api/plugins/pools/{id}` and the deploy request take
+  `replicas` from 1 to 20 (1 for every existing pool), passed to the pool's workload as `workload.replicas`; changing it
+  needs `workloads.approve`. A count above 1 is refused with `pool_replicas_unsupported` on Docker; Kubernetes and the
+  `kubernetes` and `helm-values` artifacts of the Manual provider run it (its Compose artifact renders one replica).
+  The pool list answers `replicas` and `activeReplicas`. The pool process requires `REEVE_POOL_HEALTH_PORT` and serves
+  `GET /healthz` there (200 while its silo is active, 503 otherwise), which the provider uses as a readiness probe on
+  Kubernetes and in the `kubernetes` and `helm-values` artifacts, with no liveness probe. The `plugin-pool` workload
+  sets the variable, probes the endpoint for readiness and keeps its plugin files in a disk scratch directory instead of
+  the `files` volume, so every pool is updated to the new manifest and its old `files` volume is left for you to delete.
+  `REEVE_POOL_READY_FILE` is removed
+  ([upgrading](docs/operations/upgrading.md#plugin-pools-have-a-replica-count-and-a-health-port)).
+
 - **Plugin pools run on Orleans, and this release is a full stop.** It sets `ReeveRollFrom` to 1.6.0, its own core.
   Each pool is an Orleans cluster of its own: a pool process is a silo, a plugin instance is a grain, and every backend
   replica is a client of every pool's cluster, so any replica calls any instance directly and no replica hosts a pool.
@@ -82,8 +120,22 @@ Upgrading:
     instance can briefly run twice during a membership change, and a revoked pool ends on its next call
     ([known limitations](docs/architecture/security/known-limitations.md#operational-limitations)).
 
-- **Reeve SDK 1.10.0.** The host provides SDK 1.10.0, so a plugin whose manifest requires it installs. SDK 1.10.0 adds
-  the `AirPurifier` device type.
+- **Reeve SDK 1.12.0.** The host provides SDK 1.12.0, so a plugin whose manifest requires it installs. SDK 1.11.0 adds
+  the `EvCharger` device type, members on channels and several new members of existing types; SDK 1.12.0 removes the
+  WebAssembly loader from the SDK.
+- **EV chargers.** An `EvCharger` device reports the charger's state, a charging switch, the charge current limit, the
+  circuit capacity, the energy and duration of the session, power, lifetime energy, a mode, a fault and the state of
+  charge of the vehicle. A charger declares only the members it has. A scene captures the charging switch and the mode. The Matter
+  bridge does not expose it.
+- **Channel members.** A channel of a switch, outlet or appliance can carry members beside its power switch, each with
+  the range its channel declares: an outlet channel's `brightness`, and an appliance cabinet's or cooking zone's
+  `targetTemperature`, `currentTemperature`, `temperatureLevel` and `isOn`. A cabinet that declares no `isOn` has none.
+  A command is checked against the channel's own range, an automation can trigger on a member, a scene captures the
+  members that can be set, and a change of a member's range is reported like any other change of the descriptor.
+- **New members.** A `Camera` can have a `light` with a `lightBrightness`, a `WaterHeater` a `boost` with its
+  `boostDuration` (a boost is one command: on only with the duration, the duration only with boost on; a scene
+  captures neither), and a `MediaPlayer` an `isOn` power switch.
+- **Reeve SDK 1.10.0.** SDK 1.10.0 added the `AirPurifier` device type.
 - **Air purifiers.** An `AirPurifier` device reports its fan, air readings, air quality and the life left and change
   indication of its HEPA and activated carbon filters, and takes the write-only verbs `reset_hepa_filter` and
   `reset_carbon_filter`. The web application shows its fan controls, readings and filters with a reset for each filter,
@@ -100,6 +152,22 @@ Upgrading:
   on it, and an installation that manages the Role itself adds it
   ([enabling the workload provider](docs/operations/deployment.md#enabling-the-workload-provider),
   [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1130)).
+- **A camera the plane pulls from the backend keeps one path across replicas.** Each replica registered the path at
+  its own pod address, so a viewer whose requests reached two replicas made them delete and re-add it in turn, closing
+  the live source each time, and a Matter camera's image never settled. A replica now leaves the path on the running
+  replica that registered it, known from a new `media-plane` cluster status section that advertises each replica's
+  ingest address, and takes it over only when that replica drains, stops or restarts at another address
+  ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
+
+## [1.6.0-alpha.5] - 2026-12-21
+
+An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
+1.6.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-alpha.5/CHANGELOG.md#unreleased)
+  lists.
+- Fixed since 1.6.0-alpha.4: with more than one backend replica, the replicas took turns re-registering a camera's
+  media-plane path at their own address, closing the live stream each time. The replicas now keep one path per camera.
 
 ## [1.6.0-alpha.4] - 2026-12-21
 

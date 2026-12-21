@@ -43,6 +43,7 @@ interface ConformanceFixture {
   readonly capabilityKinds: readonly CapabilityKind[];
   readonly catalog: Readonly<Record<string, readonly CatalogEntry[]>>;
   readonly distinctKeyCount: number;
+  readonly channelMembers: Readonly<Record<string, readonly CatalogEntry[]>>;
   readonly optionSemantics: Readonly<Record<string, readonly string[]>>;
 }
 
@@ -286,6 +287,8 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "waterheater.targetTemperature": "thermostat.occupiedHeatingSetpoint",
     "waterheater.mode": ["waterHeaterMode.currentMode", "reeveRaw:mode"],
     "waterheater.awayMode": "reeveRaw:awayMode",
+    "waterheater.boost": "reeveRaw:boost",
+    "waterheater.boostDuration": "reeveRaw:boostDuration",
   },
   Vacuum: {
     "vacuum.activity": ["rvcOperationalState.operationalState", "rvcRunMode.currentMode"],
@@ -296,6 +299,7 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "vacuum.currentArea": "serviceArea.currentArea",
   },
   MediaPlayer: {
+    "mediaplayer.isOn": "reeveRaw:isOn",
     "mediaplayer.volume": "levelControl.currentLevel",
     "mediaplayer.isMuted": "onOff.onOff",
     "mediaplayer.state": "mediaPlayback.currentState",
@@ -352,6 +356,19 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "airpurifier.carbonFilterChange": "activatedCarbonFilterMonitoring.changeIndication",
     "airpurifier.command": "COMMAND_ONLY",
   },
+  EvCharger: {
+    "evcharger.state": "NOT_EXPORTED",
+    "evcharger.chargingEnabled": "NOT_EXPORTED",
+    "evcharger.maximumChargeCurrent": "NOT_EXPORTED",
+    "evcharger.circuitCapacity": "NOT_EXPORTED",
+    "evcharger.sessionEnergy": "NOT_EXPORTED",
+    "evcharger.sessionDuration": "NOT_EXPORTED",
+    "evcharger.power": "NOT_EXPORTED",
+    "evcharger.energy": "NOT_EXPORTED",
+    "evcharger.mode": "NOT_EXPORTED",
+    "evcharger.fault": "NOT_EXPORTED",
+    "evcharger.stateOfCharge": "NOT_EXPORTED",
+  },
   Appliance: {
     "appliance.deviceClass": "STRUCTURAL_ONLY",
     "appliance.operationalState": {
@@ -366,6 +383,7 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "appliance.remainingTime": "operationalState.countdownTime",
     "appliance.error": "reeveRaw:error",
     "appliance.isOn": "onOff.onOff",
+    "appliance.channels": "NOT_EXPORTED",
   },
   Camera: {
     "camera.streamState": "reeveRaw:streamState",
@@ -399,6 +417,8 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "camera.statusLightBrightness": "reeveRaw:statusLightBrightness",
     "camera.chimeEnabled": "reeveRaw:chimeEnabled",
     "camera.chimeSound": "reeveRaw:chimeSound",
+    "camera.light": "reeveRaw:light",
+    "camera.lightBrightness": "reeveRaw:lightBrightness",
   },
 };
 
@@ -564,6 +584,16 @@ function isStructuralOnlySpec(spec: TargetSpec | undefined): boolean {
 
 const catalogTypes = Object.keys(fixture.catalog) as DeviceType[];
 
+const BRIDGED_CHANNEL_MEMBERS: readonly string[] = ["outlet.channels[].isOn", "switch.channels[].isOn"];
+
+const NOT_BRIDGED_CHANNEL_MEMBERS: readonly string[] = [
+  "appliance.channels[].currentTemperature",
+  "appliance.channels[].isOn",
+  "appliance.channels[].targetTemperature",
+  "appliance.channels[].temperatureLevel",
+  "outlet.channels[].brightness",
+];
+
 describe("Matter mapping coverage gate (computed from the conformance fixture)", () => {
   it("every canonical option-meaning token maps to exactly one RvcCleanMode tag", () => {
     expect(Object.keys(fixture.optionSemantics)).toEqual(["vacuum.fanSpeed"]);
@@ -573,6 +603,11 @@ describe("Matter mapping coverage gate (computed from the conformance fixture)",
     }
     expect([...CLEAN_MODE_SEMANTIC_TAGS.keys()].sort()).toEqual([...tokens].sort());
     expect(new Set(CLEAN_MODE_SEMANTIC_TAGS.values()).size).toBe(CLEAN_MODE_SEMANTIC_TAGS.size);
+  });
+
+  it("every channel member of the catalogue is classified as bridged or not bridged, never both", () => {
+    const members = Object.values(fixture.channelMembers).flatMap((entries) => entries.map((entry) => entry.key));
+    expect([...members].sort()).toEqual([...BRIDGED_CHANNEL_MEMBERS, ...NOT_BRIDGED_CHANNEL_MEMBERS].sort());
   });
 
   it("the fixture's distinctKeyCount is the actual number of distinct keys across the catalog", () => {

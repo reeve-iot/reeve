@@ -104,6 +104,7 @@ import {
   pluginNavEntryResponseSchema,
   pluginPermissionsResponseSchema,
   type PluginPoolDeployRequest,
+  type PluginPoolUpdateRequest,
   pluginPoolResponseSchema,
   pluginPoolTypeResponseSchema,
   pluginReloadPreviewResponseSchema,
@@ -3614,6 +3615,11 @@ export const apiClient = {
       ),
     deploy: (req: PluginPoolDeployRequest) =>
       apiRequest({ method: 'POST', url: '/api/plugins/pools', data: req }, pluginPoolResponseSchema),
+    change: (poolId: string, req: PluginPoolUpdateRequest) =>
+      apiRequest(
+        { method: 'PATCH', url: `/api/plugins/pools/${encodeURIComponent(poolId)}`, data: req },
+        z.undefined(),
+      ),
     rotateToken: (poolId: string) =>
       apiRequest(
         { method: 'POST', url: `/api/plugins/pools/${encodeURIComponent(poolId)}/token` },

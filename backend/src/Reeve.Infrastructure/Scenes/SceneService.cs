@@ -13,6 +13,7 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Plugins;
 using Reeve.Application.Scenes;
 using Reeve.Contracts;
+using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical;
 using CanonicalDeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using Reeve.Domain.Permissions;
@@ -663,7 +664,7 @@ public sealed partial class SceneService(
             var controllableKeys = device.AvailabilityDescriptor.Capabilities
                 .Where(IsCapturable)
                 .SelectMany(c => c.Kind == CapabilityKind.Channel
-                    ? device.CanonicalState.Keys.Where(k => IsChannelMemberOf(k, c.Key))
+                    ? device.CanonicalState.Keys.Where(k => IsChannelMemberOf(k, c.Key) && IsCapturableChannelMember(c, k))
                     : [c.Key]);
 
             var actions = new List<CreateSceneDeviceActionRequest>();
@@ -699,8 +700,11 @@ public sealed partial class SceneService(
         }
     }
 
+    private static readonly HashSet<string> BoostKeys = new(StringComparer.Ordinal) { "waterheater.boost", "waterheater.boostDuration" };
+
     private static bool IsCapturable(CapabilityAvailability capability) =>
         capability.Controllable
+        && !BoostKeys.Contains(capability.Key)
         && CanonicalCapabilityRoles.Resolve(capability.Key, capability.Controllable) == CapabilityRole.Control;
 
     private static bool IsRestingValue(string key, CanonicalCapabilityStateValue state) =>
@@ -715,9 +719,14 @@ public sealed partial class SceneService(
 
     internal static bool IsChannelMemberOf(string key, string channelListKey)
     {
-        return CanonicalPropertyKey.TryParse(key, out var root, out _, out _) &&
+        return ChannelMemberKeys.TryParse(key, out var root, out _, out _) &&
                channelListKey == root + ".channels";
     }
+
+    private static bool IsCapturableChannelMember(CapabilityAvailability channels, string key) =>
+        ChannelMemberKeys.TryParse(key, out _, out var number, out var member)
+        && ChannelMemberDeclarations.IsControllable(channels, number, member)
+        && CanonicalCapabilityRoles.Resolve(key, controllable: true) == CapabilityRole.Control;
 
     private static bool TryBuildCommandValueFromState(string key, CanonicalCapabilityStateValue state, out DeviceCommandValue value)
     {

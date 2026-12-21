@@ -74,6 +74,11 @@ public interface IWorkloadApplicationService
         Guid actorUserId, Guid applicationId, Func<CancellationToken, Task> removeThePool, CancellationToken cancellationToken,
         Func<CancellationToken, Task>? beforeTeardown = null);
 
+    Task<PoolReplicaSupport> PluginPoolReplicaSupportAsync(Guid? applicationId, CancellationToken cancellationToken);
+
+    Task SetPluginPoolReplicasAsync(
+        Guid actorUserId, Guid applicationId, int replicas, Func<CancellationToken, Task> recordTheChange, CancellationToken cancellationToken);
+
     Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken);
 
     Task<Guid?> UpdatePluginPoolsAsync(
@@ -442,6 +447,47 @@ public sealed partial class WorkloadApplicationService(
             cancellationToken).ConfigureAwait(false);
         LogUpdateStarted(logger, id, target.Type.TypeId, target.FromVersion, target.Type.Version);
         return await ToDtoAsync(target.Application, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<PoolReplicaSupport> PluginPoolReplicaSupportAsync(Guid? applicationId, CancellationToken cancellationToken)
+    {
+        var bound = applicationId is { } id
+            ? (await workloadInstances.ListByPluginInstanceAsync(id, cancellationToken).ConfigureAwait(false))
+                .Select(row => row.Provider)
+                .FirstOrDefault(provider => provider is not null)
+            : null;
+        var effective = bound ?? (await orchestratorSettings.GetAsync(cancellationToken).ConfigureAwait(false)).EffectiveProvider;
+        var descriptor = providers.Describe(effective);
+        var name = descriptor.DisplayName ?? descriptor.Id.ToString();
+        return descriptor.Offers(WorkloadFeature.Replicas)
+            ? new PoolReplicaSupport.Offered(name)
+            : new PoolReplicaSupport.NotOffered(name);
+    }
+
+    public async Task SetPluginPoolReplicasAsync(
+        Guid actorUserId, Guid applicationId, int replicas, Func<CancellationToken, Task> recordTheChange, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(recordTheChange);
+        await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
+            .ConfigureAwait(false);
+        await using var admission = await AdmitChangeAsync(applicationId, cancellationToken).ConfigureAwait(false);
+        if (await activeIntents.GetActiveIntentIdAsync(applicationId, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                "The pool is being updated. Change its replica count once the update ends.");
+        }
+
+        RefuseIfLost(admission);
+        foreach (var row in await workloadInstances.ListByPluginInstanceAsync(applicationId, cancellationToken).ConfigureAwait(false))
+        {
+            await lifecycle.SetParametersAsync(
+                    row.Id, PluginPoolApplication.WithReplicas(row.GetResolvedParameters(), replicas)!, cancellationToken)
+                .ConfigureAwait(false);
+            RefuseIfLost(admission, LostAfterPoolReplicasWritten);
+        }
+
+        await recordTheChange(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken)
@@ -990,6 +1036,9 @@ public sealed partial class WorkloadApplicationService(
             ?? throw new ApplicationRefusedException(
                 ApplicationRefusedException.Busy,
                 "Another change to the application is in progress. Try again once it finishes.");
+
+    private const string LostAfterPoolReplicasWritten =
+        "The hold on the pool was lost after its workloads were given the new count; the pool's row was not updated. Set the count again.";
 
     private const string LostBeforeDeployText =
         "This replica lost its hold on the application before it deployed it, so nothing was deployed. Try again.";

@@ -169,6 +169,10 @@ public partial class NumberControlRow : DeviceControlRow
 
     public bool ShowEntry => !HasRange;
 
+    public string? EntryHint { get; init; }
+
+    public bool HasEntryHint => !string.IsNullOrEmpty(EntryHint);
+
     public double? Step { get; }
 
     public string? Unit { get; }

@@ -111,6 +111,23 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_build_refusal_while_the_pool_runs_two_builds_is_no_verdict_and_judges_nothing()
+    {
+        var scopes = Scopes();
+        judge.IsBetweenBuilds(EnvelopeCluster.PoolId).Returns(true);
+        scopeHost.RefuseWith(new PoolCallException(PluginCallCodes.AssemblyNotLoadable, "the build does not load"));
+        var request = Request();
+
+        var open = () => scopes.OpenAsync(request, CancellationToken.None).WaitAsync(Guard);
+
+        var failure = (await open.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        failure.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        failure.IsVerificationVerdict.Should().BeFalse();
+        failure.Message.Should().Contain("runs a build other than this replica's").And.Contain("next ensure repeats it").And.NotContain("Reinstall");
+        judge.DidNotReceiveWithAnyArgs().Refuse(default!, default!, default!);
+    }
+
+    [Fact]
     public async Task An_open_the_pool_refuses_for_another_reason_unbinds_the_scope_and_raises_the_pools_code_without_a_remote_close()
     {
         var scopes = Scopes();

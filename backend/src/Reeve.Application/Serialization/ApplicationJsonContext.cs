@@ -12,6 +12,7 @@ namespace Reeve.Application.Serialization;
 [JsonSerializable(typeof(RaisedAlertMetadata))]
 [JsonSerializable(typeof(RefusedAlertMetadata))]
 [JsonSerializable(typeof(PoolAlertMetadata))]
+[JsonSerializable(typeof(PoolDegradedAlertMetadata))]
 [JsonSerializable(typeof(object))]
 [JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(string))]

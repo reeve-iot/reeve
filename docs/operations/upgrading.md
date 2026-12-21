@@ -195,8 +195,8 @@ After the start:
   with exit code 5; deleting a pool refuses first (a pool that holds types, a pool that is busy), then revokes the token, marks its
   membership dead, withdraws the clients on every replica, deletes the membership rows, purges the stored state, tears
   the workload down and removes the row ([plugin pools](plugin-pools.md)).
-- The accepted limits of the pool model, such as one process for each pool and a frozen membership while the backend is
-  away, are in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
+- The accepted limits of the pool model, such as a pool's processes sharing no work and a frozen membership while the
+  backend is away, are in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
 
 ### Plugin pools are Reeve applications
 
@@ -336,6 +336,50 @@ plane; a camera the plane alone carried, such as a Matter camera, has only what 
 After the upgrade, delete what the chart left behind that Reeve no longer reads, if your tooling kept it: the plane's
 Secret with its password and ingest secret, and any PersistentVolumeClaim or Service named for the old `media-plane`
 component.
+
+### Plugin pools have a replica count and a health port
+
+Every existing pool gets a replica count of 1 by a migration, so a pool runs as before. A count above 1 is set when a
+pool is deployed or on its card ([a pool's replicas](plugin-pools.md#a-pools-replicas)). Docker refuses a count above
+1; Kubernetes and the `kubernetes` and `helm-values` artifacts of the Manual provider run it, and the Compose artifact
+renders one replica.
+
+The `plugin-pool` workload now sets `REEVE_POOL_HEALTH_PORT` (8081) and exposes the port, and the pool process requires
+it: the health endpoint answers 200 while the silo is active ([the health endpoint](plugin-pools.md#the-pools-health-endpoint)).
+The workload's health is `http` on `/healthz` of that port as a readiness probe only, which Kubernetes and the
+`kubernetes` and `helm-values` artifacts of the Manual provider use, and Docker shows as a degradation that leaves the
+pool judged by its container. A pool that waits for the backend is shown as Degraded in Reeve ("Health signal lost
+while running") and as NotReady by Kubernetes, and is not restarted. The variable comes with the new manifest, which
+every pool is updated to as a cohort.
+
+The new manifest also drops the pool's `files` volume. The pool's plugin files now live in a disk scratch directory at
+`/var/lib/reeve`, which starts empty with each pod, so a pool needs no persistent volume to run several replicas. The
+update of the pools needs no approval for it, because a dropped volume widens no consent. The update does not delete
+the old volume, and nothing deletes it before the pool is deleted:
+
+- **Kubernetes** keeps the pool's PersistentVolumeClaim `reeve-wl-plugin-pool-plugin-pool-files-<inst8>`, where
+  `<inst8>` is the first eight hexadecimal characters of the pool workload's instance id. The claim carries the label
+  `reeve-iot.dev/workload-instance=<instance id>`. It is unmounted and holds only plugin files the pool fetches again.
+  Delete exactly that claim with `kubectl delete pvc` once the pool runs on the new manifest, to give the storage back.
+- **Docker** keeps the named volume `reeve-plugin-pool-files-<inst8>` of the pool. Remove it with `docker volume rm`
+  once the pool's container runs on the new manifest. The new directory is an anonymous volume that a short-lived helper
+  container makes writable, with the helper image the pool's volume group already needed.
+- **Manual** has nothing of its own: apply the artifact again, and remove the leftover the earlier artifact created,
+  `reeve-plugin-pool-files-<inst8>`, which is a Compose volume or a Kubernetes claim of that name.
+
+Deleting the pool removes the old volume as well.
+
+Between the upgrade and that update a pool does not run. The image tag follows the backend and is computed again at every
+reconcile, so each pool's workload moves to the new image while it still carries the old manifest's environment; the new
+process finds no `REEVE_POOL_HEALTH_PORT`, ends with exit code 2 and is started again by the provider, over and over, and
+its instances stay faulted with the alert `plugin.pool_not_connected` open until then. The `plugin-pool-follower` starts
+the update within about a minute when every pool is started, its consent is in order and nothing widens it. It waits for
+a review in the Pools tab when a pool is stopped or an earlier update of the pools did not complete: start or delete the
+stopped pool, or press "Update the pools" once you have read the review. A pool on the Manual provider is applied again
+from its revealed artifact, which carries the variable.
+
+`REEVE_POOL_READY_FILE` is gone. A pool no longer writes the file, and a variable of that name is ignored. A healthcheck
+that tests for the file asks the health endpoint instead.
 
 ### The workloads library is 1.13.0
 
@@ -526,8 +570,8 @@ The PodDisruptionBudget is rendered when `replicaCount` is above 1 (`podDisrupti
 
 A pool's image is tagged with the version of the backend that renders its workload, and the tag is computed again at
 every reconcile, so a pool moves to the new image without an update once a replica of the new build applies its
-workload. Until then it runs its old build, and a replica of the other build refuses its client with `build_mismatch`, so a type
-that runs in the pool is unavailable on that replica. A release whose built-in `plugin-pool` manifest changed also needs the
+workload. Until then it runs its old build, and a replica of the other build still connects to it, so a call between the two builds may fail until the pool runs the
+new image; a pool that keeps another build for more than 10 minutes is named in an alert. A release whose built-in `plugin-pool` manifest changed also needs the
 pools' update: Reeve starts it within a minute once every replica runs the new build when it widens no consent, and
 otherwise after you review it in the Pools tab ([updating the pools](plugin-pools.md#updating-the-pools)). The roll
 waits on backend readiness only, so no pool holds it.

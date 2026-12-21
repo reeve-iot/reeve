@@ -1,3 +1,4 @@
+using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical.Generated;
 
@@ -8,7 +9,8 @@ public static class TemperatureReadings
     public static IReadOnlyList<string> KeySuffixes { get; } = [".temperature", ".currentTemperature"];
 
     public static bool IsReadingKey(string key) =>
-        KeySuffixes.Any(suffix => key.EndsWith(suffix, StringComparison.Ordinal));
+        !ChannelMemberKeys.TryParse(key, out _, out _, out _)
+        && KeySuffixes.Any(suffix => key.EndsWith(suffix, StringComparison.Ordinal));
 
     public static bool AnyDeclared(string deviceType, IEnumerable<CapabilityAvailabilityDescriptor?> sourceDescriptors)
     {

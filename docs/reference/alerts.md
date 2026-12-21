@@ -19,6 +19,7 @@ Severities are Info, Warning, Error and Critical.
 | `plugin.secret_unreadable` | plugins | Error | condition | `integrations.manage` / `secrets.bind` | The instance cannot start because a secret reference does not resolve. Fix the secret on the Secrets page. |
 | `plugin.load_fault` | plugins | Error | condition | `integrations.manage` | The instance failed to start on one or more replicas. Open its diagnostics page. |
 | `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A [plugin pool](../architecture/plugins.md#the-connection-of-a-pool) is not available: a backend replica's Orleans client of a pool whose required process count is 1 has been faulted for two minutes, whether or not an instance waits; a pool whose required process count is 0 raises none. Start the pool on its card in the Pools tab and read its own log, on its workload's page or in its container, and the backend's Warning `The client of the pool … is not connected`. See [plugin pools](../operations/plugin-pools.md#what-not-connected-means).The text names the gateway or the build and each replica that reports the fault; the alert is marked as lost everywhere when every serving replica reports it ([what the backend does with a pool's gateways](../operations/plugin-pools.md#what-the-backend-does-with-a-pools-gateways)). |
+| `plugin.pool_degraded` | plugins | Warning | condition | `integrations.manage` | A [plugin pool](../architecture/plugins.md#the-connection-of-a-pool) has had fewer active silos than its replica count continuously for two minutes, as in "Pool 'garage' runs 1 of 3 replicas.". It is judged once per pass, by the replica that runs the alert check, from the pool cluster's membership; a pool whose required process count is 0 raises none. The alert clears at the first pass in which every replica is active. Read the pool's workload and its log for the replica that is missing, or lower the replica count on the Pools tab if fewer replicas are meant. See [a pool's replicas](../operations/plugin-pools.md#when-fewer-replicas-run-than-configured). |
 | `plugin.roll_incomplete` | roll | Warning while the roll waits, Error when halted | condition | `integrations.manage` / `workloads.approve` | A plugin update did not finish for one workload. Retry or give up on the Plugins page. See [a plugin update that halts](../operations/upgrading.md#a-plugin-update-that-halts). |
 | `workload.diagnostic` | workloads | set by the raise | condition | `integrations.manage` / `workloads.approve` | A workload container reported a problem. Open the instance's deployment page. |
 | `workload.rollback_failed` | roll | set by the raise | condition | `integrations.manage` / `workloads.approve` | Rolling a workload back failed. Open the instance's deployment page. |
@@ -248,11 +249,12 @@ Every replica writes a report about itself to PostgreSQL every 3 seconds, so the
 
 It carries no secret value and no configuration, and reasons are cut to 300 characters. A plugin waiting for a secret is listed as waiting only, never also as faulted.
 
-Five kinds are derived from these reports, not raised where the problem happens: `plugin.load_fault`,
-`plugin.pool_not_connected`, `secrets.provider_unhealthy`, `secrets.references_unresolved` and `cluster.safe_mode`.
+Six kinds are derived from these reports and from the pools' membership, not raised where the problem happens: `plugin.load_fault`,
+`plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy`, `secrets.references_unresolved` and `cluster.safe_mode`.
 There is one alert per plugin instance, per pool, per provider and per safe-mode replica, and one for unresolved
 references, with the count of the latest scan. The message names every replica that reports the condition and joins
-distinct reasons.
+distinct reasons. `plugin.pool_degraded` is the exception: it is judged from the pools' membership, and its text names the pool
+and the counts.
 
 ### Known and unknown
 
@@ -274,8 +276,9 @@ An alert is raised on known-present evidence from any live report. It is cleared
   pool alert clears at the first pass of the check after the pool is back (it connects), which runs every 30 seconds.
 - The reference alert follows the most recent completed scan among the reports that know a count. It clears only when every live report knows its count and one shows zero from a scan newer than the moment the alert was raised.
 - A safe-mode alert clears when its replica's report no longer shows safe mode.
-- Every clear also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours).
-- A replica with no fresh report holds all clears until it reports again, so a rolling restart does not clear and re-raise alerts.
+- A `plugin.pool_degraded` alert depends on no report: it clears at the first pass in which every replica of the pool is active or the pool is no longer judged.
+- Every clear, except that of `plugin.pool_degraded` and `cluster.start_refused`, also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours).
+- A replica with no fresh report holds every clear but those of `plugin.pool_degraded` and `cluster.start_refused` until it reports again, so a rolling restart does not clear and re-raise alerts.
 - A replica that exited while fenced keeps a running-looking member row. It stays expected until its id joins again, and removing it from the list is refused meanwhile.
 - A boot-state row of a replica last seen longer ago is history and holds nothing.
 
@@ -283,7 +286,7 @@ Every process requires an explicit `REPLICA_ID` or `Workflow:Engine:ReplicaId`. 
 
 ### The reconcile pass
 
-Every 30 seconds the replica that owns `replica-status-alert` reads the reports, raises each alert a report shows and clears the open alerts of these four kinds that the rules above allow. A pass changes nothing when the cluster status cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
+Every 30 seconds the replica that owns `replica-status-alert` reads the reports, raises each alert a report shows and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the cluster status cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
 
 ### Configuration alerts
 

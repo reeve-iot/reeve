@@ -8,7 +8,7 @@ public static class PoolDeadlines
 
     public static readonly TimeSpan ShutdownTeardown = TimeSpan.FromSeconds(5);
 
-    public static readonly TimeSpan ExitBound = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan ExitBound = TimeSpan.FromSeconds(25);
 
     public static readonly TimeSpan ScopeCloseWait = TimeSpan.FromSeconds(20);
 

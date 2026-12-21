@@ -13,6 +13,7 @@ export function resolveTileTone(category: DeviceCategoryKey | null, facts: TileF
       return facts.on ? 'warning' : null
     case DeviceCategory.Outlet:
     case DeviceCategory.Switch:
+    case DeviceCategory.EvCharger:
       return facts.on ? 'success' : null
     case DeviceCategory.Climate:
       if (facts.climate === 'heating') return 'error'

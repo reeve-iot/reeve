@@ -17,13 +17,15 @@ import {
 } from '../../../contracts/capabilityAvailability'
 import { queryClient } from '../../../lib/queryClient'
 import { useDeviceCommandTarget } from '../commandTarget'
-import { buildCapabilityModel, formatCanonicalToken, getCapability, numberValue, textValue, type CapabilityModelEntry } from './capabilityRendering'
+import { buildCapabilityModel, buildChannelMemberViews, formatCanonicalToken, formatCapabilityValue, getCapability, numberValue, textValue, type CapabilityModelEntry, type ChannelMemberView } from './capabilityRendering'
 import { CapabilityGroup } from './CapabilityGroup'
 import { CapabilityControl } from './GenericCapabilityControls'
+import { ChannelMemberControl } from './ChannelMemberControl'
 import { useCommandErrorMeta } from './commandErrorCopy'
 import {
   APPLIANCE_COMMANDS,
   ApplianceCapabilityKeys,
+  applianceChannelGroupTitle,
   applianceClassIcon,
   applianceCommandAccepted,
   formatRemainingTime,
@@ -163,6 +165,41 @@ function ApplianceCommandButtons({ verbs, enabled, operationalState, onCommand }
   )
 }
 
+function ApplianceChannelCard({
+  view,
+  canControl,
+  onSend,
+}: {
+  view: ChannelMemberView
+  canControl: boolean
+  onSend: (values: DeviceCommandValue[]) => void
+}) {
+  const current = view.members.get('currentTemperature')
+  const body = [...view.members].filter(([member]) => member !== 'currentTemperature')
+  return (
+    <Box
+      data-testid={`appliance-channel-${view.number}`}
+      sx={{ p: 2, borderRadius: 2, bgcolor: 'surface.inset', border: '1px solid', borderColor: 'divider' }}
+    >
+      <Stack spacing={1.5}>
+        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 1 }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+            {view.label}
+          </Typography>
+          {current !== undefined && current.value !== null && (
+            <Typography variant="body2" color="textSecondary" data-testid={`appliance-channel-${view.number}-current`}>
+              {`Now ${formatCapabilityValue(current)}`}
+            </Typography>
+          )}
+        </Stack>
+        {body.map(([member, entry]) => (
+          <ChannelMemberControl key={entry.key} member={member} entry={entry} channelLabel={view.label} canControl={canControl} onSend={onSend} />
+        ))}
+      </Stack>
+    </Box>
+  )
+}
+
 function declaredVerbs(commandEntry: CapabilityModelEntry | undefined): readonly ApplianceCommand[] {
   if (commandEntry === undefined) return []
   const allowed: readonly string[] = commandEntry.allowedTokens ?? APPLIANCE_COMMANDS
@@ -176,6 +213,7 @@ export function ApplianceDeviceControl({ device, canControl = false, compact = f
   const commandEntry = getCapability(model, ApplianceCapabilityKeys.command)
   const modeEntry = getCapability(model, ApplianceCapabilityKeys.mode)
   const isOnEntry = getCapability(model, ApplianceCapabilityKeys.isOn)
+  const channelViews = buildChannelMemberViews(getCapability(model, ApplianceCapabilityKeys.channels), device.canonicalState)
 
   const commandErrorMeta = useCommandErrorMeta()
   const commands = useDeviceCommandTarget()
@@ -208,6 +246,19 @@ export function ApplianceDeviceControl({ device, canControl = false, compact = f
 
       {status.error !== null && status.error !== '' && (
         <Alert severity={status.operationalState === 'error' ? 'error' : 'warning'}>{status.error}</Alert>
+      )}
+
+      {channelViews.length > 0 && (
+        <Box component="section" aria-label={applianceChannelGroupTitle(status.deviceClass)}>
+          <Typography variant="overline" color="textSecondary" sx={{ fontSize: '0.65rem', letterSpacing: 1, fontWeight: 700 }}>
+            {applianceChannelGroupTitle(status.deviceClass)}
+          </Typography>
+          <Stack spacing={1.5} sx={{ mt: 1 }}>
+            {channelViews.map((view) => (
+              <ApplianceChannelCard key={view.number} view={view} canControl={canControl} onSend={send} />
+            ))}
+          </Stack>
+        </Box>
       )}
 
       <CapabilityGroup title="Programme" entries={[modeEntry, isOnEntry]}>

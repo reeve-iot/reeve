@@ -34,6 +34,33 @@ internal sealed class FakePoolClient(string poolId, string fingerprint, DateTime
     }
 }
 
+internal sealed class ViewBackedPoolClient(PoolClientView view, DateTimeOffset now) : IPoolClient
+{
+    public IClusterClient Client { get; } = Substitute.For<IClusterClient>();
+
+    public PoolClientStatus Status => view.Status;
+
+    public CancellationToken Lost => view.Lost;
+
+    public event Action? BecameConnected
+    {
+        add => view.BecameConnected += value;
+        remove => view.BecameConnected -= value;
+    }
+
+    public DateTimeOffset CertificateNotAfter { get; } = now.AddYears(1);
+
+    public DateTimeOffset AuthorityNotAfter { get; } = now.AddYears(10);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+internal sealed class ViewBackedPoolClientFactory(PoolClientView view, TimeProvider clock) : IPoolClientFactory
+{
+    public Task<IPoolClient> CreateAsync(string poolId, string tokenFingerprint, CancellationToken cancellationToken) =>
+        Task.FromResult<IPoolClient>(new ViewBackedPoolClient(view, clock.GetUtcNow()));
+}
+
 internal sealed class FakePoolClientFactory(TimeProvider clock) : IPoolClientFactory
 {
     private readonly List<FakePoolClient> created = [];
