@@ -405,7 +405,7 @@ describe('WorkloadPrerequisitesStep — degradation notes', () => {
     expect(within(row).getByTestId('WarningAmberIcon')).toBeInTheDocument()
 
     const card = screen.getByTestId('preflight-workload-zwave-controller')
-    expect(within(card).getAllByTestId('WarningAmberIcon').length).toBe(2)
+    expect(within(card).getAllByTestId('WarningAmberIcon')).toHaveLength(2)
     await waitFor(() => {
       expect(onValidityChange).toHaveBeenLastCalledWith(expect.objectContaining({ canAdvance: true }))
     })
