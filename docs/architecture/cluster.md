@@ -172,6 +172,19 @@ A change of a grain interface or of the Orleans package changes what two builds 
 ([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)). Every grain interface, method and
 serializable type carries an `[Alias]`.
 
+### A stopping replica leaves the others' grains alone
+
+The backend silo runs Orleans' distributed grain directory (`AddDistributedGrainDirectory`), not the default local one.
+With the local directory, a silo that starts to stop makes every other silo deactivate each activation whose directory
+entry it owned, so a replica that stops during a roll would also end the grains of the replicas that stay whose entries
+it held, about one in N of them in a fleet of N. The distributed directory hands its ranges over when a silo stops, so
+only the activations of the stopping silo end with it. The API is marked experimental in Orleans 10 (`ORLEANSEXP003`,
+suppressed on that one call).
+
+Every silo of the backend cluster has to run the same directory: a silo with the local directory and one with the
+distributed directory do not agree on where an activation is registered. Every build that has a backend silo runs the
+distributed directory, so no two builds in a window differ here, and a change of the directory is a full stop.
+
 ## Replica identity
 
 A **replica** is a replica id: `REPLICA_ID` or `Workflow:Engine:ReplicaId`, required on every process

@@ -128,6 +128,39 @@ public sealed class BackendSiloClusterTests : IAsyncLifetime
         cluster.Silos.Select(silo => silo.Name).Should().Contain(answer.Silo);
     }
 
+    [Fact]
+    public async Task A_graceful_stop_of_one_silo_leaves_the_activations_on_the_remaining_silos_alive()
+    {
+        var leaving = cluster.Silos[2];
+        var remaining = cluster.Silos.Take(2).ToList();
+        var leavingAddress = leaving.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
+        var before = new Dictionary<string, LocalProbeAnswer>(StringComparer.Ordinal);
+        foreach (var silo in remaining)
+        {
+            for (var index = 0; index < 40; index++)
+            {
+                var key = $"{silo.Name}-{index}";
+                before[key] = await silo.Grains.GetGrain<ILocalProbeGrain>(key).WhereAsync();
+            }
+        }
+
+        await cluster.StopGracefullyAsync(leaving);
+        await Spin.UntilAsync(
+            () => remaining.All(silo =>
+                silo.Services.GetRequiredService<IClusterMembershipService>().CurrentSnapshot.GetSiloStatus(leavingAddress) == SiloStatus.Dead),
+            Generous,
+            "the remaining silos did not see the leaving silo dead");
+        var after = new Dictionary<string, LocalProbeAnswer>(StringComparer.Ordinal);
+        foreach (var key in before.Keys)
+        {
+            var caller = remaining.Single(silo => !key.StartsWith(silo.Name + "-", StringComparison.Ordinal));
+            after[key] = await caller.Grains.GetGrain<ILocalProbeGrain>(key).WhereAsync();
+        }
+
+        before.Should().OnlyContain(entry => entry.Key.StartsWith(entry.Value.Silo + "-", StringComparison.Ordinal), "each probe runs on the silo that first called it");
+        after.Should().BeEquivalentTo(before, "an activation on a silo that stays is neither ended nor replaced");
+    }
+
     private static async Task<string> KeyActivatedOnAsync(ClusterSilo caller, string siloName)
     {
         for (var attempt = 0; attempt < 200; attempt++)

@@ -107,6 +107,9 @@ internal sealed partial class BackendSilo : IBackendSiloRun
             options.Invariant = AdoNetInvariant;
             options.ConnectionString = plan.ConnectionString;
         });
+#pragma warning disable ORLEANSEXP003
+        silo.AddDistributedGrainDirectory();
+#pragma warning restore ORLEANSEXP003
         BackendSiloTls.Configure(
             silo,
             plan.Certificate,

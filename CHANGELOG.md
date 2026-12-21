@@ -36,7 +36,8 @@ Upgrading:
     `BackendCluster:AdvertisedAddress`; the replicas must reach each other's port 11111 (the chart opens it as the
     container port `silo` and sets the pod address, `backend.silo.port`; Compose needs nothing). The silo starts after
     the host has started, never in safe mode, and a replica whose silo is down answers `/health/details` degraded
-    (`backend-silo`) and serves what does not need it
+    (`backend-silo`) and serves what does not need it. The silo runs Orleans' distributed grain directory, so a replica
+    that stops during a roll ends only the grains of its own silo and the replicas that stay keep theirs
     ([the backend cluster](docs/architecture/cluster.md#the-backend-cluster)).
   - **A pool needs two ports.** `Reeve.PluginHost` requires `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT` and
     ends with exit code 2 without them. The `plugin-pool` workload sets them (11111 and 30000) and exposes both ports,
