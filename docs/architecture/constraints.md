@@ -965,6 +965,7 @@ Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveA
 
 A request reads configuration-derived state through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, which answers the request's pinned generation. A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table, outside any generation.
 
+- `Current` answers the state and throws `ConfigurationNotLoadedException` while the replica has none. `Changed` is raised within about a second after the replica installed another state of that type, the first one included, and not when another type changed.
 - Background code that acts on that state runs one action per `IConfigActionRunner.TryRunAsync` call, which pins a generation and skips the action when the replica does not serve.
 - Readers that cannot skip, such as the ingest sink or the egress guard, read a singleton installed through `TryActivate`. Inside `TryActivate` only a reference swap or a dictionary write runs, and a view read there throws.
 - A view read outside every scope (workflow blocks, scripting, plugin facades) is an action of its own, so two such reads may answer different generations.
