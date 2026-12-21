@@ -339,6 +339,9 @@ component.
 
 ### The workloads library is 1.13.0
 
+Release 1.6.0 carries it and is [a full stop](#the-full-stop) already for the Orleans pools, so its `ReeveRollFrom` is
+1.6.0 and the one-time applies below happen while the fleet restarts on it.
+
 A provider that lacks what a workload asks for now degrades the workload instead of refusing it, and the workload shows
 what changed ([three providers, one manifest](../architecture/workloads.md#three-providers-one-manifest)). The library
 also adds replica spread, so some workloads are applied once after the upgrade:

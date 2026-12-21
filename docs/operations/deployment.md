@@ -883,12 +883,12 @@ per installation, overridable per instance, and all three consume the same typed
 | `docker` | One local socket, a single backend instance | Host-local volumes; a clustered backend refuses it | No |
 | `manual` | Reeve renders artifacts, you run them | Needs an externally reachable gateway address, preflighted for a WebSocket upgrade | No |
 
-A manifest feature the provider lacks does not block the workload: it runs with a fallback, the workload's
-panel lists what was left out, and the install wizard's Preflight step shows a `feature-degraded:<feature>` note or
-warning for it. On Docker a per-node workload runs once, raw pod patches and ConfigMap mounts are skipped, and HTTP
-health follows the container's state. The orchestrator settings list each provider's feature support. Managed providers pull by immutable digest: a registry mirror that cannot serve the
-pinned digest fails the apply, and one that does not keep the previous release's digests makes rollback
-impossible.
+A manifest feature the provider lacks does not block the workload: it runs with a fallback, the workload's panel lists
+what was left out, and the install wizard's Preflight step shows a `feature-degraded:<feature>` note or warning for it.
+Each provider's fallbacks are listed in
+[three providers, one manifest](../architecture/workloads.md#three-providers-one-manifest). The orchestrator settings
+list each provider's feature support. Managed providers pull by immutable digest: a registry mirror that cannot serve the pinned digest fails
+the apply, and one that does not keep the previous release's digests makes rollback impossible.
 
 The Docker provider manages the one daemon its backend reaches and has no identity for that daemon, so a
 second backend, or a leader that moves machine, would talk to another daemon and fork the containers and

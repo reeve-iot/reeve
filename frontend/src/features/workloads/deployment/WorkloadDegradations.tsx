@@ -27,7 +27,8 @@ export function WorkloadDegradations({
           <Alert
             key={`${index}:${degradation.feature}:${degradation.reason}`}
             severity={calm ? 'info' : 'warning'}
-            data-testid={`workload-degradation-${degradation.feature}`}
+            role={calm ? 'status' : 'alert'}
+            data-testid={`workload-degradation-${index}-${degradation.feature}`}
           >
             <AlertTitle>{weightTitles[degradation.weight]}</AlertTitle>
             {degradation.message}

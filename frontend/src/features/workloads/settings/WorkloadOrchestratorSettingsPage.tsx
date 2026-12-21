@@ -767,7 +767,7 @@ function KubernetesFields({
             />
           }
           text='Allow unsupported pod-spec overrides (dangerous)'
-          help='Let a workload apply a raw pod-spec patch (unsupportedPodPatch). Powerful but unvalidated — a bad patch can break the pod or bypass safety. Leave off unless you fully trust the plugin.'
+          help='Let a workload apply a raw pod-spec patch (unsupportedPodPatch). Powerful but unvalidated — a bad patch can break the pod or bypass safety. Leave off unless you fully trust the plugin. When off, the patch of a workload is skipped and the workload shows a degradation, effective at its next apply. A patch that would escalate past the spec of the workload is skipped even when on.'
         />
       </Grid>
     </Grid>

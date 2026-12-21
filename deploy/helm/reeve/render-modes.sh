@@ -744,7 +744,7 @@ echo "$WL_RBAC" | grep -q "^kind: RoleBinding" && ok "workloads RoleBinding rend
 echo "$WL_RBAC" | awk '/resources: \["secrets"\]/{getline; print}' | grep -q '"delete"' && ok "secrets rule includes delete (blast-radius honest)" || bad "secrets rule should include delete"
 echo "$WL_RBAC" | awk '/resources: \["configmaps"\]/{getline; print}' | grep -q '^ *verbs: \["get"\]$' && ok "configmaps is get-only" || bad "configmaps should be get-only"
 echo "$WL_RBAC" | grep -q 'resources: \["resourcequotas", "limitranges"\]' && ok "namespaced Role grants resourcequotas and limitranges" || bad "namespaced Role should grant resourcequotas and limitranges"
-echo "$WL_RBAC" | awk '/resources: \["resourcequotas", "limitranges"\]/{getline; print}' | grep -Eq '"get".*"list"|"list".*"get"' && ok "resourcequotas is get+list read-only" || bad "resourcequotas should be get+list"
+echo "$WL_RBAC" | awk '/resources: \["resourcequotas", "limitranges"\]/{getline; print}' | grep -Eq '"get".*"list"|"list".*"get"' && ok "resourcequotas and limitranges are get+list read-only" || bad "resourcequotas and limitranges should be get+list"
 
 echo "$WL_RBAC" | grep -Eq 'resources: \["deployments", ?"daemonsets"\]' && ok "apps rule names deployments+daemonsets (no statefulsets)" || bad "apps rule should name exactly deployments+daemonsets"
 echo "$WL_RBAC" | awk '/resources: \["deployments", ?"daemonsets"\]/{getline; print}' | grep -Eq '"get".*"list".*"create".*"patch".*"delete"' && ok "apps rule verbs = get/list/create/patch/delete" || bad "apps rule verbs should be get/list/create/patch/delete"

@@ -119,7 +119,7 @@ function PreflightChecklist({
               <Typography variant="subtitle1">{wl.workloadId}</Typography>
               {workloadHasBlockingError(wl) ? (
                 <ErrorIcon fontSize="small" color="error" />
-              ) : wl.checks.every((check) => check.passed) ? (
+              ) : wl.allPassed ? (
                 <CheckCircleIcon fontSize="small" color="success" />
               ) : (
                 <WarningAmberIcon fontSize="small" color="warning" />

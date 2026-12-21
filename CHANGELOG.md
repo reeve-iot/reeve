@@ -88,7 +88,8 @@ Upgrading:
   ([three providers, one manifest](docs/architecture/workloads.md#three-providers-one-manifest)). The Kubernetes
   provider also reads `limitranges` in the workload namespace: the Helm chart's workloads Role grants `get` and `list`
   on it, and an installation that manages the Role itself adds it
-  ([the Role](docs/operations/deployment.md)).
+  ([enabling the workload provider](docs/operations/deployment.md#enabling-the-workload-provider),
+  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1130)).
 
 ## [1.6.0-alpha.4] - 2026-12-21
 

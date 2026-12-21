@@ -166,12 +166,12 @@ describe('WorkloadInstancePanel — feature degradations', () => {
     }
     wrap(<WorkloadInstancePanel instance={degraded} canManage canApprove />)
 
-    const userNamespace = await screen.findByTestId('workload-degradation-security.userNamespace')
+    const userNamespace = await screen.findByTestId('workload-degradation-0-security.userNamespace')
     expect(userNamespace).toHaveTextContent('Runs less isolated than declared')
     expect(userNamespace).toHaveTextContent('runs on the host network')
     expect(userNamespace.className).toMatch(/Warning/)
 
-    const sized = screen.getByTestId('workload-degradation-storage.sizedVolumes')
+    const sized = screen.getByTestId('workload-degradation-1-storage.sizedVolumes')
     expect(sized).toHaveTextContent('the volumes have no size limit')
     expect(sized.className).toMatch(/Info/)
   })
