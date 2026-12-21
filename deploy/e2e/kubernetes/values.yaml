@@ -1,0 +1,66 @@
+replicaCount: 2
+
+frontend:
+  replicaCount: 0
+
+image:
+  backend:
+    repository: reeve-e2e-backend
+    tag: ci
+    pullPolicy: IfNotPresent
+
+workloads:
+  kubernetes:
+    enabled: true
+    clusterRole:
+      enabled: true
+
+postgresql:
+  external:
+    useCnpgSecret: false
+    host: timescaledb
+    database: reeve_e2e
+    username: reeve
+    existingSecret: ""
+
+database:
+  password:
+    existingSecret: reeve-db
+    existingSecretKey: password
+
+redis:
+  builtin:
+    enabled: true
+
+secrets:
+  jwtSigningKey:
+    existingSecret: reeve-app-secrets
+    existingSecretKey: jwt-signing-key
+  oidcStateSigningKey:
+    existingSecret: reeve-app-secrets
+    existingSecretKey: oidc-state-signing-key
+  bootstrapAdminPassword:
+    existingSecret: reeve-app-secrets
+    existingSecretKey: bootstrap-admin-password
+
+authentication:
+  oidc:
+    callbackBaseUrl: http://127.0.0.1:5173
+  webAuthn:
+    rpId: localhost
+    rpName: Reeve E2E
+    allowedOrigins:
+      - http://localhost:5173
+      - http://127.0.0.1:5173
+
+backend:
+  environment: E2E
+  extraVolumes:
+    - name: notifications-source
+      hostPath:
+        path: /e2e/notifications-source
+        type: Directory
+  extraVolumeMounts:
+    - name: notifications-source
+      mountPath: /app/plugins/e2e-notifications-source
+      readOnly: true

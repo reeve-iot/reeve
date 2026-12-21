@@ -212,6 +212,46 @@ virtual-devices simulator image, runs `deploy/e2e/up.sh`, which builds the image
 Every native plugin type runs in the pool process, so the suite runs the `virtual-devices` and `notifications` plugin
 types there. See the CI section of [deploy/e2e/README.md](../../deploy/e2e/README.md#running-in-ci).
 
+### The Kubernetes job
+
+`.github/workflows/e2e-kubernetes.yml` runs the specs tagged `@replicas` against Reeve on a `kind` cluster of three
+nodes, one control-plane and two workers, with no node tainted. The Helm chart runs two backend replicas with the
+Kubernetes workload provider, over a TimescaleDB, the chart's built-in Redis and a mail catcher in the cluster. Nothing
+runs it except a hand start: CI calls it only when the CI run itself was started by hand, never on a pull request, a push
+or the nightly. Start it from the Actions tab, or:
+
+```bash
+gh workflow run e2e-kubernetes.yml --ref <branch>
+```
+
+The images are built from the checkout (the backend's `e2e` target and the `plugin-pool` target, with a layer cache in
+the Actions cache). The plugin artifacts and the pool image go to the same local mirror as the compose stack, which is
+attached to the `kind` network; each node's containerd reads it over plain HTTP, and the backend takes the pool image's
+digest from `Workloads:ProductImages:Components:plugin-pool` as it does on compose. The backend runs under the `E2E`
+environment through `backend.environment`.
+
+No pool container is written by hand. The support code (`frontend/e2e/support/pools.ts`) configures the Kubernetes
+provider through the API, deploys the pool `replicas` with three replicas the way an operator does (the `plugin-pool`
+preview, then `POST /api/plugins/pools`), waits until three silos are active, makes it the default and assigns every
+unplaced type to it. It does that after every reset, which keeps the pool, so only a reset with `scope=all` costs a new
+pool. The seed endpoint of the compose stack is not used here. The simulator is published by a NodePort Service the support
+code applies, because the Kubernetes provider offers no host port; the runner reaches the backend through a NodePort
+Service with client-IP affinity, so the test clock and the other per-replica test state stay on one replica. All
+`kubectl` calls of the specs are in `frontend/e2e/support/kubernetes.ts`.
+
+The specs that only run here (`frontend/e2e/replicas.spec.ts`) skip themselves unless `E2E_WORKLOAD_PROVIDER=kubernetes`.
+They delete a pool pod and roll the pool, and assert that a pooled virtual device answers commands again.
+
+**A change whose behaviour depends on the number of pool or backend replicas tags its specs `@replicas`**, in the test
+title (`test('... @replicas', ...)`), and the spec must also pass on compose, which runs everything. A spec that merely
+uses a plugin is not tagged: it has to drive a pooled instance or a pooled type, where a second replica or silo can change
+the outcome. Webhook-receiver tests are not tagged, because the receiver's queue lives in one backend replica.
+
+If a step of the job fails with a message about a pod label, a `hosts.toml` or a name that does not resolve, it names the
+assumption that did not hold. The artifact `e2e-reports-kubernetes` holds the Playwright reports, the log of every backend
+and pool pod (all containers, with the container name as a prefix, and the previous log of a container that restarted),
+`kubectl get events -A` and `kubectl describe pods -A`.
+
 Support helpers live in `frontend/e2e/support/`: an authenticated API client, bootstrap credential handling, UI
 helpers, broker publishing, virtual-device seeding and assertions, notification and mail helpers, workflow builders and
 the clock control.
