@@ -315,7 +315,7 @@ that could not outlive its lease and a drain that would use up the shutdown budg
 The time values are positive whole seconds.
 
 **The fleet is the active silos of the backend cluster.** The roll counts them on every call, so no setting says how many
-replicas take part, and the chart supports no autoscaling. A leftover `Workloads:PluginRoll:FleetSize` is no longer read.
+replicas take part, and the chart supports no autoscaling.
 
 - If the silos cannot be counted, the roll waits with "the backend cluster is not readable" and never finishes on a count it could not read.
 - If fewer replicas than active silos are live, the roll waits for the fleet. A member stops counting when its lease runs out (`Cluster:LeaseTtl`). There is no overall timeout: the roll stays at "waiting for the fleet" until enough members return, or Give up ends it.

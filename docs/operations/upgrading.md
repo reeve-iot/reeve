@@ -503,7 +503,7 @@ Deployment-managed sections (`Managed:*`, see [managed configuration](managed-co
 
 A multi-replica installation upgrades inside the window by a rolling update. The replicas of the old build are replaced one at a time, and both builds run side by side until the last old one is gone. A single replica has nothing to roll beside and restarts.
 
-The chart's `cluster.fullStopUpgrade` defaults to `false`, which renders the rolling strategies. A plugin roll waits for as many live replicas as the backend cluster has active silos, which follows `replicaCount`.
+The chart's `cluster.fullStopUpgrade` defaults to `false`, which renders the rolling strategies. A plugin roll waits for as many live replicas as the backend cluster has active silos, A replica that stopped gracefully leaves the silos, so the roll does not wait for it; it waits for a replica whose silo is still active but which the census does not count, such as a fenced one or a crashed one until Orleans declares it dead.
 
 In this page `<fullname>` is the release name, or `<release>-reeve` when the release name does not contain `reeve`.
 

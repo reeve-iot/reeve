@@ -327,7 +327,7 @@ because a host started with another content root has no `appsettings.json`.
 | `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host requires one; the same precedence selects it for recovery, the cluster library, workflow state and the plugins' `ReplicaId`. Every live replica needs a unique id: duplicates overwrite membership and can place a unit on two replicas, and raise `cluster.replica_id_conflict`. On Kubernetes set it from the pod name, at most 100 characters |
 | `Coordination:HeartbeatInterval` | `00:00:10` | How often a replica refreshes its replica-id claim. Positive |
 | `Coordination:PeerGrace` | `00:03:00` | How long a foreign replica-id claim must keep progressing before it raises `cluster.replica_id_conflict`. Must exceed `HeartbeatInterval`; a brief rolling-update overlap is not reported |
-| `Coordination:MissingReplicaWindow` | `1.00:00:00` | How long after it was last seen live a replica still counts as expected to report, so a replica that is restarting or has just stopped shows as missing and holds alert clears. After it, the replica is history on the Cluster tab (`N stopped`) and alarms nothing. Between 5 minutes and `BootStateRetention` |
+| `Coordination:MissingReplicaWindow` | `1.00:00:00` | How long after it was last seen live a replica still counts as expected to report, so a replica that crashed or was fenced shows as missing and holds alert clears. A replica that stopped cleanly is history at once. After it, the replica is history on the Cluster tab (`N stopped`) and alarms nothing. Between 5 minutes and `BootStateRetention` |
 | `Coordination:BootStateRetention` | `7.00:00:00` | How long a replica that has stopped running keeps its boot-state row (the Cluster tab's history list), counted from the later of its last sign of life and its last boot attempt. 1-3650 days |
 
 ### Authenticating requests between replicas
@@ -1198,7 +1198,7 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.e2e.yml`, `docker-compose.roll.yml` | End-to-end and rolling-update test harnesses. `docker-compose.e2e.yml` shows a working example of a plain-HTTP registry (`host:port` in both `Repositories:AllowedHosts` and `Repositories:PlainHttpRegistries`) |
 | `docker-compose.observation.yml` | The registry of the three-replica observation run on the project network, with `registry` and `registry:5000` in `Repositories:AllowedHosts` and `registry:5000` in `Repositories:PlainHttpRegistries` on the three replicas of the multi-replica overlay |
 
-The multi-replica overlay sets observation replication on (`WORKLOADS_OBSERVATION_ENABLED`), and unwinds two forwarded hops. No
+The multi-replica overlay unwinds two forwarded hops. No
 replica has the Docker socket; do not add the Docker workloads overlay to it. Its `backend2` and `backend3` use their
 own replica ids, plugin volumes and ports (8081, 8082) and the Manual workload provider, and read observations in
 `Polling` mode. The overlay's

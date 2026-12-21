@@ -84,11 +84,12 @@ Upgrading:
 - **The app always runs as a cluster, and `Coordination:Clustered` and `Workloads:PluginRoll:FleetSize` are removed.**
   A single replica runs the Matter live-state relay, the plugin roll's census, observation replication (on unless
   `Workloads:ObservationReplication:Enabled` is `false`), the device-model job recovery of lapsed leases and the
-  replica-id conflict check, as every replica of a fleet does. A plugin roll waits for as many live replicas as the
-  backend cluster has active silos, counted on every call, and waits with "the backend cluster is not readable" when it
+  replica-id conflict check, as every replica of a fleet does. A single replica now also drops a repeated identical
+  Matter button press inside the 10 s dedup window. A plugin roll waits for as many live replicas as the
+  backend cluster has active silos, counted on every call, so it does not wait for a replica that stopped gracefully, and waits with "the backend cluster is not readable" when it
   cannot count them; the `fleet_size_unset` refusal, the `plugin-roll-fleet` and `coordination` health checks and the
   Docker refusal at boot (exit code 75) are gone, and a plugin pool may not run more than one replica on a provider
-  without the workloads library's replicas feature, which Docker is. The chart drops `coordination.clustered` and
+  without the workloads library's replicas feature, such as Docker. The chart drops `coordination.clustered` and
   `workloads.pluginRoll.fleetSize`, and the backend Deployment renders `RollingUpdate` (`maxSurge: 0`,
   `maxUnavailable: 1`) at every replica count unless `cluster.fullStopUpgrade` is set. The Compose files drop
   `COORDINATION_CLUSTERED` and `WORKLOADS_PLUGINROLL_FLEETSIZE`. A leftover `Coordination:Clustered` or

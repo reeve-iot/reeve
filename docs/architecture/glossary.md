@@ -380,7 +380,7 @@ sequence acknowledged. A fault in it does not halt again unless it recurs with a
 one update and starts empty for the next.
 
 **Fleet size** — the number of active silos of the backend cluster, which is the number of live replicas the plugin roll waits for before
-it sends a turn or answers done. The chart supports no autoscaling, so the count follows `replicaCount`.
+it sends a turn or answers done. A replica that stopped gracefully leaves the silos, so the roll does not wait for it.
 
 ## Alerts and system status
 

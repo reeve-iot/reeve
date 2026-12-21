@@ -810,9 +810,12 @@ and replica counts. With one replica a turn may fence the only replica serving.
 
 **The fleet is the active silos, no autoscaling.** The roll counts the active silos of the backend cluster on every
 call and waits until as many replicas are live. When the silos cannot be counted, the walk waits and says so; it never
-answers done on a count it could not read. The Helm chart renders no HorizontalPodAutoscaler. A count an autoscaler moves
-makes the walk stall below it and a replica join mid-roll above it. Backend replicas follow `replicaCount`. Frontend
-replicas follow it unless `frontend.replicaCount` is set.
+answers done on a count it could not read. A replica that stops gracefully leaves the census and the silos, so the roll
+does not wait for it and the replica loads the pinned version at its next boot. The roll waits only for a replica whose
+silo is still active but which the census does not count, such as a fenced one, or a crashed one until Orleans declares
+it dead. The Helm chart renders no HorizontalPodAutoscaler. A count an autoscaler moves
+makes the walk stall below it and a replica join mid-roll above it. Frontend replicas follow `replicaCount`
+unless `frontend.replicaCount` is set.
 
 ## Rolling upgrades
 

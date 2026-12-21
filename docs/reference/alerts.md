@@ -274,7 +274,7 @@ An alert is raised on known-present evidence from any live report. It is cleared
   pool alert clears at the first pass of the check after the pool is back (it connects), which runs every 30 seconds.
 - The reference alert follows the most recent completed scan among the reports that know a count. It clears only when every live report knows its count and one shows zero from a scan newer than the moment the alert was raised.
 - A safe-mode alert clears when its replica's report no longer shows safe mode.
-- Every clear also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours).
+- Every clear also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours), except a replica whose cluster member row shows it stopped cleanly (`draining`). A crashed or fenced replica stays expected until the window ends.
 - A replica with no fresh report holds all clears until it reports again, so a rolling restart does not clear and re-raise alerts.
 - A replica that exited while fenced keeps a running-looking member row. It stays expected until its id joins again, and removing it from the list is refused meanwhile.
 - A boot-state row of a replica last seen longer ago is history and holds nothing.
