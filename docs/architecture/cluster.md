@@ -129,8 +129,9 @@ while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and that
 its silo joined takes the silo out of the cluster when it is disposed.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
-defaults. A replica that crashed and returns at a new address waits until the alive time of its old row is out of date,
-about 30 s, before it is active; one that returns at the same address replaces its old row at once. A
+defaults. A silo joins only when every active silo of the table answers it. A replica that crashed and returns at a new
+address therefore first has to evict its old silo: it starts to probe it after about 15 s and declares it dead after three
+missed probes, so it is active after about 30 s. One that returns at the same address replaces its old row at once. A
 membership table that cannot be written for a while costs no silo its membership, because silos that answer each other's
 probes do not declare each other dead.
 
