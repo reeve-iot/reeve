@@ -29,6 +29,15 @@ public sealed class SupervisorCoreTests
     private static Task<OperatorAnswer> Operate(SupervisorCore core, Guid id, InstanceOperation operation) =>
         core.OperateAsync(id, operation, core.Observed().Generation);
 
+    private static async Task Settled(SupervisorCore core, params Guid[] ids)
+    {
+        foreach (var id in ids)
+        {
+            await Operate(core, id, new InstanceOperation.Start());
+            await Operate(core, id, new InstanceOperation.Start());
+        }
+    }
+
     public SupervisorCoreTests() => Order.Clear();
 
     private SupervisorCore Core(ILogger? logger = null) => new(control, store, clock, "build-1", logger ?? NullLogger.Instance);
@@ -46,7 +55,7 @@ public sealed class SupervisorCoreTests
         control.Answer(first, () => Running(1));
         control.Answer(second, () => Running(1));
         await core.EnsureAsync(Set(1, (first, 1), (second, 1)));
-        await control.Calls(2);
+        await Settled(core, first, second);
 
         await core.SweepAsync();
         await control.Calls(4);
@@ -273,10 +282,10 @@ public sealed class SupervisorCoreTests
         control.Answer(first, () => Running(1));
         control.Answer(later, () => Running(1));
         await core.EnsureAsync(Set(2, (first, 1)));
-        await control.Calls(1);
+        await Settled(core, first);
 
         await core.EnsureAsync(Set(2, (first, 1), (later, 1)));
-        await control.Calls(2);
+        await control.Calls(3);
         var answer = await core.EnsureAsync(Set(2, (later, 1)));
 
         control.Log.Should().Contain([$"start:{first}", $"start:{later}"]).And.NotContain(entry => entry.StartsWith("stop:", StringComparison.Ordinal));
@@ -383,7 +392,7 @@ public sealed class SupervisorCoreTests
         control.Answer(kept, () => Running(1));
         control.Answer(refused, () => Running(1));
         await core.EnsureAsync(Set(1, (kept, 1)));
-        await control.Calls(1);
+        await Settled(core, kept);
         store.FailNext = true;
 
         var failed = () => core.EnsureAsync(Set(2, (refused, 1)));
