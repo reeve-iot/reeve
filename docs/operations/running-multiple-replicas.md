@@ -14,6 +14,8 @@ Read this page before scaling the backend out. It covers what you configure, wha
 
 A single replica with the setting unset or `false` takes the direct path for these. Host-build comparison, owned work, held mutexes, [requests between replicas](#requests-between-replicas) and [how configuration reaches every replica](#how-configuration-reaches-every-replica) do not depend on the setting. The cluster library runs them at every replica count.
 
+Every replica is also a silo of the backend cluster ([the backend cluster](../architecture/cluster.md#the-backend-cluster)), whatever the setting says: the replicas reach each other's TCP port `BackendCluster:SiloPort` (11111) over mutual TLS and the silo's membership is kept in the cluster store. A replica whose silo is down is degraded (`backend-silo`) and keeps serving. Scaling out needs no change for it; the chart sets the address and port ([Network policy](deployment.md#network-policy)).
+
 ## Scaling out
 
 **Helm.** Scale out in two upgrades. First set `coordination.clustered=true` while `replicaCount=1` and let that rollout finish. Then raise `replicaCount` to N, so the existing replica already runs with coordination before peers join.

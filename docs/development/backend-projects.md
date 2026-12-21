@@ -24,7 +24,7 @@ builds.
 | `Reeve.Api.Contracts` | The remaining DTOs on the wire between the backend and the SPA or the mobile app: REST request and response shapes, realtime event payloads, the workload and plugin-repository DTOs, serializer options. Same namespaces as the SDK's `Reeve.Contracts`. Not published. | the SDK `Reeve.Contracts` package (packages `ReeveWorkflow.Abstractions`, `Reeve.Workloads.Abstractions`) | `Devices/`, `Cameras/`, `Automations/`, `Workloads/`, `Serialization/`, `Validation/` |
 | `Reeve.Domain` | Entities, aggregate invariants, the permission catalog, the authorization policy evaluator. | the SDK `Reeve.Contracts` package, Api.Contracts | `Entities/`, `Authorization/`, `Permissions/`, `Alerts/`, `Workloads/`, `Serialization/` |
 | `Reeve.Application` | Use cases: service interfaces, command and query objects, validation, per-feature exceptions, the audit-writer abstraction. | Domain, the SDK packages, Api.Contracts | one folder per feature area, for example `Devices/`, `Automations/`, `Plugins/`, `Workloads/`, `Security/`, and `Serialization/` for the generated JSON contexts |
-| `Reeve.Infrastructure` | Every implementation: EF Core persistence and migrations, identity, the plugin host (including the pool clients and the registry that connect the replicas to the pool clusters, the endpoints that answer a pool's host calls, the SOCKS5 proxy that carries a pooled plugin's HTTP egress, and the proxies that stand in for plugins running in a pool), the workflow engine integration, object storage, cluster locks, health checks, telemetry writes. | Application, Domain, Api.Contracts, PluginHost.Protocol, Egress, the SDK packages | `Persistence/`, `Migrations/`, `Plugins/`, `Automations/`, `Cluster/`, `Locks/`, `ObjectStorage/`, `HealthChecks/` |
+| `Reeve.Infrastructure` | Every implementation: EF Core persistence and migrations, identity, the plugin host (including the pool clients and the registry that connect the replicas to the pool clusters, the endpoints that answer a pool's host calls, the SOCKS5 proxy that carries a pooled plugin's HTTP egress, and the proxies that stand in for plugins running in a pool), the silo of the backend cluster and its bridge to the application's services (`BackendCluster/`; see [the backend cluster](../architecture/cluster.md#the-backend-cluster)), the workflow engine integration, object storage, cluster locks, health checks, telemetry writes. | Application, Domain, Api.Contracts, PluginHost.Protocol, PluginHost.Grains, Egress, the SDK packages | `Persistence/`, `Migrations/`, `Plugins/`, `BackendCluster/`, `Automations/`, `Cluster/`, `Locks/`, `ObjectStorage/`, `HealthChecks/` |
 | `Reeve.Api` | The HTTP and realtime entry point: controllers, hubs, authentication handlers, rate limiting, exception-to-ProblemDetails mapping, the cluster pipeline (`UseReeveCluster` runs first, after request logging, security headers and CORS) and its error writer in `ClusterHost/`, and the composition root. | Application, Infrastructure, Api.Contracts, the SDK packages | `Controllers/`, `Hubs/`, `Realtime/`, `RateLimiting/`, `ExceptionHandling/`, `Swagger/` |
 | `Reeve.Api.E2E` | The end-to-end test surface: the anonymous `api/test` controller, the settable clock, the plugin release-asset fixture, and the module that registers them. Only the E2E image contains it; the host loads it under the `E2E` environment. | Api | none |
 | `ContractsCodegen` (`backend/contracts-codegen`) | The generator that writes the frontend's Zod mirrors of the contract types into `frontend/src/contracts/generated/`. CI fails when the committed files differ from its output. | the SDK `Reeve.Contracts` package, Api.Contracts | `Areas/`, `Zod/` |
@@ -78,7 +78,9 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 `Reeve.Infrastructure` and `Reeve.Api` set `EnableConfigurationBindingGenerator`, so every call that binds
 configuration (`Bind`, `Get<T>`, `GetValue<T>`, `Configure<T>`) is compiled into generated code rather than resolved by
 reflection. The host is prepared for NativeAOT this way, and a configuration value reaches an options type the same
-way on both runtimes. Rules that keep it that way:
+way on both runtimes. `Reeve.Api` cannot be published as NativeAOT while it hosts the silo of the backend cluster,
+because Orleans does not support NativeAOT; the preparation is kept for the code that does not depend on Orleans and is
+not worked around. Rules that keep it that way:
 
 - An options type has settable properties (`{ get; set; }`). The generator skips an `init`-only property without a
   diagnostic, which leaves it at its default whatever the configuration says. A property whose accessor validates the
@@ -172,14 +174,15 @@ Analyzer severities come from the root `.editorconfig`, which does not set `Trea
 
 ## The Orleans store
 
-`backend/src/Reeve.Infrastructure/OrleansStore/` installs the store of the plugin pools' clusters and has no migration
-chain. Operators know it as the cluster store: its setting is `ConnectionStrings:ClusterStore`, optional, falling back to
+`backend/src/Reeve.Infrastructure/OrleansStore/` installs the store of the plugin pools' clusters and of the backend
+cluster ([the backend cluster](../architecture/cluster.md#the-backend-cluster)) and has no migration chain. Operators know it as the cluster store: its setting is `ConnectionStrings:ClusterStore`, optional, falling back to
 `ConnectionStrings:PrimaryDatabase`. Every object of the store is in the PostgreSQL schema `cluster`.
 `OrleansDatabaseOptions.InSchema` sets `Search Path=cluster` on the connection string the store resolves, so the unqualified
 names in Orleans' own scripts and statements, the data source `PoolClusterStores` hands to Orleans' ADO.NET providers and
 the raw SQL that purges a pool's grain state all land in that schema, and nothing else is on the path. `Scripts/` holds
-Orleans' own PostgreSQL scripts (`PostgreSQL-Main.sql`, `PostgreSQL-Clustering.sql` and `PostgreSQL-Persistence.sql`) as
-the upstream repository ships them at a tag, because the NuGet packages do not carry them; they are embedded in the
+Orleans' own PostgreSQL scripts (`PostgreSQL-Main.sql`, `PostgreSQL-Clustering.sql`, `PostgreSQL-Persistence.sql` and
+`PostgreSQL-Reminders.sql`, the last from `Orleans.Reminders.AdoNet`) as the upstream repository ships them at a tag, in
+that order, because the NuGet packages do not carry them; they are embedded in the
 assembly and never edited. `OrleansStoreDecision.Decide` turns the version found in the store (the one-row table
 `cluster.reeve_cluster_store`), the version this build expects and whether another replica is leased into `Install`,
 `Keep`, `Recreate` or `Refuse`, and `OrleansStoreInstaller` carries it out in one transaction behind an advisory lock of
@@ -187,7 +190,9 @@ the database, so concurrent replicas install once. `Install` creates the schema 
 schema `cluster` with `CASCADE` and installs again, which also drops whatever was made to depend on it. The installer
 refuses a connection whose `search_path` does not start with `cluster` (a pooler dropped the startup parameter) and checks
 nothing else in the database. The model puts no table in `cluster`, and a test proves that the application's tables survive a reinstall. The expected version is the tag the scripts come from (`OrleansStoreScripts.Tag`) plus
-`StoreVersion.Revision`. A test fails when the Orleans assembly of the build is not that tag, so a package bump stays red
+`StoreVersion.Revision`, which a change of the script set without a package bump raises: a store at another revision is dropped and
+installed again at the full stop. The backend cluster's silo reads and writes the membership and reminder tables under the `ClusterId` and
+`ServiceId` `backend`, and the plugin pools' clusters use `pool:{pool id}`. A test fails when the Orleans assembly of the build is not that tag, so a package bump stays red
 until the scripts are replaced, and Renovate leaves `Microsoft.Orleans.*` to a manual pull request. The installer
 recreates only while the startup window check finds no other leased member. Changing the Orleans package or
 `StoreVersion.Revision` therefore makes the release a full stop. The test reset of the integration suites leaves the

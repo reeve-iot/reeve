@@ -81,7 +81,7 @@ spec:
     size: 20Gi
 ```
 
-The plugin pools' cluster store needs nothing more here: the backend creates the schema `cluster` in the `reeve`
+The cluster store (the plugin pools' clusters, and the membership and reminders of the backend cluster) needs nothing more here: the backend creates the schema `cluster` in the `reeve`
 database with the application role, which owns it. To keep the store in a database of its own instead, see
 [the cluster store](../../../docs/operations/helm-values.md#the-cluster-store).
 
@@ -190,6 +190,7 @@ values most installs set:
 | `secrets.*`, `database.password.*` | Where the signing keys and the passwords come from |
 | `replicaCount`, `coordination.clustered` | More than one backend replica |
 | `persistence.plugins.mode` | Where installed plugins are stored |
+| `backend.silo.port` | The port of the backend cluster's silo, which the replicas reach on each other (default 11111) |
 | `backend.poolEgressProxy.port` | The port of the proxy the plugin pools reach the network through |
 
 ## Plugin pools

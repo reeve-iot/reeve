@@ -29,6 +29,15 @@ Upgrading:
     setting for the default. The table `plugin_roll_turns` moves from the schema `cluster` to `integration` by a migration, so the
     application keeps nothing in `cluster`; `postgresql.clusterStore.database` selects a database of its own on Helm
     ([the cluster store](docs/operations/deployment.md#the-cluster-store)).
+  - **Every backend replica is a silo of the backend cluster.** The replicas form one Orleans cluster of their own
+    (`backend`), which stores its membership and reminders in the schema `cluster`, so the store revision is 2 and a
+    store of the earlier revision is dropped and installed again at this full stop. Each replica listens on
+    `BackendCluster:SiloPort` (11111) and advertises the first IPv4 address of its host that is neither loopback nor link-local, or
+    `BackendCluster:AdvertisedAddress`; the replicas must reach each other's port 11111 (the chart opens it as the
+    container port `silo` and sets the pod address, `backend.silo.port`; Compose needs nothing). The silo starts after
+    the host has started, never in safe mode, and a replica whose silo is down answers `/health/details` degraded
+    (`backend-silo`) and serves what does not need it
+    ([the backend cluster](docs/architecture/cluster.md#the-backend-cluster)).
   - **A pool needs two ports.** `Reeve.PluginHost` requires `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT` and
     ends with exit code 2 without them. The `plugin-pool` workload sets them (11111 and 30000) and exposes both ports,
     so a pool Reeve deploys needs nothing more. Both ports speak mTLS with certificates the backend issues for the

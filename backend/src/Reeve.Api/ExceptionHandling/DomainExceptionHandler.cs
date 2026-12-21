@@ -37,6 +37,7 @@ using ReeveWorkflow.Core.Catalog;
 using ReeveWorkflow.Core.Compilation;
 using WorkflowDraftChangedException = ReeveWorkflow.Editor.WorkflowDraftChangedException;
 using WorkflowRevisionMismatchException = ReeveWorkflow.Editor.WorkflowRevisionMismatchException;
+using WorkflowHostStartingException = Reeve.Application.Workflows.WorkflowHostStartingException;
 using Reeve.Infrastructure.Persistence;
 using StackExchange.Redis;
 
@@ -93,11 +94,21 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
         AddCompilationMembers(problem, httpContext, exception);
 
+        AddRetryAfter(httpContext, exception);
+
         httpContext.Response.StatusCode = statusCode;
 
         await httpContext.Response.WriteAsJsonAsync(problem, options: null, contentType: "application/problem+json", cancellationToken: cancellationToken);
 
         return true;
+    }
+
+    private static void AddRetryAfter(HttpContext httpContext, Exception exception)
+    {
+        if (exception is WorkflowHostStartingException)
+        {
+            httpContext.Response.Headers.RetryAfter = WorkflowHostStartingException.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 
     private void LogHandled(HttpContext httpContext, Exception exception, int statusCode, bool isRedisOutage, bool isBclUnauthorized)
@@ -139,7 +150,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         bool isRawPostgresException, bool isClientDataDbUpdate, bool isConcurrencyConflict)
     {
         if (CompilationDetail(exception) is { } compilationDetail) return compilationDetail;
-        if (exception is PluginOperationUnconfirmedException or PluginPoolUnreachableException) return exception.Message;
+        if (exception is PluginOperationUnconfirmedException or PluginPoolUnreachableException or WorkflowHostStartingException) return exception.Message;
         if (statusCode >= 500 || isBclUnauthorized) return null;
         if (isPermissionDenied) return GenericForbiddenDetail;
         if (isRawPostgresException || isClientDataDbUpdate) return "The request contained a value that could not be processed.";
@@ -165,6 +176,8 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             problem.Extensions[ErrorCodeKey] = PluginOperationUnconfirmedException.ErrorCode;
         if (exception is PluginPoolUnreachableException)
             problem.Extensions[ErrorCodeKey] = PluginPoolUnreachableException.ErrorCode;
+        if (exception is WorkflowHostStartingException)
+            problem.Extensions[ErrorCodeKey] = WorkflowHostStartingException.ErrorCode;
         if (exception is WidgetUpdateRefusedException updateRefused)
             problem.Extensions[ErrorCodeKey] = updateRefused.Code;
         if (exception is LocationReporterLimitException)
@@ -406,6 +419,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             ObjectStorageUnavailableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginTypeNotLoadedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginPoolUnreachableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            WorkflowHostStartingException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginOperationUnconfirmedException => (StatusCodes.Status504GatewayTimeout, GatewayTimeoutTitle),
             WorkflowCompilationUnansweredException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             WorkflowStartRefusedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),

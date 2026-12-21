@@ -77,7 +77,7 @@ A superuser must create the TimescaleDB extension before the first start.
 
 ### The cluster store
 
-The plugin pools' clusters keep their state (membership and grain state) in the PostgreSQL schema `cluster`. By default
+The plugin pools' clusters keep their state (membership and grain state), and the backend cluster its membership and reminders, in the PostgreSQL schema `cluster`. By default
 that schema is in the application database: the backend creates it there with the application's role, which owns the
 database, installs the store into it and needs no setting from the chart. The `postgresql.clusterStore` block stays empty,
 and with CloudNativePG nothing is added beside the `Cluster` resource.
@@ -798,6 +798,9 @@ The chart refuses to render when:
   Settings > Plugins > Pools ([upgrading](upgrading.md#plugin-pools-are-reeve-applications));
 - `defaultPool` is set: the Pools tab chooses the default pool;
 - `backend.poolEgressProxy.port` is not a port or is 8080, the backend's own HTTP port; on the clustered render too;
+- `backend.silo.port` is not a port, is 8080, or equals `backend.poolEgressProxy.port`;
+- `backend.extraEnv` sets a `BackendCluster__*` variable: the chart sets the silo's port and advertised address (the pod
+  address, from `REEVE_POD_IP`) and `backend.extraEnv` renders last and wins;
 - `backend.extraEnv` sets a `Plugins__Pools__Default__*` or `Plugins__Pools__EgressProxy__*` variable: `backend.extraEnv`
   renders last and wins, and those are set by the chart and `backend.poolEgressProxy`.
 

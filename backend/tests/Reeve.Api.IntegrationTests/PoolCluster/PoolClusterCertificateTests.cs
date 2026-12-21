@@ -126,6 +126,20 @@ public sealed class PoolClusterCertificateTests : IClassFixture<PoolClusterHost>
     }
 
     [Fact]
+    public async Task The_backend_silo_leaf_is_issued_on_the_wall_clock_whatever_the_workflow_clock_says()
+    {
+        await ClearAuthorityAsync();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddYears(30));
+        var authority = new PoolCertificateAuthority(NewStore(TimeProvider.System), clock);
+
+        using var leaf = (await authority.IssueBackendSiloAsync(CancellationToken.None)).LoadCertificate();
+        var pool = () => authority.IssueForPoolAsync("garage", "0123456789abcdef", CancellationToken.None);
+
+        leaf.NotBefore.ToUniversalTime().Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(10));
+        await pool.Should().ThrowAsync<PoolCaExpiredException>();
+    }
+
+    [Fact]
     public async Task The_authority_is_stored_encrypted()
     {
         await ClearAuthorityAsync();

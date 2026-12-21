@@ -3570,7 +3570,10 @@ says what an operator does about a process that stays).
 ### The pool cluster's store and certificates
 
 A pool's Orleans silos keep their membership table and their grain state through the backend, never in a database of
-their own: a pool holds no database credentials. Plugin calls travel over the envelope grains, not over this store. This section describes the store and the certificates.
+their own: a pool holds no database credentials. Plugin calls travel over the envelope grains, not over this store. The
+store also holds the membership table and the reminder table of the backend cluster, whose silos are the backend replicas
+and which use the schema directly with `backend` as `ClusterId` and `ServiceId`, never through these endpoints
+([the backend cluster](cluster.md#the-backend-cluster)). This section describes the store and the certificates.
 
 **The endpoints.** All are `POST` under `/api/pool-cluster/` (`PoolClusterRoutes`), so the proxies that already forward
 `/api/` carry them. The routes are authenticated by the pool token in the
@@ -3618,8 +3621,9 @@ stored protected by the purpose `Reeve.PluginPools.CertificateAuthority.v1` in `
 (`poolCluster` / `ca`) and is created at the first use, under a transaction-scoped advisory lock
 (`reeve.pool-cluster.ca`), so replicas that start together create it once. `IPoolCertificateAuthority` issues leaves
 that serve both ends of a connection (client and server authentication, never a CA): `IssueForPoolAsync` with the
-subject `pool:{pool id}` and a SAN URI `reeve:pool-token:{fingerprint}`, and `IssueBackendClientAsync` with the subject
-`backend`. The fingerprint is the first 16 hex characters of the SHA-256 of the pool's token (`PoolTokenFingerprint`),
+subject `pool:{pool id}` and a SAN URI `reeve:pool-token:{fingerprint}`, `IssueBackendClientAsync` with the subject
+`backend` and `IssueBackendSiloAsync` with the subject `backend-silo`, which the backend's own silo uses and no pool
+validator accepts. The fingerprint is the first 16 hex characters of the SHA-256 of the pool's token (`PoolTokenFingerprint`),
 which the backend derives from the hash it stores and a pool from its own token. A leaf is valid for a year and never
 past the authority's end; an expired authority refuses to issue and says to delete the `poolCluster` / `ca` setting and
 restart. There is no renewal: a pool process that runs longer than a year has to be restarted.

@@ -28,7 +28,7 @@ and a length of at least 32 characters, and the initial password for presence on
 | `Authentication:Jwt:SigningKey` | Signs the internal access-token envelope with HMAC-SHA256. At least 32 characters; `openssl rand -base64 64` gives a good one. Identical on every replica |
 | `BootstrapAdmin:InitialPassword` | The first administrator. Flagged must-change, so the first sign-in issues a password-change token rather than a session |
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
-| `ConnectionStrings:ClusterStore` (optional) | Another database for the plugin pools' cluster store; without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
+| `ConnectionStrings:ClusterStore` (optional) | Another database for the cluster store (the plugin pools' clusters and the backend cluster); without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
 | `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership, recovery and the workflow store. Required on every start, a single replica and `--migrate-only` included; a host without one exits before it is built. The chart sets it from the pod name and the migration Job uses `reeve-migrate`; Compose sets it already |
 | An MQTT broker, if an integration needs one | Reeve ships none. Run your own (any MQTT 3.1.1 or 5 broker) and name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
 
@@ -121,8 +121,9 @@ build and `--keep` leaves the stack running.
 
 ### The cluster store
 
-The backend keeps the state of its plugin pools' clusters (each pool's membership and grain state) in the PostgreSQL
-schema `cluster`. By default that schema is in the application database, beside the application's own tables, and
+The backend keeps the state of its Orleans clusters in the PostgreSQL schema `cluster`: each plugin pool's membership and
+grain state, and the membership and reminders of the backend cluster, whose silos are the backend replicas themselves
+([the backend cluster](../architecture/cluster.md#the-backend-cluster)). By default that schema is in the application database, beside the application's own tables, and
 `ConnectionStrings:ClusterStore` is not set. The backend creates the schema if it is missing and installs everything the store
 needs into it (the tables and functions of Microsoft.Orleans' PostgreSQL scripts and one version table) by itself at
 boot under the boot lock, so the store needs no migration. The application's role needs `CREATE` on the database; in
@@ -149,6 +150,11 @@ backend installs it again at its start ([after a restore](backup-and-restore.md#
 
 The Compose stacks use the default layout and set nothing for the store. On Helm the default is the same; a database of
 its own is `postgresql.clusterStore.database` ([the cluster store on Helm](helm-values.md#the-cluster-store)).
+
+Every replica is a silo and listens on `BackendCluster:SiloPort` (11111), which the replicas must reach on each other. The
+Compose stacks need nothing, because the replicas share a network and each advertises its container address; the chart sets the
+pod address and `backend.silo.port`. Set `BackendCluster:AdvertisedAddress` to an IP address (never a host name) when a replica has
+more than one non-loopback address and the first is not the one its peers reach.
 
 A change of the Microsoft.Orleans package or of Reeve's store revision changes the store, and the release that carries it is a
 full stop ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
@@ -462,6 +468,7 @@ either end.
 | Matter bridge | Backend pods | TCP 8080 (the bridge dials the backend; it runs on the host network, so the traffic leaves from the node and pod-selector rules do not match it) | The bridge application is deployed |
 | Matter bridge | Cluster DNS | UDP and TCP 53 | The bridge application is deployed |
 | Prometheus | Backend pods | TCP 8080, path `/metrics` | `prometheus.enabled` and `prometheus.serviceMonitor.enabled` |
+| Backend pods | Other backend pods | TCP 11111 (`backend.silo.port`): the backend cluster's silo, mutual TLS, dialled by every replica to every other, to the pod address | Always |
 | Backend pods | PostgreSQL | The port in the CNPG Secret with `useCnpgSecret`, else `postgresql.external.port` (default TCP 5432) | Always |
 | Migration Job | PostgreSQL | The same port | Always |
 | Backend pods | Built-in Redis pod | TCP 6379 | `redis.builtin.enabled` |

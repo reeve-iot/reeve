@@ -211,6 +211,22 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 services.Remove(mdnsProvider);
             }
 
+            foreach (var siloSupervisor in services
+                .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
+                    && descriptor.ImplementationType == typeof(Reeve.Infrastructure.BackendCluster.BackendSiloSupervisor))
+                .ToList())
+            {
+                services.Remove(siloSupervisor);
+            }
+
+            services.Configure<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckServiceOptions>(options =>
+            {
+                foreach (var siloCheck in options.Registrations.Where(registration => registration.Name == "backend-silo").ToList())
+                {
+                    options.Registrations.Remove(siloCheck);
+                }
+            });
+
             UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
 
             services.RemoveAll<Reeve.Infrastructure.Security.IEgressAllowlistProvider>();

@@ -86,6 +86,7 @@
     <PackageVersion Include="Microsoft.Orleans.Connections.Security" Version="10.4.2" />
     <PackageVersion Include="Microsoft.Orleans.Core" Version="10.4.2" />
     <PackageVersion Include="Microsoft.Orleans.Persistence.AdoNet" Version="10.4.2" />
+    <PackageVersion Include="Microsoft.Orleans.Reminders.AdoNet" Version="10.4.2" />
     <PackageVersion Include="Microsoft.Orleans.Sdk" Version="10.4.2" />
     <PackageVersion Include="Microsoft.Orleans.Server" Version="10.4.2" />
     <PackageVersion Include="Net.Codecrete.QrCodeGenerator" Version="3.2.1" />
