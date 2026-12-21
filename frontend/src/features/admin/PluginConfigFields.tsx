@@ -19,6 +19,7 @@ export interface PluginConfigFieldsProps {
   hostTokens?: readonly string[]
   invalidFields?: readonly string[]
   revealErrors?: boolean
+  secretReferences?: boolean
 }
 
 const SERVER_REFUSED_MESSAGE = 'This value is not valid.'
@@ -58,6 +59,7 @@ export function PluginConfigFields({
   hostTokens,
   invalidFields,
   revealErrors = false,
+  secretReferences = true,
 }: PluginConfigFieldsProps) {
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set())
   const hostErrors = configHostFieldErrors(hostTokens, config)
@@ -148,6 +150,7 @@ export function PluginConfigFields({
               required={field.required && !isEditingExisting}
               editing={isEditingExisting}
               pinVersion={pinVersion}
+              allowReferences={secretReferences}
               helperText={error ?? field.description ?? undefined}
               error={Boolean(error)}
               onBlur={() => markTouched(field.name)}

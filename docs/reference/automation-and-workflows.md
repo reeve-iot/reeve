@@ -278,6 +278,17 @@ A replaced row of a source that is not the active one is never used. A source th
 reports leaves the first canonical report after a raw-only one without a reference, so a fresh instance seeds on it
 and the first edge does not fire.
 
+**Configuring a trigger in the editor.** The built-in types with a form of their own (`StateChange`, `DeviceEvent`,
+`Cron`, the geofence, `Sun`, `Webhook` and camera triggers) keep it. Every other type, which includes every type a
+plugin ships, gets a form built from the configuration schema `GET /api/trigger-types` returns, rendered by the same
+field components as a plugin instance's configuration. Picking the type fills in the fields' defaults, and an empty
+field is left out of the trigger's `configurationJson`; keys the schema does not name are kept. Values are saved as
+strings, as a plugin's `Create` receives them. A type with an empty schema shows that it has no settings. A sensitive
+field behaves as on a plugin instance: a stored value shows as `(unchanged)` and is sent back as `***`, which the
+server replaces with the stored value, and clearing it removes it. It takes a typed value only, never a secret
+provider reference, because trigger secrets are encrypted at rest and not resolved through a provider. The editor
+checks no field itself; the server refuses a save that lacks a required field without a default.
+
 **Trigger secrets are encrypted at rest.** A field the trigger type declares Sensitive (the `Webhook` secret) is stored
 as `enc:` plus data-protection ciphertext, and the owner-facing API shows it as `***`. A value that cannot be
 decrypted (a lost key) becomes a random string, so the webhook refuses every caller.
