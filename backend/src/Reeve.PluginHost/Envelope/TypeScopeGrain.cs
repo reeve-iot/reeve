@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Concurrency;
+using Orleans.Placement;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
 using Reeve.PluginHost.Protocol;
@@ -9,6 +10,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 namespace Reeve.PluginHost.Envelope;
 
 [Reentrant]
+[Immovable(ImmovableKind.Rebalancer)]
 internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, ITypeScopeGrain
 {
     private ScopeOpen? opened;

@@ -9,24 +9,53 @@ namespace Reeve.PluginHost.Envelope;
 [Reentrant]
 internal sealed class PluginInstanceGrain(
     PoolEnvelopeRuntime runtime,
-    [PersistentState("drain")] IPersistentState<InstanceDrainState> persisted) : Grain, IPluginInstanceGrain
+    LocalMigrants migrants,
+    [PersistentState("drain")] IPersistentState<InstanceDrainState> persisted) : Grain, IPluginInstanceGrain, IGrainMigrationParticipant
 {
     private InstanceLifecycle lifecycle = null!;
+    private InstanceCarry arrived = new InstanceCarry.Idle();
+    private InstanceCarry leaving = new InstanceCarry.Idle();
+    private IGrainTimer? startTimer;
 
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
         lifecycle = new InstanceLifecycle(this.GetPrimaryKey(), runtime.Lifecycle.Instances, runtime.Lifecycle.Specs, new PersistedDrain(persisted), runtime.Clock, runtime.Logger);
+        switch (arrived)
+        {
+            case InstanceCarry.Running running:
+                startTimer = this.RegisterGrainTimer(
+                    () => StartArrivedAsync(running),
+                    new GrainTimerCreationOptions(TimeSpan.Zero, Timeout.InfiniteTimeSpan));
+                break;
+            case InstanceCarry.Idle:
+                break;
+            default:
+                throw new InvalidOperationException($"The carry {arrived.GetType().Name} is not a known case.");
+        }
+
         return Task.CompletedTask;
     }
 
-    public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
+    public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
+    {
+        migrants.Remove(this.GetGrainId());
+        leaving = lifecycle.RunningBuild switch
+        {
+            { } running => new InstanceCarry.Running(running.Build, running.Generation),
+            null => new InstanceCarry.Idle(),
+        };
         await lifecycle.StopAsync().ConfigureAwait(true);
+    }
 
     public async Task<InstanceState> Start(InstanceBuild build, long generation) => Keep(await lifecycle.StartAsync(build, generation).ConfigureAwait(true));
 
     public async Task<InstanceState> Stop() => Release(await lifecycle.StopAsync().ConfigureAwait(true));
 
     public async Task<InstanceState> Reload(InstanceBuild build, long generation) => Keep(await lifecycle.ReloadAsync(build, generation).ConfigureAwait(true));
+
+    public void OnDehydrate(IDehydrationContext context) => InstanceCarryContext.Write(context, leaving);
+
+    public void OnRehydrate(IRehydrationContext context) => arrived = InstanceCarryContext.Read(context, runtime.Logger);
 
     public Task<InstanceHealth> Health() => lifecycle.HealthAsync();
 
@@ -39,11 +68,23 @@ internal sealed class PluginInstanceGrain(
         return Task.CompletedTask;
     }
 
+    private async Task StartArrivedAsync(InstanceCarry.Running running)
+    {
+        startTimer?.Dispose();
+        startTimer = null;
+        Keep(await lifecycle.StartAsync(running.Build, running.Generation).ConfigureAwait(true));
+    }
+
     private InstanceState Keep(InstanceState state)
     {
         if (state is InstanceState.Running)
         {
             DelayDeactivation(TimeSpan.MaxValue);
+            migrants.Add(this.GetGrainId());
+        }
+        else
+        {
+            migrants.Remove(this.GetGrainId());
         }
 
         return state;
@@ -53,6 +94,7 @@ internal sealed class PluginInstanceGrain(
     {
         if (state is InstanceState.Stopped)
         {
+            migrants.Remove(this.GetGrainId());
             DeactivateOnIdle();
         }
 

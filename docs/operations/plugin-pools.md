@@ -637,6 +637,36 @@ build does not.
 - **`requiredProcesses`** keeps its meaning and is not the replica count: it only decides whether the pool's absence
   raises an alert.
 
+### Stopping a replica
+
+A pool process that gets the stop signal stops its silo gracefully. The silo asks Orleans to migrate its running
+instances, its host registry and its supervisor to the other active replicas before it deactivates them, because Orleans
+by itself moves only activations with queued requests. A pool with one replica has nothing to move to. For the moved
+instances: a plugin instance that was running stops on the leaving replica, its drain state is saved, and it starts
+again on a surviving replica with the same build and generation and its drain restored. An instance that was not running
+is not moved, and the supervisor decides about it at its next sweep. The host registry moves with its table, so host
+calls keep resolving their home during the move. A flow or workflow step that was running on the leaving replica fails
+once, and so do the triggers and alert slots of a type scope, which their owners arm again.
+
+The whole stop is bounded at 25 s: the silo stops first within 18 s, then what is left in the instance host is torn down
+within 5 s, and 2 s remain as a margin. The silo's 18 s hold the moves, and each moved instance is stopped with its drain
+capture, the release of its spec and the write of its drain before it leaves. A workload's termination grace period has to
+be longer than 25 s. Kubernetes gives a pod 30 s unless the Deployment sets another value, which fits. A Docker pool runs
+one replica, so nothing moves: Docker sends the stop signal and kills the container after its stop timeout, 10 s unless
+the container sets another, so the silo's stop is cut there. The Manual provider renders no grace period; the supervisor
+that runs the process has to wait at least 25 s after the stop signal.
+
+When the 18 s run out, the pool stops waiting: a hand-over still in flight is lost, the instance ends as after the death
+of its replica, and the supervisor starts it again at its next sweep. A stop that fails on the leaving silo can also leave
+an instance running briefly on both silos, which is the double activation of a membership change
+([accepted gaps](../architecture/security/known-limitations.md#pool-replicas)). Several replicas that stop at once, as in a
+scale-down, can pick one another as the target of a move, so an instance can arrive on a replica that is stopping too and
+stay stopped until the supervisor's next sweep starts it on one that remains. These cases are accepted and have no
+mechanism.
+
+An unplanned death of a replica moves nothing: its instances start again on a surviving silo at the supervisor's next
+sweep and lose their in-memory state and drain.
+
 ## A pool's required process count
 
 A pool row has a required process count, 0 or 1 (1 by default), and every pool has one, the default included. The count is set when a pool is

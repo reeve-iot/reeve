@@ -9,6 +9,7 @@ namespace Reeve.PluginHost.Envelope;
 [Reentrant]
 internal sealed class PoolSupervisorGrain(
     PoolEnvelopeRuntime runtime,
+    LocalMigrants migrants,
     IClusterMembershipService membership,
     [PersistentState("supervisor")] IPersistentState<SupervisorState> persisted) : Grain, IPoolSupervisorGrain
 {
@@ -17,6 +18,7 @@ internal sealed class PoolSupervisorGrain(
 
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
+        migrants.Add(this.GetGrainId());
         core = new SupervisorCore(new GrainInstanceControl(GrainFactory, runtime.Clock), new PersistedSupervisor(persisted), runtime.Clock, runtime.Lifecycle.Build, runtime.Logger);
         release = new TypeReleaseFanOut(new ClusterSilos(membership), new GrainSiloReleases(GrainFactory, runtime.Clock), runtime.Logger);
         return core.ResumeAsync(persisted.State);
@@ -24,6 +26,7 @@ internal sealed class PoolSupervisorGrain(
 
     public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
     {
+        migrants.Remove(this.GetGrainId());
         core.Close();
         return Task.CompletedTask;
     }

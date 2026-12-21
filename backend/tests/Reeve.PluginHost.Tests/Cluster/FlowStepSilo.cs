@@ -9,6 +9,7 @@ using Orleans;
 using Orleans.Hosting;
 using Orleans.Providers;
 using Orleans.Runtime;
+using Orleans.Runtime.Hosting;
 using Orleans.Runtime.Placement;
 using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Instances;
@@ -25,12 +26,18 @@ internal sealed class FlowStepSilo : IAsyncDisposable
 
     private readonly IHost host;
 
-    private FlowStepSilo(PoolRig rig, BindingHomes homes, IHost host)
+    private readonly List<IHost> clients = [];
+    private bool stopped;
+
+    private FlowStepSilo(PoolRig rig, BindingHomes homes, IHost host, int gatewayPort)
     {
         Rig = rig;
         Homes = homes;
         this.host = host;
+        GatewayPort = gatewayPort;
     }
+
+    public int GatewayPort { get; }
 
     public PoolRig Rig { get; }
 
@@ -40,15 +47,21 @@ internal sealed class FlowStepSilo : IAsyncDisposable
 
     public SiloAddress Address => host.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
 
-    public static async Task<(FlowStepSilo Scope, FlowStepSilo Instance)> StartPairAsync(Action<PoolRig, BindingHomes>? beforeInstanceRigStarts = null, IPoolObservations? observations = null)
+    public static async Task<(FlowStepSilo Scope, FlowStepSilo Instance)> StartPairAsync(
+        Action<PoolRig, BindingHomes>? beforeInstanceRigStarts = null,
+        IPoolObservations? observations = null,
+        Action<PoolRig, BindingHomes>? beforeScopeRigStarts = null,
+        SharedGrainStorage? storage = null,
+        bool unboundedStop = false)
     {
         var ports = FreePorts(4);
         var shared = observations ?? new ScriptedObservations();
         var scopeCalls = new DeferredInstanceCalls();
         var instanceCalls = new DeferredInstanceCalls();
-        var scope = await StartAsync(ports[0], ports[1], null, scopeCalls, observations: shared);
-        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared);
+        var scope = await StartAsync(ports[0], ports[1], null, scopeCalls, beforeScopeRigStarts, shared, storage);
+        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared, storage, unboundedStop);
         await scope.WaitUntilSeesAsync(instance.Address);
+        await instance.WaitUntilSeesAsync(scope.Address);
         scopeCalls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(scope.Grains, TimeProvider.System), instance.Address));
         instanceCalls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(instance.Grains, TimeProvider.System), scope.Address));
         return (scope, instance);
@@ -63,14 +76,41 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         await UntilAsync(manifests.Current, manifests.Updates, manifest => manifest.Silos.ContainsKey(peer), guard.Token);
     }
 
+    public async Task StopGracefullyAsync()
+    {
+        stopped = true;
+        await host.StopAsync();
+    }
+
+    public async Task<IClusterClient> ClientAsync()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        builder.Services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        builder.UseOrleansClient(client => client.UseLocalhostClustering(GatewayPort, ClusterId, ClusterId));
+        var clientHost = builder.Build();
+        await clientHost.StartAsync();
+        clients.Add(clientHost);
+        return clientHost.Services.GetRequiredService<IClusterClient>();
+    }
+
     public async ValueTask DisposeAsync()
     {
-        await host.StopAsync();
+        foreach (var clientHost in clients)
+        {
+            await clientHost.StopAsync();
+            clientHost.Dispose();
+        }
+
+        if (!stopped)
+        {
+            await host.StopAsync();
+        }
+
         host.Dispose();
         await Rig.DisposeAsync();
     }
 
-    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null)
+    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null, SharedGrainStorage? storage = null, bool unboundedStop = false)
     {
         var homes = new BindingHomes();
         var rig = await PoolRig.StartAsync(beforeStart: started => beforeRigStarts?.Invoke(started, homes), instanceCalls: calls, homes: homes, observations: observations);
@@ -83,10 +123,23 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         lifecycle.Seal();
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        if (unboundedStop)
+        {
+            builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = Timeout.InfiniteTimeSpan);
+        }
+
         builder.UseOrleans(orleans =>
         {
             orleans.UseLocalhostClustering(siloPort, gatewayPort, primary, ClusterId, ClusterId);
-            orleans.AddMemoryGrainStorage(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME);
+            if (storage is null)
+            {
+                orleans.AddMemoryGrainStorage(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME);
+            }
+            else
+            {
+                orleans.Services.AddGrainStorage(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME, (services, _) => storage.Bind(services));
+            }
+
             orleans.AddPoolEnvelope(_ => new PoolEnvelopeRuntime(
                 instances,
                 scopes,
@@ -100,7 +153,7 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         var started = builder.Build();
         await started.StartAsync();
         _ = started.Services.GetRequiredService<PoolEnvelopeRuntime>();
-        return new FlowStepSilo(rig, homes, started);
+        return new FlowStepSilo(rig, homes, started, gatewayPort);
     }
 
     private static async Task UntilAsync<T>(T current, IAsyncEnumerable<T> updates, Func<T, bool> seen, CancellationToken cancellationToken)

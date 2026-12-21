@@ -805,18 +805,57 @@ calls). A feature with calls in both directions either holds both in one class (
 `BlockHostTargets`, `TriggerTargets` and `TriggerHostTargets`, `CameraTargets` and `CameraHostTargets`). The pool's own
 built-in calls are `PoolTargets`.
 
+### A graceful stop moves the instances
+
+The pool silo runs Orleans' distributed grain directory (`AddDistributedGrainDirectory`), not the default local one.
+With the local directory, a silo that starts to stop makes the other silos deactivate every activation whose directory
+entry it owned, which also ends an activation that has just arrived by migration. The distributed directory hands its
+ranges over when a silo stops and stays up until the migrations that the stop started have finished, so the activations
+of the other replicas stay where they are. The API is marked experimental in Orleans 10 (`ORLEANSEXP003`, suppressed on
+that one call).
+
+Orleans by itself migrates a shutting-down silo's activation only when it has queued requests and deactivates an idle
+one, so the pool silo asks for the move. `SiloMigration` is a silo lifecycle participant whose stop runs at the `Active`
+stage, before the catalog deactivates the silo's activations. For each running `PluginInstanceGrain`, the
+`HostRegistryGrain` and the `PoolSupervisorGrain` active on the silo (they enter and leave a silo-local set,
+`LocalMigrants`, as they become movable and stop), it sets a placement hint for a peer that is Active in the membership
+and present in the cluster manifest (what placement uses; otherwise the hint is dropped), chosen from the grain id's
+hash, and calls `MigrateOnIdle`, all within the silo's stop budget. A grain whose request fails is logged once and
+deactivates with the silo. A silo with no Active peer migrates nothing. `PluginInstanceGrain` is a migration
+participant: `OnDeactivateAsync` stops the instance and keeps its drain bytes in grain storage, as for any deactivation,
+and remembers whether the instance was running when the deactivation began. `OnDehydrate` writes the build and the
+generation of a running instance under a versioned context key and writes nothing for any other instance. `OnRehydrate`
+reads them, and `OnActivateAsync` on the new silo only records the carried build and generation. A one-shot grain timer,
+due at once, then starts the instance as a turn of the activated grain through the normal start path, so a long start
+neither runs against the activation timeout nor holds the stop of the silo that sent it: the spec is pulled through a
+host call and the drain is restored from grain storage. A start that fails leaves the instance as a failed `Start` does,
+with no retry. An instance that arrives without a context, or with one it cannot read (written by another build; one
+warning is logged), arrives idle, and the supervisor's next sweep decides about it. `HostRegistryGrain` is a participant
+as well: it carries its live entries, observer references and registration times included, so `Home`, `Any`, `Replicas`
+and `Incarnations` answer at once on the new silo, which is not in warmup when it arrives with a table. `TypeScopeGrain`
+holds plugin objects that cannot be dehydrated and is marked `[Immovable(ImmovableKind.Rebalancer)]`; on a stop its
+activations end and their owners arm triggers and alert slots again.
+
 ### A pool process ends when it is stopped
 
 The pool process exits after its teardown, within a bound, so it never keeps running detached, and it ends through
 `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. A budget of
-`PoolDeadlines.ShutdownTeardown` (5 s) covers the close of the scopes and the stop and dispose of the instances, and
-ends the wait for plugin code, never the code. The silo stops in parallel with that teardown, with a budget of
-`PoolDeadlines.ExitBound` less the teardown budget and a margin of 2 s (`PoolSilo.StopBudget`). One
-hard bound, `PoolDeadlines.ExitBound` (15 s), covers every wait from the request to stop to the last disposal:
-`PoolProcess` arms the `PoolExitBound` that `Program` owns with the exit code it will return, and `Program` disposes the
-bound as its last statement. When it fires before the process has ended, it writes one line to the standard error stream
-and ends the process with that code. A `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is not
-covered. What starts the process again is the container's own restart.
+`PoolDeadlines.ShutdownTeardown` (5 s) covers the close of the scopes and the stop and dispose of the instances that are
+still in the instance host once the silo has stopped, and ends the wait for plugin code, never the code. The silo stops
+first, with a budget of `PoolDeadlines.ExitBound` less the teardown budget and a margin of 2 s (`PoolSilo.StopBudget`,
+18 s), and the teardown follows it. One hard bound, `PoolDeadlines.ExitBound` (25 s), covers every wait from the request
+to stop to the last disposal: `PoolProcess` arms the `PoolExitBound` that `Program` owns with the exit code it will
+return, and `Program` disposes the bound as its last statement. The sizes are chosen so that the stop of one instance
+with a drain capture (`SupervisorTimings.CaptureBudget`, 5 s), the teardown of the instance host (5 s) and the margin (2
+s) fit inside the bound with room left, and so that the bound stays below the 30 s that Kubernetes gives a pod by
+default. The silo's budget does not limit the single steps. The stop of an instance in the grain path is bounded by the
+lifecycle step budget and the teardown clock of the instance host, it includes the release of the spec through a host
+call and the write of the drain, and the deactivation of a grain that moves is bounded by Orleans' deactivation timeout.
+When the 18 s run out, Orleans stops waiting for the silo: a hand-over still in flight is lost, the instance ends as
+after the death of its replica, and the supervisor starts it again at its next sweep. That case is refused as rare and
+has no mechanism of its own. When the bound fires before the process has ended, it writes one line to the standard error
+stream and ends the process with that code. A `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is
+not covered. What starts the process again is the container's own restart.
 
 A handler's cancellation token is cancelled through `CancellationTokenSource.CancelAsync`, so the callbacks a plugin
 registered on it run on the thread pool, whether the cancel comes from the caller, from the handler's deadline or from
@@ -3559,7 +3598,7 @@ Information line that says so.
 | 5 | The backend answered 401 to a call of the pool cluster's store: the token was revoked, rotated, or its pool was deleted ([the pool cluster's store](#the-pool-clusters-store-and-certificates)) |
 
 Only the container's runtime reads the codes, so its restart policy must restart the container on every code, 0 included.
-The teardown after a stop is bounded by `PoolDeadlines.ExitBound` (15 s), armed through `PoolExitBound` when the pool
+The teardown after a stop is bounded by `PoolDeadlines.ExitBound` (25 s), armed through `PoolExitBound` when the pool
 is asked to stop and disposed as the last statement of `Program`, so a plugin member that never returns does not keep the
 container from restarting; the `ProcessExit` handler of a plugin is not covered ([a pool process ends when it is
 stopped](#a-pool-process-ends-when-it-is-stopped);

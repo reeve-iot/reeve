@@ -159,12 +159,26 @@ build order. Mitigation: run a pool from the image of the release, never from a 
 
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 
-After its stop begins, a pool process ends within 15 s whatever its plugins do, through `Environment.Exit`. A
+After its stop begins, a pool process ends within 25 s whatever its plugins do, through `Environment.Exit`. A
 `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is not covered: a handler that never returns keeps
 the process alive: nothing asks it to stop and it does not exit, so the workload provider does not restart it either. It is accepted
 because a handler that never returns is a defect of the plugin, and the case is rare. Mitigation: none that acts by
 itself; an operator who finds a pool still running after its stop began stops and starts it on its card in the Pools
 tab, and the container's stop timeout then ends the process.
+
+### Pool replicas
+
+A pool with several replicas accepts these gaps in availability, because each is rare and a refusal is cheaper than a
+mechanism:
+
+- An instance can briefly run on two silos at once, during a membership change and when a stop that fails on the leaving
+  silo lets the instance run there while its successor starts on another.
+- The silo stop of a leaving replica has a budget of 18 s. A hand-over still in flight when it runs out is lost, and the
+  instance ends as after the death of its replica until the supervisor's next sweep starts it.
+- A scale-down of several replicas at once can leave instances stopped until the supervisor's next sweep starts them,
+  because a replica that is also stopping can be chosen as the target of a move.
+
+Mitigation: none that acts by itself; the supervisor starts the instances again.
 
 ### Workflow scripts run with full trust
 
