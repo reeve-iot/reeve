@@ -5,11 +5,15 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.Workloads.Abstractions;
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Execution;
 using Xunit;
 using Reeve.Tests.Shared;
 
@@ -52,6 +56,30 @@ public sealed class ApplicationTimeProviderTests
         Injected(store).Should().BeSameAs(provider.GetRequiredService<TimeProvider>());
     }
 
+    [Fact]
+    public async Task The_wait_blocks_follow_the_system_clock_not_the_container_clock()
+    {
+        var pinned = new DateTimeOffset(2001, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        using var provider = BuildProvider(services => services.AddSingleton<ISystemClock>(new TestClock(pinned)));
+        provider.GetRequiredService<TimeProvider>().GetUtcNow().Should().Be(pinned);
+        var waitTemplate = provider.GetServices<IWorkflowBlockRegistration>()
+            .OfType<BuiltInWorkflowBlocks>().Single()
+            .GetWorkflowBlockFactories().Single(factory => factory.BlockTypeId == "WaitTemplate");
+        var context = new WorkflowBlockContext
+        {
+            ExecutionId = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
+            Logger = NullLogger.Instance,
+            Services = provider,
+        };
+        var inputs = new Dictionary<string, object?> { ["TimeoutSeconds"] = 60L };
+
+        var parked = await Assert.ThrowsAsync<WorkflowSuspendException>(
+            () => waitTemplate.Create().ExecuteAsync(inputs, context, CancellationToken.None));
+
+        parked.SuspendResult.TimeoutAtUtc.Should().BeAfter(pinned.AddDays(1));
+    }
+
     private static TimeProvider? Injected(object service)
         => service.GetType()
             .GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
@@ -59,7 +87,7 @@ public sealed class ApplicationTimeProviderTests
             .Select(field => (TimeProvider?)field.GetValue(service))
             .Single();
 
-    private static ServiceProvider BuildProvider()
+    private static ServiceProvider BuildProvider(Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -76,6 +104,7 @@ public sealed class ApplicationTimeProviderTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterCapture(configuration);
+        configure?.Invoke(services);
         return services.BuildServiceProvider();
     }
 

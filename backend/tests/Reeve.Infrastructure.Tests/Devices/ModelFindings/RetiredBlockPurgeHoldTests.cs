@@ -111,6 +111,6 @@ public sealed class RetiredBlockPurgeHoldTests
     }
 
     private static IEnumerable<string> Registered() =>
-        new BuiltInWorkflowBlocks()
+        new BuiltInWorkflowBlocks(TimeProvider.System)
             .GetWorkflowBlockFactories().Select(factory => factory.BlockTypeId);
 }

@@ -2347,7 +2347,7 @@ public static class ServiceCollectionExtensions
             blocks.Override<Automations.Blocks.SsrfGuardedHttpRequestBlockFactory>("HttpRequest");
             blocks.Override<Automations.Blocks.AuthorizingSubWorkflowBlockFactory>("SubWorkflow");
         });
-        services.AddSingleton<IWorkflowBlockRegistration, BuiltInWorkflowBlocks>();
+        services.AddSingleton<IWorkflowBlockRegistration>(_ => new BuiltInWorkflowBlocks(TimeProvider.System));
         services.AddSingleton<ITriggerPluginRegistration, BuiltInAutomationPlugins>();
     }
 

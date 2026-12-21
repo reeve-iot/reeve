@@ -25,7 +25,7 @@ public sealed class ScriptingSwitchTests
     [Fact]
     public void The_built_in_blocks_hold_no_script_block()
     {
-        new BuiltInWorkflowBlocks().GetWorkflowBlockFactories().Should().NotBeEmpty()
+        new BuiltInWorkflowBlocks(TimeProvider.System).GetWorkflowBlockFactories().Should().NotBeEmpty()
             .And.NotContain(factory => WorkflowScriptingSwitch.IsScriptBlockId(factory.BlockTypeId));
     }
 
@@ -53,7 +53,7 @@ public sealed class ScriptingSwitchTests
     [Fact]
     public void A_script_node_counts_as_privileged_while_no_plugin_provides_the_block()
     {
-        var registry = new WorkflowBlockRegistry([], [new BuiltInWorkflowBlocks()], true);
+        var registry = new WorkflowBlockRegistry([], [new BuiltInWorkflowBlocks(TimeProvider.System)], true);
 
         registry.ContainsPrivilegedBlock(Definition("GetDevices", "CSharpScript")).Should().BeTrue();
         registry.FindPrivilegedBlockTypeIds(Definition("GetDevices", "CSharpScript")).Should().BeEquivalentTo(["CSharpScript"]);

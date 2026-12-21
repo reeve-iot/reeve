@@ -56,7 +56,7 @@ public sealed class WaitForTriggerOwnershipTests
     };
 
     private static Task<IReadOnlyDictionary<string, object?>> RunAsync(Seeded seeded, params string[] triggerIds) =>
-        new WaitForTriggerBlock().ExecuteAsync(Inputs(triggerIds), seeded.Context, CancellationToken.None);
+        new WaitForTriggerBlock(TimeProvider.System).ExecuteAsync(Inputs(triggerIds), seeded.Context, CancellationToken.None);
 
     private static string[] ParkedOn(WorkflowSuspendException exception) =>
         JsonSerializer.Deserialize<WaitForTriggerConfig>(

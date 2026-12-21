@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Collections.Immutable;
 using System.Net.Http;
 using System.Text.Json;
@@ -146,6 +147,9 @@ internal sealed class ScriptHostServices : IScriptHostServices
     private const int MaxTriggerDepth = 10;
 
     internal static ImmutableStack<Guid> CurrentTriggerChain => _triggerChain.Value ?? ImmutableStack<Guid>.Empty;
+
+    internal static ImmutableStack<Guid> TriggerChainOf(WorkflowBlockContext context) =>
+        context.StartChain is { } chain ? ImmutableStack.CreateRange(chain) : CurrentTriggerChain;
 
     internal static async Task<TResult> WithTriggerChainAsync<TResult>(ImmutableStack<Guid> chain, Func<Task<TResult>> body)
     {
