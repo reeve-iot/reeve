@@ -341,8 +341,9 @@ count.
 **Live view.** After each commit the activation publishes the commit's block starts and ends to `WorkflowExecutionHub`,
 in the order they happened, and the run does not wait for it. A start carries no inputs; they come with the end of the
 block. The blocks of a called workflow are not published. When a cancel or the run's timeout interrupts a block, it is
-published as failed, unless the run ends in a later activation than the one that started the block: then the view keeps
-showing it as running until it is opened again. A failed publish is logged and does not touch the run: the history,
+published as failed. Two cases send nothing, and the view shows the block as running until it is opened again: the run
+ends in a later activation than the one that started the block, or it is cancelled while parked on a trigger or a
+recheck, which the kernel ends in the store without the run grain. A failed publish is logged and does not touch the run: the history,
 written in the commit, stays complete.
 
 ### A stopping replica leaves the others' grains alone
