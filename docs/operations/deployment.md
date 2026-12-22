@@ -791,6 +791,10 @@ unavailable, including CloudNativePG's own restart of it during an operator upgr
 - **A failover is a short pause.** The library detects the promotion within about the renewal interval
   plus its timeout, 6 s with the defaults, then fences and rejoins with a full load; the pause lasts until
   that load ends.
+- **A network split can lose more than a crash.** When the primary's node is cut off from the other nodes but clients
+  still reach it, changes confirmed in about the first 10 seconds after the cut may be lost when the standby takes
+  over. This holds for asynchronous replication and for `dataDurability: preferred`, because the cut-off primary has
+  no healthy standby to wait for.
 
 A read replica for the read context is optional (`ConnectionStrings:ReplicaDatabase`, the `-ro` Service);
 see [Database](configuration.md#database).
