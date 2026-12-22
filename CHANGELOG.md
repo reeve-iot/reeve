@@ -32,6 +32,11 @@ Fixed:
 
 Upgrading:
 
+- **An execution timeout or a retry policy on a workflow that another workflow calls is refused.** Set the
+  timeout and the retry on the call node instead. A save that sets them on a called workflow, or a publish that adds a
+  call to a workflow that has them, is refused with `subworkflow-callee-run-policy`. Workflows already in this state
+  save, publish and run as before, and their save shows the finding
+  ([called workflows](docs/reference/automation-and-workflows.md#a-called-workflow-has-no-run-policy-of-its-own)).
 - **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
   stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
 - **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that

@@ -90,8 +90,8 @@ publishes. Closing it during the wait publishes nothing and removes the stored d
 
 Rollback creates a *new* version based on the target, so history is kept, and needs its own permission on top of
 ownership. Diff lists added, removed and modified nodes, added and removed edges, and parameter changes. A background
-service prunes versions past a maximum count and an age threshold, but never the active version, the latest draft or
-versions referenced by recent executions.
+service prunes versions past a maximum count and an age threshold, but never the active version, the latest draft,
+versions referenced by recent executions or versions an unfinished run is pinned to, called workflows included.
 
 **A publish disables only the automations it breaks.** Save, Publish of a draft and Rollback compare the input
 parameters the new version declares with those of the version it replaces. Editing inside the graph (configuration,
@@ -121,6 +121,23 @@ selects the live runs that use that plugin's workflow blocks. The plugin filter 
 replica holds, until that peer has reported its block ids. The answer carries `Reeve-Applied-Filters` naming the
 filters it applied. A replica that cannot filter sends no such header, and the page then shows that instead of a list
 with Cancel.
+
+### A called workflow has no run policy of its own
+
+The execution timeout and the retry policy are settings of a workflow that is started. For a workflow that a
+`SubWorkflow` block calls, the timeout and the retry belong on the call node. A change that would give a called
+workflow an execution timeout or a retry policy of more than one attempt is refused with the code
+`subworkflow-callee-run-policy`:
+
+| Change | Answer |
+|---|---|
+| Setting or changing the timeout or the retry policy on a workflow that the current version or the draft of another workflow calls | The save is refused and names the callers. |
+| Publishing a call to a workflow that has such a setting, by a save, a publish, a rollback or a blueprint update | The publish is refused. A draft is stored and shows the finding. |
+| Any other edit of a workflow that is in this state already | It saves and publishes, and the save shows the finding. |
+
+Remove the setting from the called workflow and set the timeout and the retry on the call node of each calling
+workflow. A start is not refused for it: a workflow that is in this state already runs, and its own timeout and retry
+apply to the call until you move them.
 
 ## A run is pinned to the version tree it started with
 
