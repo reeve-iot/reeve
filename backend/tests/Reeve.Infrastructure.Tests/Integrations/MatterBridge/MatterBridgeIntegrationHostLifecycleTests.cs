@@ -5,11 +5,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -158,7 +156,7 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
             EnabledScopeFactory(),
             hostServicesFactory: factory,
             logger: hostLogger,
-            generations: ServingGenerations(new MatterBridgeOptions(Enabled: true, InstanceId: "matter-bridge-test")));
+            views: ViewsOf(new MatterBridgeOptions(Enabled: true, InstanceId: "matter-bridge-test")));
         await host.StartAsync(CancellationToken.None);
 
         await gate.OnEnter!(CancellationToken.None);
@@ -184,7 +182,7 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
             EnabledScopeFactory(),
             hostServicesFactory: factory,
             logger: hostLogger,
-            generations: ServingGenerations(new MatterBridgeOptions(Enabled: false, InstanceId: "matter-bridge-test", BridgeIdentityId: Guid.NewGuid())));
+            views: ViewsOf(new MatterBridgeOptions(Enabled: false, InstanceId: "matter-bridge-test", BridgeIdentityId: Guid.NewGuid())));
         await host.StartAsync(CancellationToken.None);
 
         await gate.OnEnter!(CancellationToken.None);
@@ -380,12 +378,10 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
         }
     }
 
-    private static IClusterGenerations ServingGenerations(MatterBridgeOptions? configured = null)
+    private static MatterViews ViewsOf(MatterBridgeOptions? configured = null)
     {
-        var store = new FakeGenerationStore();
         var options = configured ?? new MatterBridgeOptions(Enabled: true, InstanceId: "matter-bridge-test", BridgeIdentityId: LifecycleIdentity);
-        store.Publish(MatterGenerationRig.States(MatterGenerationRig.BridgeState(options), MatterGenerationRig.DeviceStateOf()));
-        return store;
+        return MatterViews.Of(MatterViews.BridgeState(options), MatterViews.DeviceStateOf());
     }
 
     private static IServiceScopeFactory EnabledScopeFactory()
@@ -407,8 +403,9 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
         IPluginHostServicesFactory? hostServicesFactory = null,
         ILoggerFactory? loggerFactory = null,
         ILogger<MatterBridgeIntegrationHost>? logger = null,
-        IClusterGenerations? generations = null)
+        MatterViews? views = null)
     {
+        views ??= ViewsOf();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
         return new MatterBridgeIntegrationHost(
@@ -427,9 +424,10 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
             new InertMatterBridgeLiveStateRelay(),
             new InertMatterBridgeButtonPressRelay(),
             Substitute.For<IMatterBridgeLiveStateReader>(),
-            Substitute.For<Reeve.Application.Devices.IDeviceAccessChangeSource>(),
-            generations ?? ServingGenerations(),
-            MatterGenerationRig.Scopes(),
+            views.Matter,
+            views.Devices,
+            views.Access,
+            views.Plugins,
             new MatterBridgeStateSignal(),
             new PressMetricsProbe().Metrics,
             logger ?? NullLogger<MatterBridgeIntegrationHost>.Instance);

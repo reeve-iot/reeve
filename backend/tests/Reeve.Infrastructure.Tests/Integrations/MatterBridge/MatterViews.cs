@@ -1,40 +1,40 @@
 using System.Collections.Frozen;
 using System.Text.Json;
 using NSubstitute;
-using Reeve.Cluster;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Integrations.MatterBridge.Link;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
 
 namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 
-internal static class MatterGenerationRig
+internal sealed class MatterViews
 {
-    public static IClusterScopeAccessor Scopes() => Substitute.For<IClusterScopeAccessor>();
+    public FakeConfigView<MatterBridgeState> Matter { get; } = new();
+    public FakeConfigView<DeviceState> Devices { get; } = new();
+    public FakeConfigView<AccessState> Access { get; } = new();
+    public FakePluginConfigView Plugins { get; } = new();
 
-    public static (string Type, object State)[] States(MatterBridgeState bridge, DeviceState devices) =>
-        States(bridge, devices, NoGrants());
+    public MatterBridgeViews OfLink => new(Matter, Devices, Plugins);
 
-    public static (string Type, object State)[] States(MatterBridgeState bridge, DeviceState devices, PluginGrantState grants) =>
-    [
-        (MatterBridgeReconciler.Type, bridge),
-        (DeviceReconciler.Type, devices),
-        (AccessReconciler.Type, new object()),
-        (PluginGrantConvergence.AggregateType, grants),
-        (PluginInstanceConvergence.AggregateType, PluginInstanceState.Build([], null)),
-        (PluginPoolAssignmentState.AggregateType, PluginPoolAssignmentState.Build([], null)),
-        (PluginTypeCatchUp.AggregateType, PluginTypeState.Build([], [], null)),
-        (PluginPoolState.AggregateType, PluginPoolState.Build([], null)),
-    ];
+    public static MatterViews Of(MatterBridgeState matter, DeviceState devices, PluginGrantState? grants = null)
+    {
+        var views = new MatterViews();
+        views.Matter.Publish(matter);
+        views.Devices.Publish(devices);
+        views.Access.Publish(AccessOfNobody());
+        views.Plugins.Publish(grants: grants);
+        return views;
+    }
 
-    public static PluginGrantState NoGrants() => PluginGrantState.Build([], null);
+    public static AccessState AccessOfNobody() => AccessState.Build(new AccessRows([], [], [], [], []));
 
     public static PluginGrantState GrantedTypes(params string[] deviceTypes) =>
         PluginGrantState.Build(
@@ -44,34 +44,40 @@ internal static class MatterGenerationRig
                 deviceTypes, [], DateTimeOffset.UnixEpoch)],
             null);
 
-    public static MatterBridgeState BridgeState(
-        MatterBridgeOptions options,
-        IEnumerable<Guid>? exposed = null,
-        IEnumerable<(Guid Id, string Name, bool Enabled)>? scenes = null) =>
+    public static MatterBridgeState BridgeState(MatterBridgeOptions options, IEnumerable<Guid>? exposed = null) =>
         new(options,
             (exposed ?? []).ToFrozenDictionary(id => id, _ => new MatterDeviceExposure(null, null, null)),
-            (scenes ?? []).ToFrozenDictionary(scene => scene.Id, scene => new MatterSceneExposure(scene.Name, scene.Enabled)));
+            FrozenDictionary<Guid, MatterSceneExposure>.Empty);
 
     public static DeviceState DeviceStateOf(params TypedDeviceSummaryResponse[] devices) =>
         DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))], 1, 0);
 
     public static DeviceState DeviceStateOf(IEnumerable<Reeve.Contracts.Devices.DeviceSummary> devices) =>
         DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))], 1, 0);
-
 }
 
-internal sealed class DerivedMatterGenerations : IClusterGenerations
+internal sealed class ComputedConfigView<TState>(Func<TState?> read) : IConfigView<TState>
+    where TState : class
 {
-    private readonly FakeGenerationStore store = new();
+    public event Action? Changed;
+
+    public TState? TryGet() => read();
+
+    public void RaiseChanged() => Changed?.Invoke();
+}
+
+internal sealed class DerivedMatterViews
+{
     private readonly Guid bridgeUserId;
     private readonly MatterBridgeOptions options;
     private readonly IDeviceReadAccess inner;
     private readonly ISceneControlAccess scenes;
     private readonly Func<IReadOnlySet<Guid>> exportedSceneIds;
+    private readonly FakePluginConfigView plugins = new();
     private IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>? derivedVisible;
-    private string? published;
+    private DeviceState devices = MatterViews.DeviceStateOf();
 
-    public DerivedMatterGenerations(
+    public DerivedMatterViews(
         Guid bridgeUserId, MatterBridgeOptions options, IDeviceReadAccess inner, ISceneControlAccess scenes,
         Func<IReadOnlySet<Guid>> exportedSceneIds)
     {
@@ -80,6 +86,9 @@ internal sealed class DerivedMatterGenerations : IClusterGenerations
         this.inner = inner;
         this.scenes = scenes;
         this.exportedSceneIds = exportedSceneIds;
+        plugins.Publish();
+        Matter = new ComputedConfigView<MatterBridgeState>(Derive);
+        Devices = new ComputedConfigView<DeviceState>(() => Volatile.Read(ref devices));
         var read = Substitute.For<IDeviceReadAccess>();
         read.GetVisibleDevicesForUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
@@ -94,9 +103,13 @@ internal sealed class DerivedMatterGenerations : IClusterGenerations
 
     public IDeviceReadAccess Read { get; }
 
-    public IGeneration? Current => store.Current;
+    public IConfigView<MatterBridgeState> Matter { get; }
 
-    public IGeneration? TryPin()
+    public IConfigView<DeviceState> Devices { get; }
+
+    public MatterBridgeViews OfLink => new(Matter, Devices, plugins);
+
+    private MatterBridgeState Derive()
     {
         var visible = inner.GetVisibleDevicesForUserAsync(bridgeUserId, CancellationToken.None).GetAwaiter().GetResult();
         var exposure = new Dictionary<Guid, MatterDeviceExposure>();
@@ -117,14 +130,7 @@ internal sealed class DerivedMatterGenerations : IClusterGenerations
             .ToFrozenDictionary(scene => scene.Id, scene => new MatterSceneExposure(scene.Name, scene.IsEnabled));
 
         derivedVisible = visible;
-        var devices = MatterGenerationRig.DeviceStateOf(visible);
-        var fingerprint = string.Join(
-            '|',
-            exposure.OrderBy(pair => pair.Key).Select(pair => $"e:{pair.Key}:{pair.Value}")
-                .Concat(exportedScenes.OrderBy(pair => pair.Key).Select(pair => $"s:{pair.Key}:{pair.Value}"))
-                .Concat(visible.OrderBy(device => device.Id).Select(device => $"d:{device.Id}:{device.FriendlyName}:{device.DeviceType}:{device.RetiredAtUtc}")));
-        if (store.Current is { } current && fingerprint == published) return current;
-        published = fingerprint;
-        return store.Publish(MatterGenerationRig.States(new MatterBridgeState(options, exposure.ToFrozenDictionary(), exportedScenes), devices));
+        Volatile.Write(ref devices, MatterViews.DeviceStateOf(visible));
+        return new MatterBridgeState(options, exposure.ToFrozenDictionary(), exportedScenes);
     }
 }

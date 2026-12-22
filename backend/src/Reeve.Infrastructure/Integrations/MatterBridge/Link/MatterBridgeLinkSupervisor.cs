@@ -1,16 +1,11 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Infrastructure.Cluster;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Generations;
-using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using RunningLink = Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeIntegrationHost.RunningLink;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 
 internal sealed partial class MatterBridgeLinkSupervisor(
     IMatterBridgeLinkGate linkGate,
-    IClusterGenerations generations,
-    IClusterScopeAccessor scopes,
+    MatterBridgeViews views,
     Func<MatterBridgeLinkConfig, CancellationToken, Task<RunningLink>> buildLink,
     ILogger logger)
 {
@@ -127,17 +122,10 @@ internal sealed partial class MatterBridgeLinkSupervisor(
         }
     }
 
-    private MatterBridgeLinkConfig? ReadLinkConfig()
-    {
-        using (scopes.BeginBackground())
-        {
-            if (generations.TryPin() is not { } pinned) return null;
-            return new MatterBridgeLinkConfig(
-                pinned,
-                pinned.Get<MatterBridgeState>(MatterBridgeReconciler.Type).Options,
-                MatterBridgeLinkConfig.GrantKeyStateOf(pinned));
-        }
-    }
+    private MatterBridgeLinkConfig? ReadLinkConfig() =>
+        views.Matter.TryGet() is { } matter && views.Plugins.TryGet() is { } plugins
+            ? new MatterBridgeLinkConfig(matter.Options, plugins)
+            : null;
 
     internal async Task EnterLinkAsync(CancellationToken ct, MatterBridgeLinkConfig? loaded = null)
     {

@@ -11,9 +11,10 @@ using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.PluginAbstractions;
@@ -98,7 +99,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
         await Fixture.SettleAsync(forwarder);
 
         await fixture.Read.DidNotReceiveWithAnyArgs().GetVisibleDevicesForUserAsync(default, default);
-        fixture.PinReadCount.Should().Be(0);
+        fixture.MatterReadCount.Should().Be(0);
     }
 
     [Fact]
@@ -293,7 +294,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
     }
 
     [Fact]
-    public async Task A_state_signal_refreshes_the_exposed_set_from_the_pinned_state()
+    public async Task A_state_signal_refreshes_the_exposed_set_from_the_current_state()
     {
         var fixture = new Fixture(Remote, withExposedLight: true) { ExposureEnabled = false };
         await using var forwarder = fixture.Create();
@@ -313,8 +314,24 @@ public sealed class MatterBridgeLiveStateForwarderTests
         fixture.Relay.Published.Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_change_of_the_matter_or_device_state_refreshes_the_exposed_set(bool matterChanged)
+    {
+        var fixture = new Fixture(Remote, withExposedLight: true);
+        await using var forwarder = fixture.Create();
+        await forwarder.StartAsync(CancellationToken.None);
+        await fixture.WaitForExposureRefreshesAsync(forwarder, 1);
+
+        if (matterChanged) fixture.Matter.RaiseChanged();
+        else fixture.DeviceStates.RaiseChanged();
+
+        await fixture.WaitForExposureRefreshesAsync(forwarder, 2);
+    }
+
     [Fact]
-    public async Task Without_a_pin_the_cached_exposed_set_stays_and_the_refresh_is_retried()
+    public async Task Without_a_loaded_state_the_cached_exposed_set_stays_and_the_refresh_is_retried()
     {
         var fixture = new Fixture(Remote, withExposedLight: true);
         await using var forwarder = fixture.Create();
@@ -323,9 +340,9 @@ public sealed class MatterBridgeLiveStateForwarderTests
 
         fixture.Serving = false;
         fixture.StateSignal.Raise();
-        await Spin.UntilAsync(() => fixture.PinReadCount >= 2, Patience);
-        fixture.PinReadCount.Should().BeGreaterThanOrEqualTo(2);
-        fixture.VisibleReadCount.Should().Be(1, "nothing is read without a pin");
+        await Spin.UntilAsync(() => fixture.MatterReadCount >= 2, Patience);
+        fixture.MatterReadCount.Should().BeGreaterThanOrEqualTo(2);
+        fixture.VisibleReadCount.Should().Be(1, "nothing is read without a loaded state");
         await fixture.Feed.PublishAsync(Snapshot(fixture.LightId, 0), Values(1), new(fixture.LightId, 1), CancellationToken.None);
         await fixture.Relay.OnePublish.Task.WaitAsync(Patience);
         fixture.Relay.Published.Should().ContainSingle();
@@ -333,8 +350,8 @@ public sealed class MatterBridgeLiveStateForwarderTests
         fixture.Serving = true;
         await Fixture.SettleAsync(forwarder);
         fixture.FakeTime.Advance(TimeSpan.FromSeconds(2));
-        await Spin.UntilAsync(() => fixture.PinReadCount >= 3, Patience);
-        fixture.PinReadCount.Should().BeGreaterThanOrEqualTo(3, "the refresh is retried once a pin is available");
+        await Spin.UntilAsync(() => fixture.MatterReadCount >= 3, Patience);
+        fixture.MatterReadCount.Should().BeGreaterThanOrEqualTo(3, "the refresh is retried once the state is loaded");
     }
 
     [Fact]
@@ -342,17 +359,17 @@ public sealed class MatterBridgeLiveStateForwarderTests
     {
         var fixture = new Fixture(Remote, withExposedLight: true)
         {
-            PinFailuresRemaining = 1,
+            MatterFailuresRemaining = 1,
         };
         await using var forwarder = fixture.Create();
         await forwarder.StartAsync(CancellationToken.None);
         await fixture.Logger.ExposureRefreshFailed.Task.WaitAsync(Patience);
         await Fixture.SettleAsync(forwarder);
-        fixture.PinFailuresRemaining = 0;
+        fixture.MatterFailuresRemaining = 0;
         fixture.FakeTime.Advance(TimeSpan.FromSeconds(2));
-        await Spin.UntilAsync(() => fixture.PinReadCount >= 2 && fixture.VisibleReadCount >= 1, Patience);
+        await Spin.UntilAsync(() => fixture.MatterReadCount >= 2 && fixture.VisibleReadCount >= 1, Patience);
         await Fixture.SettleAsync(forwarder);
-        fixture.PinReadCount.Should().Be(2);
+        fixture.MatterReadCount.Should().Be(2);
         fixture.VisibleReadCount.Should().Be(1);
     }
 
@@ -596,7 +613,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
         private readonly Guid userId = Guid.NewGuid();
         private int visibleReads;
         private int holderAsks;
-        private int pinReads;
+        private int matterReads;
         private readonly bool withExposedLight;
         private readonly bool withExposedController;
         private TaskCompletionSource? holderAskBlock;
@@ -625,10 +642,11 @@ public sealed class MatterBridgeLiveStateForwarderTests
         public Guid ControllerId { get; } = Guid.NewGuid();
         public InfrastructureTypedDeviceStateFeed Feed { get; } = new(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
         public Guid LightId { get; } = Guid.NewGuid();
-        public IClusterGenerations Generations => new PinnedGenerations(this);
+        public ComputedConfigView<MatterBridgeState> Matter { get; }
+        public ComputedConfigView<DeviceState> DeviceStates { get; }
         public int VisibleReadCount => Volatile.Read(ref visibleReads);
-        public int PinReadCount => Volatile.Read(ref pinReads);
-        public int PinFailuresRemaining { get; set; }
+        public int MatterReadCount => Volatile.Read(ref matterReads);
+        public int MatterFailuresRemaining { get; set; }
         public bool Serving { get; set; } = true;
 
         public Fixture(MatterBridgeLinkHolder? answer, bool withExposedLight = false, bool withExposedController = false)
@@ -638,6 +656,8 @@ public sealed class MatterBridgeLiveStateForwarderTests
             this.withExposedLight = withExposedLight;
             this.withExposedController = withExposedController;
             Time = new TruncatingTimeProvider(FakeTime);
+            Matter = new ComputedConfigView<MatterBridgeState>(ReadMatter);
+            DeviceStates = new ComputedConfigView<DeviceState>(() => MatterViews.DeviceStateOf(Devices()));
             Configure();
         }
 
@@ -659,27 +679,18 @@ public sealed class MatterBridgeLiveStateForwarderTests
             });
         }
 
-        private sealed class PinnedGenerations(Fixture fixture) : IClusterGenerations
+        private MatterBridgeState? ReadMatter()
         {
-            public IGeneration? Current => null;
-
-            public IGeneration? TryPin()
+            Interlocked.Increment(ref matterReads);
+            if (MatterFailuresRemaining > 0)
             {
-                Interlocked.Increment(ref fixture.pinReads);
-                if (fixture.PinFailuresRemaining > 0)
-                {
-                    fixture.PinFailuresRemaining--;
-                    throw new InvalidOperationException("state unavailable");
-                }
-                if (!fixture.Serving) return null;
-                var devices = fixture.Devices();
-                var store = new FakeGenerationStore();
-                return store.Publish(MatterGenerationRig.States(
-                    MatterGenerationRig.BridgeState(
-                        new MatterBridgeOptions(Enabled: true),
-                        fixture.ExposureEnabled ? devices.Select(device => device.Id) : []),
-                    MatterGenerationRig.DeviceStateOf(devices)));
+                MatterFailuresRemaining--;
+                throw new InvalidOperationException("state unavailable");
             }
+            return Serving
+                ? MatterViews.BridgeState(
+                    new MatterBridgeOptions(Enabled: true), ExposureEnabled ? Devices().Select(device => device.Id) : [])
+                : null;
         }
 
         public MatterBridgeLiveStateForwarder Create()
@@ -702,7 +713,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
                 .Returns(Task.FromResult(services));
             var resolver = Substitute.For<IPluginSystemUserResolver>();
             resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(userId));
-            return new MatterBridgeLiveStateForwarder(Feed, EventFeed, Relay, PressRelay, Identity, Press.Metrics, gate, host, linkClient, Generations, MatterGenerationRig.Scopes(), StateSignal, factory, resolver, Time, Logger);
+            return new MatterBridgeLiveStateForwarder(Feed, EventFeed, Relay, PressRelay, Identity, Press.Metrics, gate, host, linkClient, Matter, DeviceStates, StateSignal, factory, resolver, Time, Logger);
         }
 
         public static async Task SettleAsync(MatterBridgeLiveStateForwarder forwarder)
@@ -744,7 +755,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
 
         public async Task WaitForExposureRefreshesAsync(MatterBridgeLiveStateForwarder forwarder, int count)
         {
-            await WaitAsync(() => VisibleReadCount >= count && PinReadCount >= count);
+            await WaitAsync(() => VisibleReadCount >= count && MatterReadCount >= count);
             await SettleAsync(forwarder);
             VisibleReadCount.Should().Be(count);
         }
