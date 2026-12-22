@@ -343,8 +343,8 @@ A replica that cannot verify a request ignores it, and its caller ends `NotTaken
 cluster library logs `Ignored an Ask request` on the receiving replica. A mismatched key therefore shows as requests
 between replicas that are never taken, not as an error at start.
 
-The replica-id conflict and workload alerts are raised and cleared every 30 seconds by the single replica
-that owns that kind. Running a fleet is described in [running multiple replicas](running-multiple-replicas.md).
+The replica and workload alerts are raised and cleared every 30 seconds by the
+[health pass](../reference/alerts.md#the-health-pass), which runs on one replica. Running a fleet is described in [running multiple replicas](running-multiple-replicas.md).
 
 ## Redis, rate limiting and shedding
 
