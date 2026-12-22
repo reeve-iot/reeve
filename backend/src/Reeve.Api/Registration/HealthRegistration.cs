@@ -50,7 +50,6 @@ internal static class HealthRegistration
             }, tags: [DegradedTag])
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
             .AddCheck<ResilientRedisHealthCheck>("redis", tags: [DegradedTag])
-            .AddCheck<DiscoveryHealthCheck>("discovery", tags: [DegradedTag])
             .AddCheck<ObservationReplicationHealthCheck>("observation-replication", tags: [DegradedTag])
             .AddCheck<Reeve.Infrastructure.BackendCluster.BackendSiloHealthCheck>("backend-silo", tags: [DegradedTag])
             .AddSafeModeReadiness()

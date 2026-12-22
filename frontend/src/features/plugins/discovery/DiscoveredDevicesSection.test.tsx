@@ -1,9 +1,11 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
 import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import { render } from '../../../test/render'
+import { server } from '../../../test/server'
 import { buildUser } from '../../../test/fixtures'
 import { useAuthStore } from '../../auth/authStore'
 import { CAPABILITY_SWITCHED_OFF_TITLE } from '../../../components/CapabilitySwitchedOffNotice'
@@ -100,5 +102,45 @@ describe('DiscoveredDevicesSection with the plugin-install switch', () => {
     render(<DiscoveredDevicesSection onConfigureWithPlugin={vi.fn()} />)
 
     expect((await screen.findAllByRole('button', { name: /configure with esphome/i }))[0]).toBeEnabled()
+  })
+})
+
+describe('DiscoveredDevicesSection scan', () => {
+  it('shows progress until the scan is over, then its result and the devices it found', async () => {
+    let finishScan = () => {}
+    const scanned = new Promise<void>((resolve) => { finishScan = resolve })
+    let found: unknown[] = []
+    server.use(
+      http.get('/api/discovery/candidates', () => HttpResponse.json(found)),
+      http.post('/api/discovery/scan', async () => {
+        await scanned
+        found = [{ ...candidate('matched-1', 'esphome'), id: '3f2b8c1e-5d47-4a9b-8e36-1c0f7d2a9b54' }]
+        return HttpResponse.json({ completedAtUtc: '2026-06-26T00:00:00Z', candidatesSeen: 1 })
+      }),
+    )
+    render(<DiscoveredDevicesSection />)
+    expect(await screen.findByText('No discovered devices')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Scan now' }))
+
+    expect(await screen.findByRole('button', { name: 'Scanning…' })).toBeDisabled()
+    finishScan()
+
+    expect(await screen.findByText('Scan finished: 1 device seen')).toBeInTheDocument()
+    expect(await screen.findAllByText('matched-1')).not.toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Scan now' })).toBeEnabled()
+  })
+
+  it('shows why a scan failed', async () => {
+    server.use(
+      http.post('/api/discovery/scan', () =>
+        HttpResponse.json({ status: 502, detail: 'No discovery provider answered.' }, { status: 502 })),
+    )
+    render(<DiscoveredDevicesSection />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Scan now' }))
+
+    expect(await screen.findByText('Scan failed: No discovery provider answered.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveClass('MuiAlert-colorError')
   })
 })

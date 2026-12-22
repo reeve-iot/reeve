@@ -68,7 +68,6 @@ id, not a health response.
 | `self` | `live` | None | Liveness only |
 | `postgresql-replica` | `degraded` | Open a connection to `ReplicaDatabase` and check `pg_is_in_recovery()`; healthy when none is configured | Replica-safe reads fall back to the primary |
 | `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the realtime backplane and the session store degrade meanwhile |
-| `discovery` | `degraded` | The last discovery scan completed within twice its `IntervalSeconds` | A stuck scan only delays new devices |
 | `secret-provider-<id>` | `degraded` | Authenticated provider health request | A provider outage affects references, not the whole instance |
 | `backend-silo` | `degraded`, never unhealthy | The silo of the backend cluster is up; degraded in safe mode, where it never starts ([the backend cluster](../architecture/cluster.md#the-backend-cluster)) | Work that runs on the backend cluster answers 503 `workflow_host_starting`, and the replica serves the rest |
 | `observation-replication` | `degraded`, never unhealthy | In-process state only, never Redis ([details](running-multiple-replicas.md#health-sweep-and-diagnostics)) | Without replication, plugins do what they do on a single replica |

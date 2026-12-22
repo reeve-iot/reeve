@@ -2152,8 +2152,8 @@ call. The other members call the pool with the instance's owner:
 `Over` is `PooledDeadlines.Over`, as above, and the two bounds are `Onboarding:Service:ProviderContextTimeout` (5 s by
 default) and `Onboarding:Service:ProviderCommissionTimeout` (2 min by default), read through `PooledCallBudgets`, so an
 operator's longer commission timeout reaches the pool call and the service's own bound still answers first. A discovery
-scan and an HTTP request end at 30 s: the discovery service
-audits the failure of that provider and scans the next, as for any provider that throws.
+scan and an HTTP request end at 30 s: the scan
+audits the failure of that provider and keeps what the others found, as for any provider that throws.
 
 A candidate's metadata crosses through `PluginValues.ToElement` inside the plugin call, so a value that JSON cannot
 write fails the scan with `value_not_carried`, naming the key and the type. The backend reads a string, a boolean, a

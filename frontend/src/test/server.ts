@@ -1384,7 +1384,8 @@ export function createDefaultHandlers() {
     ),
 
     http.get('/api/discovery/candidates', () => HttpResponse.json([])),
-    http.post('/api/discovery/scan', () => new HttpResponse(null, { status: 202 })),
+    http.post('/api/discovery/scan', () =>
+      HttpResponse.json({ completedAtUtc: '2026-06-26T00:00:00Z', candidatesSeen: 0 })),
     http.get('/api/discovery/status', () => HttpResponse.json({ isScanning: false, lastScanAt: null })),
 
     http.get('/api/workflows/port-types', () => HttpResponse.json(SERVED_PORT_TYPE_VOCABULARY)),
