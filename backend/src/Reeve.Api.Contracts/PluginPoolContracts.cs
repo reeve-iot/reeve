@@ -77,3 +77,5 @@ public sealed record PluginPoolDeployRequest
 /// provider runs one replica of a workload.</summary>
 public sealed record PluginPoolUpdateRequest(int? RequiredProcesses = null, int? Replicas = null);
 
+public sealed record PluginPoolSpreadResponse(int Moved);
+
