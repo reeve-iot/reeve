@@ -7,7 +7,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.BabyMonitor;
 
@@ -20,7 +19,7 @@ public sealed record BabyMonitorMotionReading(bool Available, bool? Motion)
 public interface IBabyMonitorMotionReader { Task<IReadOnlyDictionary<Guid, BabyMonitorMotionReading>> ReadAsync(IReadOnlyCollection<Guid> cameraIds, CancellationToken ct); }
 public sealed class BabyMonitorMotionReader(IServiceScopeFactory scopes, ICameraMotionReader gate, ILogger<BabyMonitorMotionReader> logger) : IBabyMonitorMotionReader
 {
-    private readonly RedisOutageWarning _outage = new(logger, "the baby monitor sees no camera motion until it answers.");
+    private readonly MotionOutageWarning _outage = new(logger, "the baby monitor sees no camera motion until it answers.");
 
     public async Task<IReadOnlyDictionary<Guid, BabyMonitorMotionReading>> ReadAsync(IReadOnlyCollection<Guid> cameraIds, CancellationToken ct)
     {
@@ -50,7 +49,7 @@ public sealed class BabyMonitorMotionReader(IServiceScopeFactory scopes, ICamera
             _outage.Succeeded();
             return counted;
         }
-        catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _outage.Failed(ex);
             return null;

@@ -989,10 +989,8 @@ as state is turned into the same events by the host. A plugin that does not own 
 for reporting detections. Motion ends 6 seconds after the last report from any source.
 
 One motion stretch gives one "motion started" and one "motion stopped" event in the camera's history. The
-"Camera — motion" automation trigger fires once on the edge it is set to. Every started stretch gets its stopped
-event, also if the server that saw it start fails: within about 40 seconds of its end, or about 100 seconds if a
-close fails part-way, counted from when Redis answers again after an outage. While Redis is unreachable no camera
-reports motion, to automations or to the baby monitor.
+"Camera — motion" automation trigger fires once on the edge it is set to. A server that crashes during motion never
+sends the "motion stopped" of that stretch; the next stretch sends a new pair.
 
 Motion that begins while the camera pans, tilts, zooms or moves to a preset, or within 10 seconds after (an
 operator setting), does not count until it pauses for 6 seconds. Motion already visible before the move keeps
