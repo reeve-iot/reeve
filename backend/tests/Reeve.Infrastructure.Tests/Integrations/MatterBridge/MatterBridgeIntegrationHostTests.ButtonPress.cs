@@ -4,7 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
@@ -34,7 +34,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         public Task Forwarded(DeviceEventSnapshot press, Guid origin) => Link.PushForwardedPressForTestAsync(
             new MatterBridgeButtonPress(
-                press.LogicalDeviceId, press.Payload.ButtonIndex!.Value, press.OccurredAtUtc.AddMilliseconds(7), FireDedupKey.ForEventFire(press), origin),
+                press.LogicalDeviceId, press.Payload.ButtonIndex!.Value, press.OccurredAtUtc.AddMilliseconds(7), DeviceEventKey.OfPress(press), origin),
             CancellationToken.None);
 
         public int[] Buttons => [.. Frames.Select(frame => (int)frame.CanonicalState["scenecontroller.button"]!.Number!.Value)];

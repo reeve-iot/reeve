@@ -1,4 +1,4 @@
-using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Devices;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge;
 
@@ -21,7 +21,7 @@ public sealed class MatterBridgeButtonPressDedup(TimeProvider time)
             Prune(now);
             if (seen.TryGetValue(key, out var held))
             {
-                if (!FireDedupKey.IsPayloadNamed(key) || held.Origin != origin) return false;
+                if (!DeviceEventKey.IsPayloadNamed(key) || held.Origin != origin) return false;
                 seen[key] = held with { Expiry = expiry };
                 return true;
             }

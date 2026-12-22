@@ -10,6 +10,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
@@ -84,13 +85,14 @@ public sealed class FireDedupGateTests
         var blocks = new FaultingBlocks();
         await using var h = await EngineTestHarness.CreateAsync(
             WorkflowMode.Parallel, dedup, isMultiReplica: true, compilerBlocks: blocks);
-        var window = TimeSpan.FromSeconds(new WorkflowOptions().Engine.FireDedupWindowSeconds);
 
         blocks.Faulting = true;
         var refused = async () => await h.Engine.ExecuteAsync(
             h.WorkflowId, new ReeveWorkflow.Abstractions.WorkflowFire { DedupKey = key }, null, cancellationToken: CancellationToken.None);
         await refused.Should().ThrowAsync<ReeveWorkflow.Core.Compilation.WorkflowCompilationUnansweredException>();
-        dedup.Claims.Should().ContainSingle().Which.Should().Be((key, window), "the key is claimed for Reeve's own window");
+        var claim = dedup.Claims.Should().ContainSingle().Subject;
+        claim.Key.Should().Be(key);
+        var window = claim.Window;
 
         blocks.Faulting = false;
         dedup.Advance(window - TimeSpan.FromSeconds(1));
@@ -104,6 +106,17 @@ public sealed class FireDedupGateTests
         dedup.Advance(TimeSpan.FromSeconds(2));
         await h.Engine.ExecuteAsync(h.WorkflowId, new ReeveWorkflow.Abstractions.WorkflowFire { DedupKey = key }, null, cancellationToken: CancellationToken.None);
         h.RunCount.Should().Be(2, "the same key starts once the window has passed");
+    }
+
+    [Fact]
+    public async Task With_every_fire_new_a_repeated_key_starts_again()
+    {
+        await using var h = await EngineTestHarness.CreateAsync(WorkflowMode.Parallel, new EveryFireIsNew(), isMultiReplica: true);
+
+        await h.Engine.ExecuteAsync(h.WorkflowId, new ReeveWorkflow.Abstractions.WorkflowFire { DedupKey = "state:devA|obs:X" }, null, cancellationToken: CancellationToken.None);
+        await h.Engine.ExecuteAsync(h.WorkflowId, new ReeveWorkflow.Abstractions.WorkflowFire { DedupKey = "state:devA|obs:X" }, null, cancellationToken: CancellationToken.None);
+
+        h.RunCount.Should().Be(2);
     }
 
     private sealed class WindowedFireDedup : IWorkflowFireDedup

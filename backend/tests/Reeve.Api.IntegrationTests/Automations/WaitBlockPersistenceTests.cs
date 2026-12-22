@@ -7,8 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Model;
 
@@ -93,12 +91,7 @@ public sealed class WaitBlockPersistenceTests : IDisposable
 
         var reloaded = persistedSuspension;
 
-        await _factory.Services.GetRequiredService<ReeveWorkflowWakeSource>()
-            .WakeAndNameRunsWaitingForAsync(
-                triggerId,
-                TriggerSyncRunner.BuildTriggerWakeData(
-                    Guid.NewGuid(), null, DateTimeOffset.UtcNow, 4096),
-                CancellationToken.None);
+        await WaitableTriggerSeed.FireAsync(_factory.Services, triggerId);
 
         await WaitForExecutionToCompleteAsync(reloaded.ExecutionLogId, maxWaitMs: 5000);
 

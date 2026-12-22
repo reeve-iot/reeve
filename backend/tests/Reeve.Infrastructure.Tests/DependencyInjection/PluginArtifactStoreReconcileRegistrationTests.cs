@@ -59,25 +59,6 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
     }
 
     [Fact]
-    public void The_trigger_host_and_oauth_refresh_are_unit_kinds_the_library_runs()
-    {
-        var services = Registered();
-
-        foreach (var (kind, unit) in new[]
-        {
-            (TriggerHostOwnedUnit.Key, typeof(TriggerHostOwnedUnit)),
-        })
-        {
-            services.Should().ContainSingle(descriptor =>
-                descriptor.ImplementationInstance is ReeveUnitKind
-                && ((ReeveUnitKind)descriptor.ImplementationInstance).Kind == kind
-                && ((ReeveUnitKind)descriptor.ImplementationInstance).Unit == unit, kind);
-        }
-
-        services.Should().Contain(descriptor => descriptor.ServiceType == typeof(ReeveUnit<TriggerHostOwnedUnit>));
-    }
-
-    [Fact]
     public async Task The_repair_resolves_from_the_root_without_capturing_a_scoped_dependency()
     {
         await using var provider = Registered()

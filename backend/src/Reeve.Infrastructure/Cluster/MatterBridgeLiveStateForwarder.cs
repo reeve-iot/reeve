@@ -3,10 +3,10 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
-using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Cluster;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
@@ -187,7 +187,7 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
         }
         if (!HolderMayBeElsewhere || !exposedSceneControllers.Contains(snapshot.LogicalDeviceId)) return Task.CompletedTask;
 
-        var queued = new QueuedPress(snapshot.LogicalDeviceId, buttonIndex, snapshot.OccurredAtUtc, FireDedupKey.ForEventFire(snapshot), timeProvider.GetTimestamp());
+        var queued = new QueuedPress(snapshot.LogicalDeviceId, buttonIndex, snapshot.OccurredAtUtc, DeviceEventKey.OfPress(snapshot), timeProvider.GetTimestamp());
         var evicted = false;
         lock (pressLock)
         {

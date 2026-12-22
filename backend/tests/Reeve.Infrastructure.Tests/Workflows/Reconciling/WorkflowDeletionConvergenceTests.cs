@@ -13,10 +13,9 @@ public sealed class WorkflowDeletionConvergenceTests
 {
     private readonly Coordinators coordinators = new();
     private readonly DeleteAudit audit = new();
-    private readonly AutomationTriggerReloader reloader = new();
     private readonly WorkflowDeletionConvergence convergence;
 
-    public WorkflowDeletionConvergenceTests() => convergence = new WorkflowDeletionConvergence(coordinators, audit, reloader);
+    public WorkflowDeletionConvergenceTests() => convergence = new WorkflowDeletionConvergence(coordinators, audit);
 
     [Fact]
     public async Task Forgets_every_gone_workflow_and_no_other()
@@ -65,18 +64,6 @@ public sealed class WorkflowDeletionConvergenceTests
 
         audit.Lookups.Should().BeEmpty();
         audit.Writes.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Wakes_both_lanes_even_when_nothing_is_gone()
-    {
-        using var first = reloader.SubscribeSyncRequests();
-        using var second = reloader.SubscribeSyncRequests();
-
-        await convergence.RunAsync([]);
-
-        first.TryTake().Should().BeTrue();
-        second.TryTake().Should().BeTrue();
     }
 
     private sealed class Coordinators : IWorkflowCoordinators

@@ -8,7 +8,6 @@ namespace Reeve.Application.Abstractions;
 public static class ClusterChannels
 {
     public const string PluginInstall = "plugin_install_events";
-    public const string UserLocationUpdates = "user_location_updates";
     public const string WorkflowRestartCancel = "workflow_restart_cancel";
     public const string WorkflowDebugCommands = "workflow_debug_commands";
     public const string WorkflowDebugBreakpoints = "workflow_debug_breakpoints";
@@ -49,7 +48,6 @@ public static class ClusterChannels
     public static readonly IReadOnlyList<string> All = new[]
     {
         PluginInstall,
-        UserLocationUpdates,
         WorkflowRestartCancel,
         WorkflowDebugCommands,
         WorkflowDebugBreakpoints,

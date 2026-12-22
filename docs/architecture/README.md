@@ -117,7 +117,7 @@ priority (the lowest priority number, ties broken by source id), whichever sourc
 
 ### Where plugins attach
 
-A plugin is a driver plus whatever it chooses to contribute: devices, trigger types, workflow blocks, discovery
+A plugin is a driver plus whatever it chooses to contribute: devices, workflow blocks, discovery
 matchers, configuration flows and server-driven views. It is installed from an OCI registry behind the publisher index,
 verified by content, and run as a .NET assembly in a collectible load context of a pool process. What it declares
 it needs is a set of permission codes the operator grants. A plugin contributes no code to either client. Detail: [plugins](plugins.md), [plugin

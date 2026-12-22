@@ -11,7 +11,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 [Collection("InfrastructureIntegration")]
 public sealed class BackgroundWorkMigrationTests
 {
-    private const string BeforeMigration = "20261222112235_DropBootStateAndRetireSafeMode";
+    private const string BeforeMigration = "20261222154537_AddTriggerMarks";
 
     [Fact]
     public async Task A_storage_switch_left_open_in_a_removed_status_ends_as_failed_and_the_others_stay()

@@ -6,7 +6,6 @@ using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
-using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 
@@ -20,8 +19,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         WorkloadPresenceSweepOwnedUnit.Key,
         ObservationSweepOwnedUnit.Key,
         WorkflowJournalReconcileOwnedUnit.Key,
-        HelperTimeTickOwnedUnit.Key,
-        TriggerHostOwnedUnit.Key,
         MatterBridgeLinkOwnedUnit.Key,
         ConfigFlowReconciliationJob.Key,
         PluginGrantRestoreJob.Key,

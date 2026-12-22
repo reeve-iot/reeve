@@ -263,7 +263,7 @@ closed without a reply, as for any other protocol error.
   both sides have closed (a close by one side is passed on as a half-close), when either side resets, when the binding
   is unbound, and when the host stops.
 - The per-binding limits apply to each binding, and nothing counts bindings per type. An instance, a workflow run that
-  executed a block of the type, an armed trigger, the alert subscriber and a flow step in flight each hold a binding of
+  executed a block of the type, the alert subscriber and a flow step in flight each hold a binding of
   their own, so a type with many of them can hold as many connections and dials as its bindings allow together. Nothing
   limits how many bindings a type holds at once, so N workflow runs that executed one of its blocks hold up to N × 256
   connections together; what bounds them all is the backend process's limit on open files, because every relay holds two

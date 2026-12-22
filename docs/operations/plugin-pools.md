@@ -446,8 +446,7 @@ failure's text, the list shows no running pool, and it stays down until the caus
 
 During a move a block and a flow call in flight in the old pool are not cut: they finish in the old pool, and the next
 block or flow call goes to the new one. An alert delivery in flight finishes in the old pool,
-and the subscriber's next ensure or alert opens its scope in the new one. A trigger of the type is armed again in the new
-pool by the trigger host's next pass. A flow is not moved with its
+and the subscriber's next ensure or alert opens its scope in the new one. A flow is not moved with its
 type: the flow's next step finds no scope of it in the new pool and ends the flow with an error
 that says to start it again, and a step for a pool this replica has no client for answers `Retry` with the text of the refusal.
 
@@ -530,12 +529,8 @@ and from the moment the client loses it.
   deleted and created again), and they restart whenever the pool shows no silo of another build.
 - **The start.** The backend starts no instance of a pool that is not connected. When the pool connects, the replica sends
   it the set of instances to run, and the pool's supervisor starts them.
-- **Triggers, blocks and alerts.** A trigger and a block of a type in a pool do not wait for it, because a pool is away
-  until its container runs again. The triggers of the types of a pool that is not connected are not armed until it is
-  back: the trigger sync logs one Information line per trigger for the stretch and no Error,
-  `automation.trigger_unarmed` keeps its own bound (30 seconds and two passes), and the trigger host arms them when the
-  pool connects to it, or at its next pass
-  ([triggers](../reference/automation-and-workflows.md#re-arming-and-bounded-starts)). A workflow block of a type in a
+- **Blocks and alerts.** A block of a type in a pool does not wait for it, because a pool is away
+  until its container runs again. A workflow block of a type in a
   pool fails at once with `plugin-pool-lost`, retryable, and the workflow's retry rule
   applies. An alert for a subscriber of such a type waits up to 30 seconds for the pool to connect and is dropped after that,
   and the subscriber is activated again by the replica's next 30 second ensure, so the only notifier of a site does not belong in the pool whose absence
@@ -686,7 +681,8 @@ raise an alert ([a pool's required process count](#a-pools-required-process-coun
 
 An instance stays on the replica it runs on until that replica stops or dies, or until the instance itself is stopped
 and started, for example by disabling and enabling it. A reload keeps it where it is. A replica that joins a running
-pool therefore takes over no running instance by itself, and an uneven spread over the replicas stays.
+pool therefore takes over no running instance by itself, and an uneven spread over the replicas stays until you
+[spread the plugins](#spreading-the-plugins-over-the-replicas).
 
 ### Rolling update
 
@@ -704,6 +700,28 @@ depends on the new count:
 
 A rolling update to a new image runs pods of two builds in one pool for its duration. The backend serves both, and a
 call between two builds may fail ([updating the pools](#updating-the-pools)).
+
+### Spreading the plugins over the replicas
+
+The replicas of a pool can end up with uneven shares. A replica that joins while the others keep running takes over
+nothing: a container added to a pool of the Manual provider, or a pod that comes back after a crash. After a
+[rolling update](#rolling-update), which a change of the replica count on Kubernetes is too, each instance has moved to a
+replica picked by hash rather than by load, and the replica replaced last can end up with few or none. Spread plugins
+evenly, on the card of a pool with more than one active replica
+(`POST api/plugins/pools/{id}/spread`), moves running instances until the counts of the active replicas differ by at
+most one, with as few moves as that takes. Each moved plugin restarts once, with its drain state restored, and its
+devices do not answer for a moment. The answer, `{ "moved": 2 }`, counts the instances whose move began and does not
+wait for them to arrive: the supervisor shows each as starting until it runs on its new replica. 0 means that no move
+began, because the pool was already even or because a replica did not accept one, which the pool's log names. Nothing
+moves on its own, and the host registry, the supervisor and type scopes stay where they are. The request needs
+`integrations.manage` and writes the audit entry `plugin.pool.spread`.
+
+It is refused with 409, and nothing moves, when fewer than two replicas are active (`pool_spread_too_few_replicas`: raise
+the replica count or wait for the replicas), when the active replicas run different builds (`pool_spread_mixed_builds`:
+wait until the update ends), while the plugins of an earlier spread have not started yet (`pool_spread_under_way`: try
+again once they run) and when the pool is not connected (`pool_not_connected`). `pool_spread_unanswered` means that the
+pool, or every replica asked to move a plugin, did not answer in time, so whether anything moved is not known; the audit entry says so, and you can spread again once the
+pool is healthy. A plugin that is starting while you click is not counted.
 
 ### When fewer replicas run than configured
 
@@ -736,8 +754,8 @@ one replica has nothing to move to ([how the move works](../architecture/plugins
 - **An instance that was not running** is not moved. The supervisor decides about it in its next sweep, the one that the
   departure of the silo starts or the backend's ensure, every 30 s.
 - **The host registry** moves with its table, so host calls keep resolving their home during the move.
-- **A flow or workflow step** that was running on the leaving replica fails once, and so do the triggers and alert slots
-  of a type scope, which their owners arm again.
+- **A flow or workflow step** that was running on the leaving replica fails once, and so do the alert slots of a type
+  scope, which their owners open again.
 
 The whole stop is bounded at 25 s: the silo stops first within 18 s, then what is left in the instance host is torn down
 within 5 s, and 2 s remain as a margin. Of its 18 s the silo waits at most 13 s for the moves, so that 5 s remain for

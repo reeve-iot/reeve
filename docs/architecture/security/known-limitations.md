@@ -54,7 +54,7 @@ rule holds all the same.
 ### A native plugin's manifest is not signed
 
 A native plugin's `reeve-plugin.json` carries the `declared` section that the backend builds the plugin's type, its
-workflow blocks, triggers and alert subscribers from, and the manifest is not covered by the artifact's signature: a
+workflow blocks and alert subscribers from, and the manifest is not covered by the artifact's signature: a
 signature covers the build's files, and the manifest is written by the host or the packer beside them. Whoever can
 write the plugin directory can change the section. Verification before the first use limits what that buys: the pool
 describes the assembly at the first use of a type on each pool process and the backend refuses the type when the
@@ -607,8 +607,10 @@ What comes with several replicas:
 - **Statics are per process.** The static fields of a plugin type, and whatever else it keeps for the whole process,
   exist once on each replica, and instances of the type can run on different ones. A plugin that needs exactly one
   process of its code gets a pool of its own with a replica count of 1.
-- **Instances are not evened out.** An instance stays on its replica until that replica stops or the instance is stopped
-  and started ([where an instance runs](../../operations/plugin-pools.md#where-an-instance-runs)).
+- **Instances are not evened out by themselves.** An instance stays on its replica until that replica stops, the instance
+  is stopped and started, or someone
+  [spreads the plugins](../../operations/plugin-pools.md#spreading-the-plugins-over-the-replicas)
+  ([where an instance runs](../../operations/plugin-pools.md#where-an-instance-runs)).
 - **A running flow or block step fails once when its replica stops.** A step is not moved. A flow step asks the user to
   submit it again, and a workflow block fails with `plugin-pool-lost`, which the workflow's retry rule covers.
 - **A hand-over can be lost.** A leaving replica waits at most 13 s of its 18 s for the moves. An instance whose move is

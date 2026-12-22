@@ -19,8 +19,7 @@ public sealed class WorkflowReconcilerTests
     {
         var gone = Guid.NewGuid();
         var coordinators = new Coordinators();
-        var reloader = new AutomationTriggerReloader();
-        var convergence = new WorkflowDeletionConvergence(coordinators, new DeleteAudit(), reloader);
+        var convergence = new WorkflowDeletionConvergence(coordinators, new DeleteAudit());
         using var provider = new ServiceCollection().AddSingleton(convergence).BuildServiceProvider();
         var reconciler = new WorkflowReconciler(
             new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>()), provider);

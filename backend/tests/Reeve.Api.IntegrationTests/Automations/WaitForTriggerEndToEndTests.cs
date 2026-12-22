@@ -9,8 +9,7 @@ using Reeve.Application.Automations;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Automations.Seams;
+using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
@@ -118,12 +117,8 @@ public sealed class WaitForTriggerEndToEndTests : IDisposable
         return await WorkflowExecutionDiagnostics.DescribeAsync(db, executionLogId);
     }
 
-    private async Task<int> FireAsync(IReadOnlyDictionary<string, object?>? payload = null) =>
-        (await _factory.Services.GetRequiredService<ReeveWorkflowWakeSource>()
-            .WakeAndNameRunsWaitingForAsync(
-                _triggerId,
-                TriggerSyncRunner.BuildTriggerWakeData(Guid.NewGuid(), payload, DateTimeOffset.UtcNow, 4096),
-                CancellationToken.None)).Count;
+    private async Task FireAsync(IReadOnlyDictionary<string, object?>? payload = null) =>
+        (await WaitableTriggerSeed.FireAsync(_factory.Services, _triggerId, payload)).Should().Be(AutomationFireResult.Started);
 
     [Fact]
     public async Task Smoke_suspend_fire_resume_complete_round_trip()
@@ -139,7 +134,7 @@ public sealed class WaitForTriggerEndToEndTests : IDisposable
         suspension!.Status.Should().Be(WorkflowSuspensionStatus.Suspended);
         suspension.Kind.Should().Be(WorkflowSuspensionKind.WaitForTrigger);
 
-        (await FireAsync()).Should().BeGreaterThan(0, "the waker is subscribed and one run is parked on it");
+        await FireAsync();
 
         await ExpectTheWakeTakenAsync();
 

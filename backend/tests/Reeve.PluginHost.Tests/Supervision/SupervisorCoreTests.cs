@@ -42,8 +42,96 @@ public sealed class SupervisorCoreTests
 
     private SupervisorCore Core(ILogger? logger = null) => new(control, store, clock, "build-1", logger ?? NullLogger.Instance);
 
-    private static InstanceState.Running Running(long version) =>
-        new(["input"], Build(version), new byte[] { 1, 2 }, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 7);
+    private static InstanceState.Running Running(long version, long incarnation = 7) =>
+        new(["input"], Build(version), new byte[] { 1, 2 }, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), incarnation);
+
+    [Fact]
+    public async Task A_moved_instance_is_started_again_and_one_whose_migrate_call_failed_stays_running_and_is_not_counted()
+    {
+        var moving = Guid.NewGuid();
+        var failing = Guid.NewGuid();
+        var core = await RunningAsync(moving, failing);
+        control.Answer(moving, () => Running(1, incarnation: 8));
+
+        var moved = await core.MoveAsync(
+            [new Migration(moving, 7, () => Task.CompletedTask), new Migration(failing, 7, () => throw new TimeoutException())],
+            CancellationToken.None).WaitAsync(Guard);
+
+        moved.Should().Be(new SpreadAnswer.Moving(1));
+        await Settled(core, moving);
+        IncarnationOf(core, moving).Should().Be(8);
+        IncarnationOf(core, failing).Should().Be(7);
+        control.Log.Count(line => line.Contains(failing.ToString(), StringComparison.Ordinal)).Should().Be(1);
+        core.MovesUnderWay.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_spread_with_no_answer_within_the_budget_is_unanswered_and_a_late_move_is_still_followed()
+    {
+        var id = Guid.NewGuid();
+        var core = await RunningAsync(id);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        control.Answer(id, () => Running(1, incarnation: 8));
+        using var bound = new CancellationTokenSource(SupervisorTimings.SpreadBudget, clock);
+
+        var moving = core.MoveAsync([new Migration(id, 7, () => answer.Task)], bound.Token);
+        clock.Advance(SupervisorTimings.SpreadBudget);
+        var moved = await moving.WaitAsync(Guard);
+
+        moved.Should().Be(new SpreadAnswer.Unanswered());
+        core.MovesUnderWay.Should().BeTrue();
+        IncarnationOf(core, id).Should().Be(7);
+
+        control.Hold(id, "start");
+        var calls = control.Calls(control.Log.Count + 1);
+        answer.SetResult();
+        await calls;
+        core.MovesUnderWay.Should().BeTrue();
+        core.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+        control.Let(id, "start");
+        await Settled(core, id);
+
+        IncarnationOf(core, id).Should().Be(8);
+        core.MovesUnderWay.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_move_during_the_confirmation_of_an_instance_starts_it_again_when_the_confirmation_found_the_old_copy()
+    {
+        var id = Guid.NewGuid();
+        var core = await RunningAsync(id);
+        control.Hold(id, "start");
+        var confirming = control.Calls(control.Log.Count + 1);
+        await core.SweepAsync();
+        await confirming;
+
+        var moved = await core.MoveAsync([new Migration(id, 7, () => Task.CompletedTask)], CancellationToken.None).WaitAsync(Guard);
+
+        moved.Should().Be(new SpreadAnswer.Moving(1));
+        core.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+        var again = control.Calls(control.Log.Count + 1);
+        control.Let(id, "start");
+        await again;
+        await Settled(core, id);
+        core.MovesUnderWay.Should().BeFalse();
+    }
+
+    private async Task<SupervisorCore> RunningAsync(params Guid[] ids)
+    {
+        var core = Core();
+        await core.ResumeAsync(new SupervisorState());
+        foreach (var id in ids)
+        {
+            control.Answer(id, () => Running(1));
+        }
+
+        await core.EnsureAsync(Set(1, [.. ids.Select(id => (id, 1L))]));
+        await Settled(core, ids);
+        return core;
+    }
+
+    private static long IncarnationOf(SupervisorCore core, Guid id) =>
+        core.Observed().Instances.Single(instance => instance.InstanceId == id).Incarnation;
 
     [Fact]
     public async Task A_sweep_sends_a_start_to_every_instance_the_supervisor_holds_as_running()

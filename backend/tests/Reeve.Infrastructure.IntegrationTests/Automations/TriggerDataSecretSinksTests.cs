@@ -11,8 +11,8 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Automations.Seams;
-using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.IntegrationTests.Automations.Fires;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workflows;
 using Reeve.PluginAbstractions;
@@ -171,8 +171,6 @@ public sealed class TriggerDataSecretSinksTests
 
         await engine.ExecuteAsync(workflow.Id, fire: null, inputParameters: null);
 
-        var bounded = TriggerPayloadBounds.Apply(FirePayload(), out var dropped, out _);
-        dropped.Should().BeEmpty();
         var wakes = new List<WorkflowSuspensionWake>();
         using (source.Subscribe((wake, _) =>
                {
@@ -180,12 +178,10 @@ public sealed class TriggerDataSecretSinksTests
                    return Task.CompletedTask;
                }))
         {
-            (await source.WakeAndNameRunsWaitingForAsync(
-                    TriggerId, TriggerSyncRunner.BuildTriggerWakeData(Guid.NewGuid(), bounded, DateTimeOffset.UtcNow, 4096),
-                    CancellationToken.None)).Count
-                .Should().Be(1);
+            await FiresForTests.FireAsync(db, scopeFactory, source, Guid.Parse(TriggerId), FirePayload());
         }
 
+        wakes.Should().ContainSingle();
         var moved = false;
         var givenUpAt = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
         while (!moved && DateTimeOffset.UtcNow < givenUpAt)
