@@ -1538,7 +1538,7 @@ the last seconds are lost, and a pool that restarts starts its counters from zer
 
 The backend answers the 90 `host.*` targets: the six baseline targets by calling the binding's own host services:
 `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its
-kind names, `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect`
+kind names and passes the time a raw state was reported on when the pool sends it late, `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect`
 call the binding's data protector. The gated targets are listed in [a pooled plugin's host
 services](#a-pooled-plugins-host-services), the four egress targets are described in [a pooled plugin's HTTP
 egress](#a-pooled-plugins-http-egress), and the storage targets in [handles and object
@@ -1651,6 +1651,14 @@ and a host type that only a second assembly of the artifact names, are not seen 
 call that touches them, with the runtime's text. The `reeve-plugindev validate` runs the same check before a build is
 installed. The pool checks host types each time it describes an assembly. An assembly that cannot be read is answered
 `assembly_not_loadable` with its file name.
+
+A device report that no backend replica answers does not fail in the plugin. The pool keeps the newest report of each device
+and kind in memory (`PendingDeviceReports`): a discovery, a state, an availability, capabilities and a removal, which
+replaces everything kept of its device. It tries again after one second and then every five seconds, sends the reports in
+the order of their last change with the discovery of a device first, and gives a raw state the time of its report. It keeps
+at most 2,000 reports per instance and drops the oldest beyond that with a warning. A momentary event is not kept: the
+plugin gets the error. A report the backend refuses is not repeated. When the instance stops, the kept reports are tried
+once more; when the pool process ends without stopping, they are lost.
 
 ### The manifest holds the declaration of a native plugin's code
 

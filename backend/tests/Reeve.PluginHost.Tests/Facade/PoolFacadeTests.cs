@@ -256,7 +256,7 @@ public sealed class PoolFacadeTests
     public async Task A_state_that_cannot_be_carried_faults_the_returned_task_instead_of_throwing()
     {
         await using var rig = await PoolRig.StartAsync();
-        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new HostCalls(TestIdentity.Of(Guid.NewGuid(), Guid.NewGuid()), rig.Caller));
+        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new PendingDeviceReports(new HostCalls(TestIdentity.Of(Guid.NewGuid(), Guid.NewGuid()), rig.Caller), TimeProvider.System, NullLogger.Instance));
         Task? send = null;
 
         var call = () =>
@@ -272,7 +272,7 @@ public sealed class PoolFacadeTests
     public async Task A_state_with_a_null_in_a_required_member_is_refused_as_a_value_that_is_not_carried_without_the_value()
     {
         await using var rig = await PoolRig.StartAsync();
-        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new HostCalls(TestIdentity.Of(Guid.NewGuid(), Guid.NewGuid()), rig.Caller));
+        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new PendingDeviceReports(new HostCalls(TestIdentity.Of(Guid.NewGuid(), Guid.NewGuid()), rig.Caller), TimeProvider.System, NullLogger.Instance));
         var state = new SwitchDevice(Guid.NewGuid(), "recognisable-source", null!, true, null, []);
 
         var failure = await Assert.ThrowsAsync<ArgumentException>(() => sink.DeviceStateChangedAsync("source-1", state, null, CancellationToken.None));
