@@ -7,6 +7,7 @@ using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Locks;
 using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Startup;
 using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Api.Registration.Boot;
@@ -28,12 +29,24 @@ internal static class DatabaseBoot
             });
         Task orleansStep = orleansMode switch
         {
-            OrleansStoreMode.Install => orleansStore.EnsureAsync(),
+            OrleansStoreMode.Install => EnsureStoreAsync(orleansStore),
             OrleansStoreMode.Verify => orleansStore.VerifyAsync(),
             OrleansStoreMode.Skip => Task.CompletedTask,
             _ => throw new ArgumentOutOfRangeException(nameof(orleansMode), orleansMode, null),
         };
         await orleansStep;
+    }
+
+    private static async Task EnsureStoreAsync(OrleansStoreInstaller store)
+    {
+        try
+        {
+            await store.EnsureAsync();
+        }
+        catch (StartRefusedException refusal)
+        {
+            throw new HostWindowRefusedException(refusal.Message);
+        }
     }
 
     public static async Task StartAsync(WebApplication app)

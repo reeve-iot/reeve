@@ -361,7 +361,7 @@ With a synchronous PostgreSQL standby a commit waits for the standby before it i
 | Peer plugin calls | Resolve through the instances that run on the replica and those that run in a pool, each instance once. A call to the second kind goes to the instance in its pool. |
 | Recovery restart | Stops exactly the replica it names, and answers 202 only once that replica has confirmed it reset its failure count and is stopping. A fenced or safe-mode replica is reached too. An unnamed restart reads the roster of running replicas. It restarts this replica when the roster holds no other, and otherwise answers 400 (`RECOVERY_RESTART_TARGET_REQUIRED`), so name an id from `GET /api/admin/recovery/status`. A roster that cannot be read within 2 s answers 503. An id no running replica has is a 404. A replica that did not take the request is a 503, one that did not answer in time a 504, and one whose handler failed a 502. A replica that is not running cannot have its streak reset from the Cluster tab, but it self-heals into safe mode on its next boot attempt, after which "Exit safe mode and restart" works. A retry after a 504 that names the same id restarts the new process if the first one has already relaunched. A script that restarts a multi-replica deployment should read the replica ids from `GET /api/admin/recovery/status` first and always send `replicaId`. It should retry a 503 after its `Retry-After`, treat a 504 or 502 as an unknown outcome and reload the status before trying again, and stop on a 404. |
 | A replica in safe mode | See [below](#a-replica-in-safe-mode). |
-| The workflow debugger | The paused run lives in the memory of the replica that executes it. A step, resume or kill arriving on another replica is published on the cluster bus and applied by the replica holding the run, and its pause events reach every replica's hub through the backplane. A command lost to a Redis disconnect does nothing: the run stays paused until the command is sent again or the orphan timeout kills it. A replica that dies mid-run takes the run with it. |
+| The workflow debugger | The paused run lives in the memory of the replica that executes it. A step, resume or kill arriving on another replica is published over Redis and applied by the replica holding the run, and its pause events reach every replica's hub through the backplane. A command lost to a Redis disconnect does nothing: the run stays paused until the command is sent again or the orphan timeout kills it. A replica that dies mid-run takes the run with it. |
 | Sign-in and second-factor limits | Every attempt counter, challenge and one-time token, and every named rate-limit budget, is counted or consumed in one atomic step in Redis or PostgreSQL, so requests spread across replicas get no more tries than one replica allows. The named budgets and the failed-login gate fail closed while Redis does not answer. The global concurrency cap and the workload handshake limiter are per replica, because they guard that replica's own connection pool and crypto work. |
 | Object-storage backend switch | Decided in the database on every storage call ([object-storage backend switch](#object-storage-backend-switch)). |
 | Plugin object storage | Shared across replicas but last-write-wins with no version precondition. Pair it with a lease when mutual exclusion matters. A filesystem backend makes it per replica. |
@@ -403,7 +403,7 @@ The owner of `replica-status-alert` reads the sections every 30 s and raises the
 
 Redis is mandatory on every deployment. Start-up aborts if it does not answer PING within `Redis:StartupWaitSeconds` or reports a version below 8.4 (waiting for it does not count as a failed boot). Reeve keeps these in Redis:
 
-- plugin install broadcasts and cluster-bus hints, and the member-ask relay
+- the workflow engine's restart and debugger signals, and the member-ask relay
 - OAuth state (15-minute TTL, with the PKCE verifier), repair-flow sessions (sliding TTL), config-flow state and widget preview sessions
 - sign-in challenges, second-factor counters and rate-limit counters
 - workload adapter presence (the ground truth for session liveness)
@@ -422,7 +422,6 @@ Failure behaviour differs by feature:
 | Workload handshake limiter | Fails open |
 | OAuth, repair and config flows | Cannot resume on a peer replica |
 | Cross-replica frame delivery | Commands to a device whose adapter session another replica holds fail for the length of the outage, with or without observation replication |
-| Cluster-bus subscriptions | A subscription made during the outage logs `Cluster bus: Redis disconnected; subscription to channel … deferred until reconnect` at Warning and subscribes when Redis returns. A subscribe that times out while connected logs `failed to subscribe to channel …; retrying` and is retried from 5 s, doubling, capped at 5 min. Once subscribed, a component that mirrors database state re-reads it. Hints published meanwhile are not replayed. |
 
 Redis Cluster is supported: Reeve avoids multi-key commands, and observation keys share an `{instanceId}` hash tag. The `redis` health check is degraded-tagged: `Degraded` on a failed ping, `Unhealthy` after three in a row, and it never pulls a replica out of rotation.
 
@@ -531,14 +530,14 @@ Every replica that does not hold an adapter's session reads that adapter's strea
 | Mode | Reads | Idle cost | Delay of the first entry after a quiet spell |
 |---|---|---|---|
 | `Polling` | Every `PollInterval` (250 ms), whether or not anything was appended | 3.7 rounds a second; about 3 to 3.5 % of a core per reader process | Up to one `PollInterval`; 150 to 160 ms p50 in the bench |
-| `Interrupt` | When the owner's hint arrives, plus a full round every `IdlePollInterval` (5 s) | 0.2 rounds a second; about 1.2 to 1.8 % of a core | A pub/sub round trip, about 30 ms p50 in the bench; up to `IdlePollInterval` if the hint is lost |
+| `Interrupt` | When the owner's hint arrives, plus a full round every `IdlePollInterval` (5 s) | 0.2 rounds a second; about 1.2 to 1.8 % of a core | One message between two replicas, about 30 ms p50 in the bench, whose hints travel over Redis; up to `IdlePollInterval` if the hint is lost |
 | `Adaptive` (default) | Like `Interrupt` while quiet, like `Polling` from the first entry until eight empty rounds pass | As `Interrupt` while quiet | As `Interrupt` after a quiet spell, as `Polling` under steady traffic |
 
 The figures come from an isolated bench on a shared desktop CPU (`tools/bench/workload-observation-replication/`), not from a full backend or small hardware. Up to one entry a second per instance, `Interrupt` is the cheaper and faster of the two hinted modes, and `Adaptive` pays off only at hint rates well above that.
 
 A plugin that calls `CatchUpAsync` when translating a command reads the owner's cursor at once, whatever the mode. Commands are unaffected by the mode.
 
-- A lost hint costs latency, never data. The full round reads every instance, and a bus reconnect triggers one. The worst case is `IdlePollInterval`, when a hint is lost, when an owner runs a host that publishes no hints, or when an owner uses `Polling`.
+- A lost hint costs latency, never data. The full round reads every instance, and a replica that appears triggers one. The worst case is `IdlePollInterval`, when a hint is lost, when an owner runs a host that publishes no hints, or when an owner uses `Polling`.
 - The idle interval delays noticing a Redis restart, an owner that stopped replicating, and a newly installed instance, each by up to `IdlePollInterval`. The interval counts from the end of the last full round, so a run of hints can never postpone it.
 - A failed round backs off (one `PollInterval`, doubling to a 5 s cap) before it is retried. While a retry is owed, no dirty round runs, so a storm of hints cannot postpone or skip the retry.
 - Under sustained traffic, each instance can cause a read per owner batch (up to 50 a second at the 20 ms batch interval). `Adaptive` switches to one full round per interval instead.

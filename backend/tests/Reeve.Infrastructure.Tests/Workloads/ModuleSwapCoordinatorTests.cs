@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -151,7 +152,7 @@ public sealed class ModuleSwapCoordinatorTests
             """{"replicaId":"replica-A","pluginTypeId":"zwave","loadedVersion":"2.6.0","atUtc":"2026-07-06T12:00:00+00:00","isAnnounceNudge":false}""";
 
         var ack = System.Text.Json.JsonSerializer.Deserialize<ModuleSwapAck>(
-            previousBuildJson, Reeve.Infrastructure.Cluster.RedisClusterBus.JsonOptions);
+            previousBuildJson, ClusterBus.JsonOptions);
         await _bus.DeliverAsync("workload_module_swap_ack", ack);
 
         coord.ReadReport("replica-A", Plugin, IncarnationOf("replica-A")).Should().BeNull();
