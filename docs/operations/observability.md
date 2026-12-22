@@ -71,7 +71,6 @@ id, not a health response.
 | `discovery` | `degraded` | The last discovery scan completed within twice its `IntervalSeconds` | A stuck scan only delays new devices |
 | `secret-provider-<id>` | `degraded` | Authenticated provider health request | A provider outage affects references, not the whole instance |
 | `backend-silo` | `degraded`, never unhealthy | The silo of the backend cluster is up; degraded in safe mode, where it never starts ([the backend cluster](../architecture/cluster.md#the-backend-cluster)) | Work that runs on the backend cluster answers 503 `workflow_host_starting`, and the replica serves the rest |
-| `observation-replication` | `degraded`, never unhealthy | In-process state only, never Redis ([details](running-multiple-replicas.md#health-sweep-and-diagnostics)) | Without replication, plugins do what they do on a single replica |
 
 Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked separately: the host does not start until
 Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
@@ -164,27 +163,6 @@ alert on the backend target.
 - The count of automations parked in a suspended state, the depth of parked plugin updates, telemetry table growth on
   any history table with no retention policy, and the blocked-egress log.
 
-### Observation replication
-
-On a multi-replica installation with observation replication enabled, the degraded-tagged `observation-replication`
-check reports the budget and the views. Beyond the check, these are worth an alert, with thresholds taken from what
-your deployment normally shows; [running multiple replicas](running-multiple-replicas.md#observation-replication)
-explains how to read them.
-
-| Signal | What it means | What to do |
-|---|---|---|
-| `reeve_workload_observation_share_below_min` is 1 | Too many instances for the budget; histories are short | Raise the knob `reeve_workload_observation_budget_needed_bytes` is non-zero for (`maxmemory`, `total_budget` or `per_stream_budget`) to the value it gives |
-| `reeve_workload_observation_writer_paused` above 0 for minutes | Redis refuses writes as out of memory, and everything else in Redis is refusing too | Find what fills Redis; size `maxmemory` |
-| Sustained `reeve_workload_observation_incomplete{side="owner"}` (or `side="replica"`) | A view is known to be holed and nothing has closed the gap | Check that the plugin publishes checkpoints, and the gap reasons |
-| Rising `reeve_workload_observation_gaps_total{reason="trimmed-past"}` | Replicas fall behind by more than the history the share buys | More budget per instance, or find why the replica stalls |
-| Rising `…_gaps_total` with `writer-overflow`, `reader-overflow` or `entry-too-large` | Bursts larger than a queue, or frames larger than the entry limit | Raise the matching queue or entry limit, if the burst is normal for you |
-| `reeve_workload_observation_behind_owner_seconds` persistently above the configured reader interval | Replicas act on state that far behind | Check Redis latency and the poll loop; quiet `Adaptive` and `Interrupt` readers can add up to the idle interval |
-| `reeve_cluster_bus_received_total{channel="observation_appended"}` flat on a replica while `reeve_cluster_bus_published_total{channel="observation_appended"}` rises on another, under `Interrupt` or `Adaptive` | That replica's hint subscription is down; it reads only on its full round | Check the replica's Redis connection; nothing is lost |
-| `reeve_workload_observation_hints_published_total` rising faster than `reeve_cluster_bus_published_total{channel="observation_appended"}` on the same owner pod | The owner's bus fails to publish (it logs a warning per failure) | Check the owner's Redis connection; readers fall back to their full round |
-| `reeve_workload_observation_publish_delay_seconds` climbing | The owner's plugin is slow to handle frames, so the stream falls behind | Look at the plugin's dispatch, not at Redis; `behind_owner_seconds` does not show this |
-| `reeve_workload_observation_dispatch_gate_timeouts_total` increasing | A plugin call hung long enough that later sessions stopped waiting for it | Look at the plugin, not at replication |
-| Any increase in `reeve_workload_observation_taints_total{source="alive_lost"}` | No replica carrying the feature ran for two minutes, or Redis lost the liveness key; the next sweep marked every chain broken | Expected after a downgrade or full outage; otherwise check Redis persistence |
-
 ## Error reporting
 
 Errors can go to any service that speaks the Sentry protocol (Sentry, Bugsink, GlitchTip). The backend and the browser
@@ -243,7 +221,6 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.Domain` | Workflow execution, device commands, authentication, realtime delivery, discovery, the cluster bus |
 | `Reeve.Analytics` | Analytics query routing |
 | `Reeve.Workloads` | Managed workload instance state |
-| `Reeve.Workloads.Observation` | Observation replication: the owner's writer, each replica's reader, handovers, checkpoints, the sweep and the budget |
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
@@ -316,8 +293,8 @@ reaches the exporters up to five seconds after the plugin records it.
 
 ### Conventions
 
-- **Labels are bounded.** No label carries an unbounded value: observation-replication metrics are labelled by the
-  manifest's workload id, never an instance id, and trigger drop metrics carry no automation label.
+- **Labels are bounded.** No label carries an unbounded value: trigger drop metrics, for example, carry no
+  automation label.
 - **Store-sampling gauges emit every state on each scrape**, 0 when absent, so a value that empties reports 0 instead
   of going stale. A store they cannot read publishes no measurement at all, so the series goes stale rather than
   reporting zero; a stale series is not "none".
@@ -336,9 +313,8 @@ limits itself:
 |---|---|
 | Every stream | `OpenTelemetry:MetricCardinalityLimit`, default 64; most labels are fixed enums |
 | `dotnet.exceptions`, `reeve_plugin_errors_total`, `reeve_device_commands_total`, `reeve_discovery_scan_duration_seconds` | At least 200: a series per exception type or per installed plugin |
-| `Reeve.Workloads.Observation`, every `Reeve.Plugins.*` meter | At least 200: a workload id, and labels the host never sees |
+| Every `Reeve.Plugins.*` meter | At least 200: labels the host never sees |
 | `reeve_workflow_node_errors_total`, `reeve_workflow_supersession_total` | At least 1 000 |
-| `reeve_workload_observations_appended_total` | At least 1 000: workload id times frame kind |
 | `aspnetcore.routing.match_attempts` | At least 1 000: route template times match status |
 | `http.server.request.duration` | At least 2 000 |
 
@@ -364,7 +340,6 @@ advises.
 | Login attempts | Result | Authentication health |
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
-| Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production
 data, use `tools/sql-plan-compare`.
@@ -442,27 +417,6 @@ data, use `tools/sql-plan-compare`.
 | `reeve_cluster_slot_held` | observable gauge | `store`: slots this process holds |
 | `reeve_cluster_retention_deleted_total` | counter | `record` (`claim`, `once`, `flight`, `budget`, `budget_id`, `counter`, `slot`) |
 | `reeve_cluster_redis_policy_uses_total` | counter | `primitive` (`claim`, `single_flight`, `budget`, `slot`); `policy` (`grant`, `refuse`): times a Redis primitive applied its unavailable-Redis policy |
-| `reeve_workload_observations_appended_total` | counter | `workload`, `kind`: entries the owner appended |
-| `reeve_workload_observation_bytes` | observable gauge | `workload`: stream and checkpoint bytes at the last trim, summed over the sessions this replica owns |
-| `reeve_workload_observation_share_bytes` | observable gauge | `workload`: the share streams are trimmed to; the largest where a workload has several instances |
-| `reeve_workload_observation_gaps_total` | counter | `workload`, `reason` (`cold-start \| sequence-jump \| trimmed-past \| chain-broken \| session-ended-unclean \| entry-too-large \| writer-overflow \| writer-paused \| reader-overflow \| redis-restarted \| owner-incomplete \| not-replicated \| observer-failed`) |
-| `reeve_workload_observation_behind_owner_seconds` | histogram | `workload`: Redis time minus the owner's last high-water refresh, sampled every poll |
-| `reeve_workload_observation_publish_delay_seconds` | histogram | `workload`: from arrival at the gateway to the stream, the owner's dispatch included |
-| `reeve_workload_observation_writer_paused` | up-down counter | `reason` (`oom`) |
-| `reeve_workload_observation_transaction_retries_total` | counter | `operation`: guarded writes that lost a race and were retried |
-| `reeve_workload_observation_share_below_min` | observable gauge | 1 while the share is under `MinShareBytes` |
-| `reeve_workload_observation_budget_needed_bytes` | observable gauge | `knob` (`maxmemory \| total_budget \| per_stream_budget`): while the share is under `MinShareBytes`, what the binding knob must be raised to; 0 for the others |
-| `reeve_workload_observation_handover_seconds` | histogram | `workload`, `outcome` (`clean \| forced \| buffer-full \| timeout \| redis-error`) |
-| `reeve_workload_observation_dispatch_gate_wait_seconds` | histogram | `workload` |
-| `reeve_workload_observation_dispatch_gate_timeouts_total` | counter | Gate holders given up on after `HandoverDrainTimeout` |
-| `reeve_workload_observation_superseded_closes_total` | counter | `workload`, `path` (`pending \| not-current \| registration`) |
-| `reeve_workload_observation_taints_total` | counter | `source` (`not_replicating \| alive_lost`) |
-| `reeve_workload_observation_incomplete` | observable gauge | `workload`, `side` (`owner \| replica`) |
-| `reeve_workload_observation_checkpoint_bytes` | histogram | `workload` |
-| `reeve_workload_observation_checkpoint_age_seconds` | histogram | `workload` |
-| `reeve_workload_observation_reader_rounds_total` | counter | `kind` (`full \| dirty`), `cause` (`timer \| hint \| busy \| full-reply \| requested \| retry`) |
-| `reeve_workload_observation_hints_published_total` | counter | `workload`: hints handed to the cluster bus |
-| `reeve_workload_observation_reader_mode` | observable gauge | `mode` (`polling \| interrupt \| adaptive`), `state` (`steady \| busy \| idle`) |
 
 **The change-log gauges** report what the replica's applier last read, at its poll (every `ApplyPollInterval`) or in a
 pass's snapshot. They report nothing before the applier's first read, stand still while it does not poll (`starting`,

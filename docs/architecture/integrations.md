@@ -134,20 +134,11 @@ it for a while:
   protocol supplies one, or a replayed state fires an automation for something that happened hours
   ago. The freshness check gates *side effects*, not persistence, and fails open on a missing or
   skewed timestamp.
-- State built from adapter frames is observable; effects stay in the ingestor. The replica
-  holding an adapter's session receives its frames. A pooled plugin on a cluster has one copy: the
-  replica that holds the session sends each telemetry, discovery and data frame to the instance in its pool, so that copy receives
-  the frames of every session, one call per frame and in order within a session. With observation replication on, a plugin that
-  opts in also receives, on every other replica, the frame kinds it lists, through an observer that
-  applies state and nothing else. That one copy replicates nothing. The ingestor on the owner keeps every effect (device events,
-  key-value replies, commands), so a frame is acted on once, never once per replica. Never opt in a
-  correlated reply or a frame carrying a secret, such as a key-value store holding fabric credentials
-  or camera signalling carrying ICE credentials. A kind not listed never leaves the owner's process. A
-  replica's view can lag or be incomplete, and says so; a command path that needs current state asks
-  for a catch-up and, when the view cannot vouch for itself (the wait ended at its timeout with frames
-  unapplied, or the status is incomplete), reads what it translates against as it would without
-  replication. The plugin-side contract is in the
-  [plugin authoring guide](../development/plugin-authoring.md).
+- State built from adapter frames and the effects they cause both belong in the ingestor. A plugin has one
+  copy, an instance in its pool. The replica that holds an adapter's session sends each telemetry, discovery
+  and data frame to that instance, one call per frame and in order within a session, so the copy receives
+  the frames of every session and acts on each frame once. The plugin-side contract is in the
+  [plugin authoring guide](../development/plugin-authoring.md#adapter-frames).
 - Plugin endpoints gate on the generic integration-management and device-management codes with
   imperative claim checks, because policy-name authorization only works for policies the host itself
   registers; no core permission code is named after a plugin's protocol

@@ -3,7 +3,7 @@ import { request, type APIRequestContext } from '@playwright/test'
 import { createScene, createUser, json, login, newApiContext, waitFor } from '../../support/api'
 import { ADMIN_PASSWORD, ADMIN_USERNAME } from '../../support/env'
 import { resetDatabase } from '../../support/seed'
-import { resyncVirtualDevices } from '../../support/virtual-devices'
+import { readSimulatorSessionIds, resyncVirtualDevices } from '../../support/virtual-devices'
 import { createAutomationFixture } from './content'
 import { DEVICES, HISTORY_HOURS, NOW, ROOMS, SCENE_STEP, type SimDevice } from './household'
 import { PASSWORD, USERS, seedId, type SeedStamp } from './world.ts'
@@ -55,7 +55,6 @@ interface Detail {
   lastSeenAtUtc: string
   lastHeardAtUtc: string | null
   capturedAtUtc: string | null
-  workloadObservation?: Array<{ workloadInstanceId: string; availability: string; complete: boolean }> | null
 }
 
 async function sourceDetail(api: APIRequestContext, sourceId: string): Promise<Detail | null> {
@@ -75,21 +74,8 @@ async function heard(api: APIRequestContext, sources: Map<string, string>, devic
   }, 30_000, 100)
 }
 
-const workloadHeld = (details: Array<Detail | null>) => {
-  const observed = details.flatMap((d) => d?.workloadObservation ?? [])
-  return observed.length > 0 && observed.every((w) => (w.availability === 'Local' || w.availability === 'Replicated') && w.complete)
-}
-
-async function awaitWorkloadHeld(api: APIRequestContext, sourceId: string, label: string): Promise<void> {
-  let logged = false
-  await waitFor(`the workload session to be held before ${label}`, async () => {
-    const detail = await sourceDetail(api, sourceId)
-    if (workloadHeld([detail])) return true
-    const seen = (detail?.workloadObservation ?? []).map((w) => `${w.availability}${w.complete ? '' : ' incomplete'}`).join(', ') || 'no workload observed'
-    if (!logged) console.log(`seed: the workload session is not held before ${label} (${seen}); waiting`)
-    logged = true
-    throw new Error(`not held: ${seen}`)
-  }, 120_000, 500)
+async function awaitSimulatorSession(api: APIRequestContext, label: string): Promise<void> {
+  await waitFor(`the simulator's gateway session before ${label}`, async () => (await readSimulatorSessionIds(api)).size > 0, 120_000, 500)
 }
 
 async function commandEchoed(api: APIRequestContext, sourceId: string, before: unknown, label: string): Promise<void> {
@@ -97,7 +83,7 @@ async function commandEchoed(api: APIRequestContext, sourceId: string, before: u
 }
 
 async function runScene(api: APIRequestContext, sceneId: string, driven: string[]): Promise<void> {
-  for (const id of driven) await awaitWorkloadHeld(api, id, `the scene on ${id}`)
+  await awaitSimulatorSession(api, 'the scene')
   const before = await Promise.all(driven.map(async (id) => (await sourceRow(api, id))?.canonicalState))
   const result = await json<{ dispatchedActionCount: number; skippedActions?: unknown[] }>(await api.post(`/api/scenes/${sceneId}/activate`), 'run the scene')
   if (result.skippedActions?.length) throw new Error(`the scene skipped actions: ${JSON.stringify(result.skippedActions)}`)
@@ -121,12 +107,11 @@ async function settle(api: APIRequestContext, sources: Map<string, string>): Pro
   await waitFor(`the stack to stay unchanged for ${SETTLE_QUIET_MS / 1000} s after the seed`, async () => {
     const details = await Promise.all(DEVICES.map((d) => sourceDetail(api, sources.get(d.id)!)))
     if (details.some((d) => d === null)) return false
-    const observed = details.flatMap((d) => d!.workloadObservation ?? [])
-    const held = workloadHeld(details)
-    const sessions = await Promise.all([...new Set(observed.map((w) => w.workloadInstanceId))].map(async (id) => (await api.get(`/api/workloads/${id}/session-diagnostics`)).text()))
-    const now = JSON.stringify([details.map((d) => [d!.health, d!.lastSeenAtUtc, d!.lastHeardAtUtc, d!.capturedAtUtc, d!.workloadObservation]), sessions])
+    const sessions = [...await readSimulatorSessionIds(api)].sort((left, right) => left.localeCompare(right))
+    const held = sessions.length > 0
+    const now = JSON.stringify([details.map((d) => [d!.health, d!.lastSeenAtUtc, d!.lastHeardAtUtc, d!.capturedAtUtc]), sessions])
     if (!held || now !== previous) {
-      if (previous !== '') console.log(`settle: the stack moved ${Math.round((Date.now() - began) / 1000)} s in (${held ? 'state changed' : 'a workload is not held here'}); the quiet window restarts`)
+      if (previous !== '') console.log(`settle: the stack moved ${Math.round((Date.now() - began) / 1000)} s in (${held ? 'state changed' : 'the simulator has no gateway session'}); the quiet window restarts`)
       since = Date.now()
     }
     previous = now
@@ -200,7 +185,7 @@ async function sendScriptedCommand(api: APIRequestContext, sources: Map<string, 
   const command = device.commands?.[step - 1]
   if (!command) return
   const sourceId = sources.get(device.id)!
-  await awaitWorkloadHeld(api, sourceId, `${command.key} on ${device.id} at step ${step}`)
+  await awaitSimulatorSession(api, `${command.key} on ${device.id} at step ${step}`)
   const before = (await sourceRow(api, sourceId))?.canonicalState
   const sent = await api.post(`/api/devices/sources/${sourceId}/canonical-commands/by-value`, { data: { values: { [command.key]: command.value } } })
   const outcome = await json<{ status: string; failureReason?: string | null }>(sent, `command ${command.key} on ${device.id}`)

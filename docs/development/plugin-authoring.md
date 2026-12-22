@@ -14,7 +14,7 @@ These mistakes compile and fail silently or break the protocol.
 | Marking a permission `required: true` | It blocks the install when the code is not granted at first setup. It is not a hint. | Mark it required only if the plugin cannot start without it. |
 | Deriving the sensitive-field set from the static schema | A config-flow plugin's static schema is typically empty, so every secret is written to the settings store in plaintext. | Union the sensitive set from the per-step field declarations. |
 | Keeping device state in plugin memory | The cache goes stale and the plugin acts on wrong data. | Read through the host and hold nothing. |
-| Causing an effect from an observation observer | Where observation replication is on and a copy runs beside the owner's, the observer runs on every replica but the owner, so a device event or reply it emits happens once per replica, on top of the owner's. A native plugin has one copy on a cluster and is never observed there. | Apply state only and leave effects to the ingestor. See [adapter frames and observation](#adapter-frames-and-observation). |
+| Building state in an `IAdapterObservationConsumer` | The host never calls the observation interfaces, so the state stays empty. | Build the state and cause the effects in the ingestor. See [adapter frames](#adapter-frames). |
 | Opening a long-lived connection without a lease | A native plugin has one copy, but an instance of a plugin that also runs outside a pool has a copy on every replica, and a pooled copy can overlap a zombie one (a frozen or partitioned pool process that was replaced) until that process notices it was declared dead; each opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
 | Reading a `null` lease as final | The replica is not serving yet or is fenced, or a peer owns the resource. The connection never opens, or opens only at the next discovery scan. | Retry the acquire on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). |
 | Timestamping a broadcast reading with the process's clock | Where more than one process hears one message (an unshared subscription reaches every process that holds it), each passes a different time, so each stores its own telemetry row and a DeltaUsage meter bills it once per process. | Pass the device's clock, or the receipt time only where one process hears each message. Otherwise leave it null. |
@@ -403,9 +403,7 @@ marker and a removal shows no notice, and its delivery is logged as failed and n
 
 Its `IPluginDrainable` works in a pool (see [limits of a pooled instance](#limits-of-a-pooled-instance)), and so do its
 `IAdapterTelemetryIngestor` and `IAdapterDataFrameIngestor`, whose calls each end after 30 s there (see
-[adapter frames](#adapter-frames-and-observation)). Its
-`IAdapterObservationConsumer` and `IAdapterObservationCheckpointSource` do not stop it from loading, but the host never
-calls them. Its `ICameraWebRtcSource`, `ICameraMediaSource` and
+[adapter frames](#adapter-frames)). Its `ICameraWebRtcSource`, `ICameraMediaSource` and
 `ICameraPlaneIngestSource` work, but each read ends after 10 s, and so
 does `CanNegotiateAsync`; an open and a send of a WebRTC session end after 30 s and its close after 10 s (see [limits of
 a pooled instance](#limits-of-a-pooled-instance)). A signal you raise before `OpenWebRtcSessionAsync` returns reaches
@@ -788,11 +786,11 @@ that the pool activates when the first alert reaches it. What you meet:
   loggers write under the category of the alert bus whatever category your class asks for.
 - A subscriber that is disposable is disposed when its slot is replaced or withdrawn.
 
-## Adapter frames and observation
+## Adapter frames
 
 A plugin that runs a sidecar receives the sidecar's frames through two optional interfaces on the plugin object.
 
-- `IAdapterDataFrameIngestor` claims the `DATA` kinds private to your plugin. Without it they are discarded. The sidecar sends them with the session client's `PublishAsync(payload, dataKind, typeInfo)` (`publishData` in Node). That refuses a frame above the gateway's 1 MiB cap and, like every publish method of the client, throws when the payload cannot be serialized. The frames are best-effort, so a kind that holds current state is re-published from the observer's `OnSnapshotSent`.
+- `IAdapterDataFrameIngestor` claims the `DATA` kinds private to your plugin. Without it they are discarded. The sidecar sends them with the session client's `PublishAsync(payload, dataKind, typeInfo)` (`publishData` in Node). That refuses a frame above the gateway's 1 MiB cap and, like every publish method of the client, throws when the payload cannot be serialized. The frames are best-effort, so a kind that holds current state is re-published from the session client's `OnSnapshotSent`.
 - `IAdapterTelemetryIngestor` runs your own parse of the typed discovered-device and device-state frames.
 
 Both are called on your plugin's one copy for the frames of every session of its workloads, and must not throw and must
@@ -804,134 +802,31 @@ of one adapter session reach your plugin one after the other, in the order the a
 them, while each call honours its token. A call ends after 30 s (see [limits of a pooled
 instance](#limits-of-a-pooled-instance)).
 
-A native plugin has one copy, and no other replica holds one. On a cluster any backend may hold an adapter session, and for the plugin observation replication is off: the host replicates no frames and
-never calls `ObserveAsync`, `OnObservationGapAsync` or the checkpoint members. `IWorkloadObservationView` reads `Local`
-while any backend holds the session, and `GetSessionOwnershipAsync` answers `Local` and never `Remote`. The ingestors of
-that plugin receive the telemetry, discovery and data frames of every session of its workloads, whichever backend holds
-the session: the backend that holds the session sends each frame to your instance as one call, the frames of one
-session arrive in the order the session sent them, and a frame that cannot be delivered is dropped and never retried.
-The frames of two sessions of one workload (the adapter reconnected to another backend) are not ordered against each
-other, and the new session's snapshot re-asserts. When the pool's process is replaced, each backend that holds a session
-of the instance asks it to reconnect once the pool's observation shows the new incarnation, so the snapshot reaches the new copy shortly after the start. The rest of this section is the contract of observation replication, which
-concerns a plugin that has a copy beside the owner's. A native plugin has none on a cluster, and the replay tool below
-checks the contract.
+A native plugin has one running copy, whatever the number of backend replicas. The ingestors of that copy receive the
+telemetry, discovery and data frames of every session of its workloads, whichever backend holds the session: the backend
+that holds it sends each frame to your instance as one call, the frames of one session arrive in the order the session
+sent them, and a frame that cannot be delivered is dropped and never retried. The frames of two sessions of one workload
+(the adapter reconnected to another backend) are not ordered against each other, and the new session's snapshot
+re-asserts. When the pool's process is replaced, each backend that holds a session of the instance asks it to reconnect
+once the pool's observation shows the new incarnation, so the snapshot reaches the new copy shortly after the start.
 
-A copy beside the owner's hears nothing of those frames. If your plugin builds state from them (a registry of devices,
-an attribute cache, the key a peer announced), that copy does not have it. Observation replication hands it the frames
-you ask for. It runs when `Workloads:ObservationReplication:Enabled` is true. When unset, it is on. It is never on for a plugin with one copy in a pool.
+Build your state from the frames and cause their effects in the ingestor. Because no second copy has to follow the
+first, the host does not call `IAdapterObservationConsumer` and `IAdapterObservationCheckpointSource`. A plugin that
+implements them still loads and starts, and their members are never invoked.
 
-### Opting in: `IAdapterObservationConsumer`
+### Is the adapter connected: `IWorkloadObservationView`
 
-`ObservedDataKinds` lists your private `DATA` kinds to replicate, and `ObservedTelemetry` the well-known frames
-(`State`, `Discovered`, `Snapshot`), each a separate opt-in. Both are read once per session and must be constant for a
-plugin version. They are read once, when the instance is created, and not again until it is created again. A
-replica whose plugin version opts into something else reports the instance as not replicated. The version is
-the one of your plugin's assembly, as the pool reports it. A kind you do not list never leaves the
-owner's process, so never list a correlated reply or a frame carrying a secret, such as a key-value store, credentials
-or signalling.
-
-`ObserveAsync` is state application only. It receives the frames on every replica except the owner, in stream order,
-never concurrently with this instance's ingestor, observer or restore. That holds only while your calls honour
-their tokens (see [limits of a pooled instance](#limits-of-a-pooled-instance)).
-
-- It must not call a facade that causes an effect (device events, commands, replies to the adapter), because the owner's ingestor already did, once.
-- It must not read the local clock. Time-derived state uses `ReceivedAtUtc`, the owner's receive time, which is the same on every replica (and is not the device's time).
-- It must be idempotent. After a checkpoint restore, frames the checkpoint already contains may be delivered again.
-
-Extract the state application from your ingestor and call it from both. The ingestor applies state and then acts, and the observer applies state and stops. Two copies drift, and the replicas then disagree with the owner silently.
-
-An observer that throws has that one frame skipped and logged, and it is reported as a gap, `ObserverFailed`: your state
-now lacks a frame, so this replica's view of the instance reads incomplete until a checkpoint holding the frame is
-restored. A slow one fills its queue, which is reported as `ReaderOverflow`. An observation or a gap notice
-that takes more than 30 s, or that does not fit one 1 MiB call once JSON has escaped it, counts as a failed observer in
-the same way. At that 30 s the backend stops waiting and goes on with the next observation, gap notice or restore, so an
-observer that ignores its token is still running when the next call reaches it.
-
-### What a gap means
-
-`OnObservationGapAsync` says that frames may be missing for that instance on this replica. It never says which. The reason tells an operator why. For your code every reason means the same: until a checkpoint covering the gap is restored, do not treat your state for that instance as complete. A gap can arrive on the owner too, as `OwnerIncomplete`: the session started cold, or took over from one that ended unclean, and frames it never received are lost. A plugin whose adapter re-announces its state only on request should re-read it then.
-
-### Checkpoints: `IAdapterObservationCheckpointSource`
-
-`CreateCheckpointAsync` runs on the owner after a handover, every `CheckpointIntervalSeconds` when something new was
-ingested, and when a replica asks. Return your state for the instance as JSON, and `Complete = true` only if you vouch
-that it is whole. The owner's own incompleteness overrides your claim. The host records its position before calling you,
-so the checkpoint must contain everything ingested up to then, and it may contain more. Serialise it against your own
-state application. Never put a secret in it, because checkpoints are stored in Redis. One larger than half the
-instance's share is rejected. A create ends after the handover drain timeout plus 10 s, at least 30 s,
-and a create that ignores its token keeps running after it. After `OwnerIncomplete`,
-the owner stays incomplete until you return `Complete = true` from a checkpoint created after that notification.
-
-`RestoreCheckpointAsync` replaces this replica's state for the instance. It is never called while this process holds a
-live session for the instance, nor concurrently with its ingestor or observer, and replay continues from the
-checkpoint's position. It has the handover drain timeout to return. Past it the token is cancelled, the restore counts
-as failed and is retried with back-off once your call returns, so honour the token. The backend's call has that timeout
-plus 10 s, and at least 30 s, so the timeout above is always the one that applies to you, and at that timeout the
-backend stops waiting: the instance's observations then go on at once, and the retry may call restore again while your
-first call is still running. The token is cancelled in the pool, but a restore that ignores it keeps running there,
-concurrently with those observations and with the retry.
-
-Without a checkpoint source, a gap on a replica never closes: its view stays incomplete, and your command paths stay on their fallback.
-
-### Proving your observer: `reeve-plugindev observe replay`
-
-The two rules above (apply state and stop, and share the code with the ingestor) are discipline, and nothing in the host enforces them. The kit does, by simulating an owner and a follower in memory:
-
-```
-reeve-plugindev observe replay --plugin <your.dll> --frames <frames.jsonl> \
-                               [--instance <guid>] [--timeout-seconds 30]
-```
-
-It loads your plugin twice, as an owner and a follower, each with a host facade of its own, like two replicas holding two copies. Each frame reaches the owner the way the host delivers it, decided by the same routing function the gateway calls: a private kind goes through `IngestAdapterDataFrameAsync`, `state` and `discovered` frames go through `IAdapterTelemetryIngestor` (`IngestDeviceStateAsync`, `IngestDiscoveredDeviceAsync`), a snapshot goes through the same two members entry by entry, and `health` goes to no plugin ingestor. A discovered device with a capability ending in `-candidate` goes to the host's discovery pipeline and never to your telemetry ingestor, so the replay does not give it to yours either. A plugin that opts into `ObservedTelemetry.State` therefore passes only when its telemetry ingestor and its observer build the same state, and a data-frame ingestor that ignores `state`, as its contract says, is not held against it. The frames of the kinds your plugin replicates are then handed, in order, to the follower's `ObserveAsync`, after one cold-start gap, as the host's reader opens it. The same rule the host uses decides which kinds those are: the data kinds in `ObservedDataKinds`, plus `state`, `discovered` and snapshot frames when `ObservedTelemetry` asks for them. The run fails when any of these happens:
-
-- The follower called a facade member that causes an effect (a device event, a command, a reply to the adapter, an issue, an audit row, a checkpoint hint). The verdict names the member. The refusal is recorded on the facade side as the call is made, so catching the exception in your observer does not hide it. The owner's facade allows the same calls, because the ingestor is meant to act.
-- The follower's state differs from the owner's. Both sides' `CreateCheckpointAsync` JSON is compared after the same frames, as data (property order and whitespace do not count), and the first differing path is printed with what each side had there.
-- The follower's observer threw on a frame, or did not finish applying one within `--timeout-seconds`. Every replicated frame has to have been applied before the run can pass.
-- The owner's checkpoint is empty, or the same before and after the replay, or the follower's is empty. A `CreateCheckpointAsync` returning a constant compares equal to itself on every run, so nothing it passes means anything. The two sides are not compared at all once one of these holds.
-
-Exit 0 passes, 3 is one of the failures above, and 2 is a usage error. These are usage errors rather than verdicts, because a run that hits them certifies nothing:
-
-- A plugin with no `IAdapterObservationCheckpointSource`. Without one there is no state to compare, and nothing for a replica to close a gap with.
-- A frames file holding no kind the plugin replicates. A mistyped `kind` is the usual cause. The refusal prints the kinds the plugin opted into beside the kinds in the file.
-- Neither copy publishing a checkpoint at all. A source that answers `null` on both sides is the same hole as having no source. An owner that publishes something the follower cannot match is the verdict above, not this.
-- An option of the transport (`--redis`, `--allow-shared-redis`, `--batch-interval-ms`, `--poll-ms`). The replay has none.
-- A `--timeout-seconds` below 1 or above 86400.
-
-The replay checks what your plugin must satisfy. It does not run the transport between replicas: the host's writer, its Redis streams, the share each replica gets, gaps after the first, trimming and checkpoint restore belong to the host and are tested there, so a pass here says nothing about them.
-
-The frames file is JSON lines, one frame per line. A kind your plugin does not replicate reaches the owner by the route above and goes no further, exactly as the gateway would treat it:
-
-```
-{"kind":"sensorReading","messageId":"m1","receivedAtMs":1726531200001,"payload":{"sensor":"kitchen","value":21}}
-```
-
-An ingestor that throws on a frame is logged as a warning and the replay carries on, as the gateway keeps a session whose sink threw. The frame is still handed to the follower, so if your ingestor threw before applying it, the follower's state differs from the owner's and the run fails on that.
-
-The replay holds a replica to the owner, so it catches a replica that drifts. It cannot tell whether the owner itself is whole: if your ingestor builds the wrong state, a follower that builds the same wrong state passes. Completeness still rests on what your checkpoint vouches for.
-
-### Reading freshness: `IWorkloadObservationView`
-
-Fetch it with `TryGet<IWorkloadObservationView>()`. It comes with `workloads.command`, answers only for your own workload instances, and never throws. Anything it cannot answer is `Unavailable`.
+Fetch it with `TryGet<IWorkloadObservationView>()`. It comes with `workloads.command` and answers only for your own
+workload instances. The answer is always about your one copy:
 
 | Availability | Meaning |
 |---|---|
-| `Local` | This replica holds the session, so your own state is the owner's. `Complete` is the owner's completeness. A plugin that has one copy on a cluster reads `Local` while any backend holds the session. |
-| `Replicated` | State arrives through replication. `Complete`, `BehindOwner` and `OwnerPaused` say how far to trust it. It stays `Replicated` while the adapter is offline. |
-| `Unavailable` | Nothing is replicated to this replica: one replica, replication off, a failed Redis read, an owner not replicating, or a plugin version mismatch. Behave exactly as a non-owner did without replication. |
+| `Local` | A backend holds the adapter's session, so your copy receives its frames. `Complete` is `true`. |
+| `Unavailable` | No backend is known to hold a session, or the workload instance is not yours. Read what you translate against. |
 
-On a command path that translates against state, call `CatchUpAsync` with a short timeout. It waits until this replica
-has applied everything the owner had assigned when the call started, and answers from one published status of the
-replica that says how far it has applied. Use your state only when the result is `Local`, or `Replicated` with
-`Complete` and not `OwnerPaused`. `Complete` is `false` when the status has not applied up to the owner's position,
-as when the wait ended at its timeout or a poll failed, when the owner's log could not be read at all, and when a frame
-the plugin threw on or skipped is not restored yet. A restore that takes the replica back to a checkpoint does not end
-the wait: the frames after the checkpoint are read and applied again first. A timeout of zero or less does not wait and
-polls nothing: it answers from the status this replica last published, by the same rule. Otherwise read what you
-translate against, as you would without replication. `GetFreshnessAsync` answers without waiting, from the status last
-published, and a status published after the plugin threw on a frame is not `Complete`
-until a checkpoint that holds the frame is restored.
-`RequestCheckpointAsync` hints the owner to publish a checkpoint. It is lossy and rate-limited, so calling it in a loop
-costs one write.
+`Replicated` is never answered, `BehindOwner` is always `null` and `OwnerPaused` is always `false`. `CatchUpAsync` gives
+the same answer as `GetFreshnessAsync` and does not wait for its timeout. `RequestCheckpointAsync` does nothing.
+`GetSessionOwnershipAsync` likewise answers `Local` while any backend holds the session, and never `Remote`.
 
 ## Writing a canonical driver
 

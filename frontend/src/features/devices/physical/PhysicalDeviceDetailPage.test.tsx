@@ -8,7 +8,7 @@ import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import { formatTimestamp } from '../../../lib/formatDate'
 import { queryKeys } from '../../../lib/queryKeys'
-import { buildUser, physicalDeviceDetailsFixture, testIds } from '../../../test/fixtures'
+import { buildUser, testIds } from '../../../test/fixtures'
 import { renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
 import { DIAGNOSTICS_STORAGE_KEY } from '../components/diagnosticsBlocks'
@@ -282,35 +282,6 @@ describe('PhysicalDeviceDetailPage — Diagnostics', () => {
     expect(screen.getByRole('button', { name: 'Raw state · 2' })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText(/"brightness": 12/)).not.toBeInTheDocument()
     expect(screen.queryByText('Device source ID')).not.toBeInTheDocument()
-  })
-
-  it('keeps the replication status off the overview and on the Diagnostics tab', async () => {
-    server.use(
-      http.get('/api/devices/sources/:sourceId', ({ params }) =>
-        HttpResponse.json({
-          ...physicalDeviceDetailsFixture[String(params.sourceId)],
-          workloadObservation: [
-            {
-              workloadInstanceId: '55555555-5555-5555-5555-555555555555',
-              workloadId: 'adapter',
-              availability: 'Replicated',
-              complete: true,
-              behindOwnerMs: 1200,
-              ownerPaused: false,
-            },
-          ],
-        }),
-      ),
-    )
-    await renderApp({ path: STANDBY })
-
-    expect(await screen.findByRole('heading', { name: 'Kitchen Light Cloud' })).toBeInTheDocument()
-    const badge = await screen.findByTestId('workload-observation-badge')
-    expect(badge).toHaveTextContent('Complete · 1.2 s behind')
-    expect(badge.closest('[role="tabpanel"]')).toHaveAttribute('aria-labelledby', 'device-tab-diagnostics')
-
-    await userEvent.click(await screen.findByRole('tab', { name: 'Diagnostics' }))
-    expect(badge.closest('[role="tabpanel"]')).toBeVisible()
   })
 
   it('remembers an opened block for the next visit, and no other', async () => {
