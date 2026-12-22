@@ -49,7 +49,7 @@ afterEach(() => {
 function stubInstall(extra: Record<string, unknown> = {}): void {
   server.use(
     http.post(`/api/plugins/repositories/${REPO_ID}/install`, () =>
-      HttpResponse.json({ pluginTypeId: 'midea-ac', version: '1.0.1', assemblyPath: 'x', ...extra }),
+      HttpResponse.json({ pluginTypeId: 'midea-ac', version: '1.0.1', ...extra }),
     ),
   )
 }

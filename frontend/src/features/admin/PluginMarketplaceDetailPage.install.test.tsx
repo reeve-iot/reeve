@@ -60,7 +60,6 @@ function detailFixture(overrides: Partial<PluginMarketplaceDetail> = {}): Plugin
 const installResponse = {
   pluginTypeId: 'acme-foo',
   version: '2.0.0',
-  assemblyPath: '/plugins/acme-foo/Reeve.Plugins.AcmeFoo.dll',
 }
 
 afterEach(() => {

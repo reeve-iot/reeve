@@ -179,7 +179,6 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'acme-foo',
       version: '2.8.0',
-      assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
     })
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
     await screen.findByTestId('version-row-2.8.0')
@@ -225,7 +224,6 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'acme-foo',
       version: '2.8.0',
-      assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
     })
     const createSpy = vi.spyOn(apiClient.plugins, 'createInstance')
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
@@ -371,7 +369,6 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'acme-foo',
       version: '2.8.0',
-      assemblyPath: '/plugins/acme-foo/Reeve.Plugins.AcmeFoo.dll',
       artifactRejectedReason: null,
     })
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
@@ -416,7 +413,6 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
       pluginTypeId: 'acme-foo',
       version: '2.8.0',
-      assemblyPath: '/plugins/acme-foo/Reeve.Plugins.AcmeFoo.dll',
     })
     const createSpy = vi.spyOn(apiClient.plugins, 'createInstance')
 
