@@ -258,7 +258,7 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
     private PluginHostedService BootService(IPluginInstanceManager manager, int startParallelism = 1)
     {
         var scopes = EmptyInstallRecords.Scopes();
-        var options = Options.Create(new PluginsOptions { PluginsDirectory = _root });
+        var options = Options.Create(new PluginsOptions { CustomPluginsDirectory = _root });
         return new PluginHostedService(
             manager, Registry,
             new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(), NullLogger<PluginArtifactBootReconciler>.Instance),

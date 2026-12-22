@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
 using Reeve.Cluster;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -367,7 +368,7 @@ public sealed class PoolInstanceReconcilerTests
             instances: new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, configurationVersion) }.ToFrozenDictionary()),
             assignments: new PluginPoolAssignmentState((assigned ? new Dictionary<string, string> { [Type] = pool ?? PoolId } : []).ToFrozenDictionary()),
             types: new PluginTypeState(
-            (installed is null ? [] : new Dictionary<string, PluginTypeEntry> { [Type] = new(Type, null, installed, null, null) }).ToFrozenDictionary()),
+            (installed is null ? [] : new Dictionary<string, PluginTypeEntry> { [Type] = new(Type, Guid.Empty, installed, null, SignatureStatus.Verified) }).ToFrozenDictionary()),
             grants: new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),
             number: head);
     }

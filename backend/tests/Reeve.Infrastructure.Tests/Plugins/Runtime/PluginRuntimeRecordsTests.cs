@@ -17,7 +17,6 @@ public sealed class PluginRuntimeRecordsTests
     private readonly ReplicaProcessIdentity _process = new(ReplicaA());
 
     private readonly PluginRegistry _registry = new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
-    private readonly NativeBootLedger _ledger = new();
     private readonly StubLifetime _lifetime = new();
 
     private PluginRuntimeRecords NewRecords()
@@ -25,7 +24,7 @@ public sealed class PluginRuntimeRecordsTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(new DateTimeOffset(2026, 9, 26, 12, 0, 0, TimeSpan.Zero));
         return new PluginRuntimeRecords(
-            _registry, _ledger, ReplicaA(), _process, clock, _lifetime);
+            _registry, ReplicaA(), _process, clock, _lifetime);
     }
 
     private Guid Incarnation => _process.Local.ProcessId;

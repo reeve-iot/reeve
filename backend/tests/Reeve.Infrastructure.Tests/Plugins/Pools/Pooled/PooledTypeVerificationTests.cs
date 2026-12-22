@@ -196,7 +196,7 @@ public sealed class PooledTypeVerificationTests
         var observers = new PoolHostObservers(() => [], BackendReplica, clock, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
         var served = new Reeve.Infrastructure.Plugins.Pools.Supervision.RegistryPooledTypeBuilds(
             new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
-            stored.Builds, Substitute.For<IInstalledPluginBuilds>(), () => records, new FixedPoolAssignments(), () => observers, () => first, _ => null);
+            stored.Builds, Substitute.For<IInstalledPluginBuilds>(), new FixedPoolAssignments(), () => observers, () => first, _ => null);
         await using var rig = new Files.FilesRig(builds: stored.Builds, served: served);
         var chosen = await rig.ConnectAsync(observers.For(PoolId).ReplicaId);
         var other = await rig.ConnectAsync(observers.For("other").ReplicaId);

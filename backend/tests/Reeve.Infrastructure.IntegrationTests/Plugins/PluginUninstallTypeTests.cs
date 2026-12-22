@@ -95,81 +95,16 @@ public sealed class PluginUninstallTypeTests
     }
 
     [Fact]
-    public async Task It_deletes_the_artifact_BEFORE_it_unregisters()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
-        await db.SaveChangesAsync();
-
-        var registry = NewRegistry(NewFactory(PluginTypeId));
-        var order = new List<string>();
-        var artifactDeleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        artifactDeleter.TryDeleteInstalledArtifact(Arg.Any<string>()).Returns(_ =>
-        {
-            order.Add(registry.IsLoaded(PluginTypeId) ? "artifact-delete-while-registered" : "artifact-delete-after-unregister");
-            return 1;
-        });
-
-        var service = CreateService(db, registry, artifactDeleter: artifactDeleter);
-
-        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-
-        order.Should().Equal(["artifact-delete-while-registered"],
-            "unregistering first is undone by the next database-blind rescan, which re-registers from disk");
-    }
-
-    [Fact]
-    public async Task It_unregisters_after_an_activation_of_the_type_in_flight_has_committed()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
-        await db.SaveChangesAsync();
-        var registry = NewRegistry();
-        var activationGate = new PluginTypeActivationGate();
-        var service = CreateService(db, registry, activationGate: activationGate);
-
-        var inFlight = await activationGate.EnterAsync(PluginTypeId, CancellationToken.None);
-        var uninstall = service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-        registry.Register(NewFactory(PluginTypeId), "1.0.0");
-        inFlight.Dispose();
-        await uninstall;
-
-        registry.IsLoaded(PluginTypeId).Should().BeFalse("the commit landed first, so the uninstall removed it");
-    }
-
-    [Fact]
-    public async Task It_unregisters_a_NATIVE_type_from_the_registry()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
-        await db.SaveChangesAsync();
-
-        var registry = NewRegistry(NewFactory(PluginTypeId));
-        registry.MarkInstanceless(PluginTypeId);
-
-        var service = CreateService(db, registry);
-
-        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-
-        registry.IsLoaded(PluginTypeId).Should().BeFalse(
-            "a factory left in the registry goes on serving a type this replica has just uninstalled");
-        registry.IsInstanceless(PluginTypeId).Should().BeFalse(
-            "an instanceless marking left behind keeps an enabled instance benign-skipping for a type that is gone");
-    }
-
-    [Fact]
     public async Task It_answers_that_the_native_blocks_were_removed_when_no_live_run_uses_them()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         db.PluginInstallations.Add(NewInstallation(PluginTypeId));
         await db.SaveChangesAsync();
-        var registry = NewRegistry(NewFactory(PluginTypeId));
+        var registry = NewRegistry();
         var records = TestPluginRuntimeRecords.Create(registry);
         var blocks = TestBlockRetirements.RegistryOwning(PluginTypeId, "acme.block");
-        var activationGate = new PluginTypeActivationGate();
-        var retirements = TestBlockRetirements.Create(blocks, records, new TestBlockRetirements.ScriptedLiveRuns([]), gate: activationGate);
-        var service = CreateService(db, registry, activationGate: activationGate,
-            runtimeRecords: records, blockRetirements: retirements);
+        var retirements = TestBlockRetirements.Create(blocks, records, new TestBlockRetirements.ScriptedLiveRuns([]));
+        var service = CreateService(db, registry, runtimeRecords: records, blockRetirements: retirements);
 
         var answer = await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
@@ -184,7 +119,7 @@ public sealed class PluginUninstallTypeTests
         await using var db = await TestDbContextFactory.CreateAsync();
         db.PluginInstallations.Add(NewInstallation(PluginTypeId));
         await db.SaveChangesAsync();
-        var registry = NewRegistry(NewFactory(PluginTypeId));
+        var registry = NewRegistry();
         var records = TestPluginRuntimeRecords.Create(registry);
         var blocks = TestBlockRetirements.RegistryOwning(PluginTypeId, "acme.block");
         var running = TestBlockRetirements.Run("Morning");
@@ -207,7 +142,7 @@ public sealed class PluginUninstallTypeTests
         await using var db = await TestDbContextFactory.CreateAsync();
         db.PluginInstallations.Add(NewInstallation(PluginTypeId));
         await db.SaveChangesAsync();
-        var registry = NewRegistry(NewFactory(PluginTypeId));
+        var registry = NewRegistry();
         var records = TestPluginRuntimeRecords.Create(registry);
         var liveRuns = new TestBlockRetirements.ScriptedLiveRuns([TestBlockRetirements.Run("Morning")]);
         var retirements = TestBlockRetirements.Create(TestBlockRetirements.RegistryOwning(PluginTypeId, "acme.block"), records, liveRuns,
@@ -230,60 +165,6 @@ public sealed class PluginUninstallTypeTests
             .Should().ContainSingle("the uninstall committed, so its audit row must exist whatever the wait does")
             .Which.Should().Contain(PluginTypeId);
         retirements.RetiringOwnerOf("acme.block").Should().Be(PluginTypeId, "the retirement goes on without the request");
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task It_releases_a_pooled_type_whether_or_not_it_has_blocks(bool withBlocks)
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
-        await db.SaveChangesAsync();
-        var registry = NewRegistry(NewFactory(PluginTypeId));
-        var records = TestPluginRuntimeRecords.Create(registry);
-        var activationGate = new PluginTypeActivationGate();
-        var retirements = withBlocks
-            ? TestBlockRetirements.Create(
-                TestBlockRetirements.RegistryOwning(PluginTypeId, "acme.block"), records, new TestBlockRetirements.ScriptedLiveRuns([]), gate: activationGate)
-            : null;
-        var release = Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease>();
-        var service = CreateService(db, registry, activationGate: activationGate,
-            runtimeRecords: records, blockRetirements: retirements, pooledTypeRelease: release);
-
-        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-
-        release.Received(1).Release(PluginTypeId);
-    }
-
-    [Fact]
-    public async Task It_forgets_the_uninstalled_type_s_part_outcomes_and_withdraws_its_alert_subscribers_and_keeps_another_type_s()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
-        await db.SaveChangesAsync();
-
-        var registry = NewRegistry(NewFactory(PluginTypeId));
-        var records = TestPluginRuntimeRecords.Create(registry);
-        records.RecordBlocks(PluginTypeId, BlockSwapOutcome.Live("1.0.0"));
-        records.RecordBlocks(OtherPluginTypeId, BlockSwapOutcome.Live("2.0.0"));
-        records.RecordAlertSubscribers(PluginTypeId, AlertSubscriberSwapOutcome.Live("1.0.0"));
-        records.RecordAlertSubscribers(OtherPluginTypeId, AlertSubscriberSwapOutcome.Live("2.0.0"));
-        var alertSubscribers = new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots();
-        alertSubscribers.Holding.UnionWith([PluginTypeId, OtherPluginTypeId]);
-        var service = CreateService(db, registry, runtimeRecords: records,
-            alertSubscribers: alertSubscribers);
-
-        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-
-        records.Read(PluginTypeId).Blocks.Should().BeNull(
-            "the serving replica's state report would otherwise go on carrying a block outcome for a type that is gone");
-        records.Read(PluginTypeId).AlertSubscribers.Should().BeNull();
-        records.Read(OtherPluginTypeId).Blocks.Should().Be(BlockSwapOutcome.Live("2.0.0"),
-            "the uninstall of one type says nothing about what another type's blocks did");
-        records.Read(OtherPluginTypeId).AlertSubscribers.Should().Be(AlertSubscriberSwapOutcome.Live("2.0.0"));
-        alertSubscribers.Holding.Should().BeEquivalentTo([OtherPluginTypeId],
-            "the serving replica stops delivering alerts to the uninstalled type's subscribers without a restart");
     }
 
     [Fact]
@@ -338,7 +219,7 @@ public sealed class PluginUninstallTypeTests
             services.GetRequiredService<IServiceScopeFactory>(), new FakeBackendReplicas(), TimeProvider.System);
         var install = await operations.BeginAsync(
             new PluginOperationStart(PluginOperationKind.Install, PluginTypeId, null, null, "1.0.0", Guid.NewGuid()), CancellationToken.None);
-        var registry = NewRegistry(NewFactory(PluginTypeId));
+        var registry = NewRegistry();
 
         var act = () => CreateService(db, registry, operations: operations)
             .UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
@@ -421,15 +302,8 @@ public sealed class PluginUninstallTypeTests
     private static PluginGrant NewGrant(string pluginTypeId) =>
         new(Guid.NewGuid(), pluginTypeId, ["devices.read"], [], [], DateTimeOffset.UnixEpoch);
 
-    private static IPluginFactory NewFactory(string pluginTypeId)
-    {
-        var factory = Substitute.For<IPluginFactory>();
-        factory.PluginTypeId.Returns(pluginTypeId);
-        return factory;
-    }
-
-    private static PluginRegistry NewRegistry(params IPluginFactory[] factories) =>
-        new(factories.ToDictionary(f => f.PluginTypeId), new DiscoveryMatcherIndex([]));
+    private static PluginRegistry NewRegistry() =>
+        new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
 
     private static PluginManagementService CreateService(
         ReeveDbContext db,
@@ -437,11 +311,8 @@ public sealed class PluginUninstallTypeTests
         IDeploymentConsentStore? consentStore = null,
         IPluginInstalledArtifactDeleter? artifactDeleter = null,
         IReplicaIdentity? replicaIdentity = null,
-        PluginTypeActivationGate? activationGate = null,
         PluginRuntimeRecords? runtimeRecords = null,
-        Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
         NativeBlockRetirements? blockRetirements = null,
-        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null,
         Reeve.Infrastructure.Plugins.Operations.IPluginOperations? operations = null,
         IPluginTypeView? pluginTypes = null)
     {
@@ -471,14 +342,10 @@ public sealed class PluginUninstallTypeTests
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
-            activationGate: activationGate ?? new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             pluginTypes: pluginTypes ?? Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
-            runtimeRecords: runtimeRecords ?? TestPluginRuntimeRecords.Create(registry),
-            alertSubscribers: alertSubscribers,
             blockRetirements: blockRetirements,
-            pooledTypeRelease: pooledTypeRelease,
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
     }

@@ -26,7 +26,6 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
     protected readonly Guid _instanceId = Guid.NewGuid();
     protected readonly StubLifetime _lifetime = new();
     protected readonly IPluginHostServicesFactory _hostServices = Substitute.For<IPluginHostServicesFactory>();
-    protected IPluginAssemblyPaths? AssemblyPathsOverride { get; set; }
     protected int? _failingDbScope;
     protected PluginRuntimeRecords _records = null!;
     protected readonly Reeve.Application.Auditing.IAuditWriter _audit = Substitute.For<Reeve.Application.Auditing.IAuditWriter>();
@@ -88,7 +87,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
     protected PluginInstanceManager NewManager(
         IPluginFactory? registryFactory = null, string? registeredAt = Registered, IReadOnlySet<string>? instanceless = null,
         ILogger<PluginInstanceManager>? logger = null, DomainMetrics? metrics = null,
-        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes? pooledTypes = null, string? registryTypeId = null,
+        string? registryTypeId = null,
         Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes? assemblyHashes = null,
         Reeve.Infrastructure.Plugins.Pools.IPooledCopyRule? poolHostRule = null,
         Func<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins>? remotePlugins = null)
@@ -114,7 +113,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var clock = Substitute.For<ISystemClock>();
         _records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), identity, membership, clock, _lifetime);
+            registry, identity, membership, clock, _lifetime);
 
         StateFeed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
         TypedStateFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
@@ -122,7 +121,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         var failingScopes = new FailingScopeFactory(scopeFactory, _failingDbScope);
         return new PluginInstanceManager(
             registry,
-            Options.Create(new PluginsOptions { PluginsDirectory = _root }),
+            Options.Create(new PluginsOptions { CustomPluginsDirectory = _root }),
             StateFeed,
             TypedStateFeed,
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
@@ -138,9 +137,8 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             runtimeRecords: _records,
             lifetime: _lifetime,
             instanceRows: CreateInstanceRowStore(scopeFactory),
-            timeProvider: ManagerTimeProvider, poolHostRule: poolHostRule ?? FixedPooledCopyRule.Never(), assemblyPaths: AssemblyPathsOverride ?? new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = _root }), failingScopes, ManagerRuntimeVersion, NullLogger<InstalledAssemblyPaths>.Instance), eligibility: _eligibility,
+            timeProvider: ManagerTimeProvider, poolHostRule: poolHostRule ?? FixedPooledCopyRule.Never(), eligibility: _eligibility,
             generationGuard: CreateGenerationGuard(),
-            pooledTypes: pooledTypes ?? new RefusingPooledTypes(),
             assemblyHashes: assemblyHashes ?? new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
             remotePlugins: remotePlugins ?? NoRemotePlugins.Lookup);
     }
@@ -247,26 +245,5 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         public void StopApplication() => Stop();
 
         public void Stop() => _stopping.Cancel();
-    }
-}
-
-internal sealed class RefusingPooledTypes : Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes
-{
-    public Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath) =>
-        new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused(
-            "test_no_pooled_types", $"The rig of this test holds no pooled types; '{pluginTypeId}' cannot start from '{Path.GetFileName(assemblyPath)}'.",
-            RepeatsOnBoot: true);
-}
-
-internal sealed class ScriptedPooledTypes(
-    Func<string, string, Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection> factoryAt)
-    : Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes
-{
-    public List<(string PluginTypeId, string AssemblyPath)> Asked { get; } = [];
-
-    public Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath)
-    {
-        Asked.Add((pluginTypeId, assemblyPath));
-        return factoryAt(pluginTypeId, assemblyPath);
     }
 }

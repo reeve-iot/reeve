@@ -125,6 +125,29 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
+    public async Task An_instance_whose_build_is_not_ready_runs_on_and_follows_the_same_set_once_the_build_is_ready()
+    {
+        var kept = Guid.NewGuid();
+        var gone = Guid.NewGuid();
+        var core = Core();
+        await core.ResumeAsync(new SupervisorState());
+        control.Answer(kept, () => Running(1));
+        control.Answer(gone, () => Running(1));
+        await core.EnsureAsync(Set(1, (kept, 1), (gone, 1)));
+        await Settled(core, kept, gone);
+
+        await core.EnsureAsync(Set(2) with { Unready = [kept] });
+        await control.Calls(3);
+        control.Log.Skip(2).Should().Equal($"stop:{gone}");
+
+        control.Answer(kept, () => Running(2));
+        await core.EnsureAsync(Set(2, (kept, 2)));
+        await control.Calls(4);
+
+        control.Log.Skip(3).Should().Equal($"reload:{kept}");
+    }
+
+    [Fact]
     public async Task An_older_set_sent_after_a_newer_one_starts_and_stops_nothing()
     {
         var kept = Guid.NewGuid();

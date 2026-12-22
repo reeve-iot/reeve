@@ -399,7 +399,7 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         SeedRelease(Version, manifest, OciReference(), LayerBlobDigest);
         SeedInstallation(Version, LayerBlobDigest, recordHoldsManifest ? manifest : null);
 
-        var previous = await CreateService().BuildPreviousSnapshotAsync(repoId, PluginTypeId, LaterVersion, CancellationToken.None);
+        var previous = await CreateService().BuildPreviousSnapshotAsync(PluginTypeId, CancellationToken.None);
 
         previous.Should().NotBeNull();
         previous!.SignedUnderRetiredAlgorithm.Should().BeTrue();
@@ -407,19 +407,6 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         PluginUpdateAnomalyDetector.Detect(previous, new PluginSnapshot(
                 PluginTypeId, "x.dll", null, SignatureStatus.Unsigned, null, [], LaterVersion, new string('a', 64)))
             .Should().Contain(a => a.Code == PluginAnomalyCodes.SignatureDropped);
-    }
-
-    [Fact]
-    public async Task An_install_that_is_not_pre_split_and_has_no_files_gives_no_baseline_of_its_own()
-    {
-        var manifest = ManifestJson(Version, ModuleDigest);
-        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
-        SeedRelease(Version, manifest, OciReference(), LayerBlobDigest);
-        SeedInstallation(Version, LayerBlobDigest, manifest);
-
-        var previous = await CreateService().BuildPreviousSnapshotAsync(repoId, PluginTypeId, LaterVersion, CancellationToken.None);
-
-        previous.Should().BeNull();
     }
 
     private static string OciSlug() => $"{OciHost}/reeve-common-plugins/{PluginTypeId}";
@@ -545,8 +532,8 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
             ociClient,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -567,7 +554,6 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,

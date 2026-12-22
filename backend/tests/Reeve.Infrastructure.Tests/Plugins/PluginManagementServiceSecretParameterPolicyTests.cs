@@ -418,10 +418,9 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             pluginHealthView: TestPluginHealth.Local(instanceManager),
             workloadDeploymentContextSource: source,
             secretReferenceOptions: new StaticOptionsMonitor<SecretReferenceOptions>(new() { RequireReferences = true }), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             lifecycleWriter: new InMemoryLifecycleWriter(db),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: switchGate ?? NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: switchGate ?? NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(instanceManager));
         return (service, source, settings);
     }

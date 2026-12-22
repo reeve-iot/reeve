@@ -1,13 +1,10 @@
 using Reeve.PluginPackaging.Loading;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using NSubstitute;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.OAuth;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -20,18 +17,6 @@ using Reeve.Tests.Shared.Fakes;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
-
-internal sealed class FakeAssemblyPaths : IPluginAssemblyPaths
-{
-    private readonly Dictionary<string, PluginAssemblyPathSelection> selections = new(StringComparer.OrdinalIgnoreCase);
-
-    public void Select(string pluginTypeId, PluginAssemblyPathSelection selection) => selections[pluginTypeId] = selection;
-
-    public PluginAssemblyPathSelection Resolve(string pluginTypeId) =>
-        selections.TryGetValue(pluginTypeId, out var selection) ? selection : new PluginAssemblyPathSelection.Missing(false);
-
-    public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
-}
 
 internal sealed class RecordingLog<T> : ILogger<T>
 {
@@ -76,15 +61,13 @@ internal sealed class RecordingLog<T> : ILogger<T>
     }
 }
 
-internal sealed class PooledPartsRig : IDisposable
+internal sealed class PooledPartsRig
 {
     public const string FixtureTypeId = "pool-fixture";
     public const string Version = "2.0.0";
 
     private static readonly Lazy<PluginPartsDescriptor> FixtureParts = new(() =>
         new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId).Parts);
-
-    private readonly List<string> directories = [];
 
     public PooledPartsRig()
     {
@@ -97,22 +80,17 @@ internal sealed class PooledPartsRig : IDisposable
 
     public static string BlocksOnlyPath { get; } = PoolFixtureAssemblies.PathOf("PluginWithBlocksOnly");
 
-    public FakeAssemblyPaths Paths { get; } = new();
-
-
     public FixedPoolAssignments Assignments { get; } = FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds);
 
     public FakeTimeProvider Time { get; } = new();
 
-    public PluginTypeActivationGate Gate { get; } = new();
+    public PluginTypeApplyGate Gate { get; } = new();
 
     public RecordingLog<WorkflowBlockRegistry> BlockLogCapture { get; } = new();
 
     public RecordingLog<PooledPartsRegistrar> Log { get; } = new();
 
     public WorkflowBlockRegistry Blocks { get; }
-
-    public NativeBootLedger Ledger { get; } = new();
 
     public PluginRuntimeRecords Records { get; } = TestPluginRuntimeRecords.Create();
 
@@ -131,91 +109,16 @@ internal sealed class PooledPartsRig : IDisposable
     public PooledPartsOwner Owner(
         string pluginTypeId = FixtureTypeId, string? path = null, string? version = Version, PluginPartsDescriptor? parts = null)
     {
-        var owner = new PooledPartsOwner(
-            pluginTypeId, path ?? FixturePath, version, PluginManifestPermissions.Empty,
+        return new PooledPartsOwner(
+            pluginTypeId, new PluginBuildRef.InDirectory(path ?? FixturePath), version, PluginManifestPermissions.Empty,
             new PluginDeclaration(PluginDeclarationSchema.Current, null, parts ?? new PluginPartsDescriptor([], [], [])));
-        Paths.Select(pluginTypeId, new PluginAssemblyPathSelection.Resolved(owner.AssemblyPath, version, false));
-        return owner;
     }
 
-    public static PooledPartsRegistrar RegistrarOver(
-        IPluginAssemblyPaths paths, WorkflowBlockRegistry blocks, NativeBootLedger ledger, PluginRuntimeRecords records, Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots slots) =>
+    public PooledPartsRegistrar Registrar() =>
         new(
-            paths, TestTypeRegistry.Create(), blocks, ledger, records,
-            FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds), slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
-
-    public PooledPartsRegistrar Registrar(IReadOnlyList<PooledPartsOwner>? bootOwners = null) =>
-        new(
-            Paths, TestTypeRegistry.Create(), Blocks, Ledger, Records,
-            Assignments, AlertSubscribers, Gate, Log, bootOwners ?? []);
+            new PooledPartsDescriber(TestTypeRegistry.Create(), NullLogger.Instance), Blocks, Records,
+            Assignments, AlertSubscribers, Gate, Log);
 
     public PooledTypeRelease Release(IPoolTypeReleases releases, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
         new(releases, InertTypeVerification.Instance, registrar, log);
-
-    public NativeRegistrar NativeRegistrar(PooledPartsRegistrar parts, IPooledTypeVerification? verification = null) =>
-        new(
-            NativeCatalogues.Over(new PluginsOptions()),
-            PooledFactories.FactoriesOver(new PooledBindings(), Time),
-            Plugins, NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), Records, Ledger, Blocks, AlertSubscribers,
-            parts, verification ?? InertTypeVerification.Instance);
-
-    public string StageInstall(
-        string fixtureName, string entryDll, string pluginTypeId, string version = Version,
-        Func<PluginTypeDescriptor, PluginTypeDescriptor>? adjust = null)
-    {
-#if DEBUG
-        const string config = "Debug";
-#else
-        const string config = "Release";
-#endif
-        var built = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", fixtureName, "bin", config, TestBuildOutput.FixtureTargetFramework));
-        Assert.True(Directory.Exists(built), $"the fixture must be built at {built}");
-
-        var directory = Path.Combine(Path.GetTempPath(), "pooled-parts-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        directories.Add(directory);
-        foreach (var file in Directory.GetFiles(built))
-        {
-            File.Copy(file, Path.Combine(directory, Path.GetFileName(file)), overwrite: true);
-        }
-
-        var manifest = DeclaredManifests.Of(Path.Combine(directory, entryDll), pluginTypeId, version, adjust);
-        if (fixtureName == "PluginForPool")
-        {
-            manifest["permissions"] = new System.Text.Json.Nodes.JsonArray("devices.read", "http.outbound");
-            manifest["deviceTypes"] = new System.Text.Json.Nodes.JsonArray("Switch");
-            manifest["hosts"] = new System.Text.Json.Nodes.JsonArray("example.org");
-        }
-
-        File.WriteAllText(Path.Combine(directory, InstalledPluginManifest.FileName), manifest.ToJsonString());
-        return directory;
-    }
-
-    public string StageInstallRoot(string fixtureName, string entryDll, string pluginTypeId, string version = Version, Func<PluginTypeDescriptor, PluginTypeDescriptor>? adjust = null)
-    {
-        var root = Path.Combine(Path.GetTempPath(), "pooled-root-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        directories.Add(root);
-        var installed = StageInstall(fixtureName, entryDll, pluginTypeId, version, adjust);
-        Directory.Move(installed, Path.Combine(root, pluginTypeId + "-" + version));
-        return root;
-    }
-
-    public void Dispose()
-    {
-        foreach (var directory in directories)
-        {
-            try
-            {
-                Directory.Delete(directory, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-        }
-    }
 }

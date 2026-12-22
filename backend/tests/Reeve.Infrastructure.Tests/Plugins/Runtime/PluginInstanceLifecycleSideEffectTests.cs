@@ -17,17 +17,14 @@ namespace Reeve.Infrastructure.Tests.Plugins.Runtime;
 public sealed class PluginInstanceLifecycleSideEffectTests : PluginInstanceManagerExitTestBase
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
-    private const string PinUnreadable = "the installed version could not be read; the newest version on disk was used";
     private readonly string _database = "lifecycle_side_effects_" + Guid.NewGuid().ToString("N");
     private readonly IPluginInstanceRowStore _rows = Substitute.For<IPluginInstanceRowStore>();
     private readonly RecordingLogger _logger = new();
-    private readonly FixedPaths _paths = new();
 
     public PluginInstanceLifecycleSideEffectTests()
     {
         _rows.LoadForStartAsync(_instanceId, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>())
             .Returns(new PluginInstanceRow(TypeId, true, 1));
-        AssemblyPathsOverride = _paths;
     }
 
     protected override IPluginInstanceRowStore CreateInstanceRowStore(IServiceScopeFactory scopeFactory) => _rows;
@@ -52,32 +49,6 @@ public sealed class PluginInstanceLifecycleSideEffectTests : PluginInstanceManag
 
         _logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Information
             && entry.Message == $"Plugin instance {_instanceId} ({TypeId}) started in place.");
-    }
-
-    [Fact]
-    public async Task A_start_from_the_registry_whose_pin_could_not_be_read_records_it_and_still_starts()
-    {
-        _paths.Selection = new PluginAssemblyPathSelection.Missing(PinReadFailed: true);
-        var manager = NewManager(new StubFactory(), logger: _logger);
-
-        (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().BeOfType<CallResult.Ok>();
-
-        Occurrences().Should().ContainSingle(occurrence => occurrence.LatestReason == PinUnreadable)
-            .Which.Key.Subject.Should().Be(new FaultSubject.Instance(_instanceId));
-    }
-
-    [Fact]
-    public async Task A_start_from_an_installed_build_whose_pin_could_not_be_read_records_it_and_still_starts()
-    {
-        _paths.Selection = new PluginAssemblyPathSelection.Resolved("/plugins/acme.dll", null, PinReadFailed: true);
-        var manager = NewManager(pooledTypes: new Reeve.Tests.Shared.ScriptedPooledTypes(
-            (_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected(new StubFactory(), "2.0.0")),
-            logger: _logger);
-
-        (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().BeOfType<CallResult.Ok>()
-            .Which.Version.Should().Be("2.0.0");
-
-        Occurrences().Should().ContainSingle(occurrence => occurrence.LatestReason == PinUnreadable);
     }
 
     [Fact]
@@ -169,15 +140,6 @@ public sealed class PluginInstanceLifecycleSideEffectTests : PluginInstanceManag
         (await ended.WaitAsync(Guard)).Level.Should().Be(LogLevel.Debug);
         _logger.Entries.Should().Contain(entry => entry.Level == LogLevel.Information
             && entry.Message == $"Plugin instance {_instanceId} (unknown) was not started: its row is gone.");
-    }
-
-    private sealed class FixedPaths : IPluginAssemblyPaths
-    {
-        public PluginAssemblyPathSelection Selection { get; set; } = new PluginAssemblyPathSelection.Missing(PinReadFailed: false);
-
-        public PluginAssemblyPathSelection Resolve(string pluginTypeId) => Selection;
-
-        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
     }
 
     private sealed class SequenceFactory(params IReevePlugin[] plugins) : IPluginFactory

@@ -131,7 +131,7 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
         var scopes = EmptyInstallRecords.Scopes();
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
-        var options = Options.Create(new PluginsOptions { PluginsDirectory = _root });
+        var options = Options.Create(new PluginsOptions { CustomPluginsDirectory = _root });
         return new PluginHostedService(
             _manager, registry,
             new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(), NullLogger<PluginArtifactBootReconciler>.Instance),
@@ -150,7 +150,7 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         return new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), identity, membership,
+            registry, identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 }

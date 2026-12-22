@@ -30,7 +30,7 @@ internal static class MatterGenerationRig
         (PluginGrantConvergence.AggregateType, grants),
         (PluginInstanceConvergence.AggregateType, PluginInstanceState.Build([], null)),
         (PluginPoolAssignmentState.AggregateType, PluginPoolAssignmentState.Build([], null)),
-        (PluginTypeCatchUp.AggregateType, PluginTypeState.Build([], [], null)),
+        (PluginTypeState.AggregateType, PluginTypeState.Build([])),
         (PluginPoolState.AggregateType, PluginPoolState.Build([], null)),
     ];
 

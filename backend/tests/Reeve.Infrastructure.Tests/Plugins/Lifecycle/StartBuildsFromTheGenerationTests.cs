@@ -70,56 +70,6 @@ public sealed class StartBuildsFromTheGenerationTests : PluginInstanceManagerExi
             .ToArray();
 
     [Fact]
-    public async Task A_start_refuses_a_newer_runtime_entry_and_records_the_host_upgrade_remedy()
-    {
-        var runtimeMajor = HostRuntimeVersion.Current.Major;
-        ManagerRuntimeVersion = new HostRuntimeVersion(runtimeMajor);
-        var install = Path.Combine(_root, "future", "1.0.0");
-        Directory.CreateDirectory(install);
-        var entry = Path.Combine(install, "Reeve.Plugins.Future.dll");
-        var builder = new PersistedAssemblyBuilder(new AssemblyName("FuturePlugin"), typeof(object).Assembly);
-        var constructor = typeof(System.Runtime.Versioning.TargetFrameworkAttribute).GetConstructor([typeof(string)])!;
-        builder.SetCustomAttribute(new CustomAttributeBuilder(constructor, [$".NETCoreApp,Version=v{runtimeMajor + 1}.0"]));
-        builder.DefineDynamicModule("main");
-        using (var stream = File.Create(entry)) builder.Save(stream);
-        File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName),
-            "{\"pluginTypeId\":\"lazy-dependency\",\"version\":\"1.0.0\",\"minSdkVersion\":\"1.0.0\",\"dllAssetName\":\"Reeve.Plugins.Future.dll\"}");
-
-        var id = Guid.NewGuid();
-        Publish(id, enabled: true, revision: 1);
-        var manager = NewManager(new StubFactory());
-
-        var result = await manager.StartInstanceWithResultAsync(id, default);
-
-        result.Should().BeOfType<CallResult.Failed>()
-            .Which.Reason.Should().Contain($"requires .NET {runtimeMajor + 1}");
-        await _auditWriter.Received(1).WriteAsync(
-            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.load.rejected"), Arg.Any<CancellationToken>());
-        manager.GetHostUpgradeRequired(id).Should().Contain($"requires .NET {runtimeMajor + 1}");
-        manager.IsInstanceRunning(id).Should().BeFalse();
-        manager.GetHealthSnapshot(id).FaultedReason.Should().Contain($"requires .NET {runtimeMajor + 1}");
-        BuiltOnGenerations().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_start_refused_for_a_builds_manifest_is_invalid_and_asks_for_no_host_upgrade()
-    {
-        var install = Path.Combine(_root, "listed", "1.0.0");
-        Directory.CreateDirectory(install);
-        File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName),
-            "{\"pluginTypeId\":\"lazy-dependency\",\"version\":\"1.0.0\",\"dllAssetName\":\"A.dll\",\"builds\":[{\"runtime\":\"net10.0\",\"dllAssetName\":\"A.dll\"}]}");
-        var id = Guid.NewGuid();
-        Publish(id, enabled: true, revision: 1);
-        var manager = NewManager(new StubFactory());
-
-        var result = await manager.StartInstanceWithResultAsync(id, default);
-
-        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Be("invalid_manifest");
-        manager.GetHostUpgradeRequired(id).Should().BeNull("no host upgrade cures an unreadable manifest");
-        manager.GetHealthSnapshot(id).FaultedReason.Should().Be("invalid_manifest");
-    }
-
-    [Fact]
     public async Task A_start_on_the_generation_that_carries_the_write_builds_from_it_and_registers()
     {
         var manager = NewManager(new StubFactory());

@@ -97,18 +97,6 @@ public sealed class CooldownGateRegistrationTests
     }
 
     [Fact]
-    public async Task Plugin_repository_and_broadcaster_share_the_registered_install_gate()
-    {
-        await using var provider = BuildProvider(UnreachableRedis());
-        await using var scope = provider.CreateAsyncScope();
-        var repository = scope.ServiceProvider.GetRequiredService<PluginRepositoryService>();
-        var broadcaster = provider.GetRequiredService<PluginInstallBroadcaster>();
-
-        repository.InstallGate.Should().BeSameAs(broadcaster.InstallGate,
-            "the sweep must observe artifact writes tracked by the repository's install path");
-    }
-
-    [Fact]
     public void The_gate_is_not_the_fire_dedup_gate_wearing_another_name()
     {
         using var provider = BuildProvider(UnreachableRedis());

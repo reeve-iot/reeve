@@ -154,27 +154,12 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_type_that_is_not_installed_is_not_found()
-    {
-        PublishPool("edge");
-        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>
-        {
-            [TypeId] = new(TypeId, null, null, null, Now),
-        }.ToFrozenDictionary()));
-
-        var act = () => AssignAsync("edge");
-
-        await act.Should().ThrowAsync<PluginTypeNotFoundException>();
-        await AssertNothingWrittenAsync();
-    }
-
-    [Fact]
     public async Task A_type_that_is_installed_and_not_registered_is_refused_as_not_offered_and_writes_no_row()
     {
         PublishPool("edge");
         stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>
         {
-            ["acme-absent"] = new("acme-absent", null, "2.0.0", null, null),
+            ["acme-absent"] = new("acme-absent", Guid.NewGuid(), "2.0.0", null, SignatureStatus.Verified),
         }.ToFrozenDictionary()));
 
         var act = () => AssignAsync("edge", pluginTypeId: "acme-absent");
@@ -186,46 +171,6 @@ public sealed class PluginPoolServiceTests : IDisposable
             + "The type's registration record and its instances say why.");
         await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
         await AssertNothingWrittenAsync();
-    }
-
-    [Fact]
-    public async Task A_type_registered_at_another_version_than_the_installed_one_is_refused_as_not_offered()
-    {
-        PublishPool("edge");
-        var versioned = RegistryAtVersionOne();
-        InstalledAt("2.0.0");
-
-        var act = () => AssignAsync("edge", Sut(registryOverride: versioned));
-
-        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
-        refused.Code.Should().Be(PoolAssignmentRefusals.TypeNotOfferedCode);
-        refused.Message.Should().Contain(TypeId).And.Contain("2.0.0");
-        await AssertNothingWrittenAsync();
-    }
-
-    [Fact]
-    public async Task A_type_installed_at_the_registered_version_is_assigned()
-    {
-        var edge = PublishPool("edge");
-        var versioned = RegistryAtVersionOne();
-        InstalledAt("1.0.0");
-
-        await AssignAsync("edge", Sut(registryOverride: versioned));
-
-        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
-    }
-
-    [Fact]
-    public async Task A_type_registered_without_a_version_is_assigned_at_any_installed_version()
-    {
-        var edge = PublishPool("edge");
-        InstalledAt("2.0.0");
-
-        await AssignAsync("edge");
-
-        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
-        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
     }
 
     [Fact]
@@ -1586,24 +1531,6 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_type_that_declares_parts_and_no_factory_is_refused_when_the_installed_version_is_not_the_one_that_declares_them()
-    {
-        const string PartsOnly = "acme-parts";
-        registry.MarkInstanceless(PartsOnly, "1.0.0");
-        partsPlacement.Declaring(PartsOnly, "1.0.0");
-        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>
-        {
-            [PartsOnly] = new(PartsOnly, null, "2.0.0", null, null),
-        }.ToFrozenDictionary()));
-        PublishPool("edge");
-
-        var act = () => AssignAsync("edge", pluginTypeId: PartsOnly);
-
-        (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which.Code.Should().Be(PoolAssignmentRefusals.TypeNotOfferedCode);
-        await AssertNothingWrittenAsync();
-    }
-
-    [Fact]
     public async Task A_name_that_is_no_type_of_this_host_is_still_not_found_when_other_types_declare_parts()
     {
         registry.MarkInstanceless("acme-parts", "1.0.0");
@@ -1637,12 +1564,8 @@ public sealed class PluginPoolServiceTests : IDisposable
         db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
         db.PluginInstances.Add(new PluginInstance(Guid.NewGuid(), TypeId, "Hall", true, Now));
         await db.SaveChangesAsync();
-        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>
-        {
-            [TypeId] = new(TypeId, null, null, null, Now),
-        }.ToFrozenDictionary()));
 
-        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
+        var list = await Sut(registryOverride: TestPluginRegistry.Of()).ListAsync(actor).WaitAsync(HangGuard);
 
         list[0].Types.Select(type => type.PluginTypeId).Should().Equal("acme-ghost", TypeId);
         list[0].Types.Should().OnlyContain(type => type.DisplayName == null && type.Instances.Count == 0);
@@ -1904,21 +1827,6 @@ public sealed class PluginPoolServiceTests : IDisposable
         };
         return Sut(registryOverride: new PluginRegistry(types, new DiscoveryMatcherIndex([])));
     }
-
-    private PluginRegistry RegistryAtVersionOne() =>
-        new(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
-            {
-                [TypeId] = registry.GetAll().OfType<PooledPluginFactory>().Single(),
-            },
-            new DiscoveryMatcherIndex([]),
-            versions: new Dictionary<string, string?> { [TypeId] = "1.0.0" });
-
-    private void InstalledAt(string version) =>
-        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>
-        {
-            [TypeId] = new(TypeId, null, version, null, null),
-        }.ToFrozenDictionary()));
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null, ReeveDbContext? context = null) =>
         new(context ?? db, authz, clock, registryOverride ?? registry, stateView, capabilities ?? DeploymentCapabilities.All, placements, new PoolFailures(), partsPlacement, applications, tokens, workloads, workloadOperations, activeIntents, () => clientRoster, erasure, new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(deleteOptions), time), membership, time, membershipReadings, logs);

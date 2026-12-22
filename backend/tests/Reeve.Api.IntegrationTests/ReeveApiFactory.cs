@@ -315,13 +315,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 return new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
             });
 
-            services.AddSingleton<NativePluginBoot>(_ => new NativePluginBoot(
-                new Dictionary<string, IPluginFactory>(),
-                new DiscoveryMatcherIndex([]),
-                new HashSet<string>(),
-                [],
-                []));
-
             services.AddHttpClient("blueprints")
                 .ConfigurePrimaryHttpMessageHandler(() => new BlueprintTestHttpMessageHandler(this));
 

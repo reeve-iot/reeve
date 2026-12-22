@@ -17,14 +17,15 @@ internal sealed partial class InstalledSignatureRevalidation(
 {
     public async Task<RevalidatedSignatures> RevalidateAsync(TrustedKeysConfig trusted, CancellationToken cancellationToken)
     {
-        var total = new RevalidatedSignatures(0, 0);
-        foreach (var repository in await db.PluginRepositories.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false))
-        {
-            var revalidated = await RevalidateAsync(repository, trusted, cancellationToken).ConfigureAwait(false);
-            total = new RevalidatedSignatures(total.Changed + revalidated.Changed, total.Unopened + revalidated.Unopened);
-        }
-
-        return total;
+        var repositories = await db.PluginRepositories.AsNoTracking()
+            .ToDictionaryAsync(repository => repository.Id, cancellationToken).ConfigureAwait(false);
+        var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
+        return await RevalidateAsync(
+            installations,
+            installation => repositories.TryGetValue(installation.RepositoryId, out var repository)
+                ? PluginSigningKeyResolver.ResolveForRepository(repository, trusted)
+                : PluginSigningKeyResolver.ResolveWithoutRepository(installation.VerifyingPublicKeyMlDsa65, trusted),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<RevalidatedSignatures> RevalidateAsync(
@@ -34,12 +35,19 @@ internal sealed partial class InstalledSignatureRevalidation(
         var installations = await db.PluginInstallations.AsNoTracking()
             .Where(installation => installation.RepositoryId == repository.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return await RevalidateAsync(installations, _ => candidates, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<RevalidatedSignatures> RevalidateAsync(
+        IReadOnlyList<PluginInstallation> installations, Func<PluginInstallation, IReadOnlyList<SigningKeyCandidate>> candidatesOf,
+        CancellationToken cancellationToken)
+    {
         var (changed, unopened) = (0, 0);
         foreach (var installation in installations)
         {
             try
             {
-                if (await JudgeAsync(installation, candidates, cancellationToken).ConfigureAwait(false) is { } verdict
+                if (await JudgeAsync(installation, candidatesOf(installation), cancellationToken).ConfigureAwait(false) is { } verdict
                     && await RecordAsync(installation, verdict, cancellationToken).ConfigureAwait(false))
                 {
                     changed++;

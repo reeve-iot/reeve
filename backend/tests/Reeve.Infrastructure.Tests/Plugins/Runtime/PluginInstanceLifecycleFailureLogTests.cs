@@ -21,18 +21,15 @@ namespace Reeve.Infrastructure.Tests.Plugins.Runtime;
 public sealed class PluginInstanceLifecycleFailureLogTests : PluginInstanceManagerExitTestBase
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
-    private const string AssemblyPath = "/plugins/acme.dll";
     private readonly string _database = "lifecycle_failure_logs_" + Guid.NewGuid().ToString("N");
     private readonly IPluginInstanceRowStore _rows = Substitute.For<IPluginInstanceRowStore>();
     private readonly RecordingLogger _logger = new();
     private readonly BudgetClock _clock = new(new FakeTimeProvider());
-    private readonly FixedPaths _paths = new();
 
     public PluginInstanceLifecycleFailureLogTests()
     {
         _rows.LoadForStartAsync(_instanceId, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>())
             .Returns(new PluginInstanceRow(TypeId, true, 1));
-        AssemblyPathsOverride = _paths;
         ManagerTimeProvider = _clock;
     }
 
@@ -66,27 +63,6 @@ public sealed class PluginInstanceLifecycleFailureLogTests : PluginInstanceManag
         Occurrences().Should().ContainSingle(occurrence => occurrence.LatestReason == "dispose broke")
             .Which.Key.Subject.Should().Be(new FaultSubject.Instance(_instanceId));
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_start_whose_assembly_cannot_be_hashed_logs_the_warning_with_the_exception_and_still_runs()
-    {
-        _paths.Selection = new PluginAssemblyPathSelection.Resolved(AssemblyPath, null, PinReadFailed: false);
-        var hashes = Substitute.For<IPluginAssemblyHashes>();
-        hashes.OfAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromException<string>(new IOException("the assembly file is gone")));
-        var manager = NewManager(
-            pooledTypes: new ScriptedPooledTypes((_, _) => new PooledTypeSelection.Selected(new StubFactory(), "2.0.0")),
-            logger: _logger, assemblyHashes: hashes);
-
-        (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().BeOfType<CallResult.Ok>()
-            .Which.Version.Should().Be("2.0.0");
-
-        _logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning
-            && entry.Exception is IOException
-            && entry.Message == $"Could not compute SHA-256 for assembly {AssemblyPath}. SHA tracking will be populated after the next reload.");
-        manager.LoadedAssemblyShas.Should().NotContainKey(AssemblyPath);
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
     }
 
     [Fact]
@@ -142,14 +118,5 @@ public sealed class PluginInstanceLifecycleFailureLogTests : PluginInstanceManag
             Interlocked.Increment(ref Disposes);
             return ValueTask.CompletedTask;
         }
-    }
-
-    private sealed class FixedPaths : IPluginAssemblyPaths
-    {
-        public PluginAssemblyPathSelection Selection { get; set; } = new PluginAssemblyPathSelection.Missing(PinReadFailed: false);
-
-        public PluginAssemblyPathSelection Resolve(string pluginTypeId) => Selection;
-
-        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
     }
 }

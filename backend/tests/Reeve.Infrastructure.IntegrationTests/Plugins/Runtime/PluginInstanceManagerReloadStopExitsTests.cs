@@ -223,22 +223,13 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
     [Fact]
     public async Task A_reload_whose_start_its_row_refuses_stops_the_instance_and_is_not_started()
     {
-        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
-        Install("1.0.0", WithFactory);
-        Pin("1.0.0");
-        var types = new Reeve.Tests.Shared.ScriptedPooledTypes((_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected(new StubFactory(), "1.0.0"));
-        var manager = NewManager(pooledTypes: types);
-        await manager.StartInstanceAsync(_instanceId, default);
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        types.Asked.Clear();
-
+        var manager = await RunningManager();
         Disable();
 
         var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
 
         result.Should().Be(new CallResult.NotStarted(NotStartedReason.RowDisabled));
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
-        types.Asked.Should().ContainSingle();
     }
 
     private void Disable()
@@ -273,40 +264,6 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
         result.Should().Be(new CallResult.Failed("guard broke", null));
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         Occurrences().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_selection_refusal_on_the_targets_artifact_fails_at_the_target_and_keeps_the_old_instance_running()
-    {
-        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
-        var manager = await RunningManager();
-        Install("4.0.0", WithFactory);
-        Pin("4.0.0");
-
-        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
-
-        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
-        failed.Version.Should().Be("4.0.0");
-        failed.Reason.Should().Contain("holds no pooled types");
-        Occurrences().Should().ContainSingle().Which.Key.Version.Should().Be("4.0.0");
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        _records.Get(_instanceId)!.Status.Should().Be(InstanceStatus.Running);
-        await manager.Invoking(m => m.ReloadPluginInstanceAsync(_instanceId, default))
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*holds no pooled types*");
-    }
-
-    [Fact]
-    public async Task A_reload_with_no_installed_target_reloads_the_registered_factory_without_asking_for_a_pooled_type()
-    {
-        var types = new ScriptedPooledTypes((_, _) => throw new InvalidOperationException("a reload with no target path asks no pool type"));
-        var manager = NewManager(new StubFactory(), pooledTypes: types);
-        (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().Be(new CallResult.Ok(Registered));
-
-        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, default);
-
-        result.Should().Be(new CallResult.Ok(Registered));
-        types.Asked.Should().BeEmpty();
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
     }
 
     [Fact]

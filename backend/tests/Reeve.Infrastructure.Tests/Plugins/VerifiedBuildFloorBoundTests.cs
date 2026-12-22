@@ -1,9 +1,4 @@
-using System.Text;
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using NSubstitute;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
@@ -75,27 +70,5 @@ public sealed class VerifiedBuildFloorBoundTests : IDisposable
         var verified = PluginBuildVerifier.Verify(manifest, layer, Entry, null, []);
 
         verified.Signature.Status.Should().Be(SignatureStatus.Unsigned);
-    }
-
-    private static InstalledPluginFiles Loader() => new(
-        NullLogger<InstalledPluginFiles>.Instance, Substitute.For<IServiceScopeFactory>(),
-        Options.Create(new PluginsOptions()),
-        hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-        trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>()));
-
-    private bool Load(string manifest, string floor, out string? reason)
-    {
-        var parsed = Reeve.PluginPackaging.SemVer.TryParse(floor, out var floorVersion) ? floorVersion : default;
-        var signature = Reeve.PluginPackaging.PluginBuildsReader.Read(manifest).Builds[0].Signature;
-        var info = new InstalledPluginFiles.DllSigningInfo(
-            Guid.NewGuid(), SignatureStatus.Verified, signature, null, [key.Candidate()])
-        {
-            ManifestJson = manifest,
-            TargetFramework = Framework,
-            SdkFloor = parsed,
-        };
-        return Loader().VerifyAssemblySignature(
-            EntryPath, new Dictionary<string, InstalledPluginFiles.DllSigningInfo> { [Path.GetFullPath(EntryPath)] = info },
-            installedOwnerTypeId: null, out reason);
     }
 }

@@ -21,7 +21,7 @@ internal static class TestPluginRuntimeRecords
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         var records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), identity, membership,
+            registry, identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
         if (bootFinished)
             records.MarkBootFinished();

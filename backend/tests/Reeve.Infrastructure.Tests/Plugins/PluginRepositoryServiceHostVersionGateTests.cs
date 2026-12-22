@@ -23,6 +23,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Versioning;
@@ -50,14 +51,14 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager instanceManager = Substitute.For<IPluginInstanceManager>();
-    private readonly INativePluginTypeRegistrar nativeTypeRegistrar = Substitute.For<INativePluginTypeRegistrar>();
-    private readonly IPluginSensitiveConfigMigrationRunner hotInstaller = Substitute.For<IPluginSensitiveConfigMigrationRunner>();
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly Reeve.Application.Repositories.IOciArtifactClient ociClient =
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
     private readonly Guid actorId = Guid.NewGuid();
     private readonly Guid repoId = Guid.NewGuid();
     private readonly Guid instanceId = Guid.NewGuid();
+    private readonly IPluginTypeView typeView = Substitute.For<IPluginTypeView>();
+    private readonly PluginRegistry registry = Reeve.Tests.Shared.TestPluginRegistry.Of();
     private readonly string pluginsRoot;
 
     public PluginRepositoryServiceHostVersionGateTests()
@@ -75,12 +76,6 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
             .Returns(Task.CompletedTask);
         authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { PermissionCodes.IntegrationsManage }));
-
-        nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new NativeRegisterOutcome(true, PluginTypeId, null)
-            {
-                Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion),
-            });
 
         ociClient.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(BuildTarWithRealAssembly()));
@@ -180,8 +175,8 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
             ociClient,
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            hotInstaller,
-            nativeTypeRegistrar,
+            typeView,
+            registry,
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -202,7 +197,6 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
@@ -259,24 +253,24 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
         await act.Should().NotThrowAsync();
         var grant = await db.PluginGrants.AsNoTracking().SingleAsync();
         grant.InstalledVersion.Should().Be(NewVersion);
-        await hotInstaller.Received(1).MigrateSensitiveConfigurationBestEffortAsync(
-            PluginTypeId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Warn_reports_a_reload_the_floor_refused_as_a_backend_upgrade_not_a_restart()
+    public async Task A_type_the_host_refuses_after_the_install_is_reported_as_a_backend_upgrade_with_its_reason()
     {
         SeedRunningInstanceAwaitingUpdate(FloorAboveHost);
-        instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed(
-                $"sdk_too_old: built for Reeve SDK {FloorAboveHost}; this Reeve provides SDK {HostSdk}.",
-                "2.0.0") { UpgradeHostCures = true });
+        typeView.RefreshAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            registry.Refuse(new NativePluginRefusal(PluginTypeId, NewVersion, "sdk_too_old", $"The plugin needs SDK {FloorAboveHost}.") { UpgradeHostCures = true });
+            return Task.CompletedTask;
+        });
 
         var response = await CreateService(CompatibilityEnforcementMode.Warn)
             .InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        response.HostUpgradeReason.Should().NotBeNull()
-            .And.Subject.As<string>().Should().Contain(FloorAboveHost).And.Contain(HostSdk);
+        response.HostUpgradeReason.Should().Contain(FloorAboveHost);
+        response.ArtifactRejectedReason.Should().BeNull();
+        instanceManager.Received(1).MarkHostUpgradeRequired(instanceId, Arg.Is<string>(reason => reason.Contains(FloorAboveHost)));
     }
 
     [Fact]

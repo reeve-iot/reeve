@@ -48,7 +48,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginInstanceConvergence(
             _store, new PluginInstanceRowReconciler(_running, NullLogger<PluginInstanceRowReconciler>.Instance), _starter, _records,
-            Options.Create(new PluginsOptions()), _time,
+            _time,
             _logger, lifetime);
     }
 
@@ -60,7 +60,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), identity, membership,
+            _registry, identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 

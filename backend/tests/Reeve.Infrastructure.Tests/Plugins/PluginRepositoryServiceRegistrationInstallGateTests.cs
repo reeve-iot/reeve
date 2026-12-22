@@ -37,7 +37,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     private readonly List<Reeve.Application.Auditing.AuditEntry> _audits = [];
     private readonly Reeve.Application.Repositories.IOciArtifactClient _oci =
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
-    private readonly IPluginSensitiveConfigMigrationRunner _sensitiveConfigMigration = Substitute.For<IPluginSensitiveConfigMigrationRunner>();
     private readonly Guid _actorId = Guid.NewGuid();
     private readonly Guid _repoId = Guid.NewGuid();
     private readonly string _pluginsRoot =
@@ -561,7 +560,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     {
         var pluginsOptions = Options.Create(new PluginsOptions
         {
-            PluginsDirectory = _pluginsRoot,
+            CustomPluginsDirectory = _pluginsRoot,
             RequireSignature = _requireSignature,
         });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
@@ -590,8 +589,8 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             _oci,
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            _sensitiveConfigMigration,
-            Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -612,7 +611,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(_db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,

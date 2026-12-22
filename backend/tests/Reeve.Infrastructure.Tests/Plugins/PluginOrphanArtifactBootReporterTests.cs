@@ -97,20 +97,6 @@ public sealed class PluginOrphanArtifactBootReporterTests : IDisposable
     }
 
     [Fact]
-    public void Install_roots_that_overlap_the_bundled_root_are_not_reportable()
-    {
-        var parentRoot = CreateRoot();
-        var childRoot = Path.Combine(parentRoot, "bundled");
-        Directory.CreateDirectory(childRoot);
-
-        PluginOrphanArtifactBootReporter.ResolveReportableInstallRoot(new PluginsOptions
-        {
-            PluginsDirectory = childRoot + Path.DirectorySeparatorChar,
-            CustomPluginsDirectory = parentRoot,
-        }).Should().BeNull("a recursive install-root scan must not sweep the nested bundled tree");
-    }
-
-    [Fact]
     public async Task An_artifact_with_no_installation_row_is_reported_but_never_deleted()
     {
         var records = new FakePluginInstallationRecords();
@@ -209,22 +195,6 @@ public sealed class PluginOrphanArtifactBootReporterTests : IDisposable
             "the image's own directory is not the operator's to reconcile against the installation table");
         Directory.Exists(bundledDir).Should().BeTrue();
         Directory.Exists(shadowingDir).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Nothing_is_reported_when_the_install_root_is_also_the_bundled_root()
-    {
-        var records = new FakePluginInstallationRecords();
-        var singleRoot = CreateRoot();
-        WriteInstall(singleRoot, OrphanTypeId);
-        var logger = new RecordingLogger();
-
-        var reported = await Reporter(records, singleRoot, installRoot: null, logger).ReportAsync(CancellationToken.None);
-
-        reported.Should().Be(0);
-        logger.Warnings.Should().BeEmpty();
-        logger.AllText.Should().NotContain(OrphanTypeId, "a refusal reports nothing, not even a clean scan");
-        TypeIdsOnDisk(singleRoot).Should().ContainSingle().Which.Should().Be(OrphanTypeId);
     }
 
     [Fact]

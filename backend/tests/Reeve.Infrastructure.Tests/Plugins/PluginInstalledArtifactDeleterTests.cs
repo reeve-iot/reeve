@@ -57,7 +57,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         var root = CreateNativeInstallRoot(EvictedTypeId, SurvivingTypeId);
         try
         {
-            var options = new PluginsOptions { PluginsDirectory = root };
+            var options = new PluginsOptions { CustomPluginsDirectory = root };
 
             var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
 
@@ -75,122 +75,12 @@ public sealed class PluginInstalledArtifactDeleterTests
     }
 
     [Fact]
-    public void TryDeleteBefore_preserves_a_newer_directory_and_deletes_an_older_one()
-    {
-        var root = CreateEmptyRoot();
-        var bundledRoot = CreateEmptyRoot();
-        try
-        {
-            var newerDirectory = AddNativeInstall(root, EvictedTypeId);
-            var olderDirectory = AddNativeInstall(root, SurvivingTypeId);
-            var firstStrikeUtc = DateTimeOffset.UtcNow;
-            Directory.SetLastWriteTimeUtc(newerDirectory, firstStrikeUtc.AddSeconds(1).UtcDateTime);
-            Directory.SetLastWriteTimeUtc(olderDirectory, firstStrikeUtc.AddSeconds(-2).UtcDateTime);
-            var options = new PluginsOptions
-            {
-                PluginsDirectory = bundledRoot,
-                CustomPluginsDirectory = root,
-            };
-
-            var newerResult = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(
-                options, EvictedTypeId, firstStrikeUtc);
-            var olderResult = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(
-                options, SurvivingTypeId, firstStrikeUtc);
-
-            newerResult.Should().Be(-1);
-            Directory.Exists(newerDirectory).Should().BeTrue("a directory newer than the first strike may be an in-flight install");
-            olderResult.Should().Be(1);
-            Directory.Exists(olderDirectory).Should().BeFalse("an older confirmed orphan can be removed");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-            Directory.Delete(bundledRoot, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void Artifact_written_shortly_before_uninstall_is_deleted()
-    {
-        var root = CreateEmptyRoot();
-        var bundledRoot = CreateEmptyRoot();
-        try
-        {
-            var directory = AddNativeInstall(root, EvictedTypeId);
-            var uninstalledUtc = DateTimeOffset.UtcNow;
-            var installedUtc = uninstalledUtc.AddSeconds(-30);
-            Directory.SetLastWriteTimeUtc(directory, installedUtc.UtcDateTime);
-            File.SetLastWriteTimeUtc(Path.Combine(directory, InstalledPluginManifest.FileName), installedUtc.UtcDateTime);
-            var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = root };
-
-            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(options, EvictedTypeId, uninstalledUtc);
-
-            deleted.Should().Be(1, "an artifact written before the uninstall is not a reinstall in flight");
-            Directory.Exists(directory).Should().BeFalse();
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-            Directory.Delete(bundledRoot, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void TryDeleteBefore_preserves_a_newer_manifest_inside_an_older_directory()
-    {
-        var root = CreateEmptyRoot();
-        var bundledRoot = CreateEmptyRoot();
-        try
-        {
-            var directory = AddNativeInstall(root, EvictedTypeId);
-            var cutoff = DateTimeOffset.UtcNow;
-            var manifest = Path.Combine(directory, InstalledPluginManifest.FileName);
-            Directory.SetLastWriteTimeUtc(directory, cutoff.AddSeconds(-2).UtcDateTime);
-            File.SetLastWriteTimeUtc(manifest, cutoff.AddSeconds(1).UtcDateTime);
-            var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = root };
-
-            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(options, EvictedTypeId, cutoff);
-
-            deleted.Should().Be(-1, "an in-place manifest rewrite may identify a reinstall even if its directory is older");
-            Directory.Exists(directory).Should().BeTrue();
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-            Directory.Delete(bundledRoot, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void TryDeleteBefore_preserves_bundled_artifacts_when_the_roots_nest()
-    {
-        var installRoot = CreateEmptyRoot();
-        var bundledRoot = Path.Combine(installRoot, "bundled");
-        Directory.CreateDirectory(bundledRoot);
-        try
-        {
-            var bundledDirectory = AddNativeInstall(bundledRoot, EvictedTypeId);
-            var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = installRoot };
-
-            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(
-                options, EvictedTypeId, DateTimeOffset.UtcNow.AddMinutes(1));
-
-            deleted.Should().Be(-1, "an overlapping root must refuse the whole eviction, not report a successful no-op");
-            Directory.Exists(bundledDirectory).Should().BeTrue();
-        }
-        finally
-        {
-            Directory.Delete(installRoot, recursive: true);
-        }
-    }
-
-    [Fact]
     public void TryDelete_removes_the_artifact_when_the_requested_id_is_cased_differently_and_padded()
     {
         var root = CreateNativeInstallRoot(EvictedTypeId, SurvivingTypeId);
         try
         {
-            var options = new PluginsOptions { PluginsDirectory = root };
+            var options = new PluginsOptions { CustomPluginsDirectory = root };
 
             var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(
                 options, "  " + EvictedTypeId.ToUpperInvariant() + "  ", onResult: null);
@@ -214,7 +104,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         var root = CreateNativeInstallRoot("  " + EvictedTypeId.ToUpperInvariant() + "  ", SurvivingTypeId);
         try
         {
-            var options = new PluginsOptions { PluginsDirectory = root };
+            var options = new PluginsOptions { CustomPluginsDirectory = root };
 
             var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(
                 options, EvictedTypeId, onResult: null);
@@ -238,7 +128,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         var root = CreateNativeInstallRoot(SurvivingTypeId);
         try
         {
-            var options = new PluginsOptions { PluginsDirectory = root };
+            var options = new PluginsOptions { CustomPluginsDirectory = root };
 
             var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(
                 options, "acme.no-such-type", onResult: null);
@@ -278,24 +168,4 @@ public sealed class PluginInstalledArtifactDeleterTests
         }
     }
 
-    [Fact]
-    public void TryDelete_still_deletes_when_one_directory_serves_as_both_roots()
-    {
-        var root = CreateNativeInstallRoot(EvictedTypeId, SurvivingTypeId);
-        try
-        {
-            var options = new PluginsOptions { PluginsDirectory = root, CustomPluginsDirectory = null };
-
-            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
-
-            deleted.Should().Be(1, "a default single-directory deployment installs here, so uninstall must remove here");
-            InstalledPluginManifest.ScanInstallRoot(Path.GetFullPath(root))
-                .Select(m => m.PluginTypeId)
-                .Should().ContainSingle().Which.Should().Be(SurvivingTypeId);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
 }

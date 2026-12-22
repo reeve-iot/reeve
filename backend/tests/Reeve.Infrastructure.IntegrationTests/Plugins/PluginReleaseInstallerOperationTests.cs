@@ -308,9 +308,6 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = [OciHost] }));
         var httpFactory = Substitute.For<IHttpClientFactory>();
         var settingsStore = Settings(db);
-        var nativeRegistrar = Substitute.For<INativePluginTypeRegistrar>();
-        nativeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new NativeRegisterOutcome(true, PluginTypeId, null));
 
         return new PluginRepositoryService(
             db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
@@ -329,8 +326,8 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
             oci,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            nativeRegistrar,
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -350,7 +347,6 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
             autoUpdatePark: null,
             configWriteCoordinator: new EfInstanceConfigWriteCoordinator(db),
             rejectedOciTags: new RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             pluginInstallGate: new PluginInstallInFlight(),
             operations: operations,
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Over(pool),

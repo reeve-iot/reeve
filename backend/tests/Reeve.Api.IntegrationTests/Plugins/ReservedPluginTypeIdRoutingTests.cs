@@ -130,8 +130,6 @@ public sealed class ReservedPluginTypeIdRoutingTests(ReeveApiFactory factory) : 
         public Task StopAllAsync(CancellationToken ct) => Task.CompletedTask;
         public string? GetLoadedAssemblySha(string assemblyPath) => null;
         public IEnumerable<string> GetLoadedAssemblyPaths() => [];
-        public void MarkRequiresRestart(Guid instanceId, string? reason) { }
-        public string? GetRequiresRestart(Guid instanceId) => null;
         public void MarkHostUpgradeRequired(Guid instanceId, string? reason) { }
         public string? GetHostUpgradeRequired(Guid instanceId) => null;
         public void MarkArtifactRejected(Guid instanceId, string? reason) { }

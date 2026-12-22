@@ -64,12 +64,12 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
-    public async Task The_alert_bus_and_the_pooled_parts_boot_are_built_from_the_real_registration_with_a_pool_host()
+    public async Task The_alert_bus_and_the_pooled_parts_registrar_are_built_from_the_real_registration_with_a_pool_host()
     {
         await using var provider = BuildLeaseProvider(hostPath: typeof(PoolRegistrationTests).Assembly.Location);
 
         provider.GetRequiredService<ISystemAlertBus>().Should().BeOfType<SystemAlertBus>();
-        provider.GetRequiredService<IPooledPartsBoot>().Should().BeOfType<PooledPartsRegistrar>();
+        provider.GetRequiredService<PooledPartsRegistrar>().Should().NotBeNull();
     }
 
     [Fact]
@@ -135,9 +135,9 @@ public sealed class PoolRegistrationTests
         var records = provider.GetRequiredService<PluginRuntimeRecords>();
         verification.Should().BeOfType<PooledTypeVerification>();
 
-        var declared = PooledFactories.MinimalDeclaration;
-        var owner = new PooledPartsOwner(WiredTypeId, wiredAssemblyPath, "1.0.0", PluginManifestPermissions.Empty, declared);
-        registrar.CommitMakingCurrent(owner, RegistryCommits.Immediate)(() => { });
+        var declared = PooledFactories.MinimalDeclaration with { Parts = new PluginPartsDescriptor([PooledPartsRig.FixtureBlock("pool-fixture.echo")], [], []) };
+        var owner = new PooledPartsOwner(WiredTypeId, new PluginBuildRef.InDirectory(wiredAssemblyPath), "1.0.0", PluginManifestPermissions.Empty, declared);
+        await registrar.RegisterAsync(owner, CancellationToken.None);
         directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(wiredAssemblyPath))!));
         var described = new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts);
         var source = new PooledTypeSource(WiredTypeId, "1.0.0", new PluginBuildRef.InDirectory(wiredAssemblyPath), "a1b2c3", declared);
@@ -231,7 +231,7 @@ public sealed class PoolRegistrationTests
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
             ["Redis:ConnectionString"] = "127.0.0.1:1",
             ["Plugins:Pools:Default:HostPath"] = hostPath,
-            ["Plugins:PluginsDirectory"] = hostPath is null ? null : Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")),
+            ["Plugins:CustomPluginsDirectory"] = hostPath is null ? null : Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")),
         }.Concat(settings ?? new Dictionary<string, string?>()).ToDictionary()).Build();
         var services = new ServiceCollection();
         services.AddLogging();

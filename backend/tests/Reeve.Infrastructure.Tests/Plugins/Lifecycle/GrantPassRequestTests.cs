@@ -24,8 +24,7 @@ public sealed class GrantPassRequestTests
         var registry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new DiscoveryMatcherIndex([]));
         var identity = Substitute.For<IReplicaIdentity>(); identity.ReplicaId.Returns("replica-A");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
-        var records = new PluginRuntimeRecords(registry, new NativeBootLedger(),
-            identity, membership, Substitute.For<ISystemClock>(), Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
+        var records = new PluginRuntimeRecords(registry, identity, membership, Substitute.For<ISystemClock>(), Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
         records.MarkBootFinished();
         return new PluginGrantReconciler(instances, NoSubscribers.Instance, logger);
     }

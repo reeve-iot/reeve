@@ -45,7 +45,6 @@ public sealed class PluginInstallSizeGateTests : IDisposable
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager instanceManager = Substitute.For<IPluginInstanceManager>();
-    private readonly INativePluginTypeRegistrar nativeTypeRegistrar = Substitute.For<INativePluginTypeRegistrar>();
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly IOciArtifactClient ociClient = Substitute.For<IOciArtifactClient>();
     private readonly Guid actorId = Guid.NewGuid();
@@ -68,9 +67,6 @@ public sealed class PluginInstallSizeGateTests : IDisposable
             .Returns(Task.CompletedTask);
         authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { PermissionCodes.IntegrationsManage }));
-
-        nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new NativeRegisterOutcome(true, PluginTypeId, null));
 
         ociClient.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(BuildTarWithRealAssembly()));
@@ -163,8 +159,8 @@ public sealed class PluginInstallSizeGateTests : IDisposable
             ociClient,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            nativeTypeRegistrar,
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -185,7 +181,6 @@ public sealed class PluginInstallSizeGateTests : IDisposable
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,

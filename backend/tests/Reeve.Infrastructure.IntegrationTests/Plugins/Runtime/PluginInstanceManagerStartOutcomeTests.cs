@@ -77,25 +77,6 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
     }
 
     [Fact]
-    public async Task A_pinned_assembly_whose_type_is_refused_faults_at_its_pin_and_the_registry_factory_does_not_run()
-    {
-        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
-        Install("2.7.4", WithoutFactory);
-        Pin("2.7.4");
-        var registryPlugin = new StubPlugin();
-        var types = new Reeve.Tests.Shared.ScriptedPooledTypes((_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused(
-            "no_factory_declared", "The plugin declares no plugin type that runs instances.", RepeatsOnBoot: true));
-        var manager = NewManager(new StubFactory { Plugin = registryPlugin }, pooledTypes: types);
-
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
-
-        result.Should().Be(CallResult.Failed.Refusal("The plugin declares no plugin type that runs instances.", "2.7.4", repeatsOnBoot: true));
-        _records.Get(_instanceId).Should().Be(new InstanceRecord(_instanceId, TypeId, "2.7.4", InstanceStatus.Faulted));
-        Occurrences().Should().ContainSingle().Which.Key.Version.Should().Be("2.7.4");
-        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
-    }
-
-    [Fact]
     public async Task An_instanceless_type_is_not_applicable_and_leaves_no_record()
     {
         var manager = NewManager(instanceless: new HashSet<string>([TypeId], StringComparer.OrdinalIgnoreCase));
@@ -108,23 +89,6 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         _records.Get(_instanceId).Should().BeNull();
         Occurrences().Should().BeEmpty();
         changes.Should().BeEmpty("the check comes before starting is written, so no start is ever shown");
-    }
-
-    [Fact]
-    public async Task An_instanceless_native_type_with_its_dll_on_disk_is_skipped_before_it_loads()
-    {
-        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
-        Install("2.7.4", WithoutFactory);
-        Pin("2.7.4");
-        var manager = NewManager(instanceless: new HashSet<string>([TypeId], StringComparer.OrdinalIgnoreCase));
-        var changes = new List<string>();
-        _records.Changed += changes.Add;
-
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
-
-        result.Should().Be(new CallResult.NotApplicable());
-        changes.Should().BeEmpty("the registered version decides before starting is written");
-        Occurrences().Should().BeEmpty("the artifact is never loaded, so nothing is judged");
     }
 
     [Fact]
@@ -307,29 +271,6 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
     }
 
-    private sealed class ObservingPaths(Action observe) : IPluginAssemblyPaths
-    {
-        public PluginAssemblyPathSelection Resolve(string pluginTypeId)
-        {
-            observe();
-            return new PluginAssemblyPathSelection.Missing(false);
-        }
-
-        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
-    }
-
-    [Fact]
-    public async Task Before_its_code_is_resolved_the_record_is_starting_at_no_version()
-    {
-        InstanceRecord? seen = null;
-        AssemblyPathsOverride = new ObservingPaths(() => seen = _records.Get(_instanceId));
-        var manager = NewManager(new StubFactory());
-
-        await manager.StartInstanceWithResultAsync(_instanceId, default);
-
-        seen.Should().Be(new InstanceRecord(_instanceId, TypeId, null, InstanceStatus.Starting));
-    }
-
     [Fact]
     public async Task While_the_plugin_starts_its_record_is_starting_at_the_version_it_loaded()
     {
@@ -340,23 +281,6 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         await manager.StartInstanceWithResultAsync(_instanceId, default);
 
         seen.Should().Be(new InstanceRecord(_instanceId, TypeId, Registered, InstanceStatus.Starting));
-    }
-
-    [Fact]
-    public async Task A_start_from_the_pinned_assembly_runs_the_factory_of_its_type_and_is_ok_at_the_pin()
-    {
-        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
-        Install("2.8.0", WithFactory);
-        Install("2.7.4", WithFactory);
-        Pin("2.7.4");
-        var types = new Reeve.Tests.Shared.ScriptedPooledTypes((_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected(new StubFactory(), "2.7.4"));
-        var manager = NewManager(new StubFactory { Plugin = new StubPlugin { StartThrows = new InvalidOperationException("the registry factory ran") } }, pooledTypes: types);
-
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
-
-        result.Should().Be(new CallResult.Ok("2.7.4"), "the factory of the pinned assembly runs, not the registry's");
-        _records.Get(_instanceId).Should().Be(new InstanceRecord(_instanceId, TypeId, "2.7.4", InstanceStatus.Running));
-        types.Asked.Should().ContainSingle().Which.AssemblyPath.Should().Contain("2.7.4");
     }
 
     [Fact]
@@ -385,18 +309,6 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         result.Should().Be(new CallResult.Refused(RefusalKind.Stopping));
         manager.GetHealth(_instanceId).Status.Should().NotBe(PluginHealthStatus.Faulted);
         log.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
-    }
-
-    [Fact]
-    public async Task A_pin_that_cannot_be_read_is_an_occurrence_at_no_version()
-    {
-        _failingDbScope = 1;
-        var manager = NewManager(new StubFactory());
-
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
-
-        result.Should().Be(new CallResult.Ok(Registered));
-        Occurrences().Should().ContainSingle().Which.Key.Version.Should().BeNull();
     }
 
     [Fact]

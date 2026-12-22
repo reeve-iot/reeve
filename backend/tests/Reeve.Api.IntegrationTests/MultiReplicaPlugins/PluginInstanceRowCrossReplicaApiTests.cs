@@ -206,19 +206,7 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
             ConfigureReplicaServices = services =>
             {
                 services.RemoveAll<PluginRegistry>();
-                services.AddSingleton<PluginRegistry>(sp =>
-                {
-                    var loaded = sp.GetRequiredService<NativePluginBoot>();
-                    var instanceless = new HashSet<string>(
-                        loaded.InstancelessPluginTypeIds, StringComparer.OrdinalIgnoreCase);
-                    instanceless.UnionWith(PluginRegistry.BuiltInInstancelessPluginTypeIds);
-                    return new PluginRegistry(
-                        loaded.Factories,
-                        loaded.MatcherIndex,
-                        instanceless,
-                        sp.GetRequiredService<ILoggerFactory>().CreateLogger<PluginRegistry>(),
-                        sp.GetRequiredService<NativeBootLedger>().FactoryVersions);
-                });
+                services.AddSingleton(TestPluginRegistry.Of());
 
                 var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)
                     && d.ImplementationType == typeof(PluginInstanceRecoveryHostedService)).ToList();
@@ -229,8 +217,6 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
             },
         };
         replica.Settings["Workflow:Engine:ReplicaId"] = $"{name}-{Guid.NewGuid():N}";
-        replica.Settings["Plugins:TypeCatchUpTimeout"] = "00:00:03";
-        replica.Settings["Plugins:PluginsDirectory"] = Directory.CreateDirectory(Path.Combine(pluginRoots, name, "bundled")).FullName;
         replica.Settings["Plugins:CustomPluginsDirectory"] = Directory.CreateDirectory(Path.Combine(pluginRoots, name, "installed")).FullName;
         return replica;
     }

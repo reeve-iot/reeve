@@ -548,9 +548,6 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
         {
             services.RemoveAll<IPluginInstanceManager>();
             services.AddSingleton(manager);
-
-            services.RemoveAll<IPluginTypeCatchUp>();
-            services.AddSingleton(Substitute.For<IPluginTypeCatchUp>());
         }));
         using var updateClient = host.CreateClient();
         var updated = await updateClient.PostAsJsonAsync($"/api/plugins/repositories/{repoId}/install",

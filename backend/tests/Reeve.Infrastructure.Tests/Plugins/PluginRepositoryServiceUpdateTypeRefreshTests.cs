@@ -29,7 +29,7 @@ using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposable
+public sealed class PluginRepositoryServiceUpdateTypeRefreshTests : IDisposable
 {
     private const string PluginTypeId = "zigbee2mqtt";
     private const string NewVersion = "1.1.0";
@@ -43,7 +43,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager instanceManager = Substitute.For<IPluginInstanceManager>();
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
-    private readonly INativePluginTypeRegistrar nativeTypeRegistrar = Substitute.For<INativePluginTypeRegistrar>();
+    private readonly IPluginTypeView types = Substitute.For<IPluginTypeView>();
     private readonly Reeve.Application.Repositories.IOciArtifactClient ociClient =
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
     private readonly Guid actorId = Guid.NewGuid();
@@ -63,7 +63,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     }
     """;
 
-    public PluginRepositoryServiceUpdateHotReloadGateTests()
+    public PluginRepositoryServiceUpdateTypeRefreshTests()
     {
         var options = new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -79,16 +79,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { PermissionCodes.IntegrationsManage }));
 
-        nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new NativeRegisterOutcome(true, PluginTypeId, null)
-            {
-                Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion),
-            });
-
-        instanceManager.ReloadPluginInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion));
-        instanceManager.StartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion));
 
         ociClient.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(BuildTarWithRealAssembly()));
@@ -145,7 +135,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     private readonly Reeve.Infrastructure.Plugins.PluginTypeActivationGate activationGate = new();
 
     private PluginRepositoryService CreateService(
-        Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords? runtimeRecords = null,
         PluginRegistry? registry = null,
         IIntegrationSettingsStore? pluginFacingStore = null,
         Reeve.Application.Secrets.ISecretProviderRegistry? secretRegistry = null,
@@ -179,8 +168,8 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
             ociClient,
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            nativeTypeRegistrar,
+            types,
+            registry ?? Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -199,8 +188,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
-            runtimeRecords: runtimeRecords ?? Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            pluginRegistry: registry,
             configWriteCoordinator: new Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator(db),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
             secretReferenceOptions: SecretReferenceOptions(requireReferences),
@@ -264,16 +251,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         await CreateService().InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, cancellationToken: CancellationToken.None);
 
         (await db.PluginInstallations.AsNoTracking().SingleAsync()).InstalledVersion.Should().Be(NewVersion);
-    }
-
-    [Fact]
-    public async Task Updating_a_running_instance_hot_reloads_it_even_when_the_request_says_IsEnabled_false()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
     private async Task<(string Stored, IReadOnlyDictionary<string, string> Read)> InstallWithConfigAsync(
@@ -462,22 +439,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     }
 
     [Fact]
-    public async Task Installing_onto_a_DISABLED_instance_does_not_reload()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        var instance = await db.PluginInstances.FirstAsync(p => p.Id == instanceId);
-        instance.SetEnabled(false, DateTimeOffset.UnixEpoch);
-        await db.SaveChangesAsync();
-        instanceManager.IsInstanceRunning(instanceId).Returns(false);
-
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        await instanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-
-    }
-
-    [Fact]
-    public async Task An_install_registers_nothing_while_an_activation_of_its_type_holds_the_gate()
+    public async Task An_install_refreshes_nothing_while_an_activation_of_its_type_holds_the_gate()
     {
         SeedRunningInstanceAwaitingUpdate();
         var inFlight = await activationGate.EnterAsync(PluginTypeId, CancellationToken.None);
@@ -486,268 +448,51 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         await Spin.UntilAsync(() => activationGate.EntrantsFor(PluginTypeId) == 2 || install.IsCompleted);
 
         install.IsCompleted.Should().BeFalse("the install queues behind the activation in flight");
-        _ = nativeTypeRegistrar.DidNotReceive().RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await types.DidNotReceive().RefreshAsync(Arg.Any<CancellationToken>());
         inFlight.Dispose();
         await install;
-        _ = nativeTypeRegistrar.Received(1).RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await types.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Installing_a_native_plugin_hot_registers_its_TYPE_into_the_live_registry()
+    public async Task An_installed_type_that_loads_clears_the_remedy_of_its_instances()
     {
         SeedRunningInstanceAwaitingUpdate();
 
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        _ = nativeTypeRegistrar.Received(1).RegisterFromDirectoryAsync(
-            Arg.Is<string>(dir => dir.Contains(NewVersion, StringComparison.Ordinal)), NewVersion, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_DISABLED_install_still_hot_registers_the_TYPE()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        var instance = await db.PluginInstances.FirstAsync(p => p.Id == instanceId);
-        instance.SetEnabled(false, DateTimeOffset.UnixEpoch);
-        await db.SaveChangesAsync();
-        instanceManager.IsInstanceRunning(instanceId).Returns(false);
-
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        _ = nativeTypeRegistrar.Received(1).RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
-        await instanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_declined_type_registration_does_not_fail_the_install()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new NativeRegisterOutcome(false, PluginTypeId, "entry_dll_missing")
-            {
-                Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("entry_dll_missing", NewVersion),
-            });
-
-        var act = async () => await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        await act.Should().NotThrowAsync();
-        await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_declined_type_registration_on_a_fresh_install_with_no_instance_is_still_reported()
-    {
-        db.PluginRepositories.Add(new PluginRepository(
-            repoId, $"{OciHost}/reeve-common-plugins/{PluginTypeId}", "Zigbee2MQTT", null, true,
-            PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch));
-        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repoId, NewVersion, DateTimeOffset.UnixEpoch, ManifestJson,
-            $"{OciHost}/reeve-common-plugins/{PluginTypeId}:{NewVersion}", LayerDigest,
-            isYanked: false, DateTimeOffset.UnixEpoch));
-        await db.SaveChangesAsync();
-        nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new NativeRegisterOutcome(false, PluginTypeId, "reserved_plugin_type_id")
-            {
-                Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("reserved_plugin_type_id", null)
-                    { RepeatsOnBoot = true },
-            });
-
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, cancellationToken: CancellationToken.None);
-
-        response.ArtifactRejectedReason.Should().Be("reserved_plugin_type_id",
-            "a repeats-on-boot registration refusal must be reported even with no instance to badge");
+        response.ArtifactRejectedReason.Should().BeNull();
+        instanceManager.Received(1).ClearRemedy(instanceId);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_failed_type_registration_makes_a_reloaded_install_require_a_restart(bool registrationThrows)
+    public async Task A_type_this_host_refuses_after_the_install_is_reported_and_marks_its_instances(bool upgradeCures)
     {
         SeedRunningInstanceAwaitingUpdate();
-        instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion));
-        if (registrationThrows)
-        {
-            nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-                .Throws(new InvalidOperationException("registry torn"));
-        }
-        else
-        {
-            nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-                .Returns(new NativeRegisterOutcome(false, PluginTypeId, "factory threw")
-                {
-                    Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("factory threw", NewVersion),
-                });
-        }
-
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Any<string>());
-    }
-
-    [Fact]
-    public async Task A_registered_type_and_a_reload_at_the_new_version_need_no_restart()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion));
-        nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new NativeRegisterOutcome(true, PluginTypeId, null)
+        var registry = TestPluginRegistry.Of();
+        types.When(view => view.RefreshAsync(Arg.Any<CancellationToken>())).Do(_ => registry.Refuse(
+            new Reeve.Infrastructure.Plugins.Catalogue.NativePluginRefusal(PluginTypeId, NewVersion, "refused_here", "This host refuses it.")
             {
-                Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion),
-            });
+                UpgradeHostCures = upgradeCures,
+            }));
+
+        var response = await CreateService(registry: registry).InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+
+        (upgradeCures ? response.HostUpgradeReason : response.ArtifactRejectedReason).Should().Be("This host refuses it.");
+        instanceManager.Received(upgradeCures ? 1 : 0).MarkHostUpgradeRequired(instanceId, "This host refuses it.");
+        instanceManager.Received(upgradeCures ? 0 : 1).MarkArtifactRejected(instanceId, "This host refuses it.");
+    }
+
+    [Fact]
+    public async Task A_refresh_that_fails_does_not_fail_the_install()
+    {
+        SeedRunningInstanceAwaitingUpdate();
+        types.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("database unreachable")));
 
         await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        instanceManager.DidNotReceive().MarkRequiresRestart(Arg.Any<Guid>(), Arg.Any<string>());
-    }
-
-    [Fact]
-    public async Task A_native_update_whose_alert_subscribers_answer_after_restart_requires_a_restart_naming_them()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        var slots = new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots
-        {
-            Answer = new Reeve.Infrastructure.Plugins.Repairs.AlertSubscriberReplacement(
-                Reeve.Infrastructure.Plugins.Repairs.AlertSubscriberReplacementResult.Failed, "`Notify` could not be built: boom"),
-        };
-        IReadOnlyList<PluginAlertSubscriberType> subscribers =
-            [new PluginAlertSubscriberType(typeof(object), PluginTypeId, PluginManifestPermissions.Empty)];
-        var registration = new NativeRegisterOutcome(true, PluginTypeId, null)
-        {
-            Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion),
-            AlertSubscribers = NativeAlertSubscriberSwap.Prepare(
-                PluginTypeId, NewVersion, subscribers, slots, new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(),
-                Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance),
-        };
-        nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(registration);
-
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        instanceManager.Received(1).MarkRequiresRestart(
-            instanceId, Arg.Is<string?>(reason => reason!.Contains("alert subscribers after restart") && reason.Contains("boom")));
-    }
-
-    [Fact]
-    public async Task A_native_update_without_parts_that_answer_after_restart_needs_no_restart()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        instanceManager.DidNotReceive().MarkRequiresRestart(Arg.Any<Guid>(), Arg.Any<string>());
-    }
-
-    [Fact]
-    public async Task A_failed_fresh_start_asks_for_a_restart()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        instanceManager.IsInstanceRunning(instanceId).Returns(false);
-        instanceManager.StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("The pool process that ran this plugin is not running.", null));
-
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Any<string>());
-    }
-
-    [Fact]
-    public async Task A_failed_reload_asks_for_a_restart()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("The pool process that ran this plugin is not running.", null));
-
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Any<string>());
-    }
-
-    [Fact]
-    public async Task A_stopping_replica_that_starts_no_instance_does_not_report_the_install_as_active()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.NotStarted(Reeve.Infrastructure.Plugins.Runtime.NotStartedReason.RowGone));
-        var lifetime = Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>();
-        lifetime.ApplicationStopping.Returns(new CancellationToken(canceled: true));
-        var records = new Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords(
-            new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
-            new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(),
-            Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
-            new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()), Substitute.For<ISystemClock>(), lifetime);
-        records.IsStopping.Should().BeTrue();
-
-        await CreateService(records).InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Any<string>());
-    }
-
-    private const string DoorBlock = "zigbee2mqtt.block";
-
-    [Fact]
-    public async Task An_update_with_equal_blocks_swaps_them_after_the_reload_and_needs_no_restart_for_them()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        var incoming = TestBlockFactory.Int(DoorBlock, "Count");
-        var (blocks, booted) = PrepareBlockSwap(instanceless: false, incoming);
-        ReeveWorkflow.Abstractions.IWorkflowBlockFactory? atReload = null;
-        instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                atReload = blocks.Find(DoorBlock);
-                return new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion);
-            });
-
-        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        atReload.Should().BeSameAs(booted, "the blocks are written after the reload");
-        blocks.Find(DoorBlock).Should().BeSameAs(incoming);
-        instanceManager.DidNotReceive().MarkRequiresRestart(Arg.Any<Guid>(), Arg.Any<string>());
-    }
-
-    [Fact]
-    public async Task A_plugin_without_instances_installs_its_blocks_live_on_the_serving_replica()
-    {
-        db.PluginRepositories.Add(new PluginRepository(
-            repoId, $"{OciHost}/reeve-common-plugins/{PluginTypeId}", "Zigbee2MQTT", null, true,
-            PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch));
-        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repoId, NewVersion, DateTimeOffset.UnixEpoch, ManifestJson,
-            $"{OciHost}/reeve-common-plugins/{PluginTypeId}:{NewVersion}", LayerDigest,
-            isYanked: false, DateTimeOffset.UnixEpoch));
-        await db.SaveChangesAsync();
-        var incoming = TestBlockFactory.Int(DoorBlock, "Count");
-        var (blocks, _) = PrepareBlockSwap(instanceless: true, incoming);
-        var log = new RecordingLogger<PluginRepositoryService>();
-
-        var response = await CreateService(logger: log).InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, cancellationToken: CancellationToken.None);
-
-        blocks.Find(DoorBlock).Should().BeSameAs(incoming);
-        response.ArtifactRejectedReason.Should().BeNull();
-        log.Entries.Should().NotContain(entry => entry.Message.Contains("was not hot-registered"));
-    }
-
-    private (Reeve.Infrastructure.Automations.WorkflowBlockRegistry Blocks, ReeveWorkflow.Abstractions.IWorkflowBlockFactory Booted)
-        PrepareBlockSwap(bool instanceless, ReeveWorkflow.Abstractions.IWorkflowBlockFactory incoming)
-    {
-        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true);
-        var booted = TestBlockFactory.Int(DoorBlock, "Count");
-        blocks.ReplaceOwnedBlocks(PluginTypeId, [booted]);
-        var ledger = new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger();
-        ledger.RecordPartsLoaded(PluginTypeId, Reeve.Infrastructure.Plugins.Runtime.PluginPartKinds.WorkflowBlocks, OldVersion);
-        var swap = new NativeBlockSwap(
-            PluginTypeId, NewVersion, [incoming], blocks, ledger,
-            Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance);
-        nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(instanceless
-                ? new NativeRegisterOutcome(false, PluginTypeId, "no_plugin_factory") { Instanceless = true, Blocks = swap }
-                : new NativeRegisterOutcome(true, PluginTypeId, null)
-                {
-                    Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion),
-                    Blocks = swap,
-                });
-        return (blocks, booted);
+        (await db.PluginInstallations.AsNoTracking().SingleAsync()).InstalledVersion.Should().Be(NewVersion);
     }
 }

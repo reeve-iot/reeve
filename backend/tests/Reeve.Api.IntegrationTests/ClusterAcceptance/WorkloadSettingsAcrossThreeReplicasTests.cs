@@ -64,7 +64,7 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
         await factory.AwaitAppliedAsync();
         var key = PluginTypeState.Fold(typeId);
         bool Installed(IServiceProvider peer) => PinnedRead.Read<PluginTypeState, bool>(
-            peer, PluginTypeCatchUp.AggregateType, state => state.Types.TryGetValue(key, out var entry) && entry.IsInstalled);
+            peer, PluginTypeState.AggregateType, state => state.Types.ContainsKey(key));
         foreach (var peer in peers)
         {
             Installed(peer.Services).Should().BeTrue("the installation was applied before the write");
@@ -79,33 +79,6 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
         }
 
         AssertNoFence();
-    }
-
-    [Fact]
-    public async Task An_acknowledged_plugin_type_uninstall_is_not_listed_or_creatable_on_a_peer()
-    {
-        var peers = await BeginAsync();
-        var admin = await AdministratorAsync("plugin-type-request");
-        var typeId = $"acme-agent-{Guid.NewGuid():N}";
-        foreach (var services in peers.Select(peer => peer.Services).Append(factory.Services))
-            services.GetRequiredService<PluginRegistry>().Register(
-                new StubInstalledPluginFactory(typeId, []), "1.0.0");
-        await PluginUninstallTypeApiTests.SeedInstallationAsync(factory, typeId, admin);
-        await factory.AwaitAppliedAsync();
-        var peer = peers[0];
-
-        using (await peer.Services.GetRequiredService<PluginTypeActivationGate>().EnterAsync(typeId, CancellationToken.None))
-        {
-            var response = await WriteAsync(() => host.DeleteAsync($"/api/plugins/types/{typeId}"));
-            response.StatusCode.Should().Be(HttpStatusCode.NoContent);
-
-            var listed = await peer.Client.GetFromJsonAsync<List<PluginTypeResponse>>("/api/plugins/types");
-            var create = await peer.Client.PostAsJsonAsync("/api/plugins/instances", new CreatePluginInstanceRequest(
-                typeId, "probe", false, Config: new Dictionary<string, string>(StringComparer.Ordinal), Grant: null, DeploymentParameters: null));
-
-            listed!.Select(type => type.PluginTypeId).Should().NotContain(typeId);
-            create.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        }
     }
 
     [Fact]

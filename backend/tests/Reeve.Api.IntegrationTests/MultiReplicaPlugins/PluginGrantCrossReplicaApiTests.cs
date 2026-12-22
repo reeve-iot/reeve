@@ -144,8 +144,6 @@ public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
             },
         };
         replica.Settings["Workflow:Engine:ReplicaId"] = $"{name}-{Guid.NewGuid():N}";
-        replica.Settings["Plugins:TypeCatchUpTimeout"] = "00:00:03";
-        replica.Settings["Plugins:PluginsDirectory"] = Directory.CreateDirectory(Path.Combine(pluginRoots, name, "bundled")).FullName;
         replica.Settings["Plugins:CustomPluginsDirectory"] = Directory.CreateDirectory(Path.Combine(pluginRoots, name, "installed")).FullName;
         return replica;
     }

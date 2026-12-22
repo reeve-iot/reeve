@@ -53,7 +53,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
 
     private PluginPermissionsService Sut(Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null) => new(db, authz, audit, clock, registry, clusterBus, logger,
-        consentEnforcer: null, pluginConfig: stateView,
+        consentEnforcer: null,
         deploymentCapabilities: capabilities ?? Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
     [Fact]
@@ -456,30 +456,6 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         var grant = await db.PluginGrants.FirstAsync(g => g.RepositoryId == repoId && g.PluginTypeId == TypeId);
         grant.GrantedHosts().Should().BeEquivalentTo(new[] { PluginHostScope.AnyHostToken },
             "the \"*\" sentinel must be stored so the runtime admits any host");
-    }
-
-    [Fact]
-    public async Task A_type_the_pinned_state_records_as_uninstalled_is_not_found_on_GET_or_PUT()
-    {
-        await SeedInstanceAndReleaseAsync(requested: new[] { PluginPermissions.DevicesRead });
-        var factory = Substitute.For<IPluginFactory>();
-        factory.PluginTypeId.Returns(TypeId);
-        registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { [TypeId] = factory }, new DiscoveryMatcherIndex([]));
-        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
-        {
-            [PluginTypeState.Fold(TypeId)] = new PluginTypeEntry(TypeId, null, null, null, DateTimeOffset.UnixEpoch),
-        }.ToFrozenDictionary(StringComparer.Ordinal)));
-
-        var get = () => Sut().GetPermissionsAsync(actor, TypeId);
-        await get.Should().ThrowAsync<PluginTypeNotFoundException>("the pinned state says uninstalled");
-
-        var put = () => Sut().UpdatePermissionsAsync(actor, TypeId, new UpdatePluginPermissionsRequest(
-            GrantedCodes: new[] { PluginPermissions.DevicesRead },
-            GrantedDeviceTypes: Array.Empty<string>(),
-            GrantedHosts: Array.Empty<string>()));
-        await put.Should().ThrowAsync<PluginTypeNotFoundException>("no grant is written for an uninstalled type");
-        (await db.PluginGrants.CountAsync(g => g.PluginTypeId == TypeId)).Should().Be(0);
     }
 
     [Fact]

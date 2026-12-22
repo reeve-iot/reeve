@@ -1,93 +1,25 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Plugins;
-using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.PluginAbstractions;
-using Reeve.Tests.Shared.Fakes;
+using Reeve.Tests.Shared;
 using Xunit;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Runtime;
 
 public sealed class BootWaitTests : IDisposable
 {
-    private const string TypeId = "acme.driver";
-    private const string Version = "1.0.0";
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
 
     private readonly CancellationTokenSource _stopping = new();
-    private readonly PluginRegistry _registry = new(
-        new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
-    private readonly IClusterMutexProvider _locks = Substitute.For<IClusterMutexProvider>();
-    private readonly IPluginInstallActivator _activator = Substitute.For<IPluginInstallActivator>();
     private readonly PluginRuntimeRecords _records;
-    private static readonly ActivationOutcome Activated = ActivationOutcome.Ran(Version, [], null, stopping: false);
 
-    public BootWaitTests()
-    {
-        _records = Records();
-        _locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult<IClusterMutex?>(Substitute.For<IClusterMutex>()));
-        _activator.EnsureLocalAndActivateAsync(default!, default).ReturnsForAnyArgs(Activated);
-    }
+    public BootWaitTests() => _records = Records();
 
     public void Dispose() => _stopping.Dispose();
-
-    private Task BootWaitParkedAsync() =>
-        Spin.UntilAsync(() => _records.BootWaiters == 1, because: "the boot wait was never reached");
-
-    [Fact]
-    public async Task A_peer_message_before_boot_finished_waits_for_it()
-    {
-        var apply = Broadcaster().ApplyInstallAsync(InstallEvent(), CancellationToken.None);
-
-        await BootWaitParkedAsync();
-        apply.IsCompleted.Should().BeFalse();
-        await _locks.DidNotReceiveWithAnyArgs().TryAcquireAsync(default!, default);
-
-        _records.MarkBootFinished();
-
-        (await apply.WaitAsync(Bound)).Should().BeSameAs(Activated);
-        await _locks.ReceivedWithAnyArgs(1).TryAcquireAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task The_wait_ends_at_stopping()
-    {
-        var apply = Broadcaster().ApplyInstallAsync(InstallEvent(), CancellationToken.None);
-        await BootWaitParkedAsync();
-
-        _stopping.Cancel();
-
-        var outcome = await apply.WaitAsync(Bound);
-        outcome.DidNotRun.Should().BeNull();
-        outcome.Verdict.Should().Be(ActivationVerdict.Interrupted);
-        await _locks.DidNotReceiveWithAnyArgs().TryAcquireAsync(default!, default);
-        await _activator.DidNotReceiveWithAnyArgs().EnsureLocalAndActivateAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task A_cancellation_raised_because_stopping_began_mid_apply_is_an_interruption()
-    {
-        _records.MarkBootFinished();
-        _locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns<IClusterMutex?>(_ =>
-        {
-            _stopping.Cancel();
-            throw new OperationCanceledException();
-        });
-
-        var outcome = await Broadcaster().ApplyInstallAsync(InstallEvent(), CancellationToken.None).WaitAsync(Bound);
-
-        outcome.Reason.Should().Be("cancelled before the activation ran");
-        outcome.Verdict.Should().Be(ActivationVerdict.Interrupted);
-    }
 
     [Fact]
     public async Task After_boot_has_finished_nothing_waits()
@@ -144,32 +76,7 @@ public sealed class BootWaitTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), identity, membership,
+            TestPluginRegistry.Of(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
-    }
-
-    private PluginInstallBroadcaster Broadcaster()
-    {
-        var identity = Substitute.For<IReplicaIdentity>();
-        identity.ReplicaId.Returns("this-replica");
-        return new PluginInstallBroadcaster(
-            identity, _locks, _activator, NullLogger<PluginInstallBroadcaster>.Instance,
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            runtimeRecords: _records,
-            installGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight());
-    }
-
-    private static PluginInstallEvent InstallEvent() =>
-        new(Guid.NewGuid().ToString("D"), TypeId, Version, "peer");
-
-    private InstalledPluginTypeResolver Resolver(IPluginInstallApplier applier, IPluginInstallationRecords records)
-    {
-        var identity = Substitute.For<IReplicaIdentity>();
-        identity.ReplicaId.Returns("this-replica");
-        var options = Substitute.For<IOptionsMonitor<PluginsOptions>>();
-        options.CurrentValue.Returns(new PluginsOptions { TypeCatchUpTimeout = TimeSpan.FromSeconds(5) });
-        return new InstalledPluginTypeResolver(
-            _registry, applier, records, identity, options, NullLogger<InstalledPluginTypeResolver>.Instance, _records,
-            Substitute.For<Reeve.Infrastructure.Plugins.Cluster.IPluginTypeUpdateProbe>());
     }
 }

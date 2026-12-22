@@ -2285,8 +2285,6 @@ public sealed partial class ConfigFlowOrchestratorTests
     {
         public TypeHere State { get; set; } = TypeHere.Loaded;
 
-        public TimeSpan CatchUpTimeout => TimeSpan.FromSeconds(20);
-
         public Task<IPluginFactory> ResolveAsync(string pluginTypeId, CancellationToken cancellationToken) => State switch
         {
             TypeHere.Loaded => Task.FromResult(registry.Find(pluginTypeId)!),
@@ -2378,22 +2376,6 @@ public sealed partial class ConfigFlowOrchestratorTests
         await startOptions.Should().ThrowAsync<PluginTypeNotLoadedException>();
     }
 
-    [Fact]
-    public async Task A_forwarded_submit_waits_for_the_owner_to_load_the_type_as_well_as_for_the_step()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var registry = BuildRegistry(factory);
-        var resolver = new LaggingTypeResolver(registry);
-        var orchestrator = BuildOrchestrator(store, registry, submitTimeoutMs: 30_000, typeResolver: resolver);
-        var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-
-        var placement = await orchestrator.GetPlacementAsync(TestUserId, flowId, CancellationToken.None);
-
-        var longestStep = TimeSpan.FromMilliseconds(new ConfigFlowOptions().PollingSubmitTimeoutMs);
-        placement.SubmitTimeout.Should().BeGreaterThanOrEqualTo(longestStep + resolver.CatchUpTimeout);
-    }
-
     [Theory]
     [InlineData(TypeHere.StillLoading)]
     [InlineData(TypeHere.NotRunnableHere)]
@@ -2424,8 +2406,6 @@ public sealed partial class ConfigFlowOrchestratorTests
     {
         private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TimeSpan CatchUpTimeout => TimeSpan.FromSeconds(20);
 
         public Task Started => started.Task;
 
@@ -2482,11 +2462,8 @@ public sealed partial class ConfigFlowOrchestratorTests
         var resolver = new LaggingTypeResolver(registry) { State = TypeHere.StillLoading };
         var adopter = BuildOrchestrator(store, registry, pluginInstanceManager: instanceManager,
             replicaRelay: RelayAt(new Reeve.Application.Abstractions.ReplicaProcess("here", Guid.NewGuid())), typeResolver: resolver);
-        var longestStep = TimeSpan.FromMilliseconds(new ConfigFlowOptions().PollingSubmitTimeoutMs);
 
         (await adopter.TryAdoptAsync(flowId, gone, CancellationToken.None)).Should().BeTrue();
-        (await adopter.GetPlacementAsync(TestUserId, flowId, CancellationToken.None)).SubmitTimeout
-            .Should().BeLessThan(longestStep + resolver.CatchUpTimeout, "an action flow's owner never waits for a type to load");
     }
 
     private static (IPluginHostServicesFactory Factory, IPluginHostServices Host) DisposableHostServices()

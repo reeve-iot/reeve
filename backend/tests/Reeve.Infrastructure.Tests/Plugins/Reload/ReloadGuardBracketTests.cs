@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using System.Reflection;
-using System.Reflection.Emit;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Application.Versioning;
@@ -30,78 +29,6 @@ public sealed class ReloadGuardBracketTests
             .Should().ThrowAsync<Reeve.Application.Plugins.PluginInstanceNotRunningException>();
 
         guard.Begun.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Reload_refuses_a_newer_runtime_entry_audits_and_keeps_the_running_instance()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "reeve-reload-framework-" + Guid.NewGuid().ToString("N"));
-        var install = Path.Combine(root, "repo", "1.0.0");
-        Directory.CreateDirectory(install);
-        var runtimeMajor = HostRuntimeVersion.Current.Major;
-        var entryPath = Path.Combine(install, "Reeve.Plugins.Future.dll");
-        WriteTargetFrameworkAssembly(entryPath, runtimeMajor + 1);
-        File.WriteAllText(Path.Combine(install, InstalledPluginManifest.FileName),
-            "{\"pluginTypeId\":\"plugin.test\",\"version\":\"1.0.0\",\"minSdkVersion\":\"1.0.0\",\"dllAssetName\":\"Reeve.Plugins.Future.dll\"}");
-        var log = new List<string>();
-        var audit = Substitute.For<IAuditWriter>();
-        using var services = new ServiceCollection().AddScoped(_ => audit).BuildServiceProvider();
-        var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
-        var runtimeRecords = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry);
-        var manager = new PluginInstanceManager(
-            registry, Options.Create(new PluginsOptions { PluginsDirectory = root }),
-            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-            new PluginDeviceOwnershipIndex(), services.GetRequiredService<IServiceScopeFactory>(), NullLoggerFactory.Instance,
-            Substitute.For<IPluginHostServicesFactory>(), Substitute.For<IPluginSystemUserResolver>(),
-            Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), NullLogger<PluginInstanceManager>.Instance,
-            new Reeve.Application.Telemetry.DomainMetrics(new NoOpMeterFactory()),
-            new TablePluginInstanceRowStore(services.GetRequiredService<IServiceScopeFactory>()), TimeProvider.System,
-            new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
-            PermissivePluginGenerationGuard.Instance, runtimeRecords,
-            new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = root }), services.GetRequiredService<IServiceScopeFactory>(), new HostRuntimeVersion(runtimeMajor), NullLogger<InstalledAssemblyPaths>.Instance),
-            NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(),
-            new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
-            FixedPooledCopyRule.Never(), remotePlugins: Reeve.Tests.Shared.NoRemotePlugins.Lookup);
-        var instanceId = Guid.NewGuid();
-        var plugin = new TrivialPlugin(log);
-        var factory = new TrivialFactory(log);
-        var running = (System.Collections.Concurrent.ConcurrentDictionary<Guid,
-            (IReevePlugin Plugin, InfrastructureDeviceEventSink EventSink, string PluginTypeId,
-                string AssemblyPath, IPluginFactory Factory, IPluginHostServices HostServices, long Incarnation)>)
-            typeof(PluginInstanceManager).GetField("runningPlugins", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
-        running[instanceId] = (plugin, null!, PluginTypeId, entryPath, factory, null!, 1);
-        runtimeRecords.SetFinal(instanceId, PluginTypeId, "1.0.0", InstanceStatus.Running);
-
-        try
-        {
-            var result = await manager.ReloadPluginInstanceWithResultAsync(instanceId, CancellationToken.None);
-
-            result.Should().BeOfType<CallResult.Failed>()
-                .Which.Reason.Should().Be("target_framework_unsupported: requires .NET " + (runtimeMajor + 1));
-            await audit.Received(1).WriteAsync(Arg.Is<AuditEntry>(entry => entry.Action == "plugin.load.rejected"), Arg.Any<CancellationToken>());
-            manager.GetHostUpgradeRequired(instanceId).Should().Contain("requires .NET " + (runtimeMajor + 1));
-            runtimeRecords.Occurrences.ForType(PluginTypeId).Should().ContainSingle()
-                .Which.LatestReason.Should().Be("target_framework_unsupported");
-            plugin.StopCount.Should().Be(0);
-            running.Should().ContainKey(instanceId);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    private static void WriteTargetFrameworkAssembly(string path, int major)
-    {
-        var builder = new PersistedAssemblyBuilder(new AssemblyName("FuturePlugin"), typeof(object).Assembly);
-        var constructor = typeof(System.Runtime.Versioning.TargetFrameworkAttribute).GetConstructor([typeof(string)])!;
-        builder.SetCustomAttribute(new CustomAttributeBuilder(constructor, [$".NETCoreApp,Version=v{major}.0"]));
-        builder.DefineDynamicModule("main");
-        using var stream = File.Create(path);
-        builder.Save(stream);
     }
 
     [Fact]
@@ -180,7 +107,7 @@ public sealed class ReloadGuardBracketTests
             instanceRows: new TablePluginInstanceRowStore(Substitute.For<IServiceScopeFactory>()),
             timeProvider: TimeProvider.System
         , eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),
-        poolHostRule: FixedPooledCopyRule.Never(), assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), Substitute.For<IServiceScopeFactory>(), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance), remotePlugins: Reeve.Tests.Shared.NoRemotePlugins.Lookup);
+        poolHostRule: FixedPooledCopyRule.Never(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance), remotePlugins: Reeve.Tests.Shared.NoRemotePlugins.Lookup);
     }
 
     private sealed class RecordingGuard(List<string> log) : IPluginReloadGuard

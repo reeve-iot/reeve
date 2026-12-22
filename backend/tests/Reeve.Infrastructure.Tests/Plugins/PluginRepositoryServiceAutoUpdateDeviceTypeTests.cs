@@ -195,8 +195,7 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
 
         await RunSweepAsync();
 
-        db.PluginAutoUpdateSubscriptions.Single().PendingApprovalVersion.Should().BeNull();
-        GrantedDeviceTypes().Should().BeEmpty();
+        (await HeldCodesAsync()).Should().NotContain(PluginAnomalyCodes.DeviceTypesNeedChoice);
     }
 
     [Fact]
@@ -282,11 +281,6 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
             Guid.NewGuid(), PluginTypeId, repoId, InstalledVersion,
             PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch));
         db.SaveChanges();
-
-        var installedDir = Directory.CreateDirectory(
-            Path.Combine(pluginsRoot.FullName, repoId.ToString("D"), InstalledVersion));
-        File.WriteAllText(Path.Combine(installedDir.FullName, InstalledPluginManifest.FileName),
-            ManifestFor(InstalledVersion, installedTypes, installedHosts, deviceScoped));
     }
 
     private static byte[] FixtureLayer()
@@ -329,7 +323,7 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
     {
         var pluginsOptions = Options.Create(new PluginsOptions
         {
-            PluginsDirectory = pluginsRoot.FullName,
+            CustomPluginsDirectory = pluginsRoot.FullName,
             RequireSignature = false,
         });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
@@ -357,8 +351,8 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
             oci,
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -378,7 +372,6 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
             autoUpdatePark: null,
             configWriteCoordinator: Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             pluginInstallGate: new PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: poolCheck,

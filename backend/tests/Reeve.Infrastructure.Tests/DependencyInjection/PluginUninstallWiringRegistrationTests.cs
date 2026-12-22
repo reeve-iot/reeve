@@ -1,4 +1,3 @@
-using System.Reflection;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -37,7 +36,6 @@ public sealed class PluginUninstallWiringRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterCapture(configuration);
-        services.WithoutNativeBootLoad();
 
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
@@ -59,21 +57,6 @@ public sealed class PluginUninstallWiringRegistrationTests
         var deleter = scope.ServiceProvider.GetRequiredService<IPluginInstalledArtifactDeleter>();
         deleter.Should().BeSameAs(scope.ServiceProvider.GetRequiredService<PluginRepositoryService>(),
             "the deleter resolves this replica's own plugins root, so a second instance would answer for another one");
-    }
-
-    [Fact]
-    public async Task The_peer_receiver_is_handed_the_registry_it_evicts_native_types_from()
-    {
-        await using var provider = Registered().BuildServiceProvider();
-
-        var broadcaster = provider.GetRequiredService<PluginInstallBroadcaster>();
-
-        var field = typeof(PluginInstallBroadcaster)
-            .GetField("_pluginRegistry", BindingFlags.Instance | BindingFlags.NonPublic);
-        field.Should().NotBeNull("the receiver reads the native eviction lane from this field");
-
-        field!.GetValue(broadcaster).Should().BeSameAs(provider.GetRequiredService<PluginRegistry>(),
-            "an omitted argument leaves the peer's native unregister a silent no-op with the suite still green");
     }
 
     [Fact]

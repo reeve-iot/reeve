@@ -108,7 +108,6 @@ public sealed class PooledFeedForwarderCompositionTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterCapture(configuration);
-        services.WithoutNativeBootLoad();
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.RemoveAll<ObservationRedisConnection>();

@@ -44,8 +44,6 @@ internal static class SupervisionManagers
             Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance,
             runtimeRecords: records,
             poolHostRule: Reeve.Tests.Shared.FixedPooledCopyRule.Never(),
-            assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), Substitute.For<IServiceScopeFactory>(), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance),
-            pooledTypes: Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(),
             assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
             remotePlugins: remote is null ? Reeve.Tests.Shared.NoRemotePlugins.Lookup : () => remote,
             pooledInstances: pooled);

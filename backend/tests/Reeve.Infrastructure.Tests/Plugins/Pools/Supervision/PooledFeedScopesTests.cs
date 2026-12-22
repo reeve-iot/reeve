@@ -4,6 +4,7 @@ using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Cluster;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -108,7 +109,7 @@ public sealed class PooledFeedScopesTests
     private void Arrange(Guid? installedFrom, params (Guid Repository, string[] Codes, string[] DeviceTypes)[] rows)
     {
         var entries = installedFrom is { } repository
-            ? new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, repository, "1.0.0", null, null) }
+            ? new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, repository, "1.0.0", null, SignatureStatus.Verified) }
             : [];
         var grants = rows.Length == 0
             ? FrozenDictionary<string, PluginGrantTypeState>.Empty

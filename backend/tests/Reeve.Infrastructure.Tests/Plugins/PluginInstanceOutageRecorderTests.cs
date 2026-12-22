@@ -290,8 +290,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
 
         var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
         _records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(),
-            identity, membership, Substitute.For<ISystemClock>(), lifetime);
+            registry, identity, membership, Substitute.For<ISystemClock>(), lifetime);
 
         var services = new ServiceCollection();
         services.AddSingleton<IPluginInstanceOutage>(_outage);

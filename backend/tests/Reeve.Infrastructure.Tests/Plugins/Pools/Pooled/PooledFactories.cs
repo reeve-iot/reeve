@@ -73,21 +73,6 @@ internal static class PooledFactories
             new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
 
-    public static PooledPluginTypes TypesOver(
-        PooledBindings bindings,
-        TimeProvider timeProvider,
-        PluginRegistry? registry = null,
-        PluginsOptions? options = null,
-        Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? installRecords = null,
-        IPoolAssignments? assignments = null,
-        IPooledTypeVerification? verification = null,
-        IPluginFileLists? lists = null,
-        PoolEgressAccess? egress = null) =>
-        new(
-            registry ?? EmptyRegistry(timeProvider),
-            NativeCatalogues.Over(options ?? new PluginsOptions(), installRecords ?? Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes()),
-            FactoriesOver(bindings, timeProvider, options, assignments, verification, lists, egress));
-
     public static PluginDeclaration MinimalDeclaration { get; } = new(
         PluginDeclarationSchema.Current,
         new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], true),

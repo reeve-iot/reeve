@@ -86,28 +86,6 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         await _provider.DisposeAsync();
     }
 
-    private async Task<Guid> SeedReleaseAsync()
-    {
-        var repositoryId = Guid.Parse("11111111-1111-1111-1111-111111111111");
-        var manifestJson = JsonSerializer.Serialize(new
-        {
-            pluginTypeId = TypeId,
-            dllAssetName = "GrantScoped.dll",
-            version = "1.0.0",
-            displayName = "Grant Scoped",
-            sha256 = new string('0', 64),
-            permissions = new[] { PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound },
-            hosts = new[] { PluginHostScope.AnyHostToken },
-        });
-
-        _db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repositoryId, "1.0.0", DateTimeOffset.UtcNow, manifestJson,
-            assetDownloadUrl: "https://example.invalid/1.0.0.zip",
-            sha256: new string('0', 64), isYanked: false, createdAtUtc: DateTimeOffset.UtcNow));
-        await _db.SaveChangesAsync();
-        return repositoryId;
-    }
-
     private PluginHostServicesFactory RealFactory()
     {
         var services = new ServiceCollection();
@@ -143,7 +121,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
             if (!_seeded)
             {
                 await _alertBus.ReplaceOwnedAsync(
-                    TypeId, [InProcessAlertSubscribers.Entry(typeof(RecordingSubscriber), TypeId, Requested)], RegistryCommits.Immediate, CancellationToken.None);
+                    TypeId, [InProcessAlertSubscribers.Entry(typeof(RecordingSubscriber), TypeId, Requested)], CancellationToken.None);
                 _seeded = true;
             }
         }
@@ -353,43 +331,6 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_uninstalled_type_whose_releases_are_gone_is_rebuilt_onto_the_baseline_not_its_request()
-    {
-        _db.PluginOperations.Add(new PluginOperation(
-            Reeve.Contracts.PluginOperationKind.Uninstall, TypeId, null, "1.0.0", null, Guid.NewGuid(), "replica-1", DateTimeOffset.UnixEpoch));
-        var repositoryId = await SeedReleaseAsync();
-
-        using (var probe = _provider.CreateScope())
-        {
-            (await probe.ServiceProvider.GetRequiredService<ReeveDbContext>()
-                .PluginRepositoryReleases.CountAsync()).Should().Be(1,
-                "the seeded release must be visible to the scopes the first build resolves its context from");
-        }
-
-        FullRow();
-        await PublishAsync(FirstAlert);
-
-        RecordingSubscriber.Instances[0].CodesAt(FirstAlert).Should().BeEquivalentTo(
-            [PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound],
-            "the seeded release is the identity the initial build resolved");
-        ((IAlertSubscriberGrants)_alertBus).SubscriberGrants().Single().Grant.RepositoryId.Should().Be(repositoryId,
-            "the facade must be wired from the release's repository id, not the bundled sentinel");
-
-        _db.PluginRepositoryReleases.RemoveRange(await _db.PluginRepositoryReleases.ToListAsync());
-        await _db.SaveChangesAsync();
-        _store.Missing = true;
-
-        (await PassAsync()).Should().Be(1,
-            "the row no longer answers for the identity the facade was wired from");
-
-        await PublishAsync(SecondAlert);
-
-        RecordingSubscriber.Instances.Should().HaveCount(2);
-        RecordingSubscriber.Instances[1].CodesAt(SecondAlert).Should().BeEmpty(
-            "the rebuild wires the identity the pass compared, so a release that is gone cannot widen it to its whole request");
-    }
-
-    [Fact]
     public async Task A_rebuild_for_a_snapshot_already_replaced_is_refused()
     {
         FullRow();
@@ -521,8 +462,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         identity.ReplicaId.Returns("replica-A");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(),
-            identity, membership, Substitute.For<ISystemClock>(),
+            registry, identity, membership, Substitute.For<ISystemClock>(),
             Substitute.For<IHostApplicationLifetime>());
         records.MarkBootFinished();
         return records;

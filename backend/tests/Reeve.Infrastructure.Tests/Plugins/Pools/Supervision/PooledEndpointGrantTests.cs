@@ -5,6 +5,7 @@ using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Cluster;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -31,6 +32,8 @@ public sealed class PooledEndpointGrantTests
     private readonly Guid instance = Guid.NewGuid();
     private readonly FakePluginConfigView generations = new();
     private readonly PooledProxies proxies;
+    private readonly PluginRegistry registry;
+    private readonly PooledPluginFactory stored;
 
     public PooledEndpointGrantTests()
     {
@@ -39,9 +42,10 @@ public sealed class PooledEndpointGrantTests
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [Code], [], [], true),
             new PluginPartsDescriptor([], [], []));
-        var factory = PooledFactories.FactoriesOver(bindings, TimeProvider.System).Create(Type, "1.0.0", new PluginBuildRef.InDirectory("/plugins/Plugin.dll"), declaration);
-        var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
+        PooledPluginFactory Factory(PluginBuildRef build) => PooledFactories.FactoriesOver(bindings, TimeProvider.System).Create(Type, "1.0.0", build, declaration);
+        stored = Factory(new PluginBuildRef.Artifact(Type, new string('a', 64), Installed, "1.0.0", "Plugin.dll", new string('b', 64)));
+        registry = new PluginRegistry(
+            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = Factory(new PluginBuildRef.InDirectory("/plugins/Plugin.dll")) },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
@@ -53,7 +57,7 @@ public sealed class PooledEndpointGrantTests
     private static readonly Guid Other = Guid.NewGuid();
 
     [Fact]
-    public void A_bundled_type_with_no_grant_row_is_granted_what_it_requests()
+    public void A_development_build_with_no_grant_row_is_granted_what_it_requests()
     {
         Arrange(installedFrom: null);
 
@@ -89,11 +93,8 @@ public sealed class PooledEndpointGrantTests
     [Fact]
     public void An_uninstalled_type_whose_instance_still_runs_serves_no_endpoint()
     {
-        generations.Publish(
-            types: new PluginTypeState(
-            new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, null, null, null, DateTimeOffset.UnixEpoch) }
-                .ToFrozenDictionary()),
-            grants: new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
+        registry.Register(stored, "1.0.0");
+        Arrange(installedFrom: null);
 
         proxies.Find(instance)!.HttpEndpoints.Should().BeFalse();
     }
@@ -120,7 +121,7 @@ public sealed class PooledEndpointGrantTests
     private void Arrange(Guid? installedFrom, params (Guid Repository, string[] Codes)[] rows)
     {
         var entries = installedFrom is { } repository
-            ? new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, repository, "1.0.0", null, null) }
+            ? new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, repository, "1.0.0", null, SignatureStatus.Verified) }
             : [];
         var grants = rows.Length == 0
             ? FrozenDictionary<string, PluginGrantTypeState>.Empty

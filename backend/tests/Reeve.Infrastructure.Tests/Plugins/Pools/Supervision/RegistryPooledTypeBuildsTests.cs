@@ -21,41 +21,40 @@ public sealed class RegistryPooledTypeBuildsTests
     private static readonly PluginBuildRef.Artifact Artifact =
         new(Type, new string('a', 64), Guid.NewGuid(), "2.0.0", "Fixture.dll", new string('b', 64));
 
-    private readonly PluginRuntimeRecords records = TestPluginRuntimeRecords.Create();
+    private readonly PluginRegistry registry = TestPluginRegistry.Of();
     private readonly RegistryPooledTypeBuilds builds;
     private readonly FixedPoolAssignments assignments = new();
     private readonly PoolHostObservers observers = new(() => [], "replica-a", TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
     private readonly IInstalledPluginBuilds installed = Substitute.For<IInstalledPluginBuilds>();
     private readonly IPooledTypeVerification verification = Substitute.For<IPooledTypeVerification>();
-    private string? partsPath;
+    private PluginBuildRef? partsBuild;
 
     public RegistryPooledTypeBuildsTests()
     {
         builds = new RegistryPooledTypeBuilds(
-            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
+            registry,
             Substitute.For<IPluginBuilds>(),
             installed,
-            () => records,
             assignments,
             () => observers,
             () => verification,
-            _ => partsPath);
+            _ => partsBuild);
     }
 
     [Fact]
-    public void A_type_that_has_only_parts_is_read_from_the_path_of_its_parts_owner_by_the_pool_it_is_assigned_to()
+    public void A_type_that_has_only_parts_is_read_from_the_build_of_its_parts_owner_by_the_pool_it_is_assigned_to()
     {
         assignments.Assign(Type, "garage");
-        partsPath = "/plugins/fixture.plugin.dll";
+        partsBuild = Artifact;
 
-        builds.BuildsOf(Type, observers.For("garage").ReplicaId).Should().Equal(new PluginBuildRef.InDirectory(partsPath));
+        builds.BuildsOf(Type, observers.For("garage").ReplicaId).Should().Equal(Artifact);
     }
 
     [Fact]
     public void A_type_that_has_only_parts_is_not_read_by_a_pool_it_is_not_assigned_to()
     {
         assignments.Assign(Type, "garage");
-        partsPath = "/plugins/fixture.plugin.dll";
+        partsBuild = Artifact;
 
         builds.BuildsOf(Type, observers.For("attic").ReplicaId).Should().BeEmpty();
     }
@@ -64,13 +63,13 @@ public sealed class RegistryPooledTypeBuildsTests
     public void A_pool_a_type_is_not_assigned_to_reads_only_the_build_the_backend_verifies_there()
     {
         assignments.Assign(Type, "garage");
-        partsPath = "/plugins/fixture.plugin.dll";
+        partsBuild = new PluginBuildRef.InDirectory("/plugins/fixture.plugin.dll");
         var attic = observers.For("attic").ReplicaId;
         verification.CandidatesOf(Type, attic).Returns([Artifact]);
 
         builds.BuildsOf(Type, attic).Should().Equal(Artifact);
         builds.BuildsOf(Type, observers.For("cellar").ReplicaId).Should().BeEmpty();
-        builds.BuildsOf(Type, observers.For("garage").ReplicaId).Should().Equal(new PluginBuildRef.InDirectory(partsPath));
+        builds.BuildsOf(Type, observers.For("garage").ReplicaId).Should().Equal(partsBuild);
     }
 
     [Fact]
@@ -91,60 +90,28 @@ public sealed class RegistryPooledTypeBuildsTests
     public void A_replica_that_is_no_observer_of_a_pool_reads_nothing()
     {
         assignments.Assign(Type, "garage");
-        partsPath = "/plugins/fixture.plugin.dll";
+        partsBuild = Artifact;
 
         builds.BuildsOf(Type, PoolReplicaId.New()).Should().BeEmpty();
     }
 
     [Fact]
-    public void A_type_that_is_not_registered_and_has_no_occurrence_is_behind()
+    public void An_installed_type_that_is_not_registered_and_not_refused_is_behind()
     {
         builds.LoadOf(Type, "2.0.0").Should().BeOfType<PooledTypeLoad.Behind>();
     }
 
     [Fact]
-    public void A_coded_refusal_of_the_version_the_generation_names_is_a_refusal_with_its_problem()
+    public void A_type_the_registry_refuses_is_refused_with_its_problem()
     {
-        Record("2.0.0", NativePluginRefusals.Occurrence(NativePluginRefusals.ManifestMissing, "The manifest is missing."));
+        registry.Refuse(new NativePluginRefusal(Type, "2.0.0", NativePluginRefusals.NotStored, "The manifest is missing."));
 
         builds.LoadOf(Type, "2.0.0").Should().Be(new PooledTypeLoad.Refused("The manifest is missing."));
     }
 
     [Fact]
-    public void A_refusal_of_an_older_version_does_not_count_against_the_version_that_is_installed_now()
+    public void A_type_without_an_installation_is_refused_as_not_installed()
     {
-        Record("1.0.0", NativePluginRefusals.Occurrence(NativePluginRefusals.ManifestMissing, "The manifest is missing."));
-
-        builds.LoadOf(Type, "2.0.0").Should().BeOfType<PooledTypeLoad.Behind>();
+        builds.LoadOf(Type, null).Should().BeOfType<PooledTypeLoad.Refused>().Which.Text.Should().Contain("not installed");
     }
-
-    [Theory]
-    [InlineData("kind changed")]
-    [InlineData("InvalidOperationException: The install broke.")]
-    public void A_note_or_a_raw_exception_of_the_current_version_is_not_a_refusal(string reason)
-    {
-        Record("2.0.0", reason);
-
-        builds.LoadOf(Type, "2.0.0").Should().BeOfType<PooledTypeLoad.Behind>();
-    }
-
-    [Fact]
-    public void A_refusal_counts_only_against_a_version_the_generation_names()
-    {
-        Record("2.0.0", NativePluginRefusals.Occurrence(NativePluginRefusals.ManifestMissing, "The manifest is missing."));
-
-        builds.LoadOf(Type, null).Should().BeOfType<PooledTypeLoad.Behind>();
-    }
-
-    [Fact]
-    public void The_latest_coded_refusal_of_the_current_version_is_the_one_named()
-    {
-        Record("2.0.0", NativePluginRefusals.Occurrence(NativePluginRefusals.ManifestMissing, "The manifest is missing."));
-        Record("2.0.0", NativePluginRefusals.Occurrence(NativePluginRefusals.AssemblyMissing, "The assembly is missing."));
-
-        builds.LoadOf(Type, "2.0.0").Should().Be(new PooledTypeLoad.Refused("The assembly is missing."));
-    }
-
-    private void Record(string version, string reason) =>
-        records.RecordOccurrence(Type, new FaultSubject.Registration(Type), version, reason);
 }

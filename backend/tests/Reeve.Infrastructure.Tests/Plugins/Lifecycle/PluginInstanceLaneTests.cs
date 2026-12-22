@@ -51,25 +51,13 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
 
     private PluginInstanceManager Manager() => NewManager(new StubFactory());
 
-    private sealed class RefusingPaths : IPluginAssemblyPaths
-    {
-        public PluginAssemblyPathSelection Resolve(string pluginTypeId) =>
-            new PluginAssemblyPathSelection.Refused(
-                new Reeve.Application.Versioning.PluginEntry.Refused(
-                    Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible,
-                    RequiredSdkVersion: null,
-                    Verdict: Reeve.PluginPackaging.SdkCompatibility.Judge(Reeve.Application.Versioning.LoadedSdkVersion.Current, null)),
-                "1.0.0");
-
-        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
-    }
-
     [Fact]
     public async Task An_operators_reload_refused_twice_with_one_reason_records_two_occurrences()
     {
         _auditOnly = true;
-        AssemblyPathsOverride = new RefusingPaths();
         var manager = Manager(); var id = Guid.NewGuid();
+        Registry.Unregister(TypeId);
+        Registry.Refuse(new Reeve.Infrastructure.Plugins.Catalogue.NativePluginRefusal(TypeId, "1.0.0", "sdk_too_old", "The plugin needs a newer SDK."));
         LaneHarness.RegisterRunning(manager, id, new BlockingPlugin(), 1);
 
         (await manager.ReloadPluginInstanceWithResultAsync(id, default).WaitAsync(ScriptedRowStore.Guard)).Should().BeOfType<CallResult.Failed>();

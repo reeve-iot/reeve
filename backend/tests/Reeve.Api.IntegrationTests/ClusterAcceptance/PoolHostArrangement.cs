@@ -170,7 +170,7 @@ internal sealed class PoolHostArrangement
 
         var registry = replica.GetRequiredService<PluginRegistry>();
         return registry.FindRegistered(typeId) is { } registered
-            ? PluginTypeState.Offers(entry, registered)
+            ? registered.Version == ReleaseVersion
             : registry.IsInstanceless(typeId, ReleaseVersion)
                 && replica.GetRequiredService<IPooledPartsPlacement>().Types()
                     .Any(type => type.PluginTypeId == typeId && type.Version is null or ReleaseVersion);

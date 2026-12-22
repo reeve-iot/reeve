@@ -127,7 +127,7 @@ public sealed class PluginHostedServiceCancellationTests
         var rePull = Substitute.For<IPluginArtifactRePull>();
         rePull.EnsureArtifactPresentAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => ensure(call.Arg<CancellationToken>()));
-        var pluginsOptions = Options.Create(new PluginsOptions { PluginsDirectory = root });
+        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = root });
         var pluginRegistry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
             new DiscoveryMatcherIndex([]));
         var startup = new PluginStartupState();
@@ -153,9 +153,7 @@ public sealed class PluginHostedServiceCancellationTests
         using var cancellation = new CancellationTokenSource();
         var levels = new List<LogLevel>();
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        var bundledRoot = Path.Combine(root, "bundled");
         var installRoot = Path.Combine(root, "installed");
-        Directory.CreateDirectory(bundledRoot);
         Directory.CreateDirectory(installRoot);
 
         try
@@ -177,7 +175,6 @@ public sealed class PluginHostedServiceCancellationTests
 
             var pluginsOptions = Options.Create(new PluginsOptions
             {
-                PluginsDirectory = bundledRoot,
                 CustomPluginsDirectory = installRoot,
             });
             var pluginRegistry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
@@ -253,7 +250,7 @@ public sealed class PluginHostedServiceCancellationTests
                 return Task.CompletedTask;
             });
 
-        var pluginOptions = Options.Create(new PluginsOptions { PluginsDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")) });
+        var pluginOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")) });
         var pluginRegistry = new PluginRegistry(
             new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(),
             new DiscoveryMatcherIndex([]));

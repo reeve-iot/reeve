@@ -48,7 +48,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
     private readonly Guid repoId = Guid.NewGuid();
     private readonly string pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-abandon-" + Guid.NewGuid().ToString("N"));
     private readonly Reeve.Plugins.Testing.TestPluginArtifactStore store = new();
-    private readonly INativePluginTypeRegistrar registrar = Substitute.For<INativePluginTypeRegistrar>();
+    private readonly IPluginTypeView types = Substitute.For<IPluginTypeView>();
     private int pulls;
 
     public PluginInstallAbandonContractTests()
@@ -111,8 +111,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         await audit.Received(1).WriteAsync(
             Arg.Is<AuditEntry>(entry => entry.Action == "plugin.install.succeeded"),
             Arg.Is<CancellationToken>(token => !token.IsCancellationRequested));
-        await registrar.Received(1).RegisterFromDirectoryAsync(
-            Arg.Any<string>(), OldVersion, Arg.Is<CancellationToken>(token => !token.IsCancellationRequested));
+        await types.Received(1).RefreshAsync(Arg.Is<CancellationToken>(token => !token.IsCancellationRequested));
     }
 
     [Fact]
@@ -235,9 +234,6 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         var hostPolicy = new RepositoryHostPolicy(Microsoft.Extensions.Options.Options.Create(
             new RepositoryHostPolicyOptions { AllowedHosts = [OciHost] }));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
-        registrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new NativeRegisterOutcome(true, PluginTypeId, null));
-
         return new PluginRepositoryService(
             db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
@@ -255,8 +251,8 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             ociClient,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            registrar,
+            types,
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -276,7 +272,6 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             autoUpdatePark: null,
             configWriteCoordinator: Substitute.For<IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,

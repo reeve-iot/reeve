@@ -258,7 +258,7 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
         var path = Path.Combine(Path.GetTempPath(), $"run-scope-{Guid.NewGuid():N}.dll");
         File.WriteAllBytes(path, [1, 2, 3]);
         files.Add(path);
-        var owner = new PooledPartsOwner(TypeId, path, "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
+        var owner = new PooledPartsOwner(TypeId, new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory(path), "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
         var facade = PoolHostFakes.Create(disposable: true).Host;
         facade.GrantedPermissions.Returns(["devices.read", PluginPermissions.WorkflowsScriptHost]);
         var plugin = new PooledWorkflowBlockPlugin(owner, BlockTypeId, new HashSet<string>(secret ? [SecretInput] : [], StringComparer.Ordinal));
