@@ -59,6 +59,11 @@ function PoolReplicas({ pool }: { pool: PluginPoolResponse }) {
   )
 }
 
+function spreadResultText(moved: number): string {
+  if (moved === 0) return 'Nothing to move: the plugins are already spread evenly.'
+  return moved === 1 ? '1 plugin is moving to another replica.' : `${moved} plugins are moving to other replicas.`
+}
+
 function PoolState({ pool }: { pool: PluginPoolResponse }) {
   return (
     <>
@@ -218,6 +223,8 @@ export function PluginPoolsPage() {
   const [replicasTarget, setReplicasTarget] = useState<PluginPoolResponse | null>(null)
   const [rotateTarget, setRotateTarget] = useState<PluginPoolResponse | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<PluginPoolResponse | null>(null)
+  const [spreadTarget, setSpreadTarget] = useState<PluginPoolResponse | null>(null)
+  const [spreadResult, setSpreadResult] = useState<{ poolId: string; moved: number } | null>(null)
   const [moving, setMoving] = useState<{ type: PluginPoolTypeResponse; pool: PluginPoolResponse | null } | null>(null)
 
   const poolsQuery = useQuery({
@@ -254,6 +261,15 @@ export function PluginPoolsPage() {
       markStale()
       void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
       setDeleteTarget(null)
+    },
+    onError: () => undefined,
+  })
+
+  const spreadMutation = useMutation({
+    mutationFn: (poolId: string) => apiClient.pluginPools.spread(poolId),
+    onSuccess: ({ moved }, poolId) => {
+      setSpreadResult({ poolId, moved })
+      setSpreadTarget(null)
     },
     onError: () => undefined,
   })
@@ -416,6 +432,16 @@ export function PluginPoolsPage() {
                 >
                   Replicas
                 </Button>
+                {(pool.activeReplicas ?? 0) > 1 && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    aria-label={`Spread plugins evenly on ${pool.name}`}
+                    onClick={() => { spreadMutation.reset(); setSpreadResult(null); setSpreadTarget(pool) }}
+                  >
+                    Spread plugins evenly
+                  </Button>
+                )}
                 <Button
                   size="small"
                   variant="outlined"
@@ -435,6 +461,11 @@ export function PluginPoolsPage() {
                 </Button>
               </Stack>
             </Stack>
+            {spreadResult?.poolId === pool.id && (
+              <Alert severity="success" role="status" sx={{ mt: 2 }} onClose={() => setSpreadResult(null)}>
+                {spreadResultText(spreadResult.moved)}
+              </Alert>
+            )}
             <PoolApplicationSection
               pool={pool}
               application={poolApplications.applications.find((candidate) => candidate.id === pool.applicationId) ?? null}
@@ -489,6 +520,21 @@ export function PluginPoolsPage() {
       >
         {rotateMutation.isError && (
           <Alert severity="error" role="alert" sx={{ mt: 2 }}>{rotateMutation.error.message}</Alert>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={spreadTarget !== null}
+        title="Spread plugins evenly"
+        message={`Spread the running plugins of the pool ${spreadTarget?.id ?? ''} evenly over its active replicas? Each moved plugin restarts once and its devices do not answer for a moment.`}
+        confirmLabel="Spread"
+        destructive={false}
+        busy={spreadMutation.isPending}
+        onConfirm={() => { if (spreadTarget) spreadMutation.mutate(spreadTarget.id) }}
+        onCancel={() => { spreadMutation.reset(); setSpreadTarget(null) }}
+      >
+        {spreadMutation.isError && (
+          <Alert severity="error" role="alert" sx={{ mt: 2 }}>{spreadMutation.error.message}</Alert>
         )}
       </ConfirmDialog>
 
