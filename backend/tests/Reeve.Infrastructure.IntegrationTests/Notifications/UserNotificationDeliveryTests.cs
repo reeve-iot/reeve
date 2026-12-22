@@ -75,6 +75,26 @@ public sealed class UserNotificationDeliveryTests
     }
 
     [Fact]
+    public async Task A_message_claimed_by_a_replica_that_died_is_delivered_by_another_one_after_the_claim_ends()
+    {
+        await using var db = await SeedAsync();
+        await using var dying = Replica(channel);
+        await using var other = Replica(channel);
+        await dying.Sender.RunOnceAsync(CancellationToken.None);
+        await dying.Store.AddAsync(user, "Door", "The door is open", "warning", null);
+        using (var scope = dying.Scopes.CreateScope())
+            (await scope.ServiceProvider.GetRequiredService<IAlertDeliveryOutbox>().ClaimAsync([channel], [])).Should().ContainSingle();
+
+        await other.PassAsync();
+        await sink.DidNotReceiveWithAnyArgs().SendNotificationAsync(default!, default!, default, default, default);
+        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET claimed_until_utc = now()");
+        await other.PassAsync();
+
+        await sink.Received(1).SendNotificationAsync("Door", "The door is open", "warning", user, Arg.Any<CancellationToken>());
+        (await db.AlertDeliveryOutbox.AsNoTracking().SingleAsync()).State.Should().Be("Sent");
+    }
+
+    [Fact]
     public async Task A_row_of_a_disabled_channel_is_skipped_and_a_new_message_makes_no_row_for_it()
     {
         await using var db = await SeedAsync();
@@ -170,12 +190,13 @@ public sealed class UserNotificationDeliveryTests
                     new EfAlertDeliveryRecheck(provider.GetRequiredService<ReeveDbContext>()),
                     new PluginAlertNotificationSinkResolver(plugins), HomeConfigs.Default, time, NullLogger<AlertDeliveryDispatcher>.Instance))
                 .BuildServiceProvider();
-            var scopes = services.GetRequiredService<IServiceScopeFactory>();
-            Sinks = new NotificationSinkCatalog(scopes, plugins);
-            Store = new EfUserNotificationStore(scopes, Sinks);
-            Sender = new OutboxSender(scopes, Sinks, new OutboxKick(), time, NullLogger<OutboxSender>.Instance);
+            Scopes = services.GetRequiredService<IServiceScopeFactory>();
+            Sinks = new NotificationSinkCatalog(Scopes, plugins);
+            Store = new EfUserNotificationStore(Scopes, Sinks);
+            Sender = new OutboxSender(Scopes, Sinks, new OutboxKick(), time, NullLogger<OutboxSender>.Instance);
         }
 
+        public IServiceScopeFactory Scopes { get; }
         public NotificationSinkCatalog Sinks { get; }
         public EfUserNotificationStore Store { get; }
         public OutboxSender Sender { get; }
