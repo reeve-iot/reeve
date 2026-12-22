@@ -53,7 +53,10 @@ public sealed class PluginGrantState(FrozenDictionary<string, PluginGrantTypeSta
             built[byType.Key] = previous is not null && previous.Types.TryGetValue(byType.Key, out var old) && old.Matches(state) ? old : state;
         }
 
-        return new PluginGrantState(built.ToFrozenDictionary(StringComparer.Ordinal));
+        return previous is not null && previous.Types.Count == built.Count
+            && built.All(type => ReferenceEquals(previous.Types.GetValueOrDefault(type.Key), type.Value))
+            ? previous
+            : new PluginGrantState(built.ToFrozenDictionary(StringComparer.Ordinal));
     }
 
     public StoredGrant? Lookup(Guid repositoryId, string pluginTypeId) =>

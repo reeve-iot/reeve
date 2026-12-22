@@ -4,6 +4,8 @@ using Reeve.Application.Generations;
 
 namespace Reeve.Infrastructure.Configuration.Live;
 
+public sealed class ConfigWorkUnfinishedException(string message) : Exception(message);
+
 public sealed partial class ConfigReaction<TState>(
     IConfigView<TState> view,
     Func<TState, CancellationToken, Task> react,
@@ -33,7 +35,10 @@ public sealed partial class ConfigReaction<TState>(
                 if (!superseded.IsCancellationRequested)
                 {
                     pause = Pauses[Math.Min(failures++, Pauses.Length - 1)];
-                    LogFailed(logger, exception, typeof(TState).Name, pause);
+                    if (exception is not ConfigWorkUnfinishedException)
+                    {
+                        LogFailed(logger, exception, typeof(TState).Name, pause);
+                    }
                 }
             }
 

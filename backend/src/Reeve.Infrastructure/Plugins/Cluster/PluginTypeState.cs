@@ -62,6 +62,9 @@ public sealed class PluginTypeState(FrozenDictionary<string, PluginTypeEntry> ty
             }
         }
 
-        return new PluginTypeState(entries.ToFrozenDictionary(StringComparer.Ordinal));
+        return previous is not null && previous.Types.Count == entries.Count
+            && entries.All(entry => ReferenceEquals(previous.Types.GetValueOrDefault(entry.Key), entry.Value))
+            ? previous
+            : new PluginTypeState(entries.ToFrozenDictionary(StringComparer.Ordinal));
     }
 }

@@ -1,6 +1,4 @@
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 
@@ -8,62 +6,32 @@ namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginPoolAssignmentConvergence
 {
-    Task RunAsync(CancellationToken superseded);
+    Task<bool> RunAsync(CancellationToken superseded);
 }
 
 internal sealed partial class PluginPoolAssignmentConvergence(
     IPoolTypeReleases releases,
     IPooledPartsPlacement parts,
     PluginRuntimeRecords runtimeRecords,
-    IOptions<PluginsOptions> options,
-    TimeProvider timeProvider,
-    ILogger<PluginPoolAssignmentConvergence> logger,
-    IHostApplicationLifetime lifetime) : IPluginPoolAssignmentConvergence
+    ILogger<PluginPoolAssignmentConvergence> logger) : IPluginPoolAssignmentConvergence
 {
-    private readonly SemaphoreSlim passLock = new(1, 1);
-
-    public async Task RunAsync(CancellationToken superseded)
+    public async Task<bool> RunAsync(CancellationToken superseded)
     {
+        if (!await runtimeRecords.WaitForBootAsync(superseded).ConfigureAwait(false))
+            return true;
+
         try
         {
-            using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
-            if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
-                return;
-
-            await DeferredWorkRetry.RunAsync(_ => WalkAsync(interrupted.Token), options.Value, timeProvider, interrupted.Token)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (superseded.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested)
-        {
-        }
-    }
-
-    private async Task<bool> WalkAsync(CancellationToken interrupted)
-    {
-        interrupted.ThrowIfCancellationRequested();
-        try
-        {
-            await passLock.WaitAsync(interrupted).ConfigureAwait(false);
-            try
-            {
-                await releases.ReleaseOutsideAssignedPoolAsync(parts.Types().Select(type => type.PluginTypeId), interrupted).ConfigureAwait(false);
-            }
-            finally
-            {
-                passLock.Release();
-            }
-
-            return false;
+            await releases.ReleaseOutsideAssignedPoolAsync(parts.Types().Select(type => type.PluginTypeId), superseded).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LogMovingInstancesFailed(logger, ex);
-            return true;
+            return false;
         }
     }
 
-
     [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin pool assignment convergence: moving the plugin instances onto the pools of their types failed; trying again later.")]
     private static partial void LogMovingInstancesFailed(ILogger logger, Exception exception);
-
 }

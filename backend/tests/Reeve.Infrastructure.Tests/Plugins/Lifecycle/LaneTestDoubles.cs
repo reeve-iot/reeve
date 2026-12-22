@@ -87,10 +87,9 @@ internal static class RowPass
         var ids = instances.PendingStarts().Concat(instances.RunningRevisions().Select(revision => revision.InstanceId))
             .Concat(instances.FaultedNotRunning()).Distinct().ToList();
         var stored = await load(ids, ct).ConfigureAwait(false);
-        var readSeq = instances.NextReadSequence();
         var state = Reeve.Infrastructure.Plugins.Cluster.PluginInstanceState.Build(
             stored.Select(pair => (pair.Key, pair.Value.PluginTypeId, pair.Value.IsEnabled, pair.Value.ConfigRevision)), null);
-        return await reconciler.ReconcileFromStateAsync(state, readSeq, _ => true, ct).ConfigureAwait(false);
+        return await reconciler.ReconcileFromStateAsync(state, _ => true, ct).ConfigureAwait(false);
     }
 }
 

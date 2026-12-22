@@ -56,9 +56,7 @@ public sealed class PluginReenableAfterStopTests(ReeveApiFactory factory)
             target.Should().NotBeNull();
             target!.Value.ModuleInstanceId.Should().Be(instanceId);
 
-            var before = CurrentRows();
             await EnableAsync(client, instanceId);
-            await EventuallyAsync(() => !ReferenceEquals(CurrentRows(), before));
             await Task.Delay(TimeSpan.FromSeconds(1));
             await manager.SettledAsync(instanceId).WaitAsync(Bound);
             manager.IsInstanceRunning(instanceId).Should().BeTrue();
@@ -91,9 +89,6 @@ public sealed class PluginReenableAfterStopTests(ReeveApiFactory factory)
         while (!condition())
             await Task.Delay(TimeSpan.FromMilliseconds(25), bound.Token);
     }
-
-    private PluginInstanceState? CurrentRows() =>
-        factory.Services.GetRequiredService<IClusterGenerations>().Current?.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType);
 
     private sealed class RecordingSession(Guid instanceId) : IWorkloadSessionHandle
     {

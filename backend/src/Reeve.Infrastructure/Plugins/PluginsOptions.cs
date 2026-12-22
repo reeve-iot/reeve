@@ -24,10 +24,6 @@ public sealed class PluginsOptions
 
     public TimeSpan TypeCatchUpTimeout { get; set; } = TimeSpan.FromSeconds(20);
 
-    public TimeSpan TypeCatchUpRetryDelay { get; set; } = TimeSpan.FromSeconds(15);
-
-    public TimeSpan TypeCatchUpRetryMaxDelay { get; set; } = TimeSpan.FromMinutes(5);
-
     public TimeSpan RuntimePublishWindow { get; set; } = TimeSpan.FromMilliseconds(250);
 
     public bool RequireSignature { get; set; } = false;
