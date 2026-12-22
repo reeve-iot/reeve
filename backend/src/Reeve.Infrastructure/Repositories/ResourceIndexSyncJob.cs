@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Units;
@@ -19,7 +18,6 @@ public sealed class ResourceIndexOptions
 internal sealed class ResourceIndexSyncJob(
     IServiceScopeFactory scopeFactory,
     IOptions<ResourceIndexOptions> options,
-    ISafeModeState safeModeState,
     IFeatureConfig<IndexesConfig> indexesConfig,
     ManagedIndexesSignal indexesChanged,
     TimeProvider time,
@@ -33,12 +31,6 @@ internal sealed class ResourceIndexSyncJob(
 
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
-        if (safeModeState.IsActive)
-        {
-            logger.LogInformation("Safe mode is active. The resource index sync job is idle.");
-            return;
-        }
-
         try
         {
             await Task.Delay(FirstRunDelay, time, stop).ConfigureAwait(false);

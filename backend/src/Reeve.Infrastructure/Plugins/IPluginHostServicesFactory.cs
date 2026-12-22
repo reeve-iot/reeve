@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
 
@@ -27,7 +28,7 @@ public sealed record PluginHostServicesContext(
     ILogger Logger,
     IDeviceEventSink? DeviceEvents = null,
     IPluginIssueRegistry? IssueRegistry = null,
-    Reeve.Cluster.IGeneration? BuiltOn = null,
+    PluginConfig? BuiltOn = null,
     IReadOnlyDictionary<string, string>? Config = null,
     IReadOnlyCollection<PluginConfigField>? ConfigSchema = null)
 {

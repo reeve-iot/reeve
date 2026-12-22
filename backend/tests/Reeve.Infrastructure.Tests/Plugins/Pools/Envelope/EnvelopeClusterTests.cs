@@ -468,6 +468,28 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         (await observers.FindAsync("replica-a", CancellationToken.None).WaitAsync(Guard)).Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task The_live_list_carries_a_callable_observer_and_the_proxy_address_from_the_silo_to_a_client()
+    {
+        await BackendAsync("replica-b");
+        var reader = await BackendAsync("replica-a");
+        var instance = Guid.NewGuid();
+        var registry = reader.Client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId);
+        var answering = new ScriptedObserver((call, _) => Task.FromResult<CallResult>(new CallResult.Ok(call.Payload)));
+        await registry.Register(new BackendRegistration("replica-c", "10.0.0.3:1080", reader.Client.CreateObjectReference<IPoolHostObserver>(answering), "third")).WaitAsync(Guard);
+
+        var live = await registry.Live().WaitAsync(Guard);
+
+        live.Complete.Should().BeFalse();
+        live.Replicas.Select(replica => replica.ReplicaId).Should().Equal("replica-a", "replica-b", "replica-c");
+        var third = live.Replicas[2];
+        third.EgressProxyAddress.Should().Be("10.0.0.3:1080");
+        third.Incarnation.Should().Be("third");
+        var answer = await third.Observer.HostCall(new HostCall(null, "host.probe", instance.ToByteArray(), null, null)).WaitAsync(Guard);
+        answer.Should().BeOfType<CallResult.Ok>().Which.Payload.ToArray().Should().Equal(instance.ToByteArray());
+        GC.KeepAlive(answering);
+    }
+
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding, Guid instance, string target = "test.instance.probe") =>
         replica.Caller().CallAsync(target, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolPingJson.Default.PoolPingResponse, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None).WaitAsync(Guard);
 

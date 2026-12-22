@@ -1007,7 +1007,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
             poolHostRule: FixedPooledCopyRule.Never(), assemblyPaths: new InstalledAssemblyPaths(Microsoft.Extensions.Options.Options.Create(new PluginsOptions()), Substitute.For<IServiceScopeFactory>(), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance), remotePlugins: Reeve.Tests.Shared.NoRemotePlugins.Lookup);
 
 
-        var deviceAuthz = new AuthorizationService(db, HomeConfigs.Over(db), clock);
+        var deviceAuthz = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
         return new DeviceService(
             db,
@@ -1018,7 +1018,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
             Substitute.For<IAuditWriter>(),
             authorizationService: deviceAuthz,
             currentUserAccessor: deviceAccessor,
-            accessContexts: TestAccessContexts.Create(db, Substitute.For<IMemoryCache>(), deviceAuthz, deviceAccessor),
+            accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
     }

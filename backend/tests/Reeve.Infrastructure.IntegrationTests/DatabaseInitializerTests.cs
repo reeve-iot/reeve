@@ -591,7 +591,7 @@ public sealed class DatabaseInitializerTests
         dbContext.Users.Add(taylor);
         dbContext.UserRoles.Add(new UserRole(taylor.Id, SeedIds.FamilyMemberRoleId, DateTimeOffset.UtcNow));
         await dbContext.SaveChangesAsync();
-        var authorization = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), new TestClock(DateTimeOffset.UtcNow));
+        var authorization = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), new TestClock(DateTimeOffset.UtcNow));
 
         var run = () => authorization.EnsurePermissionAsync(taylor.Id, PermissionCodes.ScenesControl);
         var edit = () => authorization.EnsurePermissionAsync(taylor.Id, PermissionCodes.ScenesManage);

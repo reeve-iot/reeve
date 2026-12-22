@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -51,6 +50,8 @@ public static class ClusterChannels
 
     public const string TrustedKeysRevalidationRequested = "trusted_keys_revalidation_requested";
 
+    public const string ConfigurationChanged = "configuration_changed";
+
     public static readonly IReadOnlyList<string> All = new[]
     {
         PluginInstall,
@@ -78,13 +79,9 @@ public static class ClusterChannels
         DeviceHistorySweepRequested,
         MatterBridgeButtonPress,
         TrustedKeysRevalidationRequested,
+        ConfigurationChanged,
     };
 }
-
-public sealed record ClusterEnvelope<T>(
-    [property: JsonPropertyName("schemaVersion")] int SchemaVersion,
-    [property: JsonPropertyName("originReplicaId")] string OriginReplicaId,
-    [property: JsonPropertyName("payload")] T Payload);
 
 public sealed record ClusterSignal;
 public sealed record SecretRefreshCandidateMessage(IReadOnlyList<string> References, string OriginReplicaId);

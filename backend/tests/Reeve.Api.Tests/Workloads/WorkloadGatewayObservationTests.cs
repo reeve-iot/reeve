@@ -16,6 +16,7 @@ using Reeve.Contracts.Workloads;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -714,6 +715,10 @@ public sealed class WorkloadGatewayObservationTests
             return ValueTask.CompletedTask;
         }
 
+        public event Action<WorkloadSessionInfo>? LocalSessionOpened { add { } remove { } }
+        public event Action<WorkloadSessionInfo>? LocalSessionClosed { add { } remove { } }
+        public ValueTask<AdapterSessionLocation> LocateAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<AdapterSessionLocation>(new AdapterSessionLocation.Nowhere());
         public ValueTask<bool> IsOnlineAsync(Guid instanceId, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
         public ValueTask<IReadOnlyList<WorkloadSessionInfo>> GetAllAsync(CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<IReadOnlyList<WorkloadSessionInfo>>([]);

@@ -63,6 +63,7 @@ internal sealed class AutomationsArea : ContractArea
             .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.HasDynamicPorts)).Default(false, MayBeAbsent)
             .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.SupportsDeclaredOutputs)).Default(false, MayBeAbsent)
             .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.RunsWorkflowFrom)).Optional(MayBeAbsent)
+            .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.WaitBoundFrom)).Optional(MayBeAbsent)
             .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.TypeParameters)).Optional(MayBeAbsent)
             .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.DeclaredOutputsCollect)).Optional(MayBeAbsent)
             .Member<BlockPortResponse>(nameof(BlockPortResponse.AllowedValues)).Optional(MayBeAbsent)
@@ -137,8 +138,11 @@ internal sealed class AutomationsArea : ContractArea
             .Response<WebhookInvocationResponse>()
             .Request<ReplayWebhookRequest>();
 
-        area.Response<AutomationNotificationEvent>();
-        area.Member<AutomationNotificationEvent>(nameof(AutomationNotificationEvent.CameraMedia)).Optional(MayBeAbsent);
+        area.Response<AutomationNotificationEvent>()
+            .Response<UserNotificationListResponse>();
+        area.Member<AutomationNotificationEvent>(nameof(AutomationNotificationEvent.CameraMedia)).Optional(MayBeAbsent)
+            .Member<AutomationNotificationEvent>(nameof(AutomationNotificationEvent.Id)).Optional(MayBeAbsent)
+            .Member<UserNotificationResponse>(nameof(UserNotificationResponse.CameraMedia)).Optional(MayBeAbsent);
 
         area.Response<ExpressionContextSchemaResponse>()
             .Response<ExpressionPreviewResponse>()

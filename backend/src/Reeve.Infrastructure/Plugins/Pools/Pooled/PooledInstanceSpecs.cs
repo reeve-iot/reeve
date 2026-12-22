@@ -3,13 +3,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -24,7 +24,7 @@ internal interface IInstanceSpecSource
     bool Holds(Guid instanceId, PoolReplicaId observer);
 }
 
-internal readonly record struct SpecRow(Reeve.Cluster.IGeneration? BuiltOn, PluginInstanceRow? Row);
+internal readonly record struct SpecRow(PluginConfig? BuiltOn, PluginInstanceRow? Row);
 
 internal interface IInstanceSpecRows
 {
@@ -48,7 +48,7 @@ internal static class InstanceSpecAdmission
     public static PoolCallException? Refusal(
         InstanceSpecRequest request, SpecRow read, string? assignedPoolId, string? askingPoolId)
     {
-        var caughtUp = read.BuiltOn is { } built && built.Head >= request.Generation;
+        var caughtUp = read.BuiltOn is { } built && built.Number >= request.Generation;
         return (read.Row, assignedPoolId, askingPoolId) switch
         {
             (null, _, _) => Refused(caughtUp, $"Plugin instance {request.InstanceId} is not known to the backend."),
@@ -63,7 +63,7 @@ internal static class InstanceSpecAdmission
     public static PoolCallException Unavailable(string message) => new(InstanceFaults.SpecUnavailable, message);
 
     public static PoolCallException VerificationRefusal(SpecRow read, long generation, PooledTypeRefusal refusal) =>
-        (read.BuiltOn is { } built && built.Head >= generation, refusal.Code) switch
+        (read.BuiltOn is { } built && built.Number >= generation, refusal.Code) switch
         {
             (true, InstanceFaults.TypeNotFound) => new PoolCallException(InstanceFaults.TypeNotFound, NativePluginRefusals.Occurrence(refusal.Code, refusal.Problem)),
             (var caughtUp, _) => Refused(caughtUp, refusal.Problem),
@@ -118,7 +118,6 @@ internal sealed partial class PooledInstanceSpecs(
 {
     private PluginInstanceManager manager => managerOf();
 
-    [SingleNodeState("The host services and event sinks of the instance bindings this process issued to its pool observers, kept until the binding ends. A peer replica issues and ends its own, and a restarted process holds none because every binding it issued ended with it.")]
     private readonly ConcurrentDictionary<Guid, (IPluginHostServices Host, IAsyncDisposable Sink)> resources = new();
 
     public async Task<InstanceSpecResponse> AssembleAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)

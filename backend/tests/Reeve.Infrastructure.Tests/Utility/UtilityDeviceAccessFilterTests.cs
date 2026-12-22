@@ -1,11 +1,9 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.Devices;
 using Reeve.Infrastructure.Utility;
@@ -15,7 +13,6 @@ namespace Reeve.Infrastructure.Tests.Utility;
 public sealed class UtilityDeviceAccessFilterTests : IDisposable
 {
     private readonly ReeveDbContext _dbContext;
-    private readonly FakeTimeProvider _time = new();
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _deviceId = Guid.NewGuid();
 
@@ -48,9 +45,7 @@ public sealed class UtilityDeviceAccessFilterTests : IDisposable
     [Fact]
     public async Task A_device_hidden_after_priming_is_filtered_on_the_next_state_read()
     {
-        var filter = new UtilityDeviceAccessFilter(TestAccessContexts.Create(
-            _dbContext, Substitute.For<IAuthorizationService>(), _time,
-            new AuthorizationCacheOptions { AccessContextTtl = TimeSpan.FromSeconds(3) }));
+        var filter = new UtilityDeviceAccessFilter(TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()));
 
         (await filter.FilterAccessibleDeviceIdsAsync(_userId, new[] { _deviceId }, CancellationToken.None))
             .Should().Contain(_deviceId);

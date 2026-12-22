@@ -1,6 +1,5 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -80,11 +79,11 @@ public sealed class DeviceServiceCommandTargetCodeTests
         manager.GetInputPlugin(Arg.Any<Guid>()).Returns(plugin);
         manager.GetPluginTypeId(Arg.Any<Guid>()).Returns("test.plugin");
         var clock = new TestClock(Now);
-        var authorizationService = new AuthorizationService(db, HomeConfigs.Over(db), clock);
+        var authorizationService = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         var service = new DeviceService(db, clock, manager, Substitute.For<IDeviceRealtimeNotifier>(), TestDomainMetrics.Create(),
             Substitute.For<IAuditWriter>(), authorizationService: authorizationService, currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(db, Substitute.For<IMemoryCache>(), authorizationService, accessor),
+            accessContexts: TestAccessContexts.Create(db, authorizationService, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
 

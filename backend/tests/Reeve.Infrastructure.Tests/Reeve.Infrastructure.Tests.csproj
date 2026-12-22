@@ -58,7 +58,6 @@
     <ProjectReference Include="..\Fixtures\PluginWithBareFactory\PluginWithBareFactory.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithRefusedBlock\PluginWithRefusedBlock.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithControlFlowBlock\PluginWithControlFlowBlock.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithTrigger\PluginWithTrigger.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithLazyDependency\PluginWithLazyDependency.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithLazyDependencyUpdated\PluginWithLazyDependencyUpdated.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithThrowingFactory\PluginWithThrowingFactory.csproj" ReferenceOutputAssembly="false" />
@@ -143,6 +142,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />
+    <Compile Include="..\Shared\Fakes\AccessViews.cs" Link="Shared\Fakes\AccessViews.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryTotpChallengeStore.cs" Link="Shared\Fakes\InMemoryTotpChallengeStore.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryWebAuthnChallengeStore.cs" Link="Shared\Fakes\InMemoryWebAuthnChallengeStore.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryStepUpTokenStore.cs" Link="Shared\Fakes\InMemoryStepUpTokenStore.cs" />
@@ -155,6 +155,7 @@
     <Compile Include="..\Shared\Fakes\TestMeterFactory.cs" Link="Shared\Fakes\TestMeterFactory.cs" />
     <Compile Include="..\Shared\Fakes\FakeConfigView.cs" Link="Shared\Fakes\FakeConfigView.cs" />
     <Compile Include="..\Shared\Fakes\FakeGenerationStore.cs" Link="Shared\Fakes\FakeGenerationStore.cs" />
+    <Compile Include="..\Shared\Fakes\FakePluginConfigView.cs" Link="Shared\Fakes\FakePluginConfigView.cs" />
     <Compile Include="..\Shared\Fakes\AmbientClusterScopes.cs" Link="Shared\Fakes\AmbientClusterScopes.cs" />
     <Compile Include="..\Shared\Fakes\FakeEnabledPluginInstanceIds.cs" Link="Shared\Fakes\FakeEnabledPluginInstanceIds.cs" />
     <Compile Include="..\Shared\Fakes\FakePluginInstallationRecords.cs" Link="Shared\Fakes\FakePluginInstallationRecords.cs" />

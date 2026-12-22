@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -5,14 +6,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -24,7 +23,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
-    private readonly FakeGenerationStore _store = new();
+    private readonly FakePluginConfigView _store = new();
     private readonly FakeRunning _running = new();
     private readonly FakeStarter _starter = new();
     private readonly TimerLog _time = new();
@@ -37,23 +36,23 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
 
     public PluginInstanceConvergenceTests()
     {
-        _records = Records(safeMode: false);
+        _records = Records();
         _records.MarkBootFinished();
     }
 
     public void Dispose() => _stopping.Dispose();
 
-    private PluginInstanceConvergence Convergence(bool safeMode = false)
+    private PluginInstanceConvergence Convergence()
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginInstanceConvergence(
             _store, new PluginInstanceRowReconciler(_running, NullLogger<PluginInstanceRowReconciler>.Instance), _starter, _records,
-            new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
+            Options.Create(new PluginsOptions()), _time,
             _logger, lifetime);
     }
 
-    private PluginRuntimeRecords Records(bool safeMode)
+    private PluginRuntimeRecords Records()
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-a");
@@ -61,17 +60,17 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(safeMode, safeMode ? "test" : null), identity, membership,
+            _registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 
     private static PluginInstanceState Rows(PluginInstanceState? previous, params (Guid Id, bool Enabled, long Revision)[] rows) =>
         PluginInstanceState.Build(rows.Select(row => (row.Id, Type, row.Enabled, row.Revision)), previous);
 
-    private FakeGeneration Publish(PluginInstanceState state) => _store.Publish(("plugin_instance", state));
+    private PluginConfig Publish(PluginInstanceState state) => _store.Publish(instances: state);
 
     private Task Run(
-        FakeGeneration generation, long readSeq = 10, bool membershipChanged = false, CancellationToken? superseded = null) =>
+        PluginConfig generation, long readSeq = 10, bool membershipChanged = false, CancellationToken? superseded = null) =>
         (_sut ??= Convergence()).RunAsync(generation, readSeq, membershipChanged, superseded ?? CancellationToken.None);
 
     [Fact]
@@ -185,7 +184,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         _running.Running(moved, revision: 1);
         _running.Running(kept, revision: 1);
         var first = Publish(Rows(null, (moved, false, 1), (kept, false, 1)));
-        Publish(Rows(first.Get<PluginInstanceState>("plugin_instance"), (moved, true, 1), (kept, false, 1)));
+        Publish(Rows(first.Instances, (moved, true, 1), (kept, false, 1)));
 
         await Run(first).WaitAsync(Bound);
 
@@ -200,7 +199,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         var kept = Guid.NewGuid();
         _starter.Needs.AddRange([moved, kept]);
         var first = Publish(Rows(null, (moved, true, 0), (kept, true, 0)));
-        Publish(Rows(first.Get<PluginInstanceState>("plugin_instance"), (moved, true, 1), (kept, true, 0)));
+        Publish(Rows(first.Instances, (moved, true, 1), (kept, true, 0)));
 
         await Run(first).WaitAsync(Bound);
 
@@ -208,21 +207,9 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
     }
 
     [Fact]
-    public async Task Safe_mode_applies_nothing()
-    {
-        var id = Guid.NewGuid();
-        _running.Running(id, revision: 1);
-        var generation = Publish(Rows(null, (id, false, 1)));
-
-        await Convergence(safeMode: true).RunAsync(generation, 1, false, CancellationToken.None).WaitAsync(Bound);
-
-        _running.Stops.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Nothing_is_applied_before_boot_has_finished()
     {
-        _records = Records(safeMode: false);
+        _records = Records();
         var id = Guid.NewGuid();
         _running.Running(id, revision: 1);
         var generation = Publish(Rows(null, (id, false, 1)));

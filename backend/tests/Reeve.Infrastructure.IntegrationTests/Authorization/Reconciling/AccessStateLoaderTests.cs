@@ -43,6 +43,32 @@ public sealed class AccessStateLoaderTests
     }
 
     [Fact]
+    public async Task Loads_role_names_scene_rules_and_tokens_that_are_not_revoked()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Loads_role_names_scene_rules_and_tokens_that_are_not_revoked)}-{Guid.NewGuid():N}");
+        var roleId = AddRole(db, "viewer", "scenes.control");
+        var user = AddUser(db, UserStatus.Active, roleId);
+        var scene = new Scene(Guid.NewGuid(), "Evening", null, null, null, true, user.Id, Now);
+        db.Scenes.Add(scene);
+        db.SceneAccessOverrides.Add(new SceneAccessOverride(user.Id, scene.Id, SceneAccessOverrideMode.Hidden, Now));
+        db.SceneAccessTimeWindows.Add(new SceneAccessTimeWindow(
+            Guid.NewGuid(), user.Id, scene.Id, DayOfWeek.Friday, new TimeOnly(18, 0), new TimeOnly(22, 0)));
+        var live = AddToken(db, user.Id, Now.AddDays(1));
+        var revoked = AddToken(db, user.Id, Now.AddDays(1));
+        revoked.Revoke(Now);
+        await db.SaveChangesAsync();
+
+        var rows = await AccessStateLoader.LoadAsync(db, CancellationToken.None);
+
+        rows.RoleNames.Should().Contain((user.Id, db.Roles.Local.Single(role => role.Id == roleId).Name));
+        rows.SceneOverrides.Should().Contain((user.Id, scene.Id, SceneAccessOverrideMode.Hidden));
+        rows.SceneWindows.Should().Contain((user.Id, scene.Id, DayOfWeek.Friday, new TimeOnly(18, 0), new TimeOnly(22, 0)));
+        var state = AccessState.Build(rows);
+        state.IsTokenLive(live.Id, Now).Should().BeTrue();
+        state.IsTokenLive(revoked.Id, Now).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Does_not_see_an_access_change_committed_after_the_snapshot()
     {
         await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Does_not_see_an_access_change_committed_after_the_snapshot)}-{Guid.NewGuid():N}");
@@ -116,6 +142,13 @@ public sealed class AccessStateLoaderTests
         db.Users.Add(user);
         if (roleId is { } role) db.UserRoles.Add(new UserRole(id, role, Now));
         return user;
+    }
+
+    private static PersonalAccessToken AddToken(ReeveDbContext db, Guid userId, DateTimeOffset expiresAtUtc)
+    {
+        var token = PersonalAccessToken.Create(Guid.NewGuid(), userId, "Probe", Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"), "probe123", Now, expiresAtUtc);
+        db.PersonalAccessTokens.Add(token);
+        return token;
     }
 
     private static LogicalDevice AddDevice(ReeveDbContext db)

@@ -2,7 +2,6 @@ using System.Diagnostics.Metrics;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -59,13 +58,13 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
 
     private DeviceService CreateService()
     {
-        var authorizationService = new AuthorizationService(_db, HomeConfigs.Over(_db), new FixedClock(Now));
+        var authorizationService = new AuthorizationService(_db, AccessViews.Over(_db), HomeConfigs.Over(_db), new FixedClock(Now));
         var accessor = Substitute.For<ICurrentUserAccessor>();
         return new(_db, new FixedClock(Now), _pluginManager, Substitute.For<IDeviceRealtimeNotifier>(),
             new DomainMetrics(new NoOpMeterFactory()), Substitute.For<IAuditWriter>(),
             authorizationService: authorizationService,
             currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(_db, new MemoryCache(new MemoryCacheOptions()), authorizationService, accessor),
+            accessContexts: TestAccessContexts.Create(_db, authorizationService, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance,
             sessionLoss: TestSessionLoss.None());
@@ -89,15 +88,14 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
         await _db.SaveChangesAsync();
     }
 
-    private async Task<DeviceCommandResponse> SetRawAsync(string? idempotencyKey = null, CancellationToken cancellationToken = default)
+    private async Task<DeviceCommandResponse> SetRawAsync(CancellationToken cancellationToken = default)
     {
         using var rawValue = JsonDocument.Parse("\"turbo\"");
         return await CreateService().SetRawPropertiesAsync(
             _userId,
             _deviceId,
             new Dictionary<string, JsonElement> { ["vendor.raw_mode"] = rawValue.RootElement.Clone() },
-            cancellationToken,
-            idempotencyKey);
+            cancellationToken);
     }
 
     [Fact]
@@ -133,7 +131,7 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
 
         var log = await _db.DeviceCommandLogs.AsNoTracking().SingleAsync(l => l.LogicalDeviceId == _deviceId);
         log.Status.Should().Be(CommandExecutionStatus.TimedOut);
-        log.FailureReason.Should().Contain("did not respond in time");
+        log.FailureReason.Should().Contain("did not respond in time").And.Contain("may still have been carried out");
     }
 
     [Fact]
@@ -218,46 +216,5 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
         (await raw.Should().ThrowAsync<DeviceOfflineCommandException>()).Which.Message.Should().Contain("offline");
         await canonical.Should().ThrowAsync<DeviceOfflineCommandException>();
         await _plugin.DidNotReceiveWithAnyArgs().SendDeviceCommandAsync(default!, default!, default!, default);
-    }
-
-    [Fact]
-    public async Task A_replayed_timeout_answers_the_timeout_again_without_resending()
-    {
-        await SeedControllableDeviceAsync();
-        _plugin.SendDeviceCommandAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new TimeoutException("no answer")));
-
-        await FluentActions.Awaiting(() => SetRawAsync(idempotencyKey: "k1")).Should().ThrowAsync<DeviceCommandTimeoutException>();
-        await FluentActions.Awaiting(() => SetRawAsync(idempotencyKey: "k1")).Should().ThrowAsync<DeviceCommandTimeoutException>(
-            "the outcome is still unknown; a replay must not call it not delivered");
-
-        await _plugin.ReceivedWithAnyArgs(1).SendDeviceCommandAsync(default!, default!, default!, default);
-    }
-
-    [Fact]
-    public async Task A_replayed_refusal_answers_the_refusal_again()
-    {
-        await SeedControllableDeviceAsync();
-        var device = await _db.LogicalDevices.Include(d => d.Sources).SingleAsync(d => d.Id == _deviceId);
-        device.RecordSourceHealth(device.Sources.Single().Id, SourceHealth.Offline, Now);
-        await _db.SaveChangesAsync();
-
-        await FluentActions.Awaiting(() => SetRawAsync(idempotencyKey: "k1")).Should().ThrowAsync<DeviceOfflineCommandException>();
-        await FluentActions.Awaiting(() => SetRawAsync(idempotencyKey: "k1")).Should().ThrowAsync<DeviceOfflineCommandException>();
-    }
-
-    [Fact]
-    public async Task A_replayed_plugin_failure_returns_the_same_Failed_entry_without_resending()
-    {
-        await SeedControllableDeviceAsync();
-        _plugin.SendDeviceCommandAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("vendor rejected the command")));
-
-        var first = await SetRawAsync(idempotencyKey: "k1");
-        var replay = await SetRawAsync(idempotencyKey: "k1");
-
-        replay.CommandLogId.Should().Be(first.CommandLogId);
-        replay.Status.Should().Be(CommandExecutionStatus.Failed.ToString());
-        await _plugin.ReceivedWithAnyArgs(1).SendDeviceCommandAsync(default!, default!, default!, default);
     }
 }

@@ -12,20 +12,12 @@ public sealed class AccessReconciler(
 {
     public const string Type = "access";
 
-    private long builds;
-
     public string AggregateType => Type;
 
     public async Task<ReconcileResult> ReconcileAsync(ReconcileContext context, CancellationToken cancellationToken)
     {
         using var db = contexts.Create(context);
-        return ResultOf(await BuildAsync(async () => await AccessStateLoader.LoadAsync(db, cancellationToken)));
-    }
-
-    internal async Task<AccessState> BuildAsync(Func<Task<AccessRows>> load)
-    {
-        var version = Interlocked.Increment(ref builds);
-        return AccessState.Build(await load(), version);
+        return ResultOf(AccessState.Build(await AccessStateLoader.LoadAsync(db, cancellationToken)));
     }
 
     internal ReconcileResult ResultOf(AccessState state) => new(state)

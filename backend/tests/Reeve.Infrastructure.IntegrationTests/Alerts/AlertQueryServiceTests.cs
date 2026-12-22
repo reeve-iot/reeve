@@ -29,7 +29,7 @@ public sealed class AlertQueryServiceTests
     private static AlertViewer Viewer(Guid userId, params string[] codes) => new(userId, new HashSet<string>(codes, StringComparer.Ordinal));
 
     private AlertQueryService Service(ReeveDbContext db) =>
-        new(db, db.WorkflowStore(), new AuthorizationService(db, HomeConfigs.Over(db), clock), Substitute.For<IPatScopeFilter>(), clock);
+        new(db, db.WorkflowStore(), new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock), Substitute.For<IPatScopeFilter>(), clock);
 
     private static async Task<Guid> SeedAdminAsync(ReeveDbContext db)
     {
@@ -334,7 +334,7 @@ public sealed class AlertQueryServiceTests
             new Claim(PatScopeClaims.TokenIdClaim, Guid.NewGuid().ToString()),
             new Claim(PatScopeClaims.ScopeJsonClaim, "{}")
         ], "pat"));
-        var service = new AlertQueryService(db, db.WorkflowStore(), new AuthorizationService(db, HomeConfigs.Over(db), clock), patScope, clock);
+        var service = new AlertQueryService(db, db.WorkflowStore(), new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock), patScope, clock);
         var viewer = new AlertViewer(user, new HashSet<string>([PermissionCodes.DevicesManage], StringComparer.Ordinal), principal);
 
         var page = await service.ListAsync(viewer, new AlertListQuery());

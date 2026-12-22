@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -24,7 +23,7 @@ internal sealed class PooledEgressParts : IAsyncDisposable
             allowlistProvider: TestEgressAllowlistProvider.FromOptions(new TestAllowlist()));
         Grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
         Proxy = new PoolEgressProxy(
-            Grants, guard, options, Options.Create(new PluginPoolsOptions { EgressProxy = section }), new SafeModeState(false, null),
+            Grants, guard, options, Options.Create(new PluginPoolsOptions { EgressProxy = section }),
             TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
         Access = new PoolEgressAccess(
             Grants, Proxy, options, grantStore ?? Substitute.For<IPluginGrantStore>(), scopes ?? EmptyScopes());

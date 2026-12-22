@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -12,7 +11,7 @@ namespace Reeve.Tests.Shared;
 
 internal static class TestPluginRuntimeRecords
 {
-    internal static PluginRuntimeRecords Create(PluginRegistry? registry = null, bool bootFinished = true, bool safeMode = false)
+    internal static PluginRuntimeRecords Create(PluginRegistry? registry = null, bool bootFinished = true)
     {
         registry ??= new PluginRegistry(
             new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
@@ -22,7 +21,7 @@ internal static class TestPluginRuntimeRecords
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         var records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), new SafeModeState(safeMode, null), identity, membership,
+            registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
         if (bootFinished)
             records.MarkBootFinished();

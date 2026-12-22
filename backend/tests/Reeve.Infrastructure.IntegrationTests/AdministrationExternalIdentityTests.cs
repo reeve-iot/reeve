@@ -68,7 +68,7 @@ public sealed class AdministrationExternalIdentityTests
         var link = new ExternalIdentityLink(Guid.NewGuid(), owner.Id, Issuer, "subject-1", "Authentik", clock.UtcNow);
         dbContext.ExternalIdentityLinks.Add(link);
         await dbContext.SaveChangesAsync();
-        var service = CreateService(dbContext, authorizationService: new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock));
+        var service = CreateService(dbContext, authorizationService: new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock));
 
         var act = () => service.UnlinkExternalIdentityAsync(actor.Id, owner.Id, link.Id);
 
@@ -84,7 +84,7 @@ public sealed class AdministrationExternalIdentityTests
         var actor = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
         var owner = await CreateUserAsync(dbContext, "owner", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
         var providerId = await ConfigureProviderAsync(dbContext);
-        var service = CreateService(dbContext, authorizationService: new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock));
+        var service = CreateService(dbContext, authorizationService: new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock));
 
         var act = () => service.LinkExternalIdentityAsync(actor.Id, owner.Id, new LinkExternalIdentityRequest(providerId, "subject-1"));
 

@@ -3,6 +3,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Cameras;
 using Reeve.PluginHost.Egress;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Feeds;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Storage;
@@ -20,11 +21,12 @@ internal sealed partial class PoolFacades
     private readonly List<IAsyncDisposable> owned = [];
     private bool disposed;
 
-    public PoolFacades(HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null, IOutputPluginLocator? outputPlugins = null)
+    public PoolFacades(HostCallIdentity identity, ScopeGrant grant, HostCalls calls, IHostReplicas replicas, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null, IOutputPluginLocator? outputPlugins = null)
     {
         RequireProxySettings(grant);
         granted = grant.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
+        Replicas = replicas;
         Add<IDeviceReadAccess>(HostFacades.DevicesRead, () => new PoolDeviceReadAccess(identity, calls, TryGet<PoolStateFeeds>));
         Add<IDeviceControlAccess>(HostFacades.DevicesControl, () => new PoolDeviceControlAccess(identity.SubjectId, calls));
         Add<IDeviceEventContribution>(HostFacades.DeviceEvents, () => new PoolDeviceEventContribution(identity.SubjectId, calls));
@@ -59,6 +61,8 @@ internal sealed partial class PoolFacades
             throw new InvalidOperationException("The backend granted http.egress without proxy settings.");
         }
     }
+
+    internal IHostReplicas Replicas { get; }
 
     internal PoolCameraSessions? CameraSessions { get; }
 

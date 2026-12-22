@@ -1,7 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -126,7 +125,7 @@ public sealed class DeviceServiceCanonicalCommandTests
         using var dbContext = TestDbContextFactory.Create(nameof(SendCanonicalCommandAsync_names_a_replacement_only_inside_the_tokens_device_scope));
         var (_, _, user, retiredId, _) = await ArrangeRetiredLockAsync(dbContext);
         var clock = new TestClock(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
-        var realAuthz = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock);
+        var realAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         accessor.Principal.Returns(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test")));
         var scoped = Substitute.For<IAuthorizationService>();
@@ -135,7 +134,7 @@ public sealed class DeviceServiceCanonicalCommandTests
             .Returns(call => (IReadOnlySet<Guid>)new HashSet<Guid>());
         var service = new DeviceService(dbContext, clock, Substitute.For<IPluginInstanceManager>(), new FakeDeviceRealtimeNotifier(),
             TestDomainMetrics.Create(), Substitute.For<IAuditWriter>(), authorizationService: scoped, currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(dbContext, Substitute.For<IMemoryCache>(), realAuthz, accessor),
+            accessContexts: TestAccessContexts.Create(dbContext, realAuthz, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
 
@@ -922,301 +921,33 @@ public sealed class DeviceServiceCanonicalCommandTests
     }
 
     [Fact]
-    public async Task SendCanonicalCommandAsync_with_same_idempotency_key_across_replicas_actuates_once()
+    public async Task SendCanonicalCommandToSourceAsync_actuates_and_records_each_named_source_on_its_own()
     {
-        var dbName = nameof(SendCanonicalCommandAsync_with_same_idempotency_key_across_replicas_actuates_once);
-        using var seedContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 6, 22, 12, 0, 0, TimeSpan.Zero));
+        using var dbContext = TestDbContextFactory.Create(nameof(SendCanonicalCommandToSourceAsync_actuates_and_records_each_named_source_on_its_own));
+        var clock = new TestClock(new DateTimeOffset(2026, 8, 16, 12, 0, 0, TimeSpan.Zero));
+        var seeded = SeedTwoSourceLock(dbContext, clock);
 
-        var descriptor = new CapabilityAvailabilityDescriptor(
-            DeviceType.Lock,
-            new[] { new CapabilityAvailability("lock.lockState", CapabilityKind.Enum, Controllable: true, "Lock state", AllowedTokens: new[] { "locked", "unlocked" }) });
-        var (user, deviceId, instanceId) = SeedDevice(seedContext, clock, "Lock", descriptor);
-
-        using var replicaAContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
-        using var replicaBContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
-        var (serviceA, pluginA) = BuildReplica(replicaAContext, clock, instanceId);
-        var (serviceB, pluginB) = BuildReplica(replicaBContext, clock, instanceId);
-
-        var request = new CanonicalDeviceCommandRequest(
-            DeviceType.Lock,
-            new[] { DeviceCommandValue.Enum("lock.lockState", "locked") });
-        const string idempotencyKey = "client-retry-001";
-
-        var first = await serviceA.SendCanonicalCommandAsync(user.Id, deviceId, request, idempotencyKey: idempotencyKey);
-        var second = await serviceB.SendCanonicalCommandAsync(user.Id, deviceId, request, idempotencyKey: idempotencyKey);
-
-        pluginA.ReceivedCommands.Should().ContainSingle("replica A dispatched the original command");
-        pluginB.ReceivedCommands.Should().BeEmpty("replica B must NOT re-dispatch a command already accepted under the same idempotency key");
-
-        seedContext.DeviceCommandLogs.AsNoTracking()
-            .Count(e => e.LogicalDeviceId == deviceId)
-            .Should().Be(1, "a single logical command must yield a single command-log row across replicas");
-        second.CommandLogId.Should().Be(first.CommandLogId, "the retry must return the first replica's command result");
-    }
-
-    [Fact]
-    public async Task SendCanonicalCommandAsync_with_different_idempotency_keys_across_replicas_actuates_twice()
-    {
-        var dbName = nameof(SendCanonicalCommandAsync_with_different_idempotency_keys_across_replicas_actuates_twice);
-        using var seedContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 6, 22, 12, 0, 0, TimeSpan.Zero));
-
-        var descriptor = new CapabilityAvailabilityDescriptor(
-            DeviceType.Lock,
-            new[] { new CapabilityAvailability("lock.lockState", CapabilityKind.Enum, Controllable: true, "Lock state", AllowedTokens: new[] { "locked", "unlocked" }) });
-        var (user, deviceId, instanceId) = SeedDevice(seedContext, clock, "Lock", descriptor);
-
-        using var replicaAContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
-        using var replicaBContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
-        var (serviceA, pluginA) = BuildReplica(replicaAContext, clock, instanceId);
-        var (serviceB, pluginB) = BuildReplica(replicaBContext, clock, instanceId);
+        var pluginA = new RecordingInputPlugin(supportsTypedCommands: true);
+        var pluginB = new RecordingInputPlugin(supportsTypedCommands: true);
+        var manager = Substitute.For<IPluginInstanceManager>();
+        manager.GetInputPlugin(seeded.InstanceAId).Returns(pluginA);
+        manager.GetInputPlugin(seeded.InstanceBId).Returns(pluginB);
+        manager.GetPluginTypeId(seeded.InstanceAId).Returns("test.plugin");
+        manager.GetPluginTypeId(seeded.InstanceBId).Returns("test.plugin");
+        var service = BuildService(dbContext, clock, manager);
 
         var request = new CanonicalDeviceCommandRequest(
             DeviceType.Lock,
             new[] { DeviceCommandValue.Enum("lock.lockState", "locked") });
 
-        await serviceA.SendCanonicalCommandAsync(user.Id, deviceId, request, idempotencyKey: "key-A");
-        await serviceB.SendCanonicalCommandAsync(user.Id, deviceId, request, idempotencyKey: "key-B");
-
-        pluginA.ReceivedCommands.Should().ContainSingle();
-        pluginB.ReceivedCommands.Should().ContainSingle("a distinct idempotency key is a distinct command and must be dispatched");
-        seedContext.DeviceCommandLogs.AsNoTracking()
-            .Count(e => e.LogicalDeviceId == deviceId)
-            .Should().Be(2, "two distinct keys must produce two command-log rows");
-    }
-
-    [Fact]
-    public async Task SendCanonicalCommandAsync_without_idempotency_key_across_replicas_actuates_twice()
-    {
-        var dbName = nameof(SendCanonicalCommandAsync_without_idempotency_key_across_replicas_actuates_twice);
-        using var seedContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 6, 22, 12, 0, 0, TimeSpan.Zero));
-
-        var descriptor = new CapabilityAvailabilityDescriptor(
-            DeviceType.Lock,
-            new[] { new CapabilityAvailability("lock.lockState", CapabilityKind.Enum, Controllable: true, "Lock state", AllowedTokens: new[] { "locked", "unlocked" }) });
-        var (user, deviceId, instanceId) = SeedDevice(seedContext, clock, "Lock", descriptor);
-
-        using var replicaAContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
-        using var replicaBContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
-        var (serviceA, pluginA) = BuildReplica(replicaAContext, clock, instanceId);
-        var (serviceB, pluginB) = BuildReplica(replicaBContext, clock, instanceId);
-
-        var request = new CanonicalDeviceCommandRequest(
-            DeviceType.Lock,
-            new[] { DeviceCommandValue.Enum("lock.lockState", "locked") });
-
-        await serviceA.SendCanonicalCommandAsync(user.Id, deviceId, request, idempotencyKey: null);
-        await serviceB.SendCanonicalCommandAsync(user.Id, deviceId, request, idempotencyKey: null);
+        var responseA = await service.SendCanonicalCommandToSourceAsync(seeded.User.Id, seeded.SourceAId, request);
+        var responseB = await service.SendCanonicalCommandToSourceAsync(seeded.User.Id, seeded.SourceBId, request);
 
         pluginA.ReceivedCommands.Should().ContainSingle();
         pluginB.ReceivedCommands.Should().ContainSingle();
-        seedContext.DeviceCommandLogs.AsNoTracking()
-            .Count(e => e.LogicalDeviceId == deviceId)
-            .Should().Be(2, "keyless commands keep the prior per-request behaviour");
-    }
-
-    [Fact]
-    public async Task SendCanonicalCommandAsync_with_same_idempotency_key_across_two_devices_actuates_both()
-    {
-        var dbName = nameof(SendCanonicalCommandAsync_with_same_idempotency_key_across_two_devices_actuates_both);
-        using var dbContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 6, 22, 12, 0, 0, TimeSpan.Zero));
-
-        var descriptor = new CapabilityAvailabilityDescriptor(
-            DeviceType.Lock,
-            new[] { new CapabilityAvailability("lock.lockState", CapabilityKind.Enum, Controllable: true, "Lock state", AllowedTokens: new[] { "locked", "unlocked" }) });
-
-        var user = CreateHouseholdMember(dbContext, clock.UtcNow);
-        var (deviceAId, instanceAId) = SeedDeviceForUser(dbContext, clock, user, "Lock", descriptor, "0x00124b0022aa0001");
-        var (deviceBId, instanceBId) = SeedDeviceForUser(dbContext, clock, user, "Lock", descriptor, "0x00124b0022aa0002");
-
-        var pluginA = new RecordingInputPlugin(supportsTypedCommands: true);
-        var pluginB = new RecordingInputPlugin(supportsTypedCommands: true);
-        var manager = Substitute.For<IPluginInstanceManager>();
-        manager.GetInputPlugin(instanceAId).Returns(pluginA);
-        manager.GetInputPlugin(instanceBId).Returns(pluginB);
-        manager.GetPluginTypeId(instanceAId).Returns("test.plugin");
-        manager.GetPluginTypeId(instanceBId).Returns("test.plugin");
-
-        var deviceAuthz = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock);
-        var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(
-            dbContext,
-            clock,
-            manager,
-            new FakeDeviceRealtimeNotifier(),
-            TestDomainMetrics.Create(),
-            Substitute.For<IAuditWriter>(),
-            authorizationService: deviceAuthz,
-            currentUserAccessor: deviceAccessor,
-            accessContexts: TestAccessContexts.Create(dbContext, Substitute.For<IMemoryCache>(), deviceAuthz, deviceAccessor),
-            ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
-
-        var request = new CanonicalDeviceCommandRequest(
-            DeviceType.Lock,
-            new[] { DeviceCommandValue.Enum("lock.lockState", "locked") });
-        const string sharedKey = "good-night-scene-001";
-
-        var responseA = await service.SendCanonicalCommandAsync(user.Id, deviceAId, request, idempotencyKey: sharedKey);
-        var responseB = await service.SendCanonicalCommandAsync(user.Id, deviceBId, request, idempotencyKey: sharedKey);
-
-        pluginA.ReceivedCommands.Should().ContainSingle("device A must be actuated");
-        pluginB.ReceivedCommands.Should().ContainSingle("device B must be actuated despite sharing the idempotency key with device A");
-
-        responseA.Status.Should().Be(CommandExecutionStatus.Accepted.ToString());
-        responseB.Status.Should().Be(CommandExecutionStatus.Accepted.ToString());
-        responseB.CommandLogId.Should().NotBe(responseA.CommandLogId, "each device gets its own command-log row");
-
-        dbContext.DeviceCommandLogs.AsNoTracking().Count(e => e.LogicalDeviceId == deviceAId)
-            .Should().Be(1, "device A has its own command-log row");
-        dbContext.DeviceCommandLogs.AsNoTracking().Count(e => e.LogicalDeviceId == deviceBId)
-            .Should().Be(1, "device B has its own command-log row keyed under the same client key");
-    }
-
-    [Fact]
-    public async Task SendCanonicalCommandAsync_with_same_idempotency_key_on_same_device_still_dedups()
-    {
-        var dbName = nameof(SendCanonicalCommandAsync_with_same_idempotency_key_on_same_device_still_dedups);
-        using var dbContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 6, 22, 12, 0, 0, TimeSpan.Zero));
-
-        var descriptor = new CapabilityAvailabilityDescriptor(
-            DeviceType.Lock,
-            new[] { new CapabilityAvailability("lock.lockState", CapabilityKind.Enum, Controllable: true, "Lock state", AllowedTokens: new[] { "locked", "unlocked" }) });
-        var (user, deviceId, instanceId) = SeedDevice(dbContext, clock, "Lock", descriptor);
-        var (service, plugin) = BuildReplica(dbContext, clock, instanceId);
-
-        var request = new CanonicalDeviceCommandRequest(
-            DeviceType.Lock,
-            new[] { DeviceCommandValue.Enum("lock.lockState", "locked") });
-        const string sharedKey = "same-device-retry-001";
-
-        var first = await service.SendCanonicalCommandAsync(user.Id, deviceId, request, idempotencyKey: sharedKey);
-        var second = await service.SendCanonicalCommandAsync(user.Id, deviceId, request, idempotencyKey: sharedKey);
-
-        plugin.ReceivedCommands.Should().ContainSingle("a same-device retry of the same key must not re-dispatch");
-        dbContext.DeviceCommandLogs.AsNoTracking().Count(e => e.LogicalDeviceId == deviceId)
-            .Should().Be(1, "same device + same key collapses to a single row");
-        second.CommandLogId.Should().Be(first.CommandLogId, "the retry returns the first command's result");
-    }
-
-    [Fact]
-    public async Task SendCanonicalCommandToSourceAsync_with_same_idempotency_key_across_two_sources_actuates_both()
-    {
-        var dbName = nameof(SendCanonicalCommandToSourceAsync_with_same_idempotency_key_across_two_sources_actuates_both);
-        using var dbContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 8, 16, 12, 0, 0, TimeSpan.Zero));
-
-        var seeded = SeedTwoSourceLock(dbContext, clock);
-
-        var pluginA = new RecordingInputPlugin(supportsTypedCommands: true);
-        var pluginB = new RecordingInputPlugin(supportsTypedCommands: true);
-        var manager = Substitute.For<IPluginInstanceManager>();
-        manager.GetInputPlugin(seeded.InstanceAId).Returns(pluginA);
-        manager.GetInputPlugin(seeded.InstanceBId).Returns(pluginB);
-        manager.GetPluginTypeId(seeded.InstanceAId).Returns("test.plugin");
-        manager.GetPluginTypeId(seeded.InstanceBId).Returns("test.plugin");
-
-        var service = BuildService(dbContext, clock, manager);
-
-        var request = new CanonicalDeviceCommandRequest(
-            DeviceType.Lock,
-            new[] { DeviceCommandValue.Enum("lock.lockState", "locked") });
-        const string sharedKey = "close-both-copies-001";
-
-        var responseA = await service.SendCanonicalCommandToSourceAsync(
-            seeded.User.Id, seeded.SourceAId, request, idempotencyKey: sharedKey);
-        var responseB = await service.SendCanonicalCommandToSourceAsync(
-            seeded.User.Id, seeded.SourceBId, request, idempotencyKey: sharedKey);
-
-        pluginB.ReceivedCommands.Should().ContainSingle(
-            "the second physical device must be actuated, not answered with the first one's response");
-        pluginA.ReceivedCommands.Should().ContainSingle();
-
-        responseB.CommandLogId.Should().NotBe(responseA.CommandLogId, "each physical device gets its own command-log row");
+        responseB.CommandLogId.Should().NotBe(responseA.CommandLogId);
         dbContext.DeviceCommandLogs.AsNoTracking().Count(e => e.DeviceSourceId == seeded.SourceAId).Should().Be(1);
         dbContext.DeviceCommandLogs.AsNoTracking().Count(e => e.DeviceSourceId == seeded.SourceBId).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task SendCanonicalCommandToSourceAsync_with_same_idempotency_key_on_same_source_still_dedups()
-    {
-        var dbName = nameof(SendCanonicalCommandToSourceAsync_with_same_idempotency_key_on_same_source_still_dedups);
-        using var dbContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 8, 16, 12, 0, 0, TimeSpan.Zero));
-
-        var seeded = SeedTwoSourceLock(dbContext, clock);
-
-        var pluginA = new RecordingInputPlugin(supportsTypedCommands: true);
-        var pluginB = new RecordingInputPlugin(supportsTypedCommands: true);
-        var manager = Substitute.For<IPluginInstanceManager>();
-        manager.GetInputPlugin(seeded.InstanceAId).Returns(pluginA);
-        manager.GetInputPlugin(seeded.InstanceBId).Returns(pluginB);
-        manager.GetPluginTypeId(seeded.InstanceAId).Returns("test.plugin");
-        manager.GetPluginTypeId(seeded.InstanceBId).Returns("test.plugin");
-
-        var service = BuildService(dbContext, clock, manager);
-
-        var request = new CanonicalDeviceCommandRequest(
-            DeviceType.Lock,
-            new[] { DeviceCommandValue.Enum("lock.lockState", "locked") });
-        const string sharedKey = "same-source-retry-001";
-
-        var first = await service.SendCanonicalCommandToSourceAsync(
-            seeded.User.Id, seeded.SourceAId, request, idempotencyKey: sharedKey);
-        var second = await service.SendCanonicalCommandToSourceAsync(
-            seeded.User.Id, seeded.SourceAId, request, idempotencyKey: sharedKey);
-
-        pluginA.ReceivedCommands.Should().ContainSingle("a retry of the same key against the same physical device must not re-dispatch");
-        pluginB.ReceivedCommands.Should().BeEmpty();
-        second.CommandLogId.Should().Be(first.CommandLogId, "the retry returns the first command's result");
-        dbContext.DeviceCommandLogs.AsNoTracking().Count(e => e.DeviceSourceId == seeded.SourceAId).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task SendCanonicalCommandAsync_derives_the_unchanged_logical_idempotency_id()
-    {
-        var dbName = nameof(SendCanonicalCommandAsync_derives_the_unchanged_logical_idempotency_id);
-        using var dbContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 8, 16, 12, 0, 0, TimeSpan.Zero));
-
-        var deviceId = new Guid("11111111-1111-1111-1111-111111111111");
-        var userId = new Guid("22222222-2222-2222-2222-222222222222");
-        const string key = "logical-id-stability-001";
-
-        var user = new User(userId, "member", "Household Member", "member@example.com", UserStatus.Active, false);
-        dbContext.Users.Add(user);
-        dbContext.UserRoles.Add(new UserRole(userId, SeedIds.HouseholdMemberRoleId, clock.UtcNow));
-        dbContext.SaveChanges();
-
-        var instanceId = Guid.NewGuid();
-        var device = LogicalDeviceTestBuilder.AddLogicalDevice(
-            dbContext, deviceId, "0x00124b0022aa9901", "Front Door", "Lock", null,
-            DeviceAvailability.Online, clock.UtcNow, pluginInstanceId: instanceId);
-        var descriptorDoc = JsonSerializer.SerializeToDocument(LockDescriptor(), CapabilityDescriptorSerialization.Options);
-        dbContext.DeviceCurrentStates.Add(new DeviceCurrentState(
-            device.Sources.First().Id, null, clock.UtcNow, clock.UtcNow, typedStateJson: null, capabilityDescriptorJson: descriptorDoc));
-        dbContext.SaveChanges();
-
-        var plugin = new RecordingInputPlugin(supportsTypedCommands: true);
-        var manager = Substitute.For<IPluginInstanceManager>();
-        manager.GetInputPlugin(instanceId).Returns(plugin);
-        manager.GetPluginTypeId(instanceId).Returns("test.plugin");
-
-        var service = BuildService(dbContext, clock, manager);
-
-        var response = await service.SendCanonicalCommandAsync(
-            userId,
-            deviceId,
-            new CanonicalDeviceCommandRequest(DeviceType.Lock, new[] { DeviceCommandValue.Enum("lock.lockState", "locked") }),
-            idempotencyKey: key);
-
-        response.CommandLogId.Should().Be(
-            new Guid("4d568e58-e58a-5d06-8748-4035c5eb51a5"),
-            "a logical command carries no target source, and the id it derives must be the one the pre-RV7 code derived");
     }
 
     [Fact]
@@ -1359,13 +1090,13 @@ public sealed class DeviceServiceCanonicalCommandTests
 
     private static DeviceService BuildService(ReeveDbContext dbContext, TestClock clock, IPluginInstanceManager manager)
     {
-        var authorizationService = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock);
+        var authorizationService = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         return new(
             dbContext, clock, manager, new FakeDeviceRealtimeNotifier(),
             TestDomainMetrics.Create(), Substitute.For<IAuditWriter>(),
             authorizationService: authorizationService, currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(dbContext, Substitute.For<IMemoryCache>(), authorizationService, accessor),
+            accessContexts: TestAccessContexts.Create(dbContext, authorizationService, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance,
             sessionLoss: TestSessionLoss.None());
@@ -1402,33 +1133,6 @@ public sealed class DeviceServiceCanonicalCommandTests
         dbContext.DeviceCurrentStates.Add(new DeviceCurrentState(activeSourceId, null, clock.UtcNow, clock.UtcNow, typedStateJson: null, capabilityDescriptorJson: descriptorDoc));
         dbContext.SaveChanges();
         return (deviceId, instanceId);
-    }
-
-    private static (DeviceService Service, RecordingInputPlugin Plugin) BuildReplica(
-        ReeveDbContext dbContext,
-        TestClock clock,
-        Guid instanceId)
-    {
-        var plugin = new RecordingInputPlugin(supportsTypedCommands: true);
-        var manager = Substitute.For<IPluginInstanceManager>();
-        manager.GetInputPlugin(instanceId).Returns(plugin);
-        manager.GetPluginTypeId(instanceId).Returns("test.plugin");
-
-        var deviceAuthz = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock);
-        var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(
-            dbContext,
-            clock,
-            manager,
-            new FakeDeviceRealtimeNotifier(),
-            TestDomainMetrics.Create(),
-            Substitute.For<IAuditWriter>(),
-            authorizationService: deviceAuthz,
-            currentUserAccessor: deviceAccessor,
-            accessContexts: TestAccessContexts.Create(dbContext, Substitute.For<IMemoryCache>(), deviceAuthz, deviceAccessor),
-            ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
-        return (service, plugin);
     }
 
     private static Reeve.Contracts.Devices.Canonical.SwitchDevice TwoGangSwitch() => new(
@@ -1578,7 +1282,6 @@ public sealed class DeviceServiceCanonicalCommandTests
         CanonicalDevice? typedState = null)
     {
         var notifier = new FakeDeviceRealtimeNotifier();
-        var cache = Substitute.For<IMemoryCache>();
         var auditWriter = Substitute.For<IAuditWriter>();
         var manager = Substitute.For<IPluginInstanceManager>();
         var plugin = new RecordingInputPlugin(supportsTypedCommands);
@@ -1608,9 +1311,9 @@ public sealed class DeviceServiceCanonicalCommandTests
         manager.GetInputPlugin(instanceId).Returns(plugin);
         manager.GetPluginTypeId(instanceId).Returns("test.plugin");
 
-        var deviceAuthz = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock);
+        var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), auditWriter, authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, cache, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), auditWriter, authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
         return (service, plugin, user, deviceId, instanceId);
     }
 

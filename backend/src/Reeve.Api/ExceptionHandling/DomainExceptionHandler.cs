@@ -13,6 +13,7 @@ using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Application.Dashboard;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Application.Household;
 using Reeve.Application.Locations;
 using Reeve.Application.Plugins;
@@ -150,7 +151,8 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         bool isRawPostgresException, bool isClientDataDbUpdate, bool isConcurrencyConflict)
     {
         if (CompilationDetail(exception) is { } compilationDetail) return compilationDetail;
-        if (exception is PluginOperationUnconfirmedException or PluginPoolUnreachableException or WorkflowHostStartingException) return exception.Message;
+        if (exception is PluginOperationUnconfirmedException or PluginPoolUnreachableException or WorkflowHostStartingException
+            or ConfigurationNotLoadedException) return exception.Message;
         if (statusCode >= 500 || isBclUnauthorized) return null;
         if (isPermissionDenied) return GenericForbiddenDetail;
         if (isRawPostgresException || isClientDataDbUpdate) return "The request contained a value that could not be processed.";
@@ -419,6 +421,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             ObjectStorageUnavailableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginTypeNotLoadedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginPoolUnreachableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            ConfigurationNotLoadedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             WorkflowHostStartingException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginOperationUnconfirmedException => (StatusCodes.Status504GatewayTimeout, GatewayTimeoutTitle),
             WorkflowCompilationUnansweredException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
