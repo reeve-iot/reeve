@@ -246,7 +246,7 @@ public sealed class PoolObjectStorageTests
 
         var late = async () => await read.ReadAsync(buffer);
 
-        (await late.Should().ThrowAsync<IOException>()).Which.Message.Should().Be("The host closed this storage stream: it was unused for too long or its binding ended.");
+        (await late.Should().ThrowAsync<IOException>()).Which.Message.Should().Be("The host closed this storage stream: it was unused for too long, its binding ended or its backend replica is gone. Repeat the transfer.");
     }
 
     public static TheoryData<string> FailureKinds => ["migration", "unavailable", "invalid-key"];
