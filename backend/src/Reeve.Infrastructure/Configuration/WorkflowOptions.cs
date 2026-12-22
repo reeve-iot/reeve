@@ -99,6 +99,15 @@ public sealed class WorkflowEngineOptions
             : throw new ArgumentOutOfRangeException(
                 nameof(value), value, "Workflow:Engine:RefusedReplayGiveUpAfterSeconds must be between 60 and 86400.");
     } = 3600;
+
+    public int RunImageWarningBytes
+    {
+        get;
+        set => field = value is >= 65_536 and <= 1_073_741_824
+            ? value
+            : throw new ArgumentOutOfRangeException(
+                nameof(value), value, "Workflow:Engine:RunImageWarningBytes must be between 65536 and 1073741824.");
+    } = 1_048_576;
 }
 
 public sealed class WorkflowVersionRetentionOptions

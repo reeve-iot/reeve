@@ -11,6 +11,7 @@
     <PackageReference Include="ReeveWorkflow.Editor" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
     <PackageReference Include="ReeveWorkflow.History" />
+    <PackageReference Include="ReeveWorkflow.Machine" />
     <PackageReference Include="ReeveWorkflow.Debug" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" />
     <PackageReference Include="ReeveWorkflow.Redis" />

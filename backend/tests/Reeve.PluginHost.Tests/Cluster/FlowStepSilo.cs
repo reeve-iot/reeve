@@ -74,6 +74,19 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         return (scope, instance);
     }
 
+    public static async Task<FlowStepSilo> JoinAsync(IReadOnlyList<FlowStepSilo> members, SharedGrainStorage storage, Func<IGrainFactory, BindingHomes, IPoolCaller> hostCaller)
+    {
+        var ports = FreePorts(2);
+        var joined = await StartAsync(ports[0], ports[1], members[0].Address.Endpoint, null, storage: storage, hostCallers: hostCaller);
+        foreach (var member in members)
+        {
+            await member.WaitUntilSeesAsync(joined.Address);
+            await joined.WaitUntilSeesAsync(member.Address);
+        }
+
+        return joined;
+    }
+
     public async Task WaitUntilSeesAsync(SiloAddress peer)
     {
         using var guard = new CancellationTokenSource(HangGuard);

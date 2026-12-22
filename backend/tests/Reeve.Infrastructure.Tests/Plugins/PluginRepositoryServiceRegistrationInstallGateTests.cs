@@ -140,11 +140,19 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         (await _db.PluginInstallations.CountAsync()).Should().Be(1);
     }
 
-    private static System.Text.Json.Nodes.JsonNode DeclaredWithTrigger(string fixtureProject, string exportedTypeId) =>
-        Reeve.Tests.Shared.DeclaredManifests.Section(FixtureDll(fixtureProject, null), exportedTypeId, descriptor => descriptor with
+    private static System.Text.Json.Nodes.JsonNode DeclaredWithTrigger(string fixtureProject, string exportedTypeId)
+    {
+        var section = Declared(fixtureProject, null, exportedTypeId);
+        section["parts"]!["triggers"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
         {
-            Parts = descriptor.Parts with { Triggers = [new TriggerTypeDescriptor("fixture.trigger", "Fixture", "Fixture", [], [])] },
+            ["triggerTypeId"] = "fixture.trigger",
+            ["displayName"] = "Fixture",
+            ["description"] = "Fixture",
+            ["configurationSchema"] = new System.Text.Json.Nodes.JsonArray(),
+            ["firePayloadSchema"] = new System.Text.Json.Nodes.JsonArray(),
         });
+        return section;
+    }
 
     [Fact]
     public async Task An_artifact_with_a_block_the_host_refuses_is_refused()

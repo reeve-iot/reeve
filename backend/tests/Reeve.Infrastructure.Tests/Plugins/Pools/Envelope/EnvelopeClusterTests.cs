@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -527,7 +528,7 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_host_call_to_a_backend_whose_client_was_cut_off_ends_as_undelivered_before_its_deadline()
+    public async Task A_host_call_to_a_backend_whose_client_was_cut_off_ends_before_its_deadline()
     {
         var replica = await BackendAsync("replica-a");
         var registry = replica.Client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId);
@@ -535,8 +536,11 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
         await cluster.KillClientAsync(replica.Client);
 
         var call = () => cluster.Host.CallAsync("host.probe", new InstanceRef(Guid.NewGuid()), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(PoolDeadlines.Call, Route: new PoolRoute.Replica("replica-a")), CancellationToken.None).WaitAsync(Guard);
+        var started = Stopwatch.StartNew();
 
-        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        // The loss of the replica can be noticed while the call is on its way. Its effect is then unknown.
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().BeOneOf(PoolCallCodes.SessionEnded, PoolCallCodes.DeadlineExceeded);
+        started.Elapsed.Should().BeLessThan(PoolDeadlines.Call);
     }
 
     private Task<PoolPingResponse> Probe(BackendReplica replica, PooledBinding binding, Guid instance, string target = "test.instance.probe") =>

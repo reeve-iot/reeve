@@ -31,7 +31,7 @@ public sealed class PooledFeedScopesTests
         var declaration = new PluginDeclaration(
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [Read], [], [], true),
-            new PluginPartsDescriptor([], [], []));
+            new PluginPartsDescriptor([], []));
         var factory = PooledFactories.FactoriesOver(new PooledBindings(), TimeProvider.System).Create(Type, "1.0.0", new PluginBuildRef.InDirectory("/plugins/Plugin.dll"), declaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },

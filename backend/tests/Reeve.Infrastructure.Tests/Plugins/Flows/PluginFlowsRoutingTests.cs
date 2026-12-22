@@ -49,7 +49,7 @@ public sealed class PluginFlowsRoutingTests
         var declared = new PluginDeclaration(
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Routed", "A routed type", PluginCategory.InputOutput, [], [], [], [], [], true),
-            new PluginPartsDescriptor([], [], []));
+            new PluginPartsDescriptor([], []));
         var factory = PooledFactories.FactoriesOver(new PooledBindings(), TimeProvider.System)
             .Create(TypeId, version, new PluginBuildRef.InDirectory(InstalledPath), declared);
         registry.Register(factory, version);

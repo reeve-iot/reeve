@@ -13,6 +13,10 @@ Added:
 - **Administrators can keep password sign-in while single sign-on is in use.**
   `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start. Under Compose set
   `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
+- **Reeve SDK 1.13.0.** The host provides SDK 1.13.0, so a plugin whose manifest requires it installs.
+- **A page for one plugin pool.** The name of a pool on the Pools tab opens its page: its replicas and their state, which
+  instances run on each with their health and fault, the pool's open alerts, its actions, its deployment and its log. The
+  pool alerts lead there ([the page of one pool](docs/operations/plugin-pools.md#the-page-of-one-pool)).
 - **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
 - **The Cluster tab of System status lists the background work**: each step with its last success, its next run and its
@@ -67,6 +71,10 @@ Fixed:
   disconnects, and answer 504 after 30 seconds.
 - **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
   stayed a member for minutes, and plugins that were reached through it did not answer.
+- **A plugin that crashes its pool during its start is held back.** The pool counts the start attempt that ended its
+  process, so the delay between attempts grows up to 15 minutes, where a pool of one replica started the plugin again
+  without a delay of its own after every crash
+  ([known limitations](docs/architecture/security/known-limitations.md#pool-replicas)).
 
 Upgrading:
 
@@ -266,7 +274,8 @@ Upgrading:
     the host has started, never in safe mode, and a replica whose silo is down answers `/health/details` degraded
     (`backend-silo`) and serves what does not need it. The silo runs Orleans' distributed grain directory, so a replica
     that stops during a roll ends only the grains of its own silo and the replicas that stay keep theirs
-    ([the backend cluster](docs/architecture/cluster.md#the-backend-cluster)).
+    ([the backend cluster](docs/architecture/cluster.md#the-backend-cluster)). The silo's stop, up to 30 s, is part of
+    the shutdown budget.
   - **A pool needs two ports.** `Reeve.PluginHost` requires `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT` and
     ends with exit code 2 without them. The `plugin-pool` workload sets them (11111 and 30000) and exposes both ports,
     so a pool Reeve deploys needs nothing more. Both ports speak mTLS with certificates the backend issues for the

@@ -40,7 +40,7 @@ public sealed class PooledEndpointGrantTests
         var declaration = new PluginDeclaration(
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [Code], [], [], true),
-            new PluginPartsDescriptor([], [], []));
+            new PluginPartsDescriptor([], []));
         PooledPluginFactory Factory(PluginBuildRef build) => PooledFactories.FactoriesOver(bindings, TimeProvider.System).Create(Type, "1.0.0", build, declaration);
         stored = Factory(new PluginBuildRef.Artifact(Type, new string('a', 64), Installed, "1.0.0", "Plugin.dll", new string('b', 64)));
         registry = new PluginRegistry(

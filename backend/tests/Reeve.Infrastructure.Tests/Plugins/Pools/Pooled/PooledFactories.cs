@@ -76,7 +76,7 @@ internal static class PooledFactories
     public static PluginDeclaration MinimalDeclaration { get; } = new(
         PluginDeclarationSchema.Current,
         new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], true),
-        new PluginPartsDescriptor([], [], []));
+        new PluginPartsDescriptor([], []));
 
     public static PooledScopeRequest ScopeRequest(
         string pluginTypeId, string assemblyPath, Guid subjectId, IPluginHostServices host, string? version = null, PluginDeclaration? declaration = null) =>

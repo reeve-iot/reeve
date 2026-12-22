@@ -825,11 +825,10 @@ sources of handlers are never disposed, so a cancel that is still running cannot
   until it ends on its own or the pool's container is replaced.
 - One plugin that crashes its pool process ends every instance on that replica. They start again on the surviving
   replicas, the one that caused the crash included, so it can end those one after another. The start's back-off holds a
-  crash during the start back only while the supervisor lives on another replica: a start in flight is stored without
-  its attempts, so a supervisor that died with the process begins at none. That is always so in a pool with one replica.
-  For that case, and for a crash after a successful start, the only brake is the workload provider's restart of the
-  process ([pool replicas](security/known-limitations.md#pool-replicas)). The pool's log and the pool alerts name the
-  instances that were starting when the process ended ([the start that ended the
+  crash during the start back, also when the supervisor dies with the process, because a start in flight is stored with
+  its attempts and counts as a failed one when the supervisor resumes. A crash after a successful start has no brake but
+  the workload provider's restart of the process ([pool replicas](security/known-limitations.md#pool-replicas)). The
+  pool's log and the pool alerts name the instances that were starting when the process ended ([the start that ended the
   process](#the-pool-supervisor-and-the-instance-lifecycle)), so an operator knows which one to disable.
 - A plugin whose `StartAsync`, `StopAsync` or constructor never returns keeps its instance id refused
   (`previous_copy_running`, `instance_exists`) until the pool process is replaced. The backend treats those refusals
@@ -2496,6 +2495,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | A release of a type reaches every active silo, a silo that left is departed, and a silo that stays active without releasing fails the call | `TypeReleaseFanOutTests`, `PoolWideSilosTests` |
 | A scope grain answers open for its binding only while it holds it, an empty activation answers not open, a pool that cannot be asked is not open, and a scope whose home refused its binding is closed by its grain | `GrainTypeScopesTests` (the grain half: a refused binding closes its scope and later probes answer not held), `ObserverHostCallerTests` (the marking half: only an `instance_unknown` answer of the home marks the binding). No test drives the two together through a real home |
 | A home that registers again under the same replica id with another incarnation is lost at once, and a binding that was refused by its home or forgotten leaves no state | `HomeLossTests`, `GrainTypeScopesTests`, `ObserverHostCallerTests` |
+| An instance that starts on another silo gets the answers of a backend that is connected to a silo which knew its former place | `HostCallAnswersAfterAMoveTests` |
 | Every pool process has its own 64 inbound host calls on an observer, and a process leaves no entry once its calls ended | `InboundSlotsTests`, `EnvelopeDispatcherTests`, `PoolHostObserverTests` |
 | A type is released through the cluster in every connected pool when it is uninstalled and in the pools it left when it moved | `PoolTypeReleasesTests` |
 | An alert raised while the silo is away is delivered after the pool connects again | `PoolHostAlertsAcrossReplicasTests` |
@@ -3486,6 +3486,11 @@ reaches the caller as `deadline_exceeded`; its lane is free at once, so the call
 response timeout of the transport. A scope open marks its home as live again at once, and the next read settles the
 others.
 
+A `HostCall` is sent outside the grain that makes it. Orleans addresses the answer of an observer to the grain that sent
+the call, and the silo the backend is connected to finds that grain through its directory cache. For an instance that has
+moved, the cache can still name its former silo, which drops the answer. A call that is sent outside a grain is answered
+to the silo that sent it.
+
 The ordered calls of an instance share one lane, and those of a scope or a viewer the lane of their binding. Calls that share a
 `PoolCallOptions.Lane` are sent one after the other: a call starts when the send before it on the lane has finished, so
 the observer sees them in the order they were made. A repeat at the next replica belongs to its call, so the lane waits for it too. A send that overruns its deadline keeps
@@ -3607,13 +3612,19 @@ one tries again. The result of a lifecycle step is adopted first and stored afte
 stored state: wanted instances are started (an instance that still runs answers `Running` at once), a stored back-off or
 refusal waits for its time, and an instance that was dismissed is stopped again.
 
+A start that was in flight is stored as `Starting` with the attempts that failed before it. Its outcome is not known to
+the new activation, so it counts as one more failed attempt, whose back-off runs from the resume: the first one is
+started again at once, which a running instance only confirms, and a later one is stopped first and waits. A plugin that
+ends the process in its start is therefore held back even when it takes the supervisor with it. The instances that were
+starting beside it are counted too, until a start of theirs succeeds, and so is a reload in flight.
+
 **The start that ended the process.** Because the state is written before the effects, an instance that is about to
 start is stored as starting, and the pool logs "The instance ... is starting." at Information before any code of the
 plugin runs. When the pool process ends during a start, the supervisor that resumes finds the mark and logs one Warning
 that names every instance whose start had not finished and says to disable the instance if it happens again. The backend
 names them too: the text of the two pool alerts ends with "Last seen starting there: ..." while the last observation of
-the pool showed instances starting ([the alert](#a-pool-that-is-not-connected-raises-one-alert)). Nothing stops such an
-instance from being started again.
+the pool showed instances starting ([the alert](#a-pool-that-is-not-connected-raises-one-alert)). Such an
+instance is started again under the back-off above.
 
 **The instance grain.** `Start(build)` describes the type, pulls the instance's spec from the backend with the host call
 `host.instance.spec` and never stores it. The grain then creates and starts the instance in the pool's
@@ -3830,7 +3841,7 @@ follows the backend's version at every reconcile, so the update is needed only w
 ### A pool that is not connected raises one alert
 
 The alert kind `plugin.pool_not_connected` has the fingerprint `poolId`, the severity Error, the lifecycle Condition,
-the box `plugins` and the route `/app/admin/plugin-pools`. `ReplicaStatusAlertReconciler` raises it from one input, the
+the box `plugins` and the route `/app/admin/plugin-pools/{poolId}`. `ReplicaStatusAlertReconciler` raises it from one input, the
 report member `PoolClientFaults` of each replica ([the backend's pool clients](#the-backends-pool-clients)): a pool whose
 client on that replica has been faulted for two minutes, while the pool's required process count is 1. The kinds of fault are classified by `PoolClientFaultReach` into whether the client stays connected: a `BuildMismatch` does, every other kind does not, and a kind this build does not know counts as not connected. Only a fault that leaves the client not connected counts for `lostEverywhere`, for the health cause `Pool` and for everything that follows from them; a build mismatch is carried by the alert's text alone, from its first sighting (more than 10 minutes old, so it never waits for the two minutes). It needs no
 waiting instance and works on a single-replica install as on a multi-replica one. The alert names the replicas that report the
@@ -3856,7 +3867,7 @@ assignment, "not connected", come from `PoolFailures`, and the Pools tab words a
 ### A pool with fewer active silos than replicas raises one alert
 
 The alert kind `plugin.pool_degraded` has the fingerprint `poolId`, the severity Warning, the lifecycle Condition, the
-box `plugins` and the route `/app/admin/plugin-pools`; its text is "Pool '{pool}' runs {active} of {replicas}
+box `plugins` and the route `/app/admin/plugin-pools/{poolId}`; its text is "Pool '{pool}' runs {active} of {replicas}
 replicas.", followed by the instances last seen starting there, as in the alert above. `ReplicaStatusAlertReconciler`
 judges it from the facts it reads once per pass (`IPoolAlertFacts`, implemented by `PoolAlertFactsReader`): each pool's
 `replicas` and `requiredProcesses` from the pool row, and the count of the silos that `PoolSiloLiveness.IsAlive` accepts

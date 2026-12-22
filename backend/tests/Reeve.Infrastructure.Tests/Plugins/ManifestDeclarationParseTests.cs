@@ -67,7 +67,7 @@ public sealed class ManifestDeclarationParseTests
             false);
 
     private static PluginDeclaration Declaration(PluginFactoryDescriptor? factory) =>
-        new(PluginDeclarationSchema.Current, factory, new PluginPartsDescriptor([], [], []));
+        new(PluginDeclarationSchema.Current, factory, new PluginPartsDescriptor([], []));
 
     private static ManifestDocument Parse(JsonObject manifest) =>
         PluginReleaseManifest.ParseManifest(manifest.ToJsonString());

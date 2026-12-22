@@ -96,15 +96,6 @@ public sealed class LazyDependencyBlock : IWorkflowBlockPlugin
         Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
 }
 
-public sealed class LazyDependencyTriggers : ITriggerPluginRegistration
-{
-    public IReadOnlyCollection<ITriggerPluginFactory> GetTriggerPluginFactories()
-    {
-        PrivateDependency.Touch();
-        return [];
-    }
-}
-
 public sealed class LazyDependencyAlertSubscriber : ISystemAlertSubscriber
 {
     public LazyDependencyAlertSubscriber() => PrivateDependency.Touch();

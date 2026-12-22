@@ -8,12 +8,15 @@ public sealed class ReeveWorkflowAuditSink(
     IAuditWriter auditWriter,
     ILogger<ReeveWorkflowAuditSink> logger) : IWorkflowAuditSink
 {
+    public const string RefusedAtStart = "run.refused_at_start";
+
     private const string WorkflowDebugSessionEntityType = "WorkflowDebugSession";
     private const string WorkflowEntityType = "Workflow";
 
     private static readonly Dictionary<string, (string Action, string EntityType)> Vocabulary = new(StringComparer.Ordinal)
     {
         [WorkflowAuditEventKinds.RunCancelledByDelete] = ("automation.run.cancelled_by_delete", WorkflowEntityType),
+        [RefusedAtStart] = ("automation.run.refused_at_start", WorkflowEntityType),
         [WorkflowAuditEventKinds.RunCancelledByUpgrade] = ("automation.run.cancelled_by_upgrade", "WorkflowExecution"),
         [WorkflowAuditEventKinds.ScriptingDenied] = ("workflow.scripting.denied", WorkflowEntityType),
         [WorkflowAuditEventKinds.ExecutionTransitioned] = ("workflow.execution.transitioned", "WorkflowExecution"),

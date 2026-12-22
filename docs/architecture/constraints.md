@@ -818,7 +818,8 @@ finish before peers adopt the replica's work registers after the library's (`Clu
 
 A grain of the backend cluster decides only when and where to call. Every transition of a run or a budget is a call into
 the workflow library's kernel or run store, whose tables stay the single truth, so a grain lost with its silo loses
-nothing the next activation cannot read again. A grain interface or serializable type carries `[Alias]` on itself and on
+nothing of a run or a budget that the next activation cannot read again. A workflow grain never awaits a run grain. A
+grain interface or serializable type carries `[Alias]` on itself and on
 every method, and it changes as [a message between replicas](#a-message-between-replicas-stays-additive) does
 ([the backend cluster](cluster.md#what-a-grain-decides)).
 
@@ -960,6 +961,10 @@ The cluster library stops every unit kind at fence step 0, and every held mutex 
 The start of a run by a trigger does not read the flag. The lock or the slot that the run takes is refused while the replica is fenced, so the run does not start. No peer starts it instead, because only the replica that took the event knows it.
 
 A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
+
+The workflow run grain is the one exception: it reads the flag before each leaf, and a leaf that is running when the replica is fenced finishes. Every commit of a run is conditioned on the run's row, so a fenced replica cannot overwrite what another one wrote. The activation then moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)).
+
+The workflow grain and the two boot sweeps do not read the flag. Every decision of theirs is a transaction under the lock on the workflow's budget row and conditioned on the run's row, so a fenced replica decides nothing another one cannot see, and what they start is a run grain, which reads the flag.
 
 A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a plugin holder call answers `not-holder`. A new handler of a member ask names its fenced answer.
 

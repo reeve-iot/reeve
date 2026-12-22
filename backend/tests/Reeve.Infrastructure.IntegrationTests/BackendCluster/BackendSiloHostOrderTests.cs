@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
+using Orleans;
 using Orleans.Runtime;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.BackendCluster;
@@ -53,17 +54,24 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_second_stop_returns_only_when_the_silo_has_left_the_cluster()
+    public async Task Every_caller_that_stops_the_silo_waits_until_it_has_left_the_cluster()
     {
-        using var host = ProductionHost();
+        var departure = new HeldDeparture();
+        using var host = ProductionHost(services => services.AddSingleton(new BackendSiloExtension(
+            silo => silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(departure))));
         await host.StartAsync();
-        var silo = host.Services.GetServices<IHostedService>().OfType<BackendSiloHost>().Single();
+        var siloHost = host.Services.GetServices<IHostedService>().OfType<BackendSiloHost>().Single();
 
-        var first = silo.StoppedAsync(CancellationToken.None);
-        await silo.StoppedAsync(CancellationToken.None);
+        var stop = host.StopAsync();
+        await departure.Reached;
+        var secondStop = siloHost.StoppedAsync(CancellationToken.None);
+        var disposal = siloHost.DisposeAsync().AsTask();
+        var returnedEarly = secondStop.IsCompleted || disposal.IsCompleted;
+        departure.Release();
+        await Task.WhenAll(stop, secondStop, disposal);
 
+        returnedEarly.Should().BeFalse();
         (await cluster.ActiveSiloNamesAsync()).Should().BeEmpty();
-        await first;
     }
 
     private IHost ProductionHost(Action<IServiceCollection>? configure = null)
@@ -102,6 +110,25 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
 
         private async Task<int> CountAsync() =>
             (await backend.Grains.GetGrain<IManagementGrain>(0).GetHosts(onlyActive: true)).Count;
+    }
+
+    private sealed class HeldDeparture : ILifecycleParticipant<ISiloLifecycle>
+    {
+        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Reached => reached.Task;
+
+        public void Release() => released.TrySetResult();
+
+        public void Participate(ISiloLifecycle lifecycle) =>
+            lifecycle.Subscribe(nameof(HeldDeparture), ServiceLifecycleStage.Last, _ => Task.CompletedTask, HoldAsync);
+
+        private Task HoldAsync(CancellationToken cancellationToken)
+        {
+            reached.TrySetResult();
+            return released.Task;
+        }
     }
 
     private sealed class FailingService : IHostedService

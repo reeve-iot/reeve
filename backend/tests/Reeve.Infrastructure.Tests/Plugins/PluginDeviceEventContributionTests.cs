@@ -95,7 +95,7 @@ public sealed class PluginDeviceEventContributionTests
 
     [Theory]
     [InlineData(DeviceEventTypeTokens.CameraMotionDetected)]
-    [InlineData(BabyMonitorSoundIngest.ListeningEventType)]
+    [InlineData(DeviceEventTypeTokens.CameraListening)]
     public async Task Accepts_a_camera_heartbeat_onto_a_camera(string heartbeat)
     {
         var (facade, sink, _) = Build(PluginDeviceTypeScope.FromNames(["Camera"]));
@@ -110,7 +110,7 @@ public sealed class PluginDeviceEventContributionTests
 
     [Theory]
     [InlineData(DeviceEventTypeTokens.CameraMotionDetected)]
-    [InlineData(BabyMonitorSoundIngest.ListeningEventType)]
+    [InlineData(DeviceEventTypeTokens.CameraListening)]
     public async Task Refuses_a_camera_heartbeat_onto_a_device_that_is_not_a_camera(string heartbeat)
     {
         var (facade, sink, _) = Build(PluginDeviceTypeScope.FromNames(["Camera", "Lock"]));

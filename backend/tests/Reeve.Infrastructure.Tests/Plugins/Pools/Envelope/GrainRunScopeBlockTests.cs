@@ -51,7 +51,7 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
     {
         cluster = await EnvelopeCluster.StartAsync(_ => { }, RegisterBlock, scopes: scopeHost);
         client = await cluster.ClientAsync();
-        scopeHost.AnswerDescribeWith(JsonSerializer.SerializeToUtf8Bytes(new PluginTypeDescriptor(TypeId, null, new PluginPartsDescriptor([], [], [])), PoolPluginJson.Default.PluginTypeDescriptor));
+        scopeHost.AnswerDescribeWith(JsonSerializer.SerializeToUtf8Bytes(new PluginTypeDescriptor(TypeId, null, new PluginPartsDescriptor([], [])), PoolPluginJson.Default.PluginTypeDescriptor));
         judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
     }
 

@@ -59,17 +59,18 @@ internal static class SupervisorSnapshots
             Instances = [.. entries.OrderBy(pair => pair.Key).Select(pair => Persisted(pair.Key, pair.Value))],
         };
 
-    public static InstanceEntry Resume(PersistedInstance persisted) =>
-        new(WantOf(persisted.Want), persisted.Build, ResumedPhase(persisted));
+    public static InstanceEntry Resume(PersistedInstance persisted, DateTimeOffset now) =>
+        new(WantOf(persisted.Want), persisted.Build, ResumedPhase(persisted, now));
 
-    private static InstancePhase ResumedPhase(PersistedInstance persisted) => (persisted.Want, persisted.Phase) switch
+    private static InstancePhase ResumedPhase(PersistedInstance persisted, DateTimeOffset now) => (persisted.Want, persisted.Phase) switch
     {
-        (PersistedWant.Wanted, PersistedPhase.Idle or PersistedPhase.Starting) => new InstancePhase.Absent(),
+        (PersistedWant.Wanted, PersistedPhase.Idle) => new InstancePhase.Absent(),
         (PersistedWant.Wanted, PersistedPhase.BackingOff) => new InstancePhase.BackingOff(
             persisted.Attempts,
             persisted.RetryAt ?? DateTimeOffset.MinValue,
             persisted.Build,
             ResumedFault(persisted.FaultCode)),
+        (PersistedWant.Wanted, PersistedPhase.Starting) => InstanceMachine.InterruptedStart(persisted.Attempts, persisted.Build, now),
         (PersistedWant.Wanted, PersistedPhase.Refused) => new InstancePhase.Refused(
             ResumedFault(persisted.FaultCode),
             persisted.Build,
@@ -82,6 +83,7 @@ internal static class SupervisorSnapshots
 
     private static PersistedInstance Persisted(Guid instanceId, InstanceEntry entry) => entry.Phase switch
     {
+        InstancePhase.Starting starting when starting.On == entry.Build => Record(instanceId, entry, PersistedPhase.Starting, starting.Attempts),
         InstancePhase.BackingOff backingOff => Record(instanceId, entry, PersistedPhase.BackingOff, backingOff.Attempts, backingOff.RetryAt, backingOff.Fault.Code),
         InstancePhase.Refused refused => Record(instanceId, entry, PersistedPhase.Refused, 0, refused.RetryAt, refused.Fault.Code),
         InstancePhase.Unknown unknown => Unfinished(instanceId, entry, unknown.After),

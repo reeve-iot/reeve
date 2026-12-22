@@ -73,6 +73,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPlacements, Reeve.Infrastructure.Plugins.Pools.PoolPlacements>();
         services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins>>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins>);
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolRuntimeReader>();
         services.AddScoped<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginPoolService>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>());
     }

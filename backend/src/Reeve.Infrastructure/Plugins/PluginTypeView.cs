@@ -148,7 +148,6 @@ internal sealed partial class PluginTypeView(
 
     private void WarnAbout(NativePluginEntry entry)
     {
-        IgnoredTriggerTypes.Warn(logger, entry);
         if (entry.UnmetFloor is { } floor)
         {
             logger.LogWarning(

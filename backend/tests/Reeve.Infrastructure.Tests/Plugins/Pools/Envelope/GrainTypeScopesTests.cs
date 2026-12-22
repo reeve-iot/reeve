@@ -290,5 +290,5 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         return PooledFactories.ScopeRequest(TypeId, path, subject ?? Guid.NewGuid(), PoolHostFakes.Create().Host);
     }
 
-    private static PluginTypeDescriptor Described() => new(TypeId, null, new PluginPartsDescriptor([], [], []));
+    private static PluginTypeDescriptor Described() => new(TypeId, null, new PluginPartsDescriptor([], []));
 }
