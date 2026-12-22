@@ -45,11 +45,11 @@ and problems seen while building images or plugins, are in the [FAQ](../faq.md).
 | 0 | A clean stop, and also a race at shutdown or a faulted background service after the host started |
 | other | An operator command (`--migrate-only`, `--cluster-floor`, `--cluster-skip`, the compilation sweep) keeps its own codes |
 
-Only one replica may apply migrations at a time. With `Database:Startup:RunMigrationsOnStartup=true` on every
-replica of a cluster they collide on DDL and on the seed (a `23505` primary-key race) and crash-loop: let one
-replica or the migration Job migrate. A replica that migrates nothing still checks its cluster window, raises the
-floor and requires the workflow schema at the library head before it serves. The migration Job and the compilation
-sweep never join the cluster.
+Only one replica applies migrations at a time: it holds a database lock, and the others wait up to 2 minutes for it
+and then go on without it. A migration that takes longer can then collide on DDL and on the seed (a `23505`
+primary-key race): start one replica first, or migrate with `--migrate-only` before the replicas start. A replica that
+migrates nothing still checks its cluster window, raises the floor and requires the workflow schema at the library
+head before it serves. `--migrate-only` and the compilation sweep never join the cluster.
 
 Readiness covers PostgreSQL, safe mode and the replica's cluster state (a fenced or not yet admitted replica fails it). The read-replica health check is tagged `degraded`, not `ready`, because
 services that may read from a replica fall back to the primary. `/health/details` answers in full only to an
@@ -62,7 +62,7 @@ A safe-mode replica fails `/health/ready`, so the backend Service has no endpoin
 
 - **Port-forward to the pod's API.** `kubectl port-forward pod/<backend-pod> 8080` ignores readiness, so the API is reachable and the page is not. Sign in with `POST /api/auth/login` (body `{"userName": ..., "password": ...}`) and keep the session cookie (`curl -c jar -b jar`). List and switch plugins with `GET /api/admin/recovery/plugins` and `POST /api/admin/recovery/plugins/{id}/toggle`, then `POST /api/admin/recovery/restart` with the body `{"confirm": true}` (without it the answer is 400). The restart resets the failure count and stops the pod. Every other route answers 503 `replica_not_serving`.
 - **Delete the pod.** The replacement boots normally if the failure count was reset, which a safe-mode boot does once it has started.
-- **Wait, with the Helm chart's default startup probe only.** That probe checks `/health/ready` and never passes in safe mode, so the kubelet restarts the container after about 7 minutes (10 s plus 41 probes of 10 s) into a normal boot. If the fault is still there it fails twice (exit 75, growing back-off) and the next boot is safe mode again. With a manifest of your own whose startup probe is `/health/live`, with `startupProbe.enabled=false` or with another path there is no reset: the pod stays unready until you delete it or restart it through the port-forward.
+- **Wait, with the Helm chart's default startup probe only.** That probe checks `/health/ready` and never passes in safe mode, so the kubelet restarts the container after about 30 minutes (10 s plus 180 probes of 10 s) into a normal boot. If the fault is still there it fails twice (exit 75, growing back-off) and the next boot is safe mode again. With a manifest of your own whose startup probe is `/health/live`, with `startupProbe.enabled=false` or with another path there is no reset: the pod stays unready until you delete it or restart it through the port-forward.
 
 With the `--safe-mode` flag every restart is safe mode again; unset it first. Docker Compose has no probe and no reset: `docker restart` the container, or call the exempt recovery endpoints.
 
@@ -633,9 +633,7 @@ Once there are two flagged accounts, the "Disabled" recovery SQL below re-enable
 `"IsBuiltInAdministrator"` alone, not on a single row.
 
 **Where the initializer runs.** It runs at every start where `Database:Startup:RunMigrationsOnStartup`
-is true. That is the default, and it is how Compose runs. The Helm chart defaults
-`databaseMigration.runMigrationsOnStartup` to false, and then the initializer runs only in the
-migrate-only Job. That Job runs on `helm upgrade` or an Argo CD sync, so restarting a pod does not run it.
+is true. That is the default, and it is how Compose and the Helm chart run, so restarting the backend runs it.
 Running the backend image once with `--migrate-only`, with the same configuration but its own `REPLICA_ID` (not a live replica's), does the same.
 
 **Disabled.** Re-enable it offline, then sign in. No restart is needed.

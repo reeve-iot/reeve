@@ -34,7 +34,7 @@ public static class BabyMonitorMessageKinds
 }
 public static class BabyMonitorReasons
 {
-    public const string Quiet = "quiet", ProfileChanged = "profile-changed", MotionStuck = "motion-stuck", Access = "access", CameraOffline = "camera-offline", NoPicture = "no-picture";
+    public const string Quiet = "quiet", ProfileChanged = "profile-changed", MotionStuck = "motion-stuck", Access = "access", CameraOffline = "camera-offline", NoPicture = "no-picture", NotListening = "not-listening";
 }
 public static class BabyMonitorTriggers { public const string Sound = "sound", Motion = "motion"; }
 public static class BabyMonitorRecentEventKinds
