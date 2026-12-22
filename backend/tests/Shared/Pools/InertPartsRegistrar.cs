@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -24,7 +23,7 @@ internal static class InertPartsRegistrar
         var triggers = new PooledTriggerServices(Substitute.For<ITypeScopes>(), new PooledBindings(), assignments, arms, NullLoggerFactory.Instance, new PoolFailures());
         return new PooledPartsRegistrar(
             new NoInstalledAssemblies(), TestTypeRegistry.Create(), blocks, new TriggerPluginRegistry([], []), reloader, ledger, records,
-            new SafeModeState(false, null), triggers, assignments, slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
+            triggers, assignments, slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
     }
 
     private sealed class NoInstalledAssemblies : IPluginAssemblyPaths
