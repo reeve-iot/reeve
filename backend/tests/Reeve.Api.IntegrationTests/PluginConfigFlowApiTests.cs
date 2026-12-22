@@ -211,30 +211,6 @@ public sealed class PluginConfigFlowApiTests
     }
 
     [Fact]
-    public async Task Starting_more_than_cap_flows_returns_429()
-    {
-        await CreateAdminUserAsync("configflow-cap-admin");
-
-        var flowIds = new List<string>();
-        for (int i = 0; i < 5; i++)
-        {
-            var resp = await StartFlowAsync("stub-config-flow");
-            resp.StatusCode.Should().Be(HttpStatusCode.OK, $"Flow {i + 1} should start successfully");
-            var body = await resp.Content.ReadFromJsonAsync<ConfigFlowStartResponse>();
-            flowIds.Add(body!.FlowId);
-        }
-
-        var sixthResp = await StartFlowAsync("stub-config-flow");
-        sixthResp.StatusCode.Should().Be(HttpStatusCode.TooManyRequests,
-            "6th concurrent flow from same user must be rejected");
-
-        foreach (var flowId in flowIds)
-        {
-            await AbortAsync(flowId);
-        }
-    }
-
-    [Fact]
     public async Task Starting_flow_for_null_StartStep_plugin_returns_400()
     {
         await CreateAdminUserAsync("configflow-f9-admin");

@@ -67,7 +67,7 @@ public sealed class DialogGrainTests : IAsyncLifetime
         var holder = cluster.Silos.Single(silo => silo.Address.Equals(address));
         var survivor = cluster.Silos.Single(silo => silo != holder);
 
-        await cluster.StopUngracefullyAsync(holder);
+        await cluster.KillAsync(holder);
 
         (await survivor.Grains.GetGrain<IDialogGrain>(dialogId).Begin(Owner, Bound)).Access.Should().Be(DialogAccess.Gone);
     }
