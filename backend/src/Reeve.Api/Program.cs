@@ -6,7 +6,6 @@ using Reeve.Api.Hubs;
 using Reeve.Api.Logging;
 using Reeve.Api.Registration;
 using Reeve.Api.Registration.Boot;
-using Reeve.Cluster;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;

@@ -3,14 +3,12 @@
 # Helm chart on several nodes.
 services:
   backend:
-    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password]
     environment:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
       Redis__Password_FILE: /run/secrets/redis_password
-      Cluster__Redis__AskAuthenticationKey_FILE: /run/secrets/cluster_ask_key
-      Cluster__Redis__AcceptUnauthenticatedAsks: ${CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS:-false}
       Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
       Authentication__WebAuthn__RpName: Reeve
       Authentication__WebAuthn__AllowedOrigins__0: ${AUTHENTICATION__WEBAUTHN__ORIGIN:-http://localhost:5173}
@@ -58,7 +56,7 @@ services:
       backend3:
         condition: service_started
   backend2:
-    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password]
     restart: unless-stopped
     stop_grace_period: 55s
     deploy:
@@ -73,8 +71,6 @@ services:
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
       Redis__Password_FILE: /run/secrets/redis_password
-      Cluster__Redis__AskAuthenticationKey_FILE: /run/secrets/cluster_ask_key
-      Cluster__Redis__AcceptUnauthenticatedAsks: ${CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS:-false}
       Authentication__Jwt__SigningKey_FILE: /run/secrets/jwt_signing_key
       Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
       Authentication__WebAuthn__RpName: Reeve
@@ -118,7 +114,7 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-backend
     pull_policy: never
   backend3:
-    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password]
     restart: unless-stopped
     stop_grace_period: 55s
     deploy:
@@ -133,8 +129,6 @@ services:
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
       Redis__Password_FILE: /run/secrets/redis_password
-      Cluster__Redis__AskAuthenticationKey_FILE: /run/secrets/cluster_ask_key
-      Cluster__Redis__AcceptUnauthenticatedAsks: ${CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS:-false}
       Authentication__Jwt__SigningKey_FILE: /run/secrets/jwt_signing_key
       Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
       Authentication__WebAuthn__RpName: Reeve

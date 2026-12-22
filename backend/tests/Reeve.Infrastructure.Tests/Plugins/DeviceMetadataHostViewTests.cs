@@ -5,9 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
@@ -52,7 +50,6 @@ public sealed class DeviceMetadataHostViewTests
             new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None),
             ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance,
-            Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             new OpenEgressAlerts(),
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()));

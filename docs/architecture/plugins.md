@@ -3048,15 +3048,13 @@ that forwards again fails with `plugin_forwarded_again`, and one that throws an 
 
 A command a backend replica sends to a pooled instance is a call on the instance's grain from any replica, as every
 capability call is (see [who drives the supervisor](#who-drives-the-supervisor)), and it answers `NotRunning` for an instance
-whose grain holds no run, mapped as every other capability call is. No backend component calls a holder of a pooled
-resource, so the backend relay `plugin.holder-call` ([plugin calls go to the connection-lease
-holder](cluster.md#plugin-calls-go-to-the-connection-lease-holder)) serves plugins that run in the backend only.
+whose grain holds no run, mapped as every other capability call is. No backend component calls a holder.
 
 | Proof | Test |
 |---|---|
 | A lease is granted, refused while held, and ended by its disposal and by the disposal of the ownership; no host call is made | `PoolConnectionOwnershipTests` |
 | A holder call runs on the instance that holds the resource, carries the mark, has no holder for any other resource and keeps the plugin's exception | `PoolHolderCallTests`, `PoolInstanceHostTests` |
-| A real pool takes the lease with no cluster mutex, a holder call sent from either replica runs on the instance, and the lease ends with the run | `PooledLeasesAcrossReplicasTests` |
+| A real pool takes the lease, a holder call sent from either replica runs on the instance, and the lease ends with the run | `PooledLeasesAcrossReplicasTests` |
 
 ### A type moved to another pool waits for the copy it left
 
@@ -3344,8 +3342,8 @@ after. A rotated token changes the fingerprint, so a replica never keeps refusin
 renewal that fails keeps the working client. A deleted pool's client is disposed.
 
 **Deleting a pool's cluster.** The backend alone deletes a pool's cluster; a pool's own membership table refuses
-`DeleteMembershipTableEntries`. `PluginPoolService.DeleteAsync` opens a `PoolDeleteBound` of `Cluster:ActionTimeBudget`
-less 2 s (53 s by default) around the whole delete. After the refusal for held types it calls
+`DeleteMembershipTableEntries`. `PluginPoolService.DeleteAsync` opens a `PoolDeleteBound` of 53 s
+around the whole delete. After the refusal for held types it calls
 `RemovePluginPoolAsync`, which refuses with `Busy` while an update of the pool runs, before anything is touched. Then,
 in this order:
 
@@ -3713,8 +3711,7 @@ delete or a move writes the row, and the stop applies the set, which no longer l
 pool with `Observe()` every second until the instance is stopped or gone; an instance whose stop failed or whose outcome
 is unknown is not known to have stopped, and the operation answers as unconfirmed. The delete of an instance tears down
 only after a confirmed stop, and one that cannot be confirmed leaves the instance marked Deleting for a retry. A reload
-is `Operate(Reload)`. An operation has its own deadline, the cluster's `ActionTimeBudget` (55 s by default) less 2 s, as
-the connection-lease holder call has. One that does not answer in time answers 504 `plugin_operation_unconfirmed` while
+is `Operate(Reload)`. An operation has its own deadline of 53 s. One that does not answer in time answers 504 `plugin_operation_unconfirmed` while
 the supervisor carries on, and a pool that this replica has no client for answers 503 `plugin_pool_unreachable` because
 nothing was sent; a stop is accepted then when no silo of the pool is alive. A `Refused` start or reload answers 409
 with the supervisor's code and text (`instance_not_running`, `instance_not_enabled`, or the failure of the start).

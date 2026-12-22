@@ -6,7 +6,6 @@ The backend always runs as a cluster, whether it has one replica or many. No set
 
 - the Matter bridge's state and button-press messages between replicas
 - the membership reads behind the status page
-- the `Cluster:LeaseTtl` allowance in the redescribe deadline
 - owned work, held mutexes, [requests between replicas](#requests-between-replicas) and [how configuration reaches every replica](#how-configuration-reaches-every-replica)
 
 Every replica is a silo of the backend cluster ([the backend cluster](../architecture/cluster.md#the-backend-cluster)): the replicas reach each other's TCP port `BackendCluster:SiloPort` (11111) over mutual TLS and the silo's membership is kept in the cluster store. A replica whose silo cannot start or is declared dead ends its process, and the container runtime starts it again. Scaling out needs no change for it; the chart sets the address and port ([Network policy](deployment.md#network-policy)).
@@ -36,14 +35,12 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 
 ## Requests between replicas
 
-A request one replica sends another goes over the backend cluster, at every replica count and also while Redis is down. The Matter bridge's pairing actions and its resync go to the replica the bridge is connected to. A replica's logs and its restart go to the replica the request names ([logs and
-restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)).
+A request one replica sends another goes over the backend cluster, straight to the replica it names, at every replica count: a replica's report, its logs, its restart ([logs and
+restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)), and the Matter bridge's pairing actions and resync, which go to the replica the bridge is connected to. These requests work while Redis is down.
 
 A replica is **running** while its member row reads `joining` or `active` with a valid lease, or `fenced` (the process lives and will be readmitted). A stopped replica (a `draining` row), a crashed one (an expired lease) and an id with no row are not running.
 
-**A replica that stops** drains the cluster library first: it hands over the owned work and ends by writing `draining`. The web server lets the HTTP requests that are still running finish before it stops.
-
-A replica that crashed inside its lease reads as running until the lease expires.
+**A stopping replica** hands over its owned work and ends the library's drain by writing `draining`. The web server lets the HTTP requests that are still running finish before it stops.
 
 Two cases are refused rather than supported:
 
@@ -296,10 +293,10 @@ The values are the same on every replica and sized for a Raspberry Pi 4. The cha
 |---|---|---|
 | `Cluster:LeaseTtl` | 30 s | How long a crashed replica counts as running and keeps its owned work |
 | `Cluster:ProxyReadTimeout` | 120 s | The shortest read timeout of any proxy in front of a replica |
-| `Cluster:ActionTimeBudget` | 55 s | The deadline, less 2 s, of pool operations |
+| `Cluster:ActionTimeBudget` | 55 s | The time a request may take to act |
 | `Hosting:ShutdownTimeoutSeconds`, grace period | 45 s, 60 s (chart, a 5 s preStop sleep included); 45 s, 55 s (Compose) | The whole stop, and when the orchestrator kills what is left |
 
-**One shutdown budget.** The library's drain and every hosted service share the one timeout, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must be longer. A request that is still running when the budget is spent is cut off.
+**One shutdown budget.** The library drains first. Every hosted service shares the one timeout, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must be longer. A request that is still running when the budget is spent is cut off.
 
 With a synchronous PostgreSQL standby a commit waits for the standby before the save is answered. With an asynchronous one it does not, and every replica logs a warning (readiness is not affected). See [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg). The proxy rules (skip a replica that accepts no connection, resend only a `503`, read for at least `ProxyReadTimeout`) are in [deployment](deployment.md#ingress). A release with a migration upgrades by a [full stop](upgrading.md#the-full-stop). A release without one may replace the replicas [one at a time](upgrading.md#upgrading-one-replica-at-a-time).
 

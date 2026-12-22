@@ -641,8 +641,8 @@ direction also writes needs an echo guard. `services/matter-bridge/test/mappingC
 ### One database holds everything
 
 PostgreSQL with the TimescaleDB extension is the only persistent store: devices, accounts, permissions,
-workflows, scenes, dashboards, integration metadata, the audit trail and all time-series history. Redis holds
-ephemeral cache, short-lived state and queues only, and broker retained messages are advisory. Losing Redis costs a
+workflows, scenes, dashboards, integration metadata, the audit trail and all time-series history. Redis carries
+signals only, and broker retained messages are advisory. Losing Redis costs a
 restart and no data. Any new high-write table is a hypertable, never a plain table.
 
 ### Telemetry carries no foreign key
@@ -917,7 +917,7 @@ What a user may see or do is decided from the `access` state the replica holds, 
 
 ### Exclusive work is placed by the cluster library
 
-Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Exclusive work that is bound to the tenure of a serving replica (the workflow journal reconcile, the pool follower) is a unit kind registered with the library, which places it on one serving replica. New periodic work is not a unit kind but a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step). Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
+Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Exclusive work that is bound to the tenure of a serving replica (the workflow journal reconcile) is a unit kind registered with the library, which places it on one serving replica. New periodic work is not a unit kind but a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step). Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
 
 The tenures, the leases and the wait set of a configuration write follow the library's members. What a person sees of the replicas, their builds included, comes from the membership of the backend cluster through [the fleet reader](cluster.md#replica-status-and-alerting). Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`, never on the library's epoch, which also changes on an in-process fence and rejoin.
 
@@ -950,8 +950,7 @@ How each kind of holder learns of the loss:
 - A unit with an external effect calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
 - Idempotent units rely on the stop token.
 - Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap a peer's run by 10 s of steps, device commands included.
-- Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
-- A pooled plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
+- A plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
 - Plugin flows are not a tenure. A step holds a turn of the flow's dialog grain, and what it writes after the turn or the flow ended is refused.
 
 ### Exclusive work stops while the replica is fenced
@@ -963,8 +962,6 @@ The start of a run by a trigger does not read the flag. The lock or the slot tha
 A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Nothing outside the workflow engine reads the phase or the flag: a fence says that this replica lost its lease, not that its other work is wrong. Such work is made safe where it writes, as plugin dispatch (the pool's supervisor grain), helper evaluation (a lock per helper) and the device-model job worker (a claim with a lease in the database) are.
 
 The workflow grain and the two boot sweeps do not read the flag. Every decision of theirs is a transaction under the lock on the workflow's budget row and conditioned on the run's row, so a fenced replica decides nothing another one cannot see, and what they start is a run grain, which reads the flag.
-
-A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a plugin holder call answers `not-holder`. A new handler of a member ask names its fenced answer.
 
 ### A request that stays open ends when the host stops
 
@@ -984,11 +981,7 @@ Rate limits are not a cluster primitive. The named policies, the failed-login ga
 
 ### A request to another replica goes through a port
 
-A replica's report, its log lines, its stop, the Matter bridge's pairing actions and its resync are asked through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it". A flow step or end and a plugin's holder call go through `IReplicaRequestRelay`. No caller asks a member directly.
-
-The library writes the requests and answers of the relay to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
-
-`ReplicaRunning` alone decides whether a replica runs, because the library never deletes a member row. A target that is not running is not asked. A process-addressed send names its process, and the target answers `gone` if its own process differs. Code that a unit or job handler can reach takes `IClusterAsk` lazily, because an eager one creates a dependency cycle that deadlocks host start without an exception.
+A replica's report, its log lines, its stop, the Matter bridge's pairing actions and its resync are asked through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it".
 
 ### Every process has one replica id and a role that can read replication
 
@@ -1028,7 +1021,7 @@ A request that writes configuration is answered once its own replica has reloade
 
 ### Redis is mandatory on every deployment
 
-Every host that serves requests needs a reachable Redis, whatever the replica count. Cluster coordination and short-lived state live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
+Every host that serves requests needs a reachable Redis, whatever the replica count. It carries the workflow engine's restart and debugger signals. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
 
 Redis keys can hold what a plugin puts into its cache keys. Redis diagnostics expose no keys, but `Exception.Data["Redis-Message"]` can contain one, so log sinks and enrichers must not capture `Exception.Data` unless they drop that entry.
 
@@ -1101,10 +1094,7 @@ These are shared between replicas by name and are never renamed or reshaped in a
 
 - owned-unit kinds, keyed-resource kinds and their keys, capability names and eligibility filters
 - held-slot keys
-- Ask kinds (including `plugin.holder-call`) and sealing purposes
 - grain aliases, and the requests and answers of `IReplicaRequests`
-- the plugin connection lease key `plugin-conn:<type>:<instance>:<resource>`
-- the `plugin.holder-call` payload, including the typed `DeviceCommand` inside it. A holder refuses a field or enum value it does not know, so an addition reaches a holder only once its build knows it.
 - bus channels, hub types and method names
 - the members of a replica's report, the entry fields of its `poolClientFaults` (`poolId`, `kind`, `sinceUtc`, `gateways`, `reason`, `expectedBuild`, `actualBuild`) and the numbers of `PoolClientFaultKind` (`NoGateway` 0, `GatewayUnreachable` 1, `BuildMismatch` 2, `MembershipUnreadable` 3, `ClientNotCreated` 4, `CertificateRefused` 5; a reader that meets another number words it generically), the process-identity keys and the Data Protection purposes
 

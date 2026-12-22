@@ -46,11 +46,10 @@ public sealed class DrainedMutexHolderTests(ClusterAcceptanceFactory factory) : 
             _ = held.TriggerOn(replica.Services);
             var run = await held.Journal.FirstAsync(candidate => candidate.ReplicaId == drained, "the history replica runs the workflow");
             var connections = new ConnectionJournal();
-            var instanceId = Guid.NewGuid();
-            var resource = $"bridge-{Guid.NewGuid():N}";
-            holders.Add(ConnectionHolder.StartOn(replica.Services, instanceId, resource, StopTime, connections));
+            var bridge = $"bridge-{Guid.NewGuid():N}";
+            holders.Add(ConnectionHolder.StartOn(replica.Services, bridge, StopTime, connections));
             await connections.FirstAsync(tenure => tenure.ReplicaId == drained, "the history replica connects");
-            holders.Add(ConnectionHolder.StartOn(factory.Services, instanceId, resource, StopTime, connections));
+            holders.Add(ConnectionHolder.StartOn(factory.Services, bridge, StopTime, connections));
 
             var drainStart = Stopwatch.GetTimestamp();
             drain = replica.DrainAsync(CancellationToken.None);

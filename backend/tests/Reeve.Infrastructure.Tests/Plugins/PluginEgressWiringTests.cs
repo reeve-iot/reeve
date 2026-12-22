@@ -5,8 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Abstractions;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
@@ -53,7 +51,6 @@ public sealed class PluginEgressWiringTests
                 allowlistProvider: operatorAllowlist),
             ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance,
-            Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             new OpenEgressAlerts(),
             Options.Create(new PluginEgressOptions { LanOnlyThroughOwnerAddresses = lanOnlyThroughOwnerAddresses }));
@@ -108,7 +105,6 @@ public sealed class PluginEgressWiringTests
             new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None),
             ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance,
-            Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             new OpenEgressAlerts(),
             Options.Create(new PluginEgressOptions()));

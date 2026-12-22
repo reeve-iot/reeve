@@ -15,7 +15,6 @@ using Reeve.Contracts.Applications;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.Infrastructure.Plugins.Pools.External;
@@ -361,7 +360,7 @@ public sealed partial class PluginPoolService(
         }
         catch (OperationCanceledException) when (bound.Expired)
         {
-            throw PoolRequestRefusals.PoolDeleteTimedOut(row.Id, deleteLimit.Span);
+            throw PoolRequestRefusals.PoolDeleteTimedOut(row.Id, PoolDeleteLimit.Span);
         }
     }
 

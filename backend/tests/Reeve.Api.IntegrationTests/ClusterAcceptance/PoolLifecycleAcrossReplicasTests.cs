@@ -8,10 +8,8 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.PluginHost;
-using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
-using Reeve.PluginHost.Grains.Supervision;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -136,7 +134,7 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
             var first = rig.DeletePoolAsync(pool);
             await probe.Hanging.Task.WaitAsync(PoolHostBounds.Rest);
 
-            probe.Clock.Advance(probe.Limit.Span);
+            probe.Clock.Advance(PoolDeleteLimit.Span);
             using var timedOut = await first;
 
             timedOut.StatusCode.Should().Be(HttpStatusCode.Conflict);

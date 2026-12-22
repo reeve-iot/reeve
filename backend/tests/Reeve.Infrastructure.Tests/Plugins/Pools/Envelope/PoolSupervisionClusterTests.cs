@@ -8,7 +8,6 @@ using Orleans.Runtime;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -21,7 +20,6 @@ using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Lifecycle;
-using Reeve.PluginHost.Supervision;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
@@ -464,7 +462,7 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         silos.AnySiloAliveAsync(EnvelopeCluster.PoolId, Arg.Any<CancellationToken>()).Returns(true);
         var operations = new PoolOperations(
             config, () => roster, () => supervisors, applies, proxies, () => Substitute.For<IPoolObservationSink>(), silos,
-            Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System);
+            TimeProvider.System);
 
         await applies.ApplyAsync(EnvelopeCluster.PoolId, CancellationToken.None).WaitAsync(Guard);
         var enabled = await operations.OperateAsync(id, PoolOperationKind.Start, CancellationToken.None).WaitAsync(Guard);

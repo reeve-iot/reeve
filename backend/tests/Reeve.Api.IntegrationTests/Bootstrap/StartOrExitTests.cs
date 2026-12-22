@@ -90,6 +90,19 @@ public sealed class StartOrExitTests : IAsyncLifetime
         ready.StatusCode.Should().Be(HttpStatusCode.OK, serving.Log);
     }
 
+    [Fact]
+    public async Task A_variable_of_a_removed_cluster_secret_does_not_stop_the_start()
+    {
+        var environment = ServingEnvironment("start-removed-secret", out var port);
+        environment["Cluster__Redis__AskAuthenticationKey_FILE"] = "/run/secrets/removed";
+        environment["Cluster__Redis__AskAuthenticationPreviousKey"] = "short";
+        environment["Cluster__Redis__AcceptUnauthenticatedAsks"] = "true";
+
+        using var serving = ChildHost.Start(environment, []);
+
+        (await serving.WaitUntilReadyAsync(port, ProcessTimeout)).Should().BeTrue(serving.Log);
+    }
+
     private static async Task<string?> CheckAsync(HttpClient client, string name)
     {
         using var details = JsonDocument.Parse(await client.GetStringAsync("/health/details"));

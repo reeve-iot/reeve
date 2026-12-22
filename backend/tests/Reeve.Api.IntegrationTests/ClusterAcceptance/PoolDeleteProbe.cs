@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Orleans.Runtime;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -10,8 +9,6 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
 internal sealed class PoolDeleteProbe
 {
-    public static readonly TimeSpan ActionBudget = TimeSpan.FromSeconds(10);
-
     private readonly List<SiloStatus> statuses = [];
     private int hangNext;
     private int failAfter;
@@ -21,7 +18,7 @@ internal sealed class PoolDeleteProbe
 
     public TaskCompletionSource Hanging { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public PoolDeleteLimit Limit => limit ??= new PoolDeleteLimit(Options.Create(new Reeve.Cluster.ClusterOptions { ActionTimeBudget = ActionBudget }), Clock);
+    public PoolDeleteLimit Limit => limit ??= new PoolDeleteLimit(Clock);
 
     public void FailAfterNextErasure() => Interlocked.Exchange(ref failAfter, 1);
 
@@ -54,7 +51,7 @@ internal sealed class PoolDeleteProbe
             await inner.EraseAsync(poolId, cancellationToken);
             if (Interlocked.Exchange(ref probe.failAfter, 0) == 1)
             {
-                throw PoolRequestRefusals.PoolDeleteTimedOut(poolId, probe.Limit.Span);
+                throw PoolRequestRefusals.PoolDeleteTimedOut(poolId, PoolDeleteLimit.Span);
             }
         }
     }

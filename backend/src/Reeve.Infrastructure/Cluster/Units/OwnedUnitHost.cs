@@ -10,10 +10,6 @@ public abstract class OwnedUnitHost(TimeProvider time, ILogger logger) : IOwnedU
 
     private readonly SemaphoreSlim gate = new(1, 1);
 
-    internal TimeProvider Time => time;
-
-    internal ILogger Logger => logger;
-
     internal static TimeSpan NextBackoff(TimeSpan backoff) =>
         TimeSpan.FromTicks(Math.Min(backoff.Ticks * 2, MaxBackoff.Ticks));
 

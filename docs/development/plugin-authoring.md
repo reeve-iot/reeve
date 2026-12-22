@@ -16,7 +16,7 @@ These mistakes compile and fail silently or break the protocol.
 | Keeping device state in plugin memory | The cache goes stale and the plugin acts on wrong data. | Read through the host and hold nothing. |
 | Building state in an `IAdapterObservationConsumer` | The host never calls the observation interfaces, so the state stays empty. | Build the state and cause the effects in the ingestor. See [adapter frames](#adapter-frames). |
 | Opening a long-lived connection without a lease | A native plugin has one copy, but an instance of a plugin that also runs outside a pool has a copy on every replica, and a pooled copy can overlap a zombie one (a frozen or partitioned pool process that was replaced) until that process notices it was declared dead; each opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
-| Reading a `null` lease as final | The replica is not serving yet or is fenced, or a peer owns the resource. The connection never opens, or opens only at the next discovery scan. | Retry the acquire on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). |
+| Reading a `null` lease as final | Your instance still holds the resource. The connection never opens, or opens only at the next discovery scan. | Retry the acquire on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). |
 | Timestamping a broadcast reading with the process's clock | Where more than one process hears one message (an unshared subscription reaches every process that holds it), each passes a different time, so each stores its own telemetry row and a DeltaUsage meter bills it once per process. | Pass the device's clock, or the receipt time only where one process hears each message. Otherwise leave it null. |
 | Returning the `Faulted` health status | Faulted is host-set and means "threw during start". Returning it destroys the only signal that separates a crash from "not started yet". | Return degraded or unhealthy with a message. |
 | Throwing on a missing capability | An existing installation does not gain a newly requested permission on upgrade. | Check for the capability and degrade to an actionable unhealthy state. |
@@ -344,10 +344,10 @@ type reads the locator again at its next delivery.
 
 Take a lease from `IPluginConnectionOwnership` before you open a long-lived connection to a resource, and dispose it when the connection closes.
 
-A `null` lease means "not now", never "never": a peer owns the resource, or this replica is not serving (starting, fenced or draining). An exception from `TryAcquireAsync` is transient as well, because the mutex lets a database error propagate. A plugin retries on a bounded interval, and again after `Lost` fires or its connection is evicted. The host starts your instance only after the replica first serves, but a fence or a drain later on refuses leases again, and `Lost` fires then. Close the connection first, dispose the lease, and go back to acquiring. The connection and the retry loop belong to the plugin, and the host does not call you when a lease becomes free.
+A `null` lease means "not now", never "never": your instance still holds the resource. A plugin retries on a bounded interval, and again after `Lost` fires or its connection is evicted. When `Lost` fires, close the connection first, dispose the lease, and go back to acquiring. The connection and the retry loop belong to the plugin, and the host does not call you when a lease becomes free.
 
-A command or resync normally reaches the instance that holds the lease. Where a plugin runs in every backend replica,
-it can reach a replica that does not hold the lease. Pass it to the holder instead of opening a second connection:
+A command or resync that finds no lease in the code that received it is passed to the holder instead of opening a second
+connection:
 
 ```csharp
 public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken ct) =>
@@ -356,31 +356,20 @@ public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command,
         : ownership.SendDeviceCommandToHolderAsync(LeaseResourceFor(deviceSourceId), deviceSourceId, command, ct);
 ```
 
-`SendDeviceCommandToHolderAsync` (typed and raw) and `TriggerResyncOnHolderAsync` look up the replica that holds the lease on the resource id, send it the call, and run your own instance's `IInputPlugin` method there. The plugin type and instance are the caller's own, so a plugin reaches only its own instance's leases. When the calling replica holds the lease itself, the call runs locally without a hop and the plugin's own exception comes back unchanged. Otherwise the outcome is one of these exceptions:
+`SendDeviceCommandToHolderAsync` (typed and raw) and `TriggerResyncOnHolderAsync` run your own instance's `IInputPlugin` method when the instance holds the lease on the resource id, and your exception comes back unchanged. Otherwise they throw `PluginHolderUnavailableException`, and the call ran nowhere, so a retry is safe:
 
-| Exception | Meaning | Retry |
-|---|---|---|
-| `PluginHolderUnavailableException` (`Reason`: `NoHolder`, `NotTaken`, `HolderMoved`, `AlreadyForwarded`) | The call ran nowhere | Safe, also for a command that is not idempotent |
-| `PluginHolderCallUnconfirmedException` | The holder may have run it (no answer in time, the relay failed, or the answer could not be read) | Only an idempotent command |
-| `PluginHolderCallFailedException` (`ReasonCode`: `not-supported`, `invalid-argument`, `timeout`, `forwarded-again`, `error`) | The holder answered with a failure: your plugin threw there, or the holder failed while handling it | As for a local failure |
-| `OperationCanceledException` | Your token was cancelled. The call may have run | Only an idempotent command |
+| `Reason` | Meaning |
+|---|---|
+| `NoHolder` | Your instance holds no lease on the resource |
+| `AlreadyForwarded` | The call was made inside a call that was already passed to the holder |
 
-`PluginHolderCallUnconfirmedException` derives from `TimeoutException`, so a command log that records timeouts records an unconfirmed forward as timed out, not failed. No message text crosses replicas: the holder logs the plugin's exception and answers its reason code. The call does not wait for a new holder, so a button press during a failover fails at once. A holder that cannot read the call, because it carries a field or value that holder's host does not know, does not take it, and the call fails as `NotTaken`. The answer budget is the workload gateway's command timeout, `Workloads:Gateway:CommandTimeoutSeconds`, capped at `Cluster:ActionTimeBudget` minus 2 s.
+**One hop per async flow.** While the holder runs a forwarded call, any holder member called on the same async flow throws `PluginHolderUnavailableException` with `AlreadyForwarded`. The mark flows with the async context, so work your plugin starts during a forwarded call (a `Task.Run`, a timer, a cancellation callback) inherits it. Start such work from your own loops, not from inside the command. Work handed to a loop that was already running does not carry the mark, so a connection worker that forwards a queued command again starts a second forwarded call. Forward only from the method the host called. When your own method calls a holder member after it already acted, an `AlreadyForwarded` refusal does not mean nothing ran.
 
-**One hop per async flow.** While the holder runs a forwarded call, any holder member called on the same async flow throws `PluginHolderUnavailableException` with `AlreadyForwarded`. The mark flows with the async context, so work your plugin starts during a forwarded call (a `Task.Run`, a timer, a cancellation callback) inherits it. Start such work from your own loops, not from inside the command. Work handed to a loop that was already running does not carry the mark, so a connection worker that forwards a queued command again sends a second hop. Forward only from the method the host called. When your own method calls a holder member after it already acted, an `AlreadyForwarded` refusal does not mean nothing ran.
-
-A pooled plugin, which is every native plugin, takes its lease from its pool and gets the same API: `TryAcquireAsync`,
-`Lost` and `DisposeAsync` work as above. A pooled instance is one instance in one pool process, and the backend starts
-it in another pool only after the pool it left has stopped it, so no peer holds its resource. The differences are these:
+The pool of the plugin grants the lease. An instance is one instance in one pool process, and the backend starts it in
+another pool only after the pool it left has stopped it, so no peer holds its resource:
 
 - The lease is granted while your instance runs. `TryAcquireAsync` answers `null` only for a resource your own instance
-  already holds, it makes no call, and it throws no exception from the database. Write the retry loop of the
-  paragraphs above once and keep it, so the plugin stays correct where it is not pooled.
-- A holder member for a resource your instance holds runs your own method, and your exception comes back unchanged. For
-  any other resource it throws `PluginHolderUnavailableException` with `NoHolder`: a pooled resource has no holder but
-  your instance. The other exceptions of the table above do not occur.
-- A holder member called inside a call that was forwarded to you throws `PluginHolderUnavailableException` with
-  `AlreadyForwarded`.
+  already holds, and it makes no call.
 - A lease ends when you dispose it, and all of your leases end when your instance stops, reloads or moves to another pool:
   `Lost` fires and `IsStillOwnedAsync` answers false. A process that is frozen or cut off from its pool cannot learn it,
   so a zombie copy keeps its connection until the process notices that its silo was declared dead and stops that silo

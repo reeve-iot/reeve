@@ -159,8 +159,7 @@ the callback refuses it again before dialling. The connect follows the address r
 redirected, and a refusal is recorded in the blocked-egress log against the plugin type, with no instance, because the
 pending instance is no plugin instance. The token refresh that follows runs on the core guard (`core:oauth-refresh`),
 which closes every private address. It runs on the replica that holds the instance's sign-in grain, which reads the plugin's refresh
-context from the plugin's instance in its pool; the client secret crosses the
-cluster's relay only inside its sealed envelope.
+context from the plugin's instance in its pool, over the pool cluster's mutually authenticated connection.
 
 ## Egress of a pooled plugin
 

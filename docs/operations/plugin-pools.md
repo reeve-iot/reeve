@@ -104,7 +104,7 @@ pool revokes its token, erases its cluster and then tears down its workload, its
 removes the row: the backend marks the membership rows of the pool dead, drops its clients, deletes the rows and the
 grain state the pool stored in the cluster store (a pool created again under the same id starts empty), and every
 other replica drops its client and cached tables when it reads that the pool is gone. A delete refused as busy (another
-change or an update of the pool is running) touches nothing. The whole delete has `Cluster:ActionTimeBudget` less 2 s;
+change or an update of the pool is running) touches nothing. The whole delete has 53 s;
 when it does not finish, it answers `pool_delete_timed_out`, the pool stays without a usable token, and a second delete
 carries on from where the first stopped.
 
@@ -613,7 +613,7 @@ Every replica of the backend holds a client connection to every pool, and no rep
   supervisor accepts answers success. Every state the supervisor reports carries an epoch that each activation of the
   supervisor stores one higher and a number that grows with each change, and a replica ignores a report older than the
   last one it applied for that pool. A refusal answers 409 with the supervisor's text, a pool that does not answer
-  within the cluster's `ActionTimeBudget` less 2 s (53 s by default), or whose supervisor is deactivated during the
+  within 53 s, or whose supervisor is deactivated during the
   operation, answers 504 `plugin_operation_unconfirmed` while the supervisor carries on, and a pool the replica has no
   client for answers 503 `plugin_pool_unreachable`. Enabling an instance writes its row and the supervisor starts it;
   the create, the enable, or an edit that enables it answers once the replica that took it sees the instance running or

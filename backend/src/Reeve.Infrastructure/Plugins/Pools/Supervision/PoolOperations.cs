@@ -1,6 +1,4 @@
-using Microsoft.Extensions.Options;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Grains;
@@ -45,14 +43,9 @@ internal sealed class PoolOperations(
     PooledProxies proxies,
     Func<IPoolObservationSink> sink,
     IPoolSiloLiveness silos,
-    IOptions<ClusterOptions> cluster,
     TimeProvider clock) : IPoolOperations
 {
-    public static readonly TimeSpan DefaultActionBudget = TimeSpan.FromSeconds(55);
-
-    public static readonly TimeSpan Margin = TimeSpan.FromSeconds(2);
-
-    public TimeSpan Deadline => (cluster.Value.ActionTimeBudget ?? DefaultActionBudget) - Margin;
+    public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(53);
 
     public async Task<PoolOperation> OperateAsync(Guid instanceId, PoolOperationKind kind, CancellationToken cancellationToken)
     {

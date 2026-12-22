@@ -8,10 +8,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using Npgsql;
 using Reeve.Api.IntegrationTests.BackendCluster;
-using Reeve.Application.Authentication;
 using Reeve.Application.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
@@ -290,7 +288,6 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", postgresConnectionString);
         builder.UseSetting("Redis:ConnectionString", redisConnectionString);
-        builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
         builder.UseSetting("OpenTelemetry:EnableRedisInstrumentation", "false");
         builder.UseSetting("DetailedErrors", "true");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-replica-{Guid.NewGuid():N}");

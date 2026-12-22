@@ -5,23 +5,17 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Abstractions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Egress;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.OAuth;
-using Reeve.Infrastructure.Plugins.Pools;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
-using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
@@ -38,8 +32,6 @@ internal sealed class DefaultSubFacadeWiring(
     IOptions<SsrfGuardOptions> ssrfOptions,
     IHostTlsTrust hostTlsTrust,
     ILoggerFactory loggerFactory,
-    IClusterMutexProvider mutexes,
-    Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCalls holderCalls,
     Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry workloadSessionRegistry,
     OpenEgressAlerts openEgressAlerts,
     IOptions<PluginEgressOptions> egressOptions) : ISubFacadeWiring
@@ -174,8 +166,6 @@ internal sealed class DefaultSubFacadeWiring(
                     break;
             }
         }
-
-        bag[typeof(IPluginConnectionOwnership)] = new PluginConnectionOwnership(mutexes, holderCalls, context.PluginTypeId, context.InstanceId);
 
         bag[typeof(IWorkloadEndpointResolver)] = new WorkloadEndpointResolver(
             instanceId, new ScopeResolvingWorkloadInstanceRepository(scopeFactory));

@@ -21,10 +21,9 @@ key ring shared by every replica
 | Workflow secret headers | `HttpRequest` node headers, with the workflow id as sub-purpose (below) |
 | Matter bridge media tickets | Short-lived tickets any replica reading the ring can verify; expiry is enforced by the protector |
 
-The relay that carries requests between replicas seals every request and answer with its own purpose
-(`Reeve.ReplicaRequestRelay`) on the same ring. A plugin's OAuth client secret crosses it only in that sealed envelope: the
-replica that owns the token refresh reads the refresh context from the plugin's instance in its pool, and the secret is neither logged nor put into an error text
-([the relay](../cluster.md#requests-between-replicas)). So does the plaintext of a secret input of a workflow block that a
+A plugin's OAuth client secret crosses the pool cluster's mutually authenticated connection when the replica that runs the
+token refresh reads the refresh context from the plugin's instance in its pool, and it is neither logged nor put into an
+error text. So does the plaintext of a secret input of a workflow block that a
 pool asks for: the pool asks the replica that runs the workflow, the home of the run's scope binding, which reveals
 the value from its stored form and answers it over the pool cluster's mutually authenticated connection only. A log line
 that quotes the value is masked as for a local reveal, and the plaintext is neither logged nor put into an error text

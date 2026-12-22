@@ -1,10 +1,8 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
@@ -30,7 +28,6 @@ public sealed class PoolOperationsTests
     private readonly IPoolObservationSink sink = Substitute.For<IPoolObservationSink>();
     private readonly IPoolApplies applies = Substitute.For<IPoolApplies>();
     private readonly IPoolSiloLiveness silos = Substitute.For<IPoolSiloLiveness>();
-    private static readonly TimeSpan ActionBudget = TimeSpan.FromSeconds(55);
 
     public PoolOperationsTests()
     {
@@ -40,13 +37,11 @@ public sealed class PoolOperationsTests
         AppliedShows();
     }
 
-    private TimeSpan Deadline => Operations().Deadline;
-
     private PoolOperations Operations()
     {
         var roster = Substitute.For<IPoolClientRoster>();
         roster.Connected().Returns(_ => connected.Select(id => new ConnectedPool(id, Substitute.For<IClusterClient>())).ToList());
-        return new PoolOperations(config, () => roster, () => supervisors, applies, proxies, () => sink, silos, Options.Create(new ClusterOptions { ActionTimeBudget = ActionBudget }), clock);
+        return new PoolOperations(config, () => roster, () => supervisors, applies, proxies, () => sink, silos, clock);
     }
 
     private static PoolObserved Shows(params ObservedInstance[] instances) => new("b", instances, ObservationStamps.Fixed);
@@ -127,7 +122,7 @@ public sealed class PoolOperationsTests
         supervisors.Observed = Shows(In(new InstanceState.Stopping()));
         var operation = Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
 
-        clock.Advance(Deadline);
+        clock.Advance(PoolOperations.Deadline);
 
         (await operation.WaitAsync(Guard)).Should().BeOfType<PoolOperation.Unconfirmed>();
     }
@@ -183,16 +178,10 @@ public sealed class PoolOperationsTests
         var operation = Operations().OperateAsync(instance, PoolOperationKind.Reload, CancellationToken.None);
         await supervisors.Started.Task.WaitAsync(Guard);
 
-        clock.Advance(Deadline);
+        clock.Advance(PoolOperations.Deadline);
         var answer = await operation.WaitAsync(Guard);
 
         answer.Should().BeOfType<PoolOperation.Unconfirmed>();
-    }
-
-    [Fact]
-    public void The_deadline_is_the_action_time_budget_less_the_margin_of_the_lease_holder_call()
-    {
-        Operations().Deadline.Should().Be(ActionBudget - TimeSpan.FromSeconds(2));
     }
 
     [Theory]
@@ -258,7 +247,7 @@ public sealed class PoolOperationsTests
         AppliedShows(In(new InstanceState.Starting()));
         var fault = new Fault(InstanceFaults.StartFailed, "The start failed.", new Dictionary<string, string>());
 
-        var started = Pooled(applyToProxies: true).WhenStartedAsync(instance, Deadline, CancellationToken.None);
+        var started = Pooled(applyToProxies: true).WhenStartedAsync(instance, PoolOperations.Deadline, CancellationToken.None);
         started.IsCompleted.Should().BeFalse();
         await applies.Received(1).ApplyAsync(PoolId, Arg.Any<CancellationToken>());
         proxies.Apply(PoolId, Shows(In(new InstanceState.Failed(fault))));
@@ -274,7 +263,7 @@ public sealed class PoolOperationsTests
         supervisors.Answer = new OperatorAnswer.Refused(InstanceFaults.StartFailed, "today");
         supervisors.Observed = Shows(In(Failed(InstanceFaults.StartFailed, "today")));
 
-        var started = await Pooled().WhenStartedAsync(instance, Deadline, CancellationToken.None);
+        var started = await Pooled().WhenStartedAsync(instance, PoolOperations.Deadline, CancellationToken.None);
 
         supervisors.Operated.Should().Equal((instance, nameof(PoolOperationKind.Start)));
         started.Should().BeOfType<PooledStart.Failed>().Which.Fault.Message.Should().Be("today");
@@ -285,7 +274,7 @@ public sealed class PoolOperationsTests
     {
         applies.ApplyAsync(PoolId, Arg.Any<CancellationToken>()).Returns(new PoolApplied.Observed(Shows(), [new RefusedInstance(instance, Type, "The manifest is missing.")], [], []));
 
-        var started = await Pooled().WhenStartedAsync(instance, Deadline, CancellationToken.None);
+        var started = await Pooled().WhenStartedAsync(instance, PoolOperations.Deadline, CancellationToken.None);
 
         started.Should().BeOfType<PooledStart.Failed>().Which.Fault.Message.Should().Be("The manifest is missing.");
     }
@@ -295,9 +284,9 @@ public sealed class PoolOperationsTests
     {
         applies.ApplyAsync(PoolId, Arg.Any<CancellationToken>()).Returns<PoolApplied>(_ => throw new InvalidOperationException("The database is away."));
 
-        var started = Pooled().WhenStartedAsync(instance, Deadline, CancellationToken.None);
+        var started = Pooled().WhenStartedAsync(instance, PoolOperations.Deadline, CancellationToken.None);
         started.IsCompleted.Should().BeFalse();
-        clock.Advance(Deadline);
+        clock.Advance(PoolOperations.Deadline);
 
         (await started.WaitAsync(Guard)).Should().BeOfType<PooledStart.Unconfirmed>();
     }

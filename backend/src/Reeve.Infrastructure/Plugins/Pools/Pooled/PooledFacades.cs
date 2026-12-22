@@ -1,5 +1,4 @@
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -23,12 +22,12 @@ internal static class PooledFacades
         (HostFacades.HttpEgress, host => host.Has<IHttpEgress>()),
         (HostFacades.TlsTrust, host => host.Has<IHostTlsTrust>()),
         (HostFacades.Storage, host => host.Has<IObjectStorageAccess>()),
-        (HostFacades.ConnectionOwnership, host => host.Has<IPluginConnectionOwnership>()),
     ];
 
     public static IReadOnlyList<string> NamesHeldBy(IPluginHostServices host, PooledBindingKind kind) =>
         Carried
-            .Where(facade => facade.IsHeld(host) && (kind == PooledBindingKind.Instance || facade.Name != HostFacades.ConnectionOwnership))
+            .Where(facade => facade.IsHeld(host))
             .Select(facade => facade.Name)
+            .Concat(kind == PooledBindingKind.Instance ? [HostFacades.ConnectionOwnership] : [])
             .ToList();
 }
