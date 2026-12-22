@@ -429,8 +429,8 @@ administrator's identity link read it through `IOidcSettingsReader`.
 
 - On a serving replica the reader answers the generation the request pinned, so a login sees every provider edit whose
   write was answered.
-- On a replica that does not serve, or when the pin is not the generation the replica holds, it reads the settings store
-  with the same overlay and redaction. Sign-in paths are allowed on such a replica.
+- On a replica that does not serve, it reads the settings store with the same overlay and redaction. Sign-in paths are
+  allowed on such a replica.
 - The reconciler registers each decrypted secret for log redaction and drops the cached metadata document of a provider
   whose issuer or metadata address changed. It writes nothing.
 - The binding of the deployment secret to the sole provider is recorded by a boot step on every replica and by every save

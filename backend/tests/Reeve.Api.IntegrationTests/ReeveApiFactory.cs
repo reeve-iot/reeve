@@ -1392,24 +1392,15 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public async Task WaitForDeviceNameAsync(Guid logicalDeviceId, string friendlyName)
     {
         using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        while (await ReadDeviceNameAsync(Services, logicalDeviceId) != friendlyName)
+        while (ReadDeviceName(Services, logicalDeviceId) != friendlyName)
         {
             await Task.Delay(TimeSpan.FromMilliseconds(25), bound.Token);
         }
     }
 
-    public static async Task<string?> ReadDeviceNameAsync(IServiceProvider services, Guid logicalDeviceId)
-    {
-        var runner = services.GetRequiredService<Reeve.Application.Generations.IConfigActionRunner>();
-        var view = services.GetRequiredService<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Devices.Reconciling.DeviceState>>();
-        string? name = null;
-        await runner.TryRunAsync(_ =>
-        {
-            name = view.TryGet()?.NameOf(logicalDeviceId);
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-        return name;
-    }
+    public static string? ReadDeviceName(IServiceProvider services, Guid logicalDeviceId) =>
+        services.GetRequiredService<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Devices.Reconciling.DeviceState>>()
+            .TryGet()?.NameOf(logicalDeviceId);
 
     public async Task<Guid> CreateMergeSuggestionAsync(Guid leftId, Guid rightId, Reeve.Domain.Entities.MergeMatchKind kind, string value)
     {

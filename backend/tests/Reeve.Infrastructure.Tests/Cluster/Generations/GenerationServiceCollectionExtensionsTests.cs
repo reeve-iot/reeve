@@ -13,7 +13,7 @@ public sealed class GenerationServiceCollectionExtensionsTests
     private sealed class State { }
 
     [Fact]
-    public void Registers_runner_and_view_for_its_state_type()
+    public void Registers_the_view_for_its_state_type()
     {
         var generation = Substitute.For<IGeneration>();
         var state = new State();
@@ -28,6 +28,5 @@ public sealed class GenerationServiceCollectionExtensionsTests
         services.AddGenerationReaders().AddConfigView<State>("configured-items");
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<IConfigView<State>>().TryGet().Should().BeSameAs(state);
-        provider.GetRequiredService<IConfigActionRunner>().Should().NotBeNull();
     }
 }

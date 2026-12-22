@@ -77,26 +77,9 @@ public sealed class HelperTimeTickOwnedUnitTests
     }
 
     [Fact]
-    public async Task A_tick_runs_one_action_for_all_clock_dependents()
+    public async Task A_tick_enqueues_nothing_before_the_configuration_is_loaded()
     {
         var registry = new HelperGraphTestState();
-        registry.SetDependencies(Guid.NewGuid(), Keys("now:hour"));
-        registry.SetDependencies(Guid.NewGuid(), Keys("now:minute"));
-        var queue = new CapturingQueue();
-        var unit = Build(registry, queue);
-
-        await unit.RunTickAsync(CancellationToken.None);
-
-        registry.Runner.Calls.Should().Be(1);
-        queue.EnqueuedRequests.Should().HaveCount(2);
-    }
-
-    [Fact]
-    public async Task A_tick_enqueues_nothing_when_the_pin_is_refused()
-    {
-        var registry = new HelperGraphTestState();
-        registry.SetDependencies(Guid.NewGuid(), Keys("now:hour"));
-        registry.RefusePins = true;
         var queue = new CapturingQueue();
         var unit = Build(registry, queue);
 
@@ -112,8 +95,7 @@ public sealed class HelperTimeTickOwnedUnitTests
         registry.SetDependencies(Guid.NewGuid(), Keys("now:minute"));
         var queue = new CapturingQueue();
         var unit = new HelperTimeTickOwnedUnit(
-            registry.View,
-            registry.Runner,
+            registry.Graphs,
             queue,
             _clock,
             Options.Create(new HelpersOptions { TimeTickIntervalSeconds = 0 }),
@@ -142,8 +124,7 @@ public sealed class HelperTimeTickOwnedUnitTests
 
     private HelperTimeTickOwnedUnit Build(HelperGraphTestState registry, CapturingQueue queue) =>
         new(
-            registry.View,
-            registry.Runner,
+            registry.Graphs,
             queue,
             _clock,
             Options.Create(new HelpersOptions()),

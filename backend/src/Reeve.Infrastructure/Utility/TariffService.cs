@@ -9,13 +9,11 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Utility;
 
-internal sealed class TariffService(ReeveDbContext dbContext, IFormulaEngine formulaEngine, ISystemClock clock, ReeveReadDbContext? readDbContext = null) : ITariffService
+internal sealed class TariffService(ReeveDbContext dbContext, IFormulaEngine formulaEngine, ISystemClock clock) : ITariffService
 {
-    private readonly ReeveDbContext readDbContext = readDbContext ?? dbContext;
-
     public async Task<IReadOnlyCollection<TariffPlanSummaryResponse>> GetPlansAsync(Guid userId, CancellationToken ct = default)
     {
-        var plans = await readDbContext.TariffPlans
+        var plans = await dbContext.TariffPlans
             .AsNoTracking()
             .OrderBy(p => p.Name)
             .ToListAsync(ct);
@@ -31,7 +29,7 @@ internal sealed class TariffService(ReeveDbContext dbContext, IFormulaEngine for
 
     public async Task<TariffPlanResponse> GetPlanAsync(Guid userId, Guid planId, CancellationToken ct = default)
     {
-        var plan = await readDbContext.TariffPlans
+        var plan = await dbContext.TariffPlans
             .AsNoTracking()
             .Include(p => p.Variables)
             .ThenInclude(v => v.Rules)
@@ -45,7 +43,7 @@ internal sealed class TariffService(ReeveDbContext dbContext, IFormulaEngine for
 
     public async Task<IReadOnlyCollection<TariffVariableResponse>> GetVariablesAsync(Guid userId, Guid planId, CancellationToken ct = default)
     {
-        var variables = await readDbContext.TariffVariables
+        var variables = await dbContext.TariffVariables
             .AsNoTracking()
             .Include(v => v.Rules)
             .Where(v => v.TariffPlanId == planId)
@@ -315,7 +313,7 @@ internal sealed class TariffService(ReeveDbContext dbContext, IFormulaEngine for
 
     public async Task<TariffFormulaResponse> GetFormulaAsync(Guid userId, Guid planId, CancellationToken ct = default)
     {
-        var formula = await readDbContext.TariffFormulas
+        var formula = await dbContext.TariffFormulas
             .AsNoTracking()
             .FirstOrDefaultAsync(f => f.TariffPlanId == planId, ct)
             ?? throw new TariffFormulaNotFoundException(planId);

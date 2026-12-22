@@ -654,7 +654,7 @@ in-process plugin and of an installation of one backend carries what that backen
 
 ## Read replicas
 
-A second, read-only database context binds to the optional `ReplicaDatabase` connection. It is injected only into services classified replica-safe: analytics, device and location history, utility aggregation and high-volume collection listings. Everything else stays on the primary.
+A second, read-only database context binds to the optional `ReplicaDatabase` connection. It is injected only into services classified replica-safe: analytics, device and location history and utility aggregation. Everything else stays on the primary, lists of configuration included.
 
 Read-only is not replica-safe. Token revocation, one-time-code replay protection and session role sync are read-only, and a stale answer to any of them is a security defect. Authentication, authorization, security and rate-limiting reads therefore never leave the primary. Neither does any read-after-create target (get-by-id, detail views, personal dashboards), which is why no read-your-writes stickiness is needed. The `postgresql-replica` health check asserts that the endpoint is a standby (`pg_is_in_recovery()`), so a connection string pointing at the primary is reported rather than accepted. Unset the connection and every read falls back to the primary.
 

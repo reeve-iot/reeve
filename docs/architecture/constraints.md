@@ -772,7 +772,8 @@ that acts on it.
 ### Security-sensitive reads stay on the primary
 
 The read-only context bound to a lagging replica is injected only into services classified replica-safe:
-analytics, device and location history, utility aggregation and high-volume browse listings. Authentication,
+analytics, device and location history and utility aggregation. Lists of configuration (devices, rooms, scenes,
+dashboards, meters, tariffs) read the primary, so a list shows a change its writer just saved. Authentication,
 authorization, security and rate-limiting reads, and every read-after-create, go to the primary. A revoked token
 or stale permission served from a lagging replica is a security defect.
 
@@ -983,15 +984,15 @@ Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveA
 A request reads configuration-derived state through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, which answers the request's pinned generation. A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table, outside any generation.
 
 - `Current` answers the state and throws `ConfigurationNotLoadedException` while the replica has none. `Changed` is raised within about a second after the replica installed another state of that type, the first one included, and not when another type changed.
-- Background code that acts on that state runs one action per `IConfigActionRunner.TryRunAsync` call, which pins a generation and skips the action when the replica does not serve.
+- Background code reads the views directly and does nothing while `TryGet` answers null, which it does while the replica does not serve.
 - Readers that cannot skip, such as the ingest sink or the egress guard, read a singleton installed through `TryActivate`. Inside `TryActivate` only a reference swap or a dictionary write runs, and a view read there throws.
 - A view read outside every scope (workflow blocks, scripting, plugin facades) is an action of its own, so two such reads may answer different generations.
 - A component built from several state types takes one pin, builds from it, installs through `DeferredActivation.ActivateAcrossTypes` and rebuilds on a new generation of any input type. A deferred walk covers every key of its type, never only the changed ones.
-- Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>`, `IFeatureConfig<>` or `IConfigActionRunner`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
+- Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>` or `IFeatureConfig<>`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
 - The plugin health view combines the pool assignment with the pool directory's live state, which no pin covers, so it
   reads the assignment through `IPoolAssignments`, which answers the applied generation as the generation guard reads
   it, and not through a view pinned to the request.
-- Work that lives for a long-lived request's lifetime is not that request. A WebSocket's receive and heartbeat loops, and the loops of an object built lazily inside the request (an ingest sink, its push queue, a repeater), start with execution-context flow suppressed, so they carry no request scope and no pin from admission. Each inbound frame of such a socket that is dispatched (heartbeat, ack, close and hello frames are handled before dispatch) is one `IConfigActionRunner.TryRunAsync` action, except a command response, which is dispatched outside the runner so that it completes its command while the replica does not serve.
+- Work that lives for a long-lived request's lifetime is not that request. A WebSocket's receive and heartbeat loops, and the loops of an object built lazily inside the request (an ingest sink, its push queue, a repeater), start with execution-context flow suppressed, so they carry no request scope and no pin from admission.
 - `GetInputPlugin` and `GetOutputPlugin` answer the ambient scope's pin, so they do not tell whether an instance runs. Use `IsInstanceRunning`, or the start's own answer (`StartInstanceWithResultAsync`).
 
 ### A configuration write is answered once every serving replica has applied it

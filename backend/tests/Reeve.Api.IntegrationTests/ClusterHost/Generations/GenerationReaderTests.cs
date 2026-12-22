@@ -2,7 +2,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
 
 namespace Reeve.Api.IntegrationTests.ClusterHost.Generations;
 
@@ -38,61 +37,20 @@ public sealed class GenerationReaderTests(ReeveApiFactory factory)
     }
 
     [Fact]
-    public async Task An_action_reads_the_generation_it_pinned_after_a_later_write_is_acknowledged()
+    public async Task A_fenced_replica_answers_no_state()
     {
         await factory.ResetDatabaseAsync();
         await using var replica = await FencedReplica.StartServingAsync(factory, GenerationProbe.Registrations(new GenerationProbeGate()));
-        var runner = replica.Services.GetRequiredService<IConfigActionRunner>();
         var view = replica.Services.GetRequiredService<IConfigView<GenerationProbeState>>();
-        var key = Guid.NewGuid().ToString("N");
-        GenerationProbeState? first = null;
-        GenerationProbeState? second = null;
+        view.TryGet().Should().NotBeNull();
 
-        var ran = await runner.TryRunAsync(async ct =>
-        {
-            first = view.TryGet();
-            await GenerationProbe.AppendAndAcknowledgeAsync(factory.Services, key);
-            await GenerationProbe.WaitUntilCurrentHoldsAsync(replica.Services, key);
-            second = view.TryGet();
-        }, CancellationToken.None);
-
-        ran.Should().BeTrue();
-        first.Should().NotBeNull();
-        ReferenceEquals(first, second).Should().BeTrue("both reads answer the generation the action pinned");
-        second!.Keys.Should().NotContain(key);
-
-        var next = await ReadInNewActionAsync(replica.Services);
-        next.Should().NotBeNull();
-        next!.Keys.Should().Contain(key);
-    }
-
-    [Fact]
-    public async Task On_a_fenced_replica_an_action_gets_no_generation_and_does_not_run()
-    {
-        await factory.ResetDatabaseAsync();
-        await using var replica = await FencedReplica.StartServingAsync(factory, GenerationProbe.Registrations(new GenerationProbeGate()));
         await replica.FenceAsync();
-        var runner = replica.Services.GetRequiredService<IConfigActionRunner>();
-        var view = replica.Services.GetRequiredService<IConfigView<GenerationProbeState>>();
-        var accessor = replica.Services.GetRequiredService<IClusterScopeAccessor>();
-        var ran = false;
 
-        var result = await runner.TryRunAsync(_ =>
-        {
-            ran = true;
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-
-        result.Should().BeFalse();
-        ran.Should().BeFalse();
-        using (accessor.BeginUnitOfWork())
-        {
-            view.TryGet().Should().BeNull();
-        }
+        view.TryGet().Should().BeNull();
     }
 
     [Fact]
-    public async Task An_action_begun_after_an_acknowledged_write_on_another_replica_reads_it()
+    public async Task A_read_after_an_acknowledged_write_on_another_replica_sees_it()
     {
         await factory.ResetDatabaseAsync();
         await using var replica = await FencedReplica.StartServingAsync(factory, GenerationProbe.Registrations(new GenerationProbeGate()));
@@ -100,23 +58,7 @@ public sealed class GenerationReaderTests(ReeveApiFactory factory)
 
         await GenerationProbe.AppendAndAcknowledgeAsync(factory.Services, key);
 
-        var state = await ReadInNewActionAsync(replica.Services);
-        state.Should().NotBeNull();
-        state!.Keys.Should().Contain(key);
-    }
-
-    private static async Task<GenerationProbeState?> ReadInNewActionAsync(IServiceProvider replica)
-    {
-        var runner = replica.GetRequiredService<IConfigActionRunner>();
-        var view = replica.GetRequiredService<IConfigView<GenerationProbeState>>();
-        GenerationProbeState? state = null;
-        var ran = await runner.TryRunAsync(_ =>
-        {
-            state = view.TryGet();
-            return Task.CompletedTask;
-        }, CancellationToken.None);
-        ran.Should().BeTrue();
-        return state;
+        replica.Services.GetRequiredService<IConfigView<GenerationProbeState>>().Current.Keys.Should().Contain(key);
     }
 
     private static string[] Keys(JsonElement body, string property) =>

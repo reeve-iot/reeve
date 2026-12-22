@@ -3,10 +3,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
-using Reeve.Application.Generations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
@@ -16,9 +14,6 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
 {
     private readonly IDeviceStateFeed _stateFeed;
     private readonly HelperGraphs _graphs;
-    private readonly HelperGraphView _view;
-    private readonly IClusterGenerations _generations;
-    private readonly IConfigActionRunner _runner;
     private readonly IHelperEvaluationQueue _queue;
     private readonly HelperMetrics _metrics;
     private readonly ISystemClock _clock;
@@ -33,9 +28,6 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     public HelperReevaluationDispatcher(
         IDeviceStateFeed stateFeed,
         HelperGraphs graphs,
-        HelperGraphView view,
-        IClusterGenerations generations,
-        IConfigActionRunner runner,
         IHelperEvaluationQueue queue,
         HelperMetrics metrics,
         ISystemClock clock,
@@ -46,9 +38,6 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     {
         _stateFeed = stateFeed;
         _graphs = graphs;
-        _view = view;
-        _generations = generations;
-        _runner = runner;
         _queue = queue;
         _metrics = metrics;
         _clock = clock;
@@ -81,27 +70,15 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
             return Task.CompletedTask;
         }
 
-        if (_phase.Current != ReplicaPhase.Serving)
+        if (_phase.Current != ReplicaPhase.Serving || _graphs.TryGet() is not { } graph)
             return Task.CompletedTask;
 
-        var fromHelper = snapshot.SourceId.StartsWith(HelperEventConstants.SourceIdPrefix, StringComparison.Ordinal);
-        if (!fromHelper && (_generations.Current is not { } current
-            || _graphs.OfForSkip(current).DependentsOfDevice(snapshot.LogicalDeviceId).Count == 0))
-            return Task.CompletedTask;
-
-        return DispatchPinned(snapshot, fromHelper, cancellationToken);
+        if (snapshot.SourceId.StartsWith(HelperEventConstants.SourceIdPrefix, StringComparison.Ordinal))
+            DispatchForHelper(snapshot, graph);
+        else
+            DispatchForDevice(snapshot, graph);
+        return Task.CompletedTask;
     }
-
-    private Task<bool> DispatchPinned(DeviceStateSnapshot snapshot, bool fromHelper, CancellationToken cancellationToken) =>
-        _runner.TryRunAsync(_ =>
-        {
-            if (_view.TryGet() is { } graph)
-            {
-                if (fromHelper) DispatchForHelper(snapshot, graph);
-                else DispatchForDevice(snapshot, graph);
-            }
-            return Task.CompletedTask;
-        }, cancellationToken);
 
     private void DispatchForDevice(DeviceStateSnapshot snapshot, HelperGraph graph)
     {

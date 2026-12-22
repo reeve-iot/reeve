@@ -723,21 +723,18 @@ public sealed class AuthServiceTests
         return context;
     }
 
-    public enum PinState { NotServing, PinIsCurrent, PinSuperseded }
-
     [Theory]
-    [InlineData(PinState.NotServing, true)]
-    [InlineData(PinState.PinSuperseded, true)]
-    [InlineData(PinState.PinIsCurrent, false)]
-    public async Task LoginAsync_reads_the_database_unless_the_request_pinned_the_current_generation(PinState state, bool refusedByTheNewSetting)
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task LoginAsync_reads_the_loaded_settings_and_the_database_only_while_none_are_loaded(bool loaded, bool refusedByTheNewSetting)
     {
-        using var dbContext = TestDbContextFactory.Create($"{nameof(LoginAsync_reads_the_database_unless_the_request_pinned_the_current_generation)}-{state}");
+        using var dbContext = TestDbContextFactory.Create($"{nameof(LoginAsync_reads_the_loaded_settings_and_the_database_only_while_none_are_loaded)}-{loaded}");
         var providerId = Guid.NewGuid();
         await ConfigureOidcAsync(dbContext, providerId, autoProvisionUsers: false);
         var context = await SeedUserAsync(dbContext, "member", "Secret!123", mustChangePassword: false, SeedIds.HouseholdMemberRoleId);
-        var lastGeneration = Reeve.Infrastructure.Integrations.OidcSettingsResolver.ToConfig(await StoreOf(dbContext).GetOidcAsync());
+        var settings = Reeve.Infrastructure.Integrations.OidcSettingsResolver.ToConfig(await StoreOf(dbContext).GetOidcAsync());
         await ConfigureOidcAsync(dbContext, providerId, autoProvisionUsers: false, disableLocalLogin: true);
-        var service = context.CreateAuthService(oidcReader: ReaderOver(dbContext, lastGeneration, state));
+        var service = context.CreateAuthService(oidcReader: ReaderOver(dbContext, loaded ? settings : null));
 
         var action = () => service.LoginAsync(new LoginRequest("member", "Secret!123"), Home);
 
@@ -745,32 +742,11 @@ public sealed class AuthServiceTests
         else await action.Should().NotThrowAsync();
     }
 
-    [Theory]
-    [InlineData(PinState.NotServing)]
-    [InlineData(PinState.PinSuperseded)]
-    public async Task A_replica_that_does_not_hold_the_pinned_generation_sees_a_provider_removed_after_it(PinState state)
+    private static OidcSettingsReader ReaderOver(ReeveDbContext dbContext, Reeve.Application.Configuration.OidcConfig? loaded)
     {
-        using var dbContext = TestDbContextFactory.Create($"{nameof(A_replica_that_does_not_hold_the_pinned_generation_sees_a_provider_removed_after_it)}-{state}");
-        var providerId = Guid.NewGuid();
-        await ConfigureOidcAsync(dbContext, providerId, autoProvisionUsers: false);
-        var lastGeneration = Reeve.Infrastructure.Integrations.OidcSettingsResolver.ToConfig(await StoreOf(dbContext).GetOidcAsync());
-        await StoreOf(dbContext).SaveOidcAsync(new UpdateOidcSettingsRequest(true, false, []), DateTimeOffset.UtcNow);
-
-        var read = await ReaderOver(dbContext, lastGeneration, state).ReadAsync();
-
-        lastGeneration.Providers.Should().ContainSingle();
-        read.Providers.Should().BeEmpty();
-    }
-
-    private static OidcSettingsReader ReaderOver(ReeveDbContext dbContext, Reeve.Application.Configuration.OidcConfig generation, PinState state)
-    {
-        var pin = Substitute.For<Reeve.Cluster.IGeneration>();
-        pin.Get(Reeve.Infrastructure.Authentication.Reconciling.OidcReconciler.Type).Returns(generation);
-        var generations = Substitute.For<Reeve.Cluster.IClusterGenerations>();
-        generations.TryPin().Returns(state == PinState.NotServing ? null : pin);
-        generations.Current.Returns(state == PinState.PinSuperseded ? Substitute.For<Reeve.Cluster.IGeneration>() : pin);
-        return new OidcSettingsReader(generations, Substitute.For<Reeve.Cluster.IClusterScopeAccessor>(), StoreOf(dbContext),
-            Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), new ManagedOidcLocalLogin());
+        var feature = Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>();
+        feature.TryGet().Returns(loaded);
+        return new OidcSettingsReader(StoreOf(dbContext), feature, new ManagedOidcLocalLogin());
     }
 
     private static IntegrationSettingsStore StoreOf(ReeveDbContext dbContext) =>

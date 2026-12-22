@@ -461,7 +461,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         services.AddSingleton<ISystemClock>(clock ?? new AdvancingClock(SessionNow));
         services.AddSingleton(registry ?? new NoopSessionRegistry());
         services.AddSingleton<IWorkloadSessionSink, NoopSessionSink>();
-        services.AddSingleton<Reeve.Application.Generations.IConfigActionRunner>(new FakeConfigActionRunner());
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadObservationReplicationOptions()));
         services.AddSingleton(time ?? TimeProvider.System);
         services.AddSingleton<IWorkloadRegistrationFence>(
