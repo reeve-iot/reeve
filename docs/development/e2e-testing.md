@@ -253,11 +253,13 @@ A command answered with 400 or 502 inside 10 seconds is repeated within the dead
 takes longer or gets no answer, and any other status, fails the spec at once. Every refused attempt is attached to the
 test as `refused-command-attempts`.
 
-One spec runs an action flow of a pooled type while the type scope of its step and the instance are on different silos.
+One spec runs action flows of a pooled type while the type scope of a step and the instance are on different silos.
 The type is the probe fixture (`tools/roll-harness/plugins/RollProbe`), which the job builds with the fixtures'
 `build.sh` and pushes to the mirror with `deploy/e2e/push-probe-plugin.sh`. Its action `probe` does not answer until its
-action `release` has run on the same instance: a scope exists only while a step runs, so the spec reads where the pool
-holds both (`GET /api/test/pools/{poolId}/placement`) while the step is held.
+action `release` has run on the same instance, and one `release` frees one step. A scope exists only while a step runs,
+so the spec holds three steps of one instance at once and reads where the pool holds their scopes and the instance
+(`GET /api/test/pools/{poolId}/placement`). When all three scopes share the instance's silo, it tries again with a new
+instance.
 
 **A change whose behaviour depends on the number of pool or backend replicas tags its specs `@replicas`**, in the test
 title (`test('... @replicas', ...)`), and the spec must also pass on compose, which runs everything. A spec that merely
