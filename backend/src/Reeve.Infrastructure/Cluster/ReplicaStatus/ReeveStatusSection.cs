@@ -45,7 +45,7 @@ public sealed class ReeveStatusSection(
     internal ReeveStatusValues Collect()
     {
         var waiting = plugins.WaitingForSecret();
-        var faults = Faults(waiting);
+        var faults = Faults();
         return new ReeveStatusValues
         {
             ProcessId = process.Local.ProcessId,
@@ -72,23 +72,13 @@ public sealed class ReeveStatusSection(
         };
     }
 
-    private List<FaultedPluginStatus> Faults(IReadOnlyList<SecretWaitStatus> waiting)
+    private List<FaultedPluginStatus> Faults()
     {
-        var overdue = pluginStartup.OverdueStarts();
-        var standing = plugins.StandingFaults();
         var faults = new List<FaultedPluginStatus>();
-        foreach (var fault in standing)
+        foreach (var fault in plugins.StandingFaults())
         {
             if (!poolAbsence.Carries(fault.PluginTypeId, fault))
                 faults.Add(new FaultedPluginStatus(fault.InstanceId, fault.PluginTypeId, fault.Message));
-        }
-
-        foreach (var start in overdue)
-        {
-            if (standing.Any(fault => fault.InstanceId == start.InstanceId) || waiting.Any(wait => wait.InstanceId == start.InstanceId))
-                continue;
-            faults.Add(new FaultedPluginStatus(start.InstanceId, start.PluginTypeId,
-                $"The start has not completed after {(int)start.Waited.TotalSeconds} s."));
         }
 
         return faults.OrderBy(fault => fault.InstanceId).ToList();

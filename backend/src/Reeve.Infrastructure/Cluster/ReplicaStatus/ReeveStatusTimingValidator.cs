@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Cluster.ReplicaStatus;
 
 public sealed class ReeveStatusTimingValidator : IValidateOptions<ClusterOptions>
 {
-    internal static readonly TimeSpan MinimumInterval = BoundedHealthReads.Budget + TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan MinimumInterval = TimeSpan.FromSeconds(3);
 
     public ValidateOptionsResult Validate(string? name, ClusterOptions options)
     {
@@ -30,8 +30,7 @@ public sealed class ReeveStatusTimingValidator : IValidateOptions<ClusterOptions
 
         return options.StatusReportInterval < MinimumInterval
             ? ValidateOptionsResult.Fail(setting +
-                $"at least {MinimumInterval.TotalSeconds:0} s: the section reads the plugins' health for up to {BoundedHealthReads.Budget.TotalSeconds:0} s, " +
-                "and a section not collected within the interval is dropped.")
+                $"at least {MinimumInterval.TotalSeconds:0} s: a section not collected within the interval is dropped.")
             : ValidateOptionsResult.Success;
     }
 }

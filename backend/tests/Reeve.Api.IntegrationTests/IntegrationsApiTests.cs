@@ -125,8 +125,7 @@ public sealed class IntegrationsApiTests : IDisposable
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = await createResponse.Content.ReadFromJsonAsync<PluginInstanceResponse>();
         var instanceId = created!.Id;
-        var plugins = factory.Services.GetRequiredService<IPluginInstanceManager>();
-        await Waits.UntilAsync(() => plugins.GetOutputPlugin(instanceId) is not null, "the created instance is dispatchable as an output plugin");
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var request = new TestNotificationRequest("Test Title", "Test Message", "info");
         var response = await client.PostAsJsonAsync($"/api/integrations/{instanceId}/test-notification", request);

@@ -107,11 +107,11 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
     }
 
     [Fact]
-    public async Task A_plugin_instance_disabled_on_A_is_not_dispatched_to_on_B_and_C_when_acknowledged()
+    public async Task A_plugin_instance_disabled_on_A_is_disabled_in_the_state_B_and_C_serve_when_acknowledged()
     {
         var peers = await BeginAsync();
         await AdministratorAsync("plugin-instance");
-        var instance = await RunningInstanceAsync(peers);
+        var instance = await EnabledInstanceAsync();
 
         var response = await WriteAsync(() => host.PutAsJsonAsync(
             $"/api/plugins/instances/{instance}/enabled", new SetPluginInstanceEnabledRequest(false)));
@@ -122,49 +122,31 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
             PinnedRead.Read<PluginInstanceState, bool>(
                 peer.Services, PluginInstanceConvergence.AggregateType, state => state.KeyState(instance).IsEnabled)
                 .Should().BeFalse("the peer serves the generation that holds the disabled row");
-            Manager(peer.Services).GetPlugin(instance).Should().BeNull("dispatch refuses an instance its row no longer enables");
-        }
-
-        foreach (var peer in peers)
-        {
-            await Waits.UntilAsync(() => !Manager(peer.Services).IsInstanceRunning(instance), "the peer stops the disabled instance");
         }
 
         AssertNoFence();
     }
 
     [Fact]
-    public async Task A_grant_revoked_on_A_is_never_dispatched_into_the_old_instance_on_B_and_C_when_acknowledged()
+    public async Task A_grant_revoked_on_A_is_gone_from_the_state_B_and_C_serve_when_acknowledged()
     {
         var peers = await BeginAsync();
         await AdministratorAsync("plugin-grant");
-        var instance = await RunningInstanceAsync(peers);
-        var before = peers.Select(peer => Manager(peer.Services).GetPlugin(instance)).ToArray();
-        before.Should().NotBeEmpty().And.OnlyContain(plugin => plugin != null, "every peer runs the instance on the grant it started with");
+        await EnabledInstanceAsync();
+        await WriteAsync(() => host.PutAsJsonAsync(
+            $"/api/plugins/types/{VirtualDevices}/permissions", new UpdatePluginPermissionsRequest([PluginPermissions.HttpOutbound], [], [])));
         foreach (var peer in peers)
         {
-            HoldsHttpOutbound(peer.Services, instance).Should().BeTrue("the instance started on what the type requests");
+            GrantedCodes(peer.Services).Should().Equal([PluginPermissions.HttpOutbound], "the peer serves the generation that holds the grant");
         }
 
         var response = await WriteAsync(() => host.PutAsJsonAsync(
             $"/api/plugins/types/{VirtualDevices}/permissions", new UpdatePluginPermissionsRequest([], [], [])));
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        for (var i = 0; i < peers.Count; i++)
-        {
-            var peer = peers[i];
-            var granted = PinnedRead.Read<PluginGrantState, string[]>(
-                peer.Services, PluginGrantConvergence.AggregateType,
-                state => [.. state.KeyState(VirtualDevices).ByRepository.Values.SelectMany(row => row.Codes)]);
-            granted.Should().BeEmpty("the peer serves the generation that holds the revocation");
-            var answered = Manager(peer.Services).GetPlugin(instance);
-            (answered is null || !ReferenceEquals(answered, before[i])).Should().BeTrue(
-                "the old instance is wired on a grant the peer's generation no longer holds");
-        }
-
         foreach (var peer in peers)
         {
-            await Waits.UntilAsync(() => !HoldsHttpOutbound(peer.Services, instance), "the peer rebuilds the instance on the new grant");
+            GrantedCodes(peer.Services).Should().BeEmpty("the peer serves the generation that holds the revocation");
         }
 
         AssertNoFence();
@@ -569,25 +551,17 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
         return (await created.Content.ReadCreatedWorkflowAsync()).Id;
     }
 
-    private async Task<Guid> RunningInstanceAsync(IReadOnlyList<FencedReplica> peers)
+    private async Task<Guid> EnabledInstanceAsync()
     {
         var instance = await factory.CreatePluginInstanceAsync(VirtualDevices, "Settings instance");
         await factory.PublishPluginInstanceAsync(instance);
-        foreach (var running in peers.Select(peer => peer.Services).Append(factory.Services))
-        {
-            await Waits.UntilAsync(() => Manager(running).IsInstanceRunning(instance), "the host starts the created instance");
-        }
-
         return instance;
     }
 
-    private static IPluginInstanceManager Manager(IServiceProvider services) => services.GetRequiredService<IPluginInstanceManager>();
-
-    private static bool HoldsHttpOutbound(IServiceProvider services, Guid instance) =>
-        ((IRunningPluginGrants)services.GetRequiredService<PluginInstanceManager>()).RunningGrants()
-            .Where(grant => grant.InstanceId == instance)
-            .SelectMany(grant => grant.Grant.Effective.Codes)
-            .Contains(PluginPermissions.HttpOutbound);
+    private static string[] GrantedCodes(IServiceProvider services) =>
+        PinnedRead.Read<PluginGrantState, string[]>(
+            services, PluginGrantConvergence.AggregateType,
+            state => [.. state.KeyState(VirtualDevices).ByRepository.Values.SelectMany(row => row.Codes)]);
 
     private static string? NameOf(IServiceProvider services, Guid device) =>
         PinnedRead.Read<DeviceState, string?>(services, DeviceReconciler.Type, state => state.NameOf(device));
