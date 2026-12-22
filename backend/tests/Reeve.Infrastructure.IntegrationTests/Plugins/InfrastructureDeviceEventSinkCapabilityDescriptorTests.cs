@@ -28,8 +28,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
 {
-    public InfrastructureDeviceEventSinkCapabilityDescriptorTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     [Fact]
     public async Task DeviceCapabilitiesChanged_bootstraps_and_saves_channel_source_id_from_labelled_descriptor()
     {
@@ -916,7 +914,7 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }
 }

@@ -40,8 +40,6 @@ public sealed class PluginInstallIdentityLockTests : IDisposable
     private readonly Dictionary<string, byte[]> layers = [];
     private readonly List<IDisposable> disposables = [];
 
-    public PluginInstallIdentityLockTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     public void Dispose()
     {
         foreach (var disposable in disposables)

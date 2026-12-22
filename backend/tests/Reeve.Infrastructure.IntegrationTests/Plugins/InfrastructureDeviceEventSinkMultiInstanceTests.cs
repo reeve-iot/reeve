@@ -26,8 +26,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
 {
-    public InfrastructureDeviceEventSinkMultiInstanceTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 6, 22, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
@@ -319,7 +317,7 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         {
             services.AddSingleton(lockProvider);
         }
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }
 }

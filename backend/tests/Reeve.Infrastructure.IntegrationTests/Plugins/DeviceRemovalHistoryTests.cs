@@ -31,8 +31,6 @@ public sealed class DeviceRemovalHistoryTests
     private const int RowsPerKind = 40;
     private static readonly DateTimeOffset At = new(2026, 9, 17, 9, 0, 0, TimeSpan.Zero);
 
-    public DeviceRemovalHistoryTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     [Fact]
     public async Task Removing_a_plugin_instance_commits_and_signals_and_the_sweep_then_deletes_its_devices_history()
     {
@@ -609,7 +607,7 @@ public sealed class DeviceRemovalHistoryTests
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
         services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>());
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         var provider = services.BuildServiceProvider();
 
         var instanceId = Guid.NewGuid();

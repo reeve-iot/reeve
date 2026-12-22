@@ -21,8 +21,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class CameraStateUpsertTests
 {
-    public CameraStateUpsertTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web)
@@ -139,8 +137,6 @@ public sealed class CameraStateUpsertTests
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkCameraPtzTests
 {
-    public InfrastructureDeviceEventSinkCameraPtzTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
     private const string Cam = "cam-ptz";
 
@@ -403,7 +399,7 @@ public sealed class InfrastructureDeviceEventSinkCameraPtzTests
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
             services.AddSingleton<ICameraPtzQuietWindow>(window);
-            TelemetryRedisTestSupport.RegisterStore(services, Clock);
+            services.AddSingleton<TelemetryLastValues>();
             provider = services.BuildServiceProvider();
 
             Sink = new InfrastructureDeviceEventSink(

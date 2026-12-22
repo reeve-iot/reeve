@@ -793,7 +793,13 @@ image) and is never set explicitly, because changing it makes every ciphertext u
 
 A device ingest view outlives a batch, so every commit that changes one is pushed to the ingest-view cache when
 the batch is flushed, not when the context is disposed, because the `--migrate-only` job has no Redis.
-Change-only telemetry is judged against the cluster's last values, never one replica's memory.
+
+### Change-only telemetry forgets a source another replica wrote
+
+Change-only telemetry is judged against the values the receiving replica remembers. Every state write passes its
+`state_version` to `TelemetryLastValues.Observe`, which drops the values of the source when the version does not
+follow the last one seen. A path that raises the version without observing it costs one extra row; a path that
+stores telemetry without raising it would leave another replica skipping a changed value.
 
 ## Host composition
 
