@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
 
@@ -240,6 +241,21 @@ public sealed class PluginLayerStagingTests : IDisposable
         staging.Dispose();
 
         File.Exists(Path.Combine(VersionDir, "Plugin.dll")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void An_install_root_that_cannot_hold_a_directory_is_refused_by_name()
+    {
+        var root = Path.Combine(InstallRoot, "not-a-directory");
+        Directory.CreateDirectory(InstallRoot);
+        File.WriteAllText(root, "x");
+
+        var act = () => PluginLayerStaging.Create(PluginLayerStaging.ResolveRoot(new PluginsOptions { CustomPluginsDirectory = root }));
+
+        var refusal = act.Should().Throw<PluginInstallFailedException>().Which;
+        refusal.Reason.Should().Be(PluginInstallFailedException.PluginDirectoryNotWritableReason);
+        refusal.Message.Should().Contain($"'{root}'");
+        refusal.InnerException.Should().BeAssignableTo<IOException>();
     }
 
     [Fact]

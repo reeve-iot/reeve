@@ -78,14 +78,16 @@ public sealed class PluginInstallBroadcastRoundTripTests
         await activatorC.Received(1).EnsureLocalAndActivateAsync(evt, Arg.Any<CancellationToken>());
     }
 
-    private static PluginInstallActivator NativeActivator(string dir, IPluginInstanceManager instanceManager)
+    private static PluginInstallActivator NativeActivator(string dir, IPluginInstanceManager instanceManager, Guid enabledInstance)
     {
+        var enabled = new FakeEnabledPluginInstanceIds();
+        enabled.Enable("com.example.native", enabledInstance);
         var rePull = Substitute.For<IPluginArtifactRePull>();
         rePull.EnsureArtifactPresentAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(dir));
         return new PluginInstallActivator(
             instanceManager,
-            new FakeEnabledPluginInstanceIds(),
+            enabled,
             rePull,
             Substitute.For<INativePluginTypeRegistrar>(),
             EmptyRegistry(), Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
@@ -96,7 +98,7 @@ public sealed class PluginInstallBroadcastRoundTripTests
         new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
 
     [Fact]
-    public async Task Native_apply_on_B_reloads_its_running_instances()
+    public async Task Native_apply_on_B_starts_the_enabled_instances()
     {
         var locks = GlobalLockProvider();
 
@@ -110,18 +112,17 @@ public sealed class PluginInstallBroadcastRoundTripTests
 
         try
         {
-            var runningOnB = Guid.NewGuid();
+            var enabled = Guid.NewGuid();
             var managerB = Substitute.For<IPluginInstanceManager>();
-            managerB.GetRunningInstanceIds("com.example.native").Returns(new[] { runningOnB });
 
-            var replicaB = Replica("replica-B", NativeActivator(dir, managerB), locks);
+            var replicaB = Replica("replica-B", NativeActivator(dir, managerB, enabled), locks);
 
             var evt = new PluginInstallEvent(
                 repoId.ToString("D"), "com.example.native", version, OriginReplicaId: "replica-A");
 
             await replicaB.ApplyInstallAsync(evt, CancellationToken.None);
 
-            await managerB.Received(1).ReloadPluginInstanceWithResultAsync(runningOnB, Arg.Any<CancellationToken>());
+            await managerB.Received(1).StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>());
         }
         finally
         {
@@ -130,7 +131,7 @@ public sealed class PluginInstallBroadcastRoundTripTests
     }
 
     [Fact]
-    public async Task Native_event_reloads_on_EVERY_non_origin_replica_under_a_DB_global_lock()
+    public async Task Native_event_starts_the_enabled_instance_on_EVERY_non_origin_replica_under_a_DB_global_lock()
     {
         var locks = GlobalLockProvider();
 
@@ -144,15 +145,12 @@ public sealed class PluginInstallBroadcastRoundTripTests
 
         try
         {
-            var runningOnB = Guid.NewGuid();
-            var runningOnC = Guid.NewGuid();
+            var enabled = Guid.NewGuid();
             var managerB = Substitute.For<IPluginInstanceManager>();
             var managerC = Substitute.For<IPluginInstanceManager>();
-            managerB.GetRunningInstanceIds("com.example.native").Returns(new[] { runningOnB });
-            managerC.GetRunningInstanceIds("com.example.native").Returns(new[] { runningOnC });
 
-            var replicaB = Replica("replica-B", NativeActivator(dir, managerB), locks);
-            var replicaC = Replica("replica-C", NativeActivator(dir, managerC), locks);
+            var replicaB = Replica("replica-B", NativeActivator(dir, managerB, enabled), locks);
+            var replicaC = Replica("replica-C", NativeActivator(dir, managerC, enabled), locks);
 
             var evt = new PluginInstallEvent(
                 repoId.ToString("D"), "com.example.native", version, OriginReplicaId: "replica-A");
@@ -160,8 +158,8 @@ public sealed class PluginInstallBroadcastRoundTripTests
             await replicaB.ApplyInstallAsync(evt, CancellationToken.None);
             await replicaC.ApplyInstallAsync(evt, CancellationToken.None);
 
-            await managerB.Received(1).ReloadPluginInstanceWithResultAsync(runningOnB, Arg.Any<CancellationToken>());
-            await managerC.Received(1).ReloadPluginInstanceWithResultAsync(runningOnC, Arg.Any<CancellationToken>());
+            await managerB.Received(1).StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>());
+            await managerC.Received(1).StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>());
         }
         finally
         {

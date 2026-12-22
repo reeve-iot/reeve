@@ -208,24 +208,27 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     try {
       for (let attempt = 0; attempt < PLACEMENT_ATTEMPTS; attempt++) {
         const instanceId = await createProbeInstance(api)
-        const { instance, scope, result } = await runHeldProbe(api, instanceId)
-        if (scope.address === instance.address) {
-          tried.push(`instance and scope on ${instance.address}`)
+        const { instance, scopes, results } = await runHeldProbe(api, instanceId)
+        const remoteScope = scopes.find((scope) => scope.address !== instance.address)
+        if (!remoteScope) {
+          tried.push(`instance and ${scopes.length} scopes on ${instance.address}`)
           continue
         }
 
         const instancePod = await workloadPodOn(poolWorkloadId, instance.ip)
-        const scopePod = await workloadPodOn(poolWorkloadId, scope.ip)
+        const scopePod = await workloadPodOn(poolWorkloadId, remoteScope.ip)
         expect(scopePod.name, 'the scope and the instance are in different pods').not.toBe(instancePod.name)
-        expect(result.done, 'the action flow finished').toBe(true)
-        expect(result.actionResult?.instanceId, 'the step answered from the instance').toBe(instanceId)
-        expect(result.actionResult?.machine, 'the step ran in the pod of the instance').toBe(instancePod.name)
+        for (const result of results) {
+          expect(result.done, 'the action flow finished').toBe(true)
+          expect(result.actionResult?.instanceId, 'the step answered from the instance').toBe(instanceId)
+          expect(result.actionResult?.machine, 'the step ran in the pod of the instance').toBe(instancePod.name)
+        }
         const after = (await requirePlacement(api, instanceId, PROBE_TYPE_ID)).instances
-        expect(after.map((silo) => silo.address), 'the instance stayed on its silo while the flow ran').toEqual([instance.address])
+        expect(after.map((silo) => silo.address), 'the instance stayed on its silo while the flows ran').toEqual([instance.address])
         return
       }
       throw new Error(
-        `no attempt of ${PLACEMENT_ATTEMPTS} had the scope and the instance on different silos: ${tried.join('; ')}`,
+        `no attempt of ${PLACEMENT_ATTEMPTS} had a scope and the instance on different silos: ${tried.join('; ')}`,
       )
     } finally {
       await removeProbeInstances(api)
