@@ -75,14 +75,6 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         CancellationToken cancellationToken) =>
         calls.CallAsync(target, request, requestInfo, responseInfo, cancellationToken);
 
-    internal Task<TResponse> OrderedHostAsync<TRequest, TResponse>(
-        string target,
-        TRequest request,
-        JsonTypeInfo<TRequest> requestInfo,
-        JsonTypeInfo<TResponse> responseInfo,
-        CancellationToken cancellationToken) =>
-        calls.OrderedAsync(target, request, requestInfo, responseInfo, cancellationToken);
-
     internal Task<TResponse> UnboundedHostAsync<TRequest, TResponse>(
         string target,
         TRequest request,

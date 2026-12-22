@@ -54,7 +54,7 @@ public sealed class InstanceSpecHostEndpointsTests
     }
 
     [Fact]
-    public async Task A_release_call_reaches_the_source_with_the_replica_of_its_observer()
+    public async Task A_release_call_is_answered_and_changes_nothing()
     {
         var request = new InstanceReleaseRequest(Guid.NewGuid(), Guid.NewGuid());
         using var observer = Observer();
@@ -62,7 +62,7 @@ public sealed class InstanceSpecHostEndpointsTests
         var result = await observer.HostCall(new HostCall(request.BindingId, HostInstanceTargets.Release, Write(request, PoolPluginJson.Default.InstanceReleaseRequest), null, null));
 
         result.Should().BeOfType<CallResult.Ok>();
-        source.Released.Should().ContainSingle().Which.Should().Be((request, replica));
+        source.Assembled.Should().BeEmpty();
     }
 
     private static byte[] Write<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info) => JsonSerializer.SerializeToUtf8Bytes(value, info);
@@ -79,18 +79,10 @@ public sealed class InstanceSpecHostEndpointsTests
 
         public List<(InstanceSpecRequest Request, PoolReplicaId Observer)> Assembled { get; } = [];
 
-        public List<(InstanceReleaseRequest Request, PoolReplicaId Observer)> Released { get; } = [];
-
         public Task<InstanceSpecResponse> AssembleAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
         {
             Assembled.Add((request, observer));
             return Refusal is { } refusal ? Task.FromException<InstanceSpecResponse>(refusal) : Task.FromResult(Response!);
-        }
-
-        public Task ReleaseAsync(InstanceReleaseRequest request, PoolReplicaId observer)
-        {
-            Released.Add((request, observer));
-            return Task.CompletedTask;
         }
     }
 }

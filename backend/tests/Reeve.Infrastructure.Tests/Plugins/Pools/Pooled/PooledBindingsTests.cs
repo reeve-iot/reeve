@@ -44,8 +44,6 @@ public sealed class PooledBindingsTests
 
         instances.FindInstance(id, first).Should().BeNull();
         instances.FindInstance(id, second).Should().NotBeNull();
-        instances.InstancesBoundTo(first).Should().BeEmpty();
-        instances.InstancesBoundTo(second).Should().Equal(id);
     }
 
     [Fact]
@@ -158,7 +156,6 @@ public sealed class PooledBindingsTests
         bindings.Find(type.BindingId, replica).Should().BeSameAs(type);
         bindings.Find(instance.BindingId, PoolReplicaId.New()).Should().BeNull();
         bindings.FindInstance(subject, replica).Should().BeSameAs(instance);
-        bindings.InstancesBoundTo(replica).Should().Equal(subject);
     }
 
     [Fact]
