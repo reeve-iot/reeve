@@ -147,15 +147,6 @@ public sealed class WorkloadHostSeamRegistrationTests
     }
 
     [Fact]
-    public void The_evacuator_is_the_very_registry_the_sessions_live_in()
-    {
-        using var provider = BuildProvider();
-
-        provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.IWorkloadLocalSessionEvacuator>()
-            .Should().BeSameAs(provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>());
-    }
-
-    [Fact]
     public void The_credential_seam_resolves_to_the_narrowing_over_the_token_service()
     {
         using var provider = BuildProvider();

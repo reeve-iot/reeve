@@ -23,7 +23,7 @@ public sealed class DevicePipelineWorkloadSessionSinkCandidateTests
         var candidates = Substitute.For<IWorkloadDiscoveryCandidateSink>();
         candidates.TryEnqueue(Arg.Any<DiscoveryCandidateEnvelope>()).Returns(true);
 
-        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System);
+        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
         return (sink, pipeline, candidates);
     }
 
@@ -51,7 +51,7 @@ public sealed class DevicePipelineWorkloadSessionSinkCandidateTests
         var resolver = Substitute.For<IWorkloadDeviceIngestionResolver>();
         var candidates = Substitute.For<IWorkloadDiscoveryCandidateSink>();
         candidates.TryEnqueue(Arg.Any<DiscoveryCandidateEnvelope>()).Returns(true);
-        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System);
+        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
 
         await sink.OnDiscoveredDeviceAsync(WorkloadInstance, new DiscoveredDeviceMessage(
             "AA:BB:CC:DD:EE:FF", "bt", Capabilities: new[] { "ble-candidate" }));

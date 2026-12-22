@@ -2,11 +2,8 @@ using System.Text.RegularExpressions;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Adapters.Protocol.Session;
-using Reeve.Infrastructure.Tests.Plugins.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Infrastructure.Tests.Workloads.HealthGate;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
@@ -53,7 +50,7 @@ public sealed partial class SessionCertificationParityTests
     };
 
     private static readonly string[] Sessions =
-        ["answering", "wrong spec hash", "wrong app version", "no apiSchema", "stale", "absent", "store fault"];
+        ["answering", "wrong spec hash", "wrong app version", "no apiSchema", "stale", "absent", "not known yet"];
 
     public static TheoryData<string> Rows()
     {
@@ -224,18 +221,17 @@ public sealed partial class SessionCertificationParityTests
             ? ReeveGateComposition.Rollback(item)
             : ReeveGateComposition.Forward(item, Now.AddMinutes(-3));
 
-        if (row.Session != "absent" && row.Session != "store fault")
+        if (row.Session != "absent" && row.Session != "not known yet")
         {
-            await gate.Presence.UpsertAsync(Entry(
+            gate.Sessions.Put(Session(
                 row.Session == "wrong spec hash" ? "sha256:other" : request.ExpectedSpecHash,
                 row.Session == "wrong app version" ? "9.9.9" : request.ToVersion!,
                 row.Session == "no apiSchema" ? null : "3",
-                30,
                 Now.AddSeconds(row.Session == "stale" ? -91 : -row.LastHeardSecondsAgo),
                 item.Reference.InstanceId));
         }
 
-        gate.Presence.FaultReads = row.Session == "store fault";
+        gate.Sessions.NotKnownYet = row.Session == "not known yet";
         return await gate.TickAsync(request);
     }
 
@@ -286,14 +282,13 @@ public sealed partial class SessionCertificationParityTests
         var expectedHash = rollback ? PreviousSpecHash : CandidateSpecHash;
         var toVersion = rollback ? FromVersion : ToVersion;
 
-        var store = new WorkloadPresenceStoreFake { FaultReads = row.Session == "store fault" };
-        if (row.Session != "absent" && row.Session != "store fault")
+        var sessions = new SessionRegistryFake { NotKnownYet = row.Session == "not known yet" };
+        if (row.Session != "absent" && row.Session != "not known yet")
         {
-            await store.UpsertAsync(Entry(
+            sessions.Put(Session(
                 row.Session == "wrong spec hash" ? "sha256:other" : expectedHash,
                 row.Session == "wrong app version" ? "9.9.9" : toVersion,
                 row.Session == "no apiSchema" ? null : "3",
-                30,
                 Now.AddSeconds(row.Session == "stale" ? -91 : -row.LastHeardSecondsAgo)));
         }
 
@@ -302,7 +297,7 @@ public sealed partial class SessionCertificationParityTests
             ? ControllerOf(previousJson).Extensions
             : candidateExtensions;
         return await new PresenceRolloutCertifier(
-                new WorkloadPresenceReader(store, NullLogger<WorkloadPresenceReader>.Instance))
+                new WorkloadPresenceReader(sessions))
             .CertifyAsync(
                 new SessionCertificationRequest
                 {
@@ -358,21 +353,17 @@ public sealed partial class SessionCertificationParityTests
     private static WorkloadManifest ControllerOf(string deploymentJson)
         => Parse(deploymentJson).Workloads.Single(w => w.Id == "controller");
 
-    private static WorkloadPresenceEntry Entry(
-        string specHash, string appVersion, string? apiSchema, int heartbeatSeconds, DateTimeOffset lastHeard,
-        Guid? instanceId = null)
+    private static WorkloadSessionInfo Session(
+        string specHash, string appVersion, string? apiSchema, DateTimeOffset lastHeard, Guid? instanceId = null)
         => new(
             instanceId ?? ControllerId,
-            "replica-a",
             Guid.Parse("3e1f9b2c-0d4a-4b6e-8c7f-1a2b3c4d5e6f"),
             specHash,
+            new ProtocolRange("2", "2"),
             appVersion,
             apiSchema,
-            "2",
-            "2",
             Now.AddMinutes(-2),
-            lastHeard,
-            heartbeatSeconds);
+            lastHeard);
 
     private static readonly Dictionary<string, string> Golden = new(StringComparer.Ordinal)
     {
@@ -399,7 +390,7 @@ public sealed partial class SessionCertificationParityTests
         ["Forward, schema equal, protocol both, session no apiSchema"] = "Candidate ApiSchemaMismatch stale=False | HELLO apiSchema '<none>' != the module's declared pair contract '3' (mixed pair — module and sidecar speak different dialects)",
         ["Forward, schema equal, protocol both, session stale"] = "Candidate - stale=True | ",
         ["Forward, schema equal, protocol both, session absent"] = "NoCandidate",
-        ["Forward, schema equal, protocol both, session store fault"] = "Unavailable",
+        ["Forward, schema equal, protocol both, session not known yet"] = "Unavailable",
         ["Added, schema equal, protocol both, session answering"] = "Candidate - stale=False | ",
         ["Added, schema equal, protocol current only, session answering"] = "Candidate ProtocolIncompatible stale=False | sidecar protocol [2..2] not compatible with module N [3..3] (ok=False) and/or module N+1 [3..3] (ok=False)",
         ["Added, schema equal, protocol candidate only, session answering"] = "Candidate - stale=False | ",
@@ -423,7 +414,7 @@ public sealed partial class SessionCertificationParityTests
         ["Added, schema equal, protocol both, session no apiSchema"] = "Candidate ApiSchemaMismatch stale=False | HELLO apiSchema '<none>' != the module's declared pair contract '3' (mixed pair — module and sidecar speak different dialects)",
         ["Added, schema equal, protocol both, session stale"] = "Candidate - stale=True | ",
         ["Added, schema equal, protocol both, session absent"] = "NoCandidate",
-        ["Added, schema equal, protocol both, session store fault"] = "Unavailable",
+        ["Added, schema equal, protocol both, session not known yet"] = "Unavailable",
         ["Rollback, schema equal, protocol both, session answering"] = "Candidate - stale=False | ",
         ["Rollback, schema equal, protocol current only, session answering"] = "Candidate - stale=False | ",
         ["Rollback, schema equal, protocol candidate only, session answering"] = "Candidate ProtocolIncompatible stale=False | sidecar protocol [2..2] not compatible with module N [1..1] (ok=False) and/or module N+1 [1..1] (ok=False)",
@@ -447,7 +438,7 @@ public sealed partial class SessionCertificationParityTests
         ["Rollback, schema equal, protocol both, session no apiSchema"] = "Candidate ApiSchemaMismatch stale=False | HELLO apiSchema '<none>' != the module's declared pair contract '3' (mixed pair — module and sidecar speak different dialects)",
         ["Rollback, schema equal, protocol both, session stale"] = "Candidate - stale=True | ",
         ["Rollback, schema equal, protocol both, session absent"] = "NoCandidate",
-        ["Rollback, schema equal, protocol both, session store fault"] = "Unavailable",
+        ["Rollback, schema equal, protocol both, session not known yet"] = "Unavailable",
         ["UnreadablePrevious, schema equal, protocol both, session answering"] = "Candidate - stale=False | ",
         ["UnreadablePrevious, schema equal, protocol current only, session answering"] = "Candidate ProtocolIncompatible stale=False | sidecar protocol [2..2] not compatible with module N [3..3] (ok=False) and/or module N+1 [3..3] (ok=False)",
         ["UnreadablePrevious, schema equal, protocol candidate only, session answering"] = "Candidate - stale=False | ",
@@ -471,7 +462,7 @@ public sealed partial class SessionCertificationParityTests
         ["UnreadablePrevious, schema equal, protocol both, session no apiSchema"] = "Candidate ApiSchemaMismatch stale=False | HELLO apiSchema '<none>' != the module's declared pair contract '3' (mixed pair — module and sidecar speak different dialects)",
         ["UnreadablePrevious, schema equal, protocol both, session stale"] = "Candidate - stale=True | ",
         ["UnreadablePrevious, schema equal, protocol both, session absent"] = "NoCandidate",
-        ["UnreadablePrevious, schema equal, protocol both, session store fault"] = "Unavailable",
+        ["UnreadablePrevious, schema equal, protocol both, session not known yet"] = "Unavailable",
     };
 
     [GeneratedRegex(@"^Candidate (\S+) stale=(True|False) \| (.*)$")]

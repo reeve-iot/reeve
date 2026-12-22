@@ -215,8 +215,6 @@ public static partial class WorkloadGatewayEndpoint
                 SessionProtocol.CreateHelloAck(new HelloAckFrame(WorkloadProtocolPolicy.BackendRange, connection.HeartbeatSeconds, connection.SessionId.ToString())),
                 context.RequestAborted);
 
-            await registry.FlushPendingCommandsAsync(routeInstanceId, context.RequestAborted);
-
             await RefundSuccessfulHandshakePermitAsync(rateLimiter, source, logger, context.RequestAborted);
 
             receive = UnflowedStart.Run(() => connection.ReceiveLoopAsync(
@@ -300,16 +298,8 @@ public static partial class WorkloadGatewayEndpoint
         }
     }
 
-    private static async Task TouchAsync(IWorkloadSessionRegistry registry, Guid instanceId, Guid sessionId, DateTimeOffset activityUtc)
-    {
-        try
-        {
-            await registry.TouchAsync(instanceId, sessionId, activityUtc, CancellationToken.None);
-        }
-        catch
-        {
-        }
-    }
+    private static Task TouchAsync(IWorkloadSessionRegistry registry, Guid instanceId, Guid sessionId, DateTimeOffset activityUtc) =>
+        Task.CompletedTask;
 
     private static async Task<WorkloadSessionDisconnectCause> RunHeartbeatAsync(
         WorkloadGatewayConnection connection,

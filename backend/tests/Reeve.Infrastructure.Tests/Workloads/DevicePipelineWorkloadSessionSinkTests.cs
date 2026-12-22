@@ -25,7 +25,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
             .Returns(new ValueTask<IDeviceEventSink?>(resolves ? pipeline : null));
         var candidates = Substitute.For<IWorkloadDiscoveryCandidateSink>();
 
-        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System);
+        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
         return (sink, pipeline, resolver);
     }
 
@@ -53,7 +53,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
             .Returns(new ValueTask<IDeviceEventSink?>(pipeline));
         var sink = new DevicePipelineWorkloadSessionSink(
             resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(),
-            NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System);
+            NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
         var telemetry = new Dictionary<string, object> { ["power"] = 12.5 };
         var observed = new DateTimeOffset(2026, 9, 17, 10, 0, 0, TimeSpan.Zero);
 
@@ -132,15 +132,20 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
     }
 
     [Fact]
-    public async Task OnCommandResponseAsync_is_a_no_op_correlation_is_owned_by_the_wrapping_decorator()
+    public async Task A_command_response_ends_the_wait_for_its_correlation_and_no_other()
     {
-        var (sink, pipeline, resolver) = Build();
-        var response = new AdapterCommandResponse(Guid.NewGuid(), Success: true);
+        var awaiter = new InProcessWorkloadCommandAwaiter();
+        var sink = new DevicePipelineWorkloadSessionSink(
+            Substitute.For<IWorkloadDeviceIngestionResolver>(), Substitute.For<IWorkloadDiscoveryCandidateSink>(),
+            NullLogger<DevicePipelineWorkloadSessionSink>.Instance, new NoPluginDataFrameRouter(), TimeProvider.System, awaiter);
+        var response = new AdapterCommandResponse(Guid.NewGuid(), Success: true, PayloadJson: "{}");
+        using var waiter = awaiter.RegisterWaiter(WorkloadInstance, response.CorrelationId);
 
+        await sink.OnCommandResponseAsync(WorkloadInstance, new AdapterCommandResponse(Guid.NewGuid(), Success: true));
+        waiter.Completion.IsCompleted.Should().BeFalse();
         await sink.OnCommandResponseAsync(WorkloadInstance, response);
 
-        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default, default);
-        await pipeline.DidNotReceiveWithAnyArgs().DeviceStateChangedAsync(default!, default(string)!, default);
+        (await waiter.Completion).Should().BeSameAs(response);
     }
 
     [Fact]
@@ -167,7 +172,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
             .Returns(new ValueTask<IDeviceEventSink?>((IDeviceEventSink?)null));
         var logger = new RecordingLogger<DevicePipelineWorkloadSessionSink>();
         var candidates = Substitute.For<IWorkloadDiscoveryCandidateSink>();
-        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, logger, new NoPluginDataFrameRouter(), TimeProvider.System);
+        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, logger, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
 
         var state = new DeviceStateMessage("dev-x", new Dictionary<string, object> { ["on"] = true });
         await sink.OnDeviceStateAsync(WorkloadInstance, state);
@@ -191,7 +196,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         resolver.FindStoppedOwnerAsync(WorkloadInstance, Arg.Any<CancellationToken>()).Returns(new ValueTask<Guid?>(owner));
         var logger = new RecordingLogger<DevicePipelineWorkloadSessionSink>();
         var sink = new DevicePipelineWorkloadSessionSink(
-            resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, new NoPluginDataFrameRouter(), TimeProvider.System);
+            resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
 
         var state = new DeviceStateMessage("dev-x", new Dictionary<string, object> { ["on"] = true });
         await sink.OnDeviceStateAsync(WorkloadInstance, state);
@@ -214,7 +219,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
             .Returns<ValueTask<Guid?>>(_ => throw new InvalidOperationException("database unreachable"));
         var logger = new RecordingLogger<DevicePipelineWorkloadSessionSink>();
         var sink = new DevicePipelineWorkloadSessionSink(
-            resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, new NoPluginDataFrameRouter(), TimeProvider.System);
+            resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
 
         var act = async () => await sink.OnDeviceStateAsync(
             WorkloadInstance, new DeviceStateMessage("dev-x", new Dictionary<string, object> { ["on"] = true }));
@@ -231,7 +236,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         resolver.ResolveAsync(WorkloadInstance, Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IDeviceEventSink?>(Substitute.For<IDeviceEventSink>()));
         var logger = new RecordingLogger<DevicePipelineWorkloadSessionSink>();
-        var sink = new DevicePipelineWorkloadSessionSink(resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, new NoPluginDataFrameRouter(), TimeProvider.System);
+        var sink = new DevicePipelineWorkloadSessionSink(resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
         using var payload = JsonDocument.Parse("{}");
 
         for (var i = 0; i < DevicePipelineWorkloadSessionSink.MaxUnclaimedDataKindWarnings + 20; i++)

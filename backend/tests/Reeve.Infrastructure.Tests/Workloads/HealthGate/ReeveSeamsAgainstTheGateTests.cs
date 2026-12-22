@@ -3,8 +3,9 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using Reeve.Infrastructure.Tests.Plugins.Workloads;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Adapters.Protocol.Session;
+using Reeve.Infrastructure.Tests.Workloads.Gateway.Sessions;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -37,7 +38,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
     {
         using var gate = Compose();
         var controller = await ItemAsync(gate, "controller");
-        await gate.Presence.UpsertAsync(Session(ControllerId, controller.TargetSpec.SpecHash));
+        gate.Sessions.Put(Session(ControllerId, controller.TargetSpec.SpecHash));
 
         var tick = await gate.TickAsync(ReeveGateComposition.Forward(controller, AppliedAt));
 
@@ -49,7 +50,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
     {
         using var gate = Compose();
         var controller = await ItemAsync(gate, "controller");
-        await gate.Presence.UpsertAsync(Session(ControllerId, controller.TargetSpec.SpecHash) with
+        gate.Sessions.Put(Session(ControllerId, controller.TargetSpec.SpecHash) with
         {
             ConnectedAtUtc = AppliedAt.AddSeconds(-1),
         });
@@ -65,7 +66,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
         using var gate = Compose();
         var controller = await ItemAsync(gate, "controller");
         var request = ReeveGateComposition.Forward(controller, AppliedAt);
-        await gate.Presence.UpsertAsync(Session(ControllerId, controller.PreviousSpec!.SpecHash) with
+        gate.Sessions.Put(Session(ControllerId, controller.PreviousSpec!.SpecHash) with
         {
             ConnectedAtUtc = AppliedAt.AddSeconds(4),
         });
@@ -74,7 +75,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
         var whileRunning = await gate.TickAsync(request);
         gate.Status.Current = new WorkloadStatus { Phase = WorkloadProviderPhase.Ready, ProviderReady = true };
         var whileReady = await gate.TickAsync(request);
-        await gate.Presence.UpsertAsync(Session(ControllerId, controller.TargetSpec.SpecHash) with
+        gate.Sessions.Put(Session(ControllerId, controller.TargetSpec.SpecHash) with
         {
             ConnectedAtUtc = AppliedAt.AddSeconds(12),
         });
@@ -92,12 +93,12 @@ public sealed class ReeveSeamsAgainstTheGateTests
         using var gate = Compose();
         var controller = await ItemAsync(gate, "controller");
         var request = ReeveGateComposition.Forward(controller, AppliedAt);
-        await gate.Presence.UpsertAsync(Session(ControllerId, controller.PreviousSpec!.SpecHash) with
+        gate.Sessions.Put(Session(ControllerId, controller.PreviousSpec!.SpecHash) with
         {
             ConnectedAtUtc = AppliedAt.AddSeconds(4),
         });
         var outgoing = await gate.TickAsync(request);
-        await gate.Presence.UpsertAsync(Session(ControllerId, "sha256:other") with
+        gate.Sessions.Put(Session(ControllerId, "sha256:other") with
         {
             ConnectedAtUtc = AppliedAt.AddSeconds(12),
         });
@@ -116,7 +117,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
     {
         using var gate = Compose();
         var controller = await ItemAsync(gate, "controller");
-        await gate.Presence.UpsertAsync(Session(ControllerId, controller.PreviousSpec!.SpecHash) with
+        gate.Sessions.Put(Session(ControllerId, controller.PreviousSpec!.SpecHash) with
         {
             ConnectedAtUtc = AppliedAt.AddSeconds(4),
         });
@@ -129,14 +130,13 @@ public sealed class ReeveSeamsAgainstTheGateTests
     }
 
     [Theory]
-    [InlineData(60, WorkloadHealthGateVerdict.Passed)]
-    [InlineData(30, WorkloadHealthGateVerdict.Pending)]
-    public async Task The_cadence_is_the_sessions_own(int sessionHeartbeat, WorkloadHealthGateVerdict verdict)
+    [InlineData(80, WorkloadHealthGateVerdict.Passed)]
+    [InlineData(100, WorkloadHealthGateVerdict.Pending)]
+    public async Task A_session_that_went_quiet_does_not_certify(int secondsQuiet, WorkloadHealthGateVerdict verdict)
     {
         using var gate = Compose();
         var controller = await ItemAsync(gate, "controller");
-        await gate.Presence.UpsertAsync(Session(
-            ControllerId, controller.TargetSpec.SpecHash, heartbeatSeconds: sessionHeartbeat, lastHeard: Now.AddSeconds(-100)));
+        gate.Sessions.Put(Session(ControllerId, controller.TargetSpec.SpecHash, lastHeard: Now.AddSeconds(-secondsQuiet)));
 
         var tick = await gate.TickAsync(ReeveGateComposition.Forward(controller, AppliedAt));
 
@@ -144,11 +144,11 @@ public sealed class ReeveSeamsAgainstTheGateTests
     }
 
     [Fact]
-    public async Task An_unreadable_session_pauses_the_clock_where_a_genuine_absence_starts_it()
+    public async Task A_session_not_known_yet_pauses_the_clock_where_a_genuine_absence_starts_it()
     {
         using var faultedGate = Compose();
         var faultedItem = await ItemAsync(faultedGate, "controller");
-        faultedGate.Presence.FaultReads = true;
+        faultedGate.Sessions.NotKnownYet = true;
         using var absentGate = Compose();
         var absentItem = await ItemAsync(absentGate, "controller");
 
@@ -164,14 +164,14 @@ public sealed class ReeveSeamsAgainstTheGateTests
     }
 
     [Fact]
-    public async Task Cancellation_reaches_the_caller_instead_of_reading_as_a_store_fault()
+    public async Task Cancellation_reaches_the_caller_instead_of_reading_as_an_unknown_session()
     {
-        var store = Substitute.For<IWorkloadPresenceStore>();
-        store.TryGetAsync(Arg.Any<Guid>(), Arg.Is<CancellationToken>(t => t.IsCancellationRequested))
+        var store = Substitute.For<IWorkloadSessionRegistry>();
+        store.GetSessionAsync(Arg.Any<Guid>(), Arg.Is<CancellationToken>(t => t.IsCancellationRequested))
             .Throws(new OperationCanceledException());
         var services = ReeveGateComposition.Compose(
             Manifests(), Rows(), Now, store, new ReeveGateComposition.CannedStatus(), ports => ports.UseReeveSessionSeams());
-        using var gate = ReeveGateComposition.From(services, new WorkloadPresenceStoreFake(), new ReeveGateComposition.CannedStatus());
+        using var gate = ReeveGateComposition.From(services, new SessionRegistryFake(), new ReeveGateComposition.CannedStatus());
         var controller = await ItemAsync(gate, "controller");
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
@@ -206,7 +206,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
     {
         using var gate = Compose();
         var bridge = await ItemAsync(gate, "bridge");
-        await gate.Presence.UpsertAsync(Session(BridgeId, "sha256:other"));
+        gate.Sessions.Put(Session(BridgeId, "sha256:other"));
 
         var tick = await gate.TickAsync(ReeveGateComposition.Forward(bridge, AppliedAt));
 
@@ -242,10 +242,10 @@ public sealed class ReeveSeamsAgainstTheGateTests
         var controller = await ItemAsync(gate, "controller");
         if (liveness == "live")
         {
-            await gate.Presence.UpsertAsync(Session(ControllerId, controller.TargetSpec.SpecHash));
+            gate.Sessions.Put(Session(ControllerId, controller.TargetSpec.SpecHash));
         }
 
-        gate.Presence.FaultReads = liveness == "faulted";
+        gate.Sessions.NotKnownYet = liveness == "faulted";
         var manual = gate.Services.GetRequiredService<IWorkloadProviderRegistry>().Resolve(ManualProvider.Id);
 
         var status = await manual.GetStatusAsync(controller.Reference);
@@ -262,7 +262,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
     {
         using var gate = Compose();
         var item = await ItemAsync(gate, workloadId);
-        await gate.Presence.UpsertAsync(Session(item.Reference.InstanceId, item.TargetSpec.SpecHash, appVersion: "1.1.7"));
+        gate.Sessions.Put(Session(item.Reference.InstanceId, item.TargetSpec.SpecHash, appVersion: "1.1.7"));
 
         var observed = await gate.Services.GetRequiredService<IObservedWorkloadVersionReader>()
             .GetObservedAppVersionAsync(item.Reference.InstanceId);
@@ -280,7 +280,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
         using var gate = Compose();
         if (sessionHash is not null)
         {
-            await gate.Presence.UpsertAsync(Session(ControllerId, sessionHash));
+            gate.Sessions.Put(Session(ControllerId, sessionHash));
         }
 
         var dispatchType = typeof(IWorkloadHealthContributor).Assembly
@@ -303,7 +303,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
     public async Task Start_up_refuses_a_second_certifier()
     {
         var services = ReeveGateComposition.Compose(
-            Manifests(), Rows(), Now, new WorkloadPresenceStoreFake(), new ReeveGateComposition.CannedStatus(),
+            Manifests(), Rows(), Now, new SessionRegistryFake(), new ReeveGateComposition.CannedStatus(),
             ports => ports.UseReeveSessionSeams().Use<IRolloutCertifier, SecondCertifier>(ServiceLifetime.Singleton));
         await using var provider = services.BuildServiceProvider();
 
@@ -319,7 +319,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
         IReadOnlyList<MissingHostPort> withoutLiveness = [];
         InvalidOperationException? refusal = null;
         ReeveGateComposition.Compose(
-            Manifests(), Rows(), Now, new WorkloadPresenceStoreFake(), new ReeveGateComposition.CannedStatus(),
+            Manifests(), Rows(), Now, new SessionRegistryFake(), new ReeveGateComposition.CannedStatus(),
             ports => ports
                 .Use<IWorkloadHealthContributor, PresenceHealthContributor>(ServiceLifetime.Singleton)
                 .Use<IRolloutCertifier, PresenceRolloutCertifier>(ServiceLifetime.Singleton)
@@ -331,7 +331,7 @@ public sealed class ReeveSeamsAgainstTheGateTests
             });
         IReadOnlyList<MissingHostPort> withReeves = [];
         ReeveGateComposition.Compose(
-            Manifests(), Rows(), Now, new WorkloadPresenceStoreFake(), new ReeveGateComposition.CannedStatus(),
+            Manifests(), Rows(), Now, new SessionRegistryFake(), new ReeveGateComposition.CannedStatus(),
             ports => ports.UseReeveSessionSeams(),
             builder: workloads => withReeves = workloads.FindMissingHostPorts());
 
@@ -378,24 +378,20 @@ public sealed class ReeveSeamsAgainstTheGateTests
         return new GroupManifestRead(manifest, Refused: false);
     }
 
-    private static WorkloadPresenceEntry Session(
+    private static WorkloadSessionInfo Session(
         Guid instanceId,
         string specHash,
         string appVersion = ToVersion,
-        int heartbeatSeconds = 30,
         DateTimeOffset? lastHeard = null)
         => new(
             instanceId,
-            "replica-a",
             Guid.Parse("3e1f9b2c-0d4a-4b6e-8c7f-1a2b3c4d5e6f"),
             specHash,
+            new ProtocolRange("2", "2"),
             appVersion,
             "3",
-            "2",
-            "2",
             AppliedAt.AddSeconds(5),
-            lastHeard ?? Now,
-            heartbeatSeconds);
+            lastHeard ?? Now);
 
     private sealed class SecondCertifier : IRolloutCertifier
     {

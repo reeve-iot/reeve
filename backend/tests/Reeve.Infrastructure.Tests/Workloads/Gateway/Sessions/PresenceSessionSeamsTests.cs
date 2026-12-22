@@ -6,17 +6,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Infrastructure.DependencyInjection;
-using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Tests.Plugins.Workloads;
-using Reeve.Infrastructure.Tests.Cluster;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -197,15 +194,6 @@ public sealed class PresenceSessionSeamsTests
     }
 
     [Fact]
-    public void Staleness_follows_the_sessions_own_cadence()
-    {
-        var at = Applied.AddSeconds(5).AddSeconds(120);
-
-        RolloutCertification.Certify(Session(heartbeatSeconds: 30), Expected(), at).Stale.Should().BeTrue();
-        RolloutCertification.Certify(Session(heartbeatSeconds: 60), Expected(), at).Stale.Should().BeFalse();
-    }
-
-    [Fact]
     public void The_pair_contract_is_the_candidates_and_each_protocol_is_its_own_sides()
     {
         var expected = SessionIdentityExpectation.From(Request(
@@ -246,12 +234,12 @@ public sealed class PresenceSessionSeamsTests
     public async Task Liveness_is_true_only_for_a_definite_read_of_a_session()
     {
         (await new PresenceExternalLiveness(Reader(Present())).IsLiveAsync(Instance)).Should().BeTrue();
-        (await new PresenceExternalLiveness(Reader(new WorkloadPresenceStoreFake())).IsLiveAsync(Instance))
+        (await new PresenceExternalLiveness(Reader(new SessionRegistryFake())).IsLiveAsync(Instance))
             .Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_single_replica_reconnect_replaces_presence_left_by_the_previous_process_before_returning()
+    public async Task A_session_registered_in_the_composed_host_is_what_every_reader_of_the_engine_sees()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -262,8 +250,6 @@ public sealed class PresenceSessionSeamsTests
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
             ["Redis:ConnectionString"] = "127.0.0.1:1",
         }).Build();
-        var store = new WorkloadPresenceStoreFake();
-        store.SeedWithAppVersion(Instance, "old-process-spec", "0.9.0", "previous-process");
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
@@ -272,28 +258,19 @@ public sealed class PresenceSessionSeamsTests
         services.WithFixedBackendSilos();
         services.RemoveAll<StackExchange.Redis.IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<StackExchange.Redis.IConnectionMultiplexer>());
-        services.RemoveAll<IWorkloadPresenceStore>();
-        services.AddSingleton<IWorkloadPresenceStore>(store);
-        services.RemoveAll<Reeve.Infrastructure.Cluster.IReplicaIdentity>();
-        var replica = Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>();
-        replica.ReplicaId.Returns("replica-test");
-        services.AddSingleton(replica);
-        services.RemoveAll<IWorkloadClusterBus>();
-        services.AddSingleton<IWorkloadClusterBus>(new FakeClusterBus());
+        services.RemoveAll<IBackendReplicas>();
+        services.AddSingleton<IBackendReplicas>(new FakeBackendReplicas());
         services.RemoveAll<Reeve.Workloads.Abstractions.IWorkloadClock>();
         var clock = Substitute.For<Reeve.Workloads.Abstractions.IWorkloadClock>();
         clock.UtcNow.Returns(Applied);
         services.AddSingleton(clock);
-        services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
-            .Should().Contain(descriptor => descriptor.ImplementationType == typeof(WorkloadSessionClusterListener));
-        services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
-            .Should().Contain(descriptor => descriptor.ImplementationType == typeof(WorkloadSessionReconcileService));
 
         await using var provider = services.BuildServiceProvider();
         var registry = provider.GetRequiredService<IWorkloadSessionRegistry>();
         provider.GetRequiredService<IWorkloadSessionTerminator>().Should().BeSameAs(registry);
-        provider.GetRequiredService<IWorkloadLocalSessionEvacuator>().Should().BeSameAs(registry);
-        provider.GetRequiredService<IWorkloadCommandResponseHandler>().Should().BeSameAs(registry);
+        var exchange = provider.GetRequiredService<AdapterSessionExchange>();
+        provider.GetRequiredService<IReplicaRequestHandler<AskAdapterSessions, AdapterSessionList>>().Should().BeSameAs(exchange);
+        provider.GetRequiredService<IReplicaRequestHandler<SendAdapterCommand, AdapterCommandAnswer>>().Should().BeSameAs(exchange);
         await registry.RegisterAsync(new CompositionHandle(Instance, Guid.NewGuid()));
 
         var liveness = provider.GetRequiredService<IWorkloadExternalLiveness>();
@@ -316,9 +293,9 @@ public sealed class PresenceSessionSeamsTests
     }
 
     [Fact]
-    public async Task An_unreadable_store_is_not_a_live_session_and_does_not_throw()
+    public async Task A_session_not_known_yet_is_not_a_live_one()
     {
-        (await new PresenceExternalLiveness(Reader(Faulted())).IsLiveAsync(Instance)).Should().BeFalse();
+        (await new PresenceExternalLiveness(Reader(NotKnownYet())).IsLiveAsync(Instance)).Should().BeFalse();
     }
 
     [Fact]
@@ -326,7 +303,7 @@ public sealed class PresenceSessionSeamsTests
     {
         (await new PresenceObservedVersionReader(Reader(Present(appVersion: "2.4.0"))).GetObservedAppVersionAsync(Instance))
             .Should().Be("2.4.0");
-        (await new PresenceObservedVersionReader(Reader(new WorkloadPresenceStoreFake())).GetObservedAppVersionAsync(Instance))
+        (await new PresenceObservedVersionReader(Reader(new SessionRegistryFake())).GetObservedAppVersionAsync(Instance))
             .Should().BeNull();
     }
 
@@ -337,7 +314,7 @@ public sealed class PresenceSessionSeamsTests
     public async Task Rollout_certifier_marks_only_the_matching_outgoing_hash(string? outgoingHash, bool expectedOutgoing)
     {
         var certifier = new PresenceRolloutCertifier(
-            new WorkloadPresenceReader(Present(specHash: "spec-a"), NullLogger<WorkloadPresenceReader>.Instance));
+            new WorkloadPresenceReader(Present(specHash: "spec-a")));
         var result = await ((IRolloutCertifier)certifier).CertifyAsync(new RolloutCertificationRequest
         {
             InstanceId = Instance,
@@ -362,16 +339,16 @@ public sealed class PresenceSessionSeamsTests
     }
 
     [Fact]
-    public async Task An_unreadable_store_reads_as_an_unknown_version()
+    public async Task A_session_not_known_yet_has_an_unknown_version()
     {
-        (await new PresenceObservedVersionReader(Reader(Faulted())).GetObservedAppVersionAsync(Instance))
+        (await new PresenceObservedVersionReader(Reader(NotKnownYet())).GetObservedAppVersionAsync(Instance))
             .Should().BeNull();
     }
 
     [Fact]
     public async Task Health_under_a_library_owned_mode_contributes_nothing()
     {
-        var contribution = await new PresenceHealthContributor(Reader(Faulted())).ObserveAsync(
+        var contribution = await new PresenceHealthContributor(Reader(NotKnownYet())).ObserveAsync(
             new WorkloadHealthObservation { InstanceId = Instance, HealthMode = WorkloadHealthMode.Http });
 
         contribution.Should().Be(WorkloadHealthContribution.None);
@@ -380,7 +357,7 @@ public sealed class PresenceSessionSeamsTests
     [Fact]
     public async Task Health_under_a_mode_it_does_not_observe_falls_back_to_provider_readiness()
     {
-        var contribution = await new PresenceHealthContributor(Reader(Faulted())).ObserveAsync(
+        var contribution = await new PresenceHealthContributor(Reader(NotKnownYet())).ObserveAsync(
             new WorkloadHealthObservation { InstanceId = Instance, HealthMode = new WorkloadHealthMode("scan") });
 
         contribution.Presence.Kind.Should().Be(WorkloadPresenceSignalKind.PresentMatching);
@@ -400,7 +377,7 @@ public sealed class PresenceSessionSeamsTests
     [Fact]
     public async Task Health_reports_absent_when_no_session_is_there()
     {
-        var contribution = await Contributor(new WorkloadPresenceStoreFake()).ObserveAsync(AdapterSession());
+        var contribution = await Contributor(new SessionRegistryFake()).ObserveAsync(AdapterSession());
 
         contribution.Presence.Kind.Should().Be(WorkloadPresenceSignalKind.Absent);
         contribution.RunningVersion.Should().BeNull();
@@ -408,9 +385,9 @@ public sealed class PresenceSessionSeamsTests
     }
 
     [Fact]
-    public async Task Health_reports_unknown_on_a_fault_and_never_absent()
+    public async Task Health_reports_unknown_and_never_absent_while_the_session_is_not_known_yet()
     {
-        var contribution = await Contributor(Faulted()).ObserveAsync(AdapterSession());
+        var contribution = await Contributor(NotKnownYet()).ObserveAsync(AdapterSession());
 
         contribution.Presence.Kind.Should().Be(WorkloadPresenceSignalKind.Unknown);
     }
@@ -437,9 +414,9 @@ public sealed class PresenceSessionSeamsTests
     }
 
     [Fact]
-    public async Task A_store_fault_pauses_the_gate_rather_than_counting_against_it()
+    public async Task A_session_not_known_yet_pauses_the_gate_rather_than_counting_against_it()
     {
-        var evidence = await new PresenceRolloutCertifier(Reader(Faulted()))
+        var evidence = await new PresenceRolloutCertifier(Reader(NotKnownYet()))
             .CertifyAsync(Request(), Applied.AddSeconds(10));
 
         evidence.Evidence.Should().Be(SessionEvidence.Kind.Unavailable);
@@ -449,7 +426,7 @@ public sealed class PresenceSessionSeamsTests
     [Fact]
     public async Task Nothing_connected_yet_counts_toward_the_timeout()
     {
-        var evidence = await new PresenceRolloutCertifier(Reader(new WorkloadPresenceStoreFake()))
+        var evidence = await new PresenceRolloutCertifier(Reader(new SessionRegistryFake()))
             .CertifyAsync(Request(), Applied.AddSeconds(10));
 
         evidence.Evidence.Should().Be(SessionEvidence.Kind.NoCandidate);
@@ -480,31 +457,21 @@ public sealed class PresenceSessionSeamsTests
     [Fact]
     public void Only_adapter_session_requires_the_evidence_and_is_observed()
     {
-        var reader = Reader(new WorkloadPresenceStoreFake());
+        var reader = Reader(new SessionRegistryFake());
 
         new PresenceRolloutCertifier(reader).RequiredModes.Should().BeEquivalentTo([ReeveHealthModes.AdapterSession]);
         new PresenceHealthContributor(reader).ObservedModes.Should().BeEquivalentTo([ReeveHealthModes.AdapterSession]);
     }
 
     [Fact]
-    public async Task A_cancelled_read_is_rethrown_and_not_reported_as_a_fault()
+    public async Task A_cancelled_read_is_rethrown_and_not_reported_as_unknown()
     {
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
+        var sessions = Substitute.For<IWorkloadSessionRegistry>();
+        sessions.GetSessionAsync(Instance, Arg.Any<CancellationToken>()).ThrowsAsync(new OperationCanceledException());
 
-        var read = () => new WorkloadPresenceReader(new CancellingStore(), NullLogger<WorkloadPresenceReader>.Instance)
-            .ReadAsync(Instance, cancelled.Token);
+        var read = () => Reader(sessions).ReadAsync(Instance);
 
         await read.Should().ThrowAsync<OperationCanceledException>();
-    }
-
-    [Fact]
-    public async Task A_cancellation_nobody_asked_for_is_a_fault()
-    {
-        var read = await new WorkloadPresenceReader(new CancellingStore(), NullLogger<WorkloadPresenceReader>.Instance)
-            .ReadAsync(Instance, CancellationToken.None);
-
-        read.Should().Be(PresenceRead.Unreadable);
     }
 
     private static SessionIdentityExpectation Expected(
@@ -518,21 +485,18 @@ public sealed class PresenceSessionSeamsTests
             ExpectedApiSchema = apiSchema,
         };
 
-    private static WorkloadPresenceEntry Session(
+    private static WorkloadSessionInfo Session(
         string specHash = "spec-b", string appVersion = "2.0.0", string? apiSchema = null,
-        (string Version, string MinSupported)? protocol = null, int heartbeatSeconds = 30)
+        (string Version, string MinSupported)? protocol = null)
         => new(
             Instance,
-            "replica-a",
             Guid.Parse("3e1f9b2c-0d4a-4b6e-8c7f-1a2b3c4d5e6f"),
             specHash,
+            new ProtocolRange(protocol?.Version ?? "1", protocol?.MinSupported ?? "1"),
             appVersion,
             apiSchema,
-            protocol?.Version ?? "1",
-            protocol?.MinSupported ?? "1",
             Applied.AddSeconds(5),
-            Applied.AddSeconds(5),
-            heartbeatSeconds);
+            Applied.AddSeconds(5));
 
     private static SessionCertificationRequest Request(
         string current = """{"reeve":{"protocol":{"version":"1","minSupported":"1"}}}""",
@@ -560,19 +524,19 @@ public sealed class PresenceSessionSeamsTests
         DesiredSpecHash = "spec-b",
     };
 
-    private static WorkloadPresenceStoreFake Present(string specHash = "spec-b", string appVersion = "1.0.0")
+    private static SessionRegistryFake Present(string specHash = "spec-b", string appVersion = "1.0.0")
     {
-        var store = new WorkloadPresenceStoreFake();
-        store.SeedWithAppVersion(Instance, specHash, appVersion);
-        return store;
+        var sessions = new SessionRegistryFake();
+        sessions.Put(Session(specHash, appVersion));
+        return sessions;
     }
 
-    private static WorkloadPresenceStoreFake Faulted() => new() { FaultReads = true };
+    private static SessionRegistryFake NotKnownYet() => new() { NotKnownYet = true };
 
-    private static WorkloadPresenceReader Reader(IWorkloadPresenceStore store)
-        => new(store, NullLogger<WorkloadPresenceReader>.Instance);
+    private static WorkloadPresenceReader Reader(IWorkloadSessionRegistry sessions)
+        => new(sessions);
 
-    private static PresenceHealthContributor Contributor(IWorkloadPresenceStore store) => new(Reader(store));
+    private static PresenceHealthContributor Contributor(IWorkloadSessionRegistry sessions) => new(Reader(sessions));
 
     private sealed class CompositionHandle(Guid instanceId, Guid sessionId) : IWorkloadSessionHandle
     {
@@ -599,29 +563,5 @@ public sealed class PresenceSessionSeamsTests
         public string EnvironmentName { get; set; } = Environments.Development;
         public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
         public string WebRootPath { get; set; } = Directory.GetCurrentDirectory();
-    }
-
-    private sealed class CancellingStore : IWorkloadPresenceStore
-    {
-        public ValueTask<WorkloadPresenceEntry?> TryGetAsync(Guid instanceId, CancellationToken cancellationToken = default)
-            => throw new OperationCanceledException();
-
-        public ValueTask UpsertAsync(WorkloadPresenceEntry entry, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
-
-        public ValueTask<bool> UpsertIfSessionAsync(WorkloadPresenceEntry entry, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
-
-        public ValueTask<bool> TryCreateAsync(WorkloadPresenceEntry entry, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
-
-        public ValueTask<IReadOnlyList<WorkloadPresenceEntry>> GetAllAsync(CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
-
-        public ValueTask RemoveAsync(Guid instanceId, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
-
-        public ValueTask<bool> RemoveIfSessionAsync(Guid instanceId, Guid sessionId, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
     }
 }

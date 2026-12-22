@@ -183,7 +183,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweep>();
         services.AddReeveUnit<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit>(
             Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
-        services.AddHostedService<Reeve.Infrastructure.Workloads.Gateway.Cluster.WorkloadPresenceReconcileBridge>();
     }
 
     private static void RegisterModuleSwap(IServiceCollection services)

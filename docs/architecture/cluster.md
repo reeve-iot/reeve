@@ -18,7 +18,7 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
     replica r1    replica r2    replica r3     each: every plugin, every hub, an applier,
           \           |            /           a silo of the backend cluster (silo port, mTLS)
    PostgreSQL: members and leases, owned units, held slots, change log,
-               status sections, command rows, boot state, roll turns,
+               status sections, boot state, roll turns,
                backend cluster membership and reminders (schema cluster)
    Redis:      hint bus, member-ask transport, window claims, SignalR backplane,
                sessions and sign-in flow stores, rate-limit counters
@@ -258,7 +258,7 @@ list is advisory, because a kind can show on two replicas for a moment while it 
 Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
 triggers only), the OAuth token
 refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
-workload presence and orphan sweeps and the demo content runs.
+workload orphan sweep and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
 
@@ -341,13 +341,12 @@ effort, and each channel has a database-authoritative backstop.
 
 | Hint | Backstop |
 |---|---|
-| Workload command nudge and completion | The caller's database poll of the command row |
 | Workload reconcile request | The leader's periodic drift pass |
 | Workload settings changed | The settings cache's short time to live and its reload on reconnect |
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Device ingest view changed | The view's absolute time to live |
-| Gateway presence events | The shared presence store |
-| Session frame nudge (`reauth`) | The next sweep |
+| Adapter session list of a replica | The same list, sent again every 30 s |
+| Adapter session terminate | The session's own check of its token |
 | Device-history sweep requested | The owner's own timer |
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
@@ -356,15 +355,22 @@ fleet silently drops every hint. Each message carries the sender's replica id an
 origin and tolerates payload changes, which the
 [overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window) keeps additive.
 
-### Adapter commands use durable rows plus lossy hints
+### Every replica knows which replica holds an adapter session
 
-An adapter's session terminates on exactly one replica. A command for a session held by a peer is written as a durable
-command row and the owner is nudged on the bus. The owner delivers it on its own socket and the caller waits on the row.
+An adapter's session terminates on exactly one replica. Each replica keeps its own sessions and the last list of every
+other active replica in memory. A replica sends its list when a session opens or closes and every 30 s, and asks a replica
+it has no list from once. The lists of a replica that is no longer active are dropped.
 
-The row moves `Pending`, `Delivered`, then one terminal state. The first terminal write wins, and a late response
-completes the row only if it has not already timed out. Payload and response are encrypted at rest. A non-owner never
-answers `NoSession`, because the bus is lossy and that would strand a caller whose session landed on a peer. The workloads
-side is in [workloads](workloads.md).
+A session is *here*, *at* a named replica, *nowhere* or *not known yet*. Nowhere is said only when every active replica has
+sent its list. Until then a read waits up to 2 s for the open question and then answers not known yet, which no reader
+takes for a lost session: the health gate pauses its clock and a plugin's devices stay as they are.
+
+When an adapter reconnects on another replica, the message that announces the new session closes the older one. The list
+sent every 30 s only repairs what the replicas know and closes nothing.
+
+A command for a session on another replica goes there as one request, and the answer carries the adapter's response. It
+is sent once and stored nowhere. A replica that is gone gives no session, and one that does not answer gives a timeout:
+the adapter may have carried the command out. The workloads side is in [workloads](workloads.md).
 
 ### A forwarded button press is a bus message with a holder-side dedup
 

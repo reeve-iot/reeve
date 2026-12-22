@@ -5,9 +5,9 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Tests.Plugins.Workloads;
+using Reeve.Infrastructure.Tests.Workloads.Gateway.Sessions;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Workloads.Abstractions;
@@ -34,15 +34,15 @@ internal sealed class ReeveGateComposition : IDisposable
     private readonly ServiceProvider root;
     private readonly IServiceScope scope;
 
-    private ReeveGateComposition(ServiceProvider root, WorkloadPresenceStoreFake presence, CannedStatus status)
+    private ReeveGateComposition(ServiceProvider root, SessionRegistryFake sessions, CannedStatus status)
     {
         this.root = root;
         scope = root.CreateScope();
-        Presence = presence;
+        Sessions = sessions;
         Status = status;
     }
 
-    public WorkloadPresenceStoreFake Presence { get; }
+    public SessionRegistryFake Sessions { get; }
 
     public CannedStatus Status { get; }
 
@@ -52,7 +52,7 @@ internal sealed class ReeveGateComposition : IDisposable
         IReadOnlyDictionary<string, GroupManifestRead> manifestsByVersion,
         IEnumerable<(Guid Id, string WorkloadId)> rows,
         DateTimeOffset now,
-        IWorkloadPresenceStore presence,
+        IWorkloadSessionRegistry sessions,
         CannedStatus status,
         Action<ReeveWorkloadsHostPorts> seams,
         string settingsRow = GatewaySettingsRowData.DockerRow,
@@ -77,7 +77,7 @@ internal sealed class ReeveGateComposition : IDisposable
         services.AddSingleton<IWorkloadGroupRepository>(new FakeGroups());
         services.AddSingleton<IWorkloadInstanceRepository>(new FakeInstances(rows));
         services.AddSingleton(identity);
-        services.AddSingleton<IWorkloadPresenceStore>(presence);
+        services.AddSingleton<IWorkloadSessionRegistry>(sessions);
         services.AddGatewayEndpointOptions(configuration);
         services.AddSingleton<Reeve.Infrastructure.Applications.IPluginPoolWorkloads>(new FixedPluginPoolWorkloads());
         services.AddScoped<IWorkloadHostBootstrapSource, ReeveWorkloadHostBootstrapSource>();
@@ -103,15 +103,15 @@ internal sealed class ReeveGateComposition : IDisposable
         DateTimeOffset now,
         string settingsRow = """{"provider":"docker"}""")
     {
-        var presence = new WorkloadPresenceStoreFake();
+        var sessions = new SessionRegistryFake();
         var status = new CannedStatus();
         var services = Compose(
-            manifestsByVersion, rows, now, presence, status, ports => ports.UseReeveSessionSeams(), settingsRow);
-        return new ReeveGateComposition(services.BuildServiceProvider(), presence, status);
+            manifestsByVersion, rows, now, sessions, status, ports => ports.UseReeveSessionSeams(), settingsRow);
+        return new ReeveGateComposition(services.BuildServiceProvider(), sessions, status);
     }
 
-    public static ReeveGateComposition From(IServiceCollection services, WorkloadPresenceStoreFake presence, CannedStatus status)
-        => new(services.BuildServiceProvider(), presence, status);
+    public static ReeveGateComposition From(IServiceCollection services, SessionRegistryFake sessions, CannedStatus status)
+        => new(services.BuildServiceProvider(), sessions, status);
 
     public Task<WorkloadUpdatePlan> PlanAsync()
     {

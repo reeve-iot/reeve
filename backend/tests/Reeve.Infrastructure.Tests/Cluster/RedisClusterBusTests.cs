@@ -526,7 +526,7 @@ public sealed class RedisClusterBusTests
     public void A_failed_subscribe_does_not_throw_and_leaves_no_registration_behind()
     {
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A");
-        var channel = ClusterChannels.GatewayPresenceEvents;
+        var channel = ClusterChannels.GatewaySessionLists;
         redis.FailNextSubscribes(1);
 
         var act = () => bus.Subscribe<SamplePayload>(channel, (_, _) => Task.CompletedTask);
@@ -540,7 +540,7 @@ public sealed class RedisClusterBusTests
     public async Task A_failed_channel_is_resubscribed_on_reconnect_and_delivers_exactly_once()
     {
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A");
-        var channel = ClusterChannels.GatewayPresenceEvents;
+        var channel = ClusterChannels.GatewaySessionLists;
         redis.FailNextSubscribes(1);
 
         var hits = 0;
@@ -559,7 +559,7 @@ public sealed class RedisClusterBusTests
     public async Task A_second_subscriber_to_a_failed_channel_subscribes_it_again()
     {
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A");
-        var channel = ClusterChannels.GatewayPresenceEvents;
+        var channel = ClusterChannels.GatewaySessionLists;
         redis.FailNextSubscribes(1);
 
         var first = new ConcurrentBag<SamplePayload>();
@@ -579,7 +579,7 @@ public sealed class RedisClusterBusTests
     public async Task Subscribing_while_disconnected_defers_the_subscribe_until_reconnect()
     {
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A");
-        var channel = ClusterChannels.GatewayPresenceEvents;
+        var channel = ClusterChannels.GatewaySessionLists;
         redis.Connected = false;
 
         var hits = 0;
@@ -599,7 +599,7 @@ public sealed class RedisClusterBusTests
     public async Task Reconcile_after_a_resubscribe_runs_once_the_channel_is_subscribed()
     {
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A");
-        var channel = ClusterChannels.GatewayPresenceEvents;
+        var channel = ClusterChannels.GatewaySessionLists;
         redis.FailNextSubscribes(1);
 
         var observed = new ConcurrentQueue<int>();
@@ -622,7 +622,7 @@ public sealed class RedisClusterBusTests
     public void Disposing_the_last_handler_of_a_failed_channel_stops_its_retry()
     {
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A");
-        var channel = ClusterChannels.GatewayPresenceEvents;
+        var channel = ClusterChannels.GatewaySessionLists;
         redis.FailNextSubscribes(1);
 
         bus.Subscribe<SamplePayload>(channel, (_, _) => Task.CompletedTask).Dispose();
@@ -635,8 +635,8 @@ public sealed class RedisClusterBusTests
     public void A_failed_channel_disposed_while_another_is_retried_is_not_subscribed()
     {
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A");
-        const string first = ClusterChannels.GatewayPresenceEvents;
-        const string second = ClusterChannels.GatewayCommandNudge;
+        const string first = ClusterChannels.GatewaySessionLists;
+        const string second = ClusterChannels.GatewaySessionTerminate;
         redis.FailNextSubscribes(2);
         var subs = new Dictionary<string, IDisposable>
         {
@@ -660,7 +660,7 @@ public sealed class RedisClusterBusTests
     {
         var time = new FakeTimeProvider();
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A", time: time);
-        var channel = ClusterChannels.GatewayPresenceEvents;
+        var channel = ClusterChannels.GatewaySessionLists;
         redis.FailNextSubscribes(2, timeout: true);
 
         var hits = 0;
@@ -686,8 +686,8 @@ public sealed class RedisClusterBusTests
         var time = new FakeTimeProvider();
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A", time: time);
         redis.FailNextSubscribes(int.MaxValue, timeout: true);
-        using var first = bus.Subscribe<SamplePayload>(ClusterChannels.GatewayPresenceEvents, (_, _) => Task.CompletedTask);
-        using var second = bus.Subscribe<SamplePayload>(ClusterChannels.GatewayCommandNudge, (_, _) => Task.CompletedTask);
+        using var first = bus.Subscribe<SamplePayload>(ClusterChannels.GatewaySessionLists, (_, _) => Task.CompletedTask);
+        using var second = bus.Subscribe<SamplePayload>(ClusterChannels.GatewaySessionTerminate, (_, _) => Task.CompletedTask);
 
         time.Advance(RedisClusterBus.RegistrationRetryInterval);
 
@@ -700,7 +700,7 @@ public sealed class RedisClusterBusTests
     {
         var time = new FakeTimeProvider();
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A", time: time);
-        var channel = ClusterChannels.GatewayPresenceEvents;
+        var channel = ClusterChannels.GatewaySessionLists;
         redis.Connected = false;
         using var sub = bus.Subscribe<SamplePayload>(channel, (_, _) => Task.CompletedTask);
 
@@ -718,16 +718,16 @@ public sealed class RedisClusterBusTests
         var time = new FakeTimeProvider();
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A", time: time);
         redis.FailNextSubscribes(2, timeout: true);
-        using var first = bus.Subscribe<SamplePayload>(ClusterChannels.GatewayPresenceEvents, (_, _) => Task.CompletedTask);
+        using var first = bus.Subscribe<SamplePayload>(ClusterChannels.GatewaySessionLists, (_, _) => Task.CompletedTask);
         time.Advance(RedisClusterBus.RegistrationRetryInterval);
         time.Advance(RedisClusterBus.RegistrationRetryInterval * 2);
-        redis.RegisteredCount(ClusterChannels.GatewayPresenceEvents).Should().Be(1);
+        redis.RegisteredCount(ClusterChannels.GatewaySessionLists).Should().Be(1);
 
         redis.FailNextSubscribes(1, timeout: true);
-        using var second = bus.Subscribe<SamplePayload>(ClusterChannels.GatewayCommandNudge, (_, _) => Task.CompletedTask);
+        using var second = bus.Subscribe<SamplePayload>(ClusterChannels.GatewaySessionTerminate, (_, _) => Task.CompletedTask);
         time.Advance(RedisClusterBus.RegistrationRetryInterval);
 
-        redis.RegisteredCount(ClusterChannels.GatewayCommandNudge).Should().Be(1,
+        redis.RegisteredCount(ClusterChannels.GatewaySessionTerminate).Should().Be(1,
             "an old outage's backoff must not delay an unrelated later failure");
     }
 
@@ -737,9 +737,9 @@ public sealed class RedisClusterBusTests
         var time = new FakeTimeProvider();
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A", time: time);
         redis.FailNextSubscribes(int.MaxValue, timeout: true);
-        using var first = bus.Subscribe<SamplePayload>(ClusterChannels.GatewayPresenceEvents, (_, _) => Task.CompletedTask);
+        using var first = bus.Subscribe<SamplePayload>(ClusterChannels.GatewaySessionLists, (_, _) => Task.CompletedTask);
         time.Advance(RedisClusterBus.RegistrationRetryInterval - TimeSpan.FromSeconds(1));
-        using var second = bus.Subscribe<SamplePayload>(ClusterChannels.GatewayCommandNudge, (_, _) => Task.CompletedTask);
+        using var second = bus.Subscribe<SamplePayload>(ClusterChannels.GatewaySessionTerminate, (_, _) => Task.CompletedTask);
 
         time.Advance(TimeSpan.FromSeconds(1));
 
@@ -751,8 +751,8 @@ public sealed class RedisClusterBusTests
     {
         var time = new FakeTimeProvider();
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A", time: time);
-        const string first = ClusterChannels.GatewayPresenceEvents;
-        const string second = ClusterChannels.GatewayCommandNudge;
+        const string first = ClusterChannels.GatewaySessionLists;
+        const string second = ClusterChannels.GatewaySessionTerminate;
         redis.FailNextSubscribes(2, timeout: true);
         using var firstSub = bus.Subscribe<SamplePayload>(first, (_, _) => Task.CompletedTask);
 
@@ -776,8 +776,8 @@ public sealed class RedisClusterBusTests
     {
         var time = new FakeTimeProvider();
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A", time: time);
-        const string first = ClusterChannels.GatewayPresenceEvents;
-        const string second = ClusterChannels.GatewayCommandNudge;
+        const string first = ClusterChannels.GatewaySessionLists;
+        const string second = ClusterChannels.GatewaySessionTerminate;
         redis.FailNextSubscribes(int.MaxValue, timeout: true);
         using var firstSub = bus.Subscribe<SamplePayload>(first, (_, _) => Task.CompletedTask);
         using var secondSub = bus.Subscribe<SamplePayload>(second, (_, _) => Task.CompletedTask);
@@ -796,7 +796,7 @@ public sealed class RedisClusterBusTests
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A");
         bus.Dispose();
 
-        bus.Subscribe<SamplePayload>(ClusterChannels.GatewayPresenceEvents, (_, _) => Task.CompletedTask);
+        bus.Subscribe<SamplePayload>(ClusterChannels.GatewaySessionLists, (_, _) => Task.CompletedTask);
 
         redis.SubscribeCalls.Should().Be(0, "Dispose withdrew every FanOut; one registered afterwards would never be withdrawn");
     }
@@ -805,7 +805,7 @@ public sealed class RedisClusterBusTests
     public async Task A_restore_after_dispose_neither_subscribes_nor_reconciles()
     {
         var (bus, redis, _) = BuildWithBroker(replicaId: "replica-A");
-        var channel = ClusterChannels.GatewayPresenceEvents;
+        var channel = ClusterChannels.GatewaySessionLists;
         redis.FailNextSubscribes(1);
         var reconciles = 0;
         bus.Subscribe<SamplePayload>(channel, (_, _) => Task.CompletedTask,

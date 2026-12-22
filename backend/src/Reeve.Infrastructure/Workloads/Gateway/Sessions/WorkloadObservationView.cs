@@ -20,8 +20,8 @@ internal sealed class WorkloadObservationView(
             return Unavailable;
         }
 
-        var locality = await sessionRegistry.GetLocalityAsync(instanceId, ct).ConfigureAwait(false);
-        return locality is WorkloadSessionLocality.Local or WorkloadSessionLocality.Remote ? Live : Unavailable;
+        var location = await sessionRegistry.LocateAsync(instanceId, ct).ConfigureAwait(false);
+        return location is AdapterSessionLocation.Here or AdapterSessionLocation.At ? Live : Unavailable;
     }
 
     public ValueTask<ObservationFreshness> CatchUpAsync(Guid instanceId, TimeSpan timeout, CancellationToken ct = default) =>

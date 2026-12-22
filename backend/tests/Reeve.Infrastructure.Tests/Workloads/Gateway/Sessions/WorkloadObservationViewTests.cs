@@ -26,22 +26,22 @@ public sealed class WorkloadObservationViewTests
     }
 
     [Theory]
-    [InlineData(WorkloadSessionLocality.Local)]
-    [InlineData(WorkloadSessionLocality.Remote)]
-    public async Task A_session_on_any_replica_makes_the_view_local_and_complete(WorkloadSessionLocality locality)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_session_on_any_replica_makes_the_view_local_and_complete(bool here)
     {
-        SessionIs(Workload, locality);
+        SessionIs(Workload, here ? new AdapterSessionLocation.Here() : new AdapterSessionLocation.At("replica-peer"));
 
         AssertLive(await _view.GetFreshnessAsync(Workload));
         AssertLive(await _view.CatchUpAsync(Workload, TimeSpan.FromMinutes(1)));
     }
 
     [Theory]
-    [InlineData(WorkloadSessionLocality.NoSession)]
-    [InlineData(WorkloadSessionLocality.Unknown)]
-    public async Task Without_a_known_session_the_view_is_unavailable(WorkloadSessionLocality locality)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Without_a_known_session_the_view_is_unavailable(bool everyReplicaAnswered)
     {
-        SessionIs(Workload, locality);
+        SessionIs(Workload, everyReplicaAnswered ? new AdapterSessionLocation.Nowhere() : new AdapterSessionLocation.NotKnownYet());
 
         AssertUnavailable(await _view.GetFreshnessAsync(Workload));
         AssertUnavailable(await _view.CatchUpAsync(Workload, TimeSpan.FromMinutes(1)));
@@ -51,7 +51,7 @@ public sealed class WorkloadObservationViewTests
     public async Task The_workload_of_another_plugin_is_unavailable_although_its_session_is_live()
     {
         var foreign = Guid.NewGuid();
-        SessionIs(foreign, WorkloadSessionLocality.Local);
+        SessionIs(foreign, new AdapterSessionLocation.Here());
 
         AssertUnavailable(await _view.GetFreshnessAsync(foreign));
     }
@@ -64,8 +64,8 @@ public sealed class WorkloadObservationViewTests
         _sessions.ReceivedCalls().Should().BeEmpty();
     }
 
-    private void SessionIs(Guid workload, WorkloadSessionLocality locality) =>
-        _sessions.GetLocalityAsync(workload, Arg.Any<CancellationToken>()).Returns(locality);
+    private void SessionIs(Guid workload, AdapterSessionLocation location) =>
+        _sessions.LocateAsync(workload, Arg.Any<CancellationToken>()).Returns(location);
 
     private static void AssertLive(ObservationFreshness freshness)
     {
