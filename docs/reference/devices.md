@@ -214,7 +214,7 @@ When a plugin reports a device gone but a utility meter reads from it, Reeve kee
 
 ### Camera motion
 
-A camera plugin reports motion with the `camera.motionDetected` heartbeat, repeated every 2 seconds while motion lasts. The host turns heartbeats into counted stretches: a stretch ends 6 seconds after the last heartbeat from any source. Plugins cannot publish `camera.motionStarted` or `camera.motionStopped`. The host publishes them, each carrying the stretch id as `EventId`. A stretch whose owner crashed is closed by a probe that runs every 30 seconds on every replica, once it is more than 10 seconds past its end. A deleted camera's stretch is dropped without a stop event. While Redis is unreachable nothing opens or closes, and open stretches close once it answers.
+A camera plugin reports motion with the `camera.motionDetected` heartbeat, repeated every 2 seconds while motion lasts. The host turns heartbeats into counted stretches: a stretch ends 6 seconds after the last heartbeat from any source. Plugins cannot publish `camera.motionStarted` or `camera.motionStopped`. The host publishes them, each carrying the stretch id as `EventId`. A replica that crashes during motion loses that stretch's `camera.motionStopped`; the next stretch sends a new pair.
 
 A camera source that reports `Motion` as state is repeated by its host: while the stored `Motion` is true the host sends a heartbeat every 2 seconds. The repeater stops on a false `Motion`, when the source goes offline or is removed, and does not restart when the source returns Online.
 

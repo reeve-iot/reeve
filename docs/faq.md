@@ -21,7 +21,7 @@ No. It exports metrics, traces and logs and delegates backup, identity and TLS t
 
 ### Why does readiness stay green while something is broken?
 
-Readiness covers PostgreSQL, safe mode and the replica's cluster state (a fenced or not yet admitted replica fails it), so most other degradation is deliberately invisible to it. Alert on
+Readiness says only that the replica has started, is not stopping and serves (a fenced or not yet admitted replica fails it). PostgreSQL, Redis and everything else that all replicas share are deliberately left out of it. Alert on
 `/health/details` instead; it answers in full only to an administrator's session or token. See
 [Observability](operations/observability.md).
 
@@ -31,7 +31,7 @@ Only someone you would trust with root on the nodes. It approves privileged cont
 paths. In the same way, install a native plugin only from a publisher you would trust to run any program on the
 host: nothing sandboxes a native plugin, and network policy and an egress firewall are the only containment.
 
-### The page shows a network error right after a recovery restart
+### The page shows a network error right after a restart from the Cluster tab
 
 Cause: the restart succeeded. Stopping the host would close the socket that carries the `202` acknowledgement, so
 the host acknowledges first and stops a moment later; the page then loses its connection.

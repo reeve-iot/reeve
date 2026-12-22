@@ -12,7 +12,7 @@ internal sealed class OwnedJobRun<TJob> where TJob : class, IOwnedJob
 
     public OwnedJobRun(TJob job, TimeProvider time, string kind)
     {
-        host = new JobUnit<TJob>(job, new HeldUnitKinds(), time, NullLogger<JobUnit<TJob>>.Instance);
+        host = new JobUnit<TJob>(job, time, NullLogger<JobUnit<TJob>>.Instance);
         Context = new TestOwnedContext(kind);
         run = host.OnAcquiredAsync(Context, stop.Token);
     }

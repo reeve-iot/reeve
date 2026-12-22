@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -39,7 +40,7 @@ public sealed class BabyMonitorProfileServiceRevalidationTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         _service = new BabyMonitorProfileService(_db, _authorization, NoPrincipal(), clock, _revalidator, _findings,
-            Options.Create(new BabyMonitorOptions { Enabled = true }), Substitute.For<IBabyMonitorSessionStore>());
+            Options.Create(new BabyMonitorOptions { Enabled = true }), new FakeBabyMonitorCluster(), NullLogger<BabyMonitorProfileService>.Instance);
     }
 
     private static ICurrentUserAccessor NoPrincipal()

@@ -257,13 +257,13 @@ backend's connection.
 The init container runs only when the pod is created, not when the backend container restarts inside it. For those
 restarts, and for a Redis that restarts during an upgrade, the backend retries the `PING` itself for
 `Redis:StartupWaitSeconds` (90 s by default) before it fails the boot, waiting 2 s after each failed `PING`, which
-takes up to its 5 s timeout. The start-up watchdog (`Bootstrap__MaxStartupSeconds`) does not count that wait. This
+takes up to its 5 s timeout. This
 relies on the `abortConnect=false` that the chart adds to the connection string.
 
 PostgreSQL is waited for in the same way: by `wait-for-postgres` when the pod is created, and by the backend on every
 start before anything else touches the database. The wait is `backend.postgresStartupWaitSeconds` (90 s by default,
 0 to 600), rendered as `Database__StartupWaitSeconds` on the backend. `backend.extraEnv` cannot
-override it. A start that runs out of the wait exits with code 75 and does not count toward safe mode.
+override it. A start that runs out of the wait exits with code 75, and the kubelet starts the container again.
 
 ## Starting and stopping the backend
 
@@ -279,8 +279,8 @@ database needs longer. Set the timeout with `backend.extraEnv`.
 
 | Value | Default | Meaning |
 |---|---|---|
-| `timeoutSeconds` | `199` | Reaches the backend as `Hosting__ShutdownTimeoutSeconds` (it accepts 5 to 600). One budget for the whole stop |
-| `gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15 to 3600). The kubelet kills what is left when it runs out |
+| `timeoutSeconds` | `45` | Reaches the backend as `Hosting__ShutdownTimeoutSeconds` (it accepts 5 to 600). One budget for the whole stop |
+| `gracePeriodSeconds` | `60` | The pod's `terminationGracePeriodSeconds` (15 to 3600). The kubelet kills what is left when it runs out |
 | `preStopSleepSeconds` | `5` | A native `preStop` sleep before anything else (0 to 60; 0 renders no `preStop`) |
 
 The timeout is one budget, not one per service. The host stops its hosted services one after another under it, so what
@@ -291,7 +291,7 @@ against the plugins and triggers you actually run.
 
 A service that honours the shutdown token is cut off when the budget runs out, but stopping and disposing a trigger
 plugin does not, and a unit stop can run past its own budget. The stop can therefore outlast `timeoutSeconds`, and the
-grace period is what bounds it. A save that begins at the host's deadline would otherwise land on the kill.
+grace period is what bounds it.
 
 The `preStop` sleep gives the gateway time to learn that the endpoint was removed. Endpoint removal and `SIGTERM`
 start together, so without the sleep new requests can reach a pod that has already stopped accepting. The kubelet
@@ -300,11 +300,7 @@ counts the sleep inside the grace period.
 The render fails unless:
 
 - The three values are whole numbers inside their ranges.
-- The grace period less the `preStop` sleep exceeds the timeout by at least 10 s.
-- The grace period exceeds, and the timeout reaches, the cluster library's drain. That drain starts after the
-  member-request drain (5/16 of `timeoutSeconds`, rounded up) and takes `cluster.stopBudgetSeconds` +
-  `cluster.proxyReadTimeoutSeconds` + 2 x `cluster.renewTimeoutSeconds`. With the defaults that is 63 s + 131 s, 194 s
-  in all.
+- The grace period is longer than the timeout and the `preStop` sleep together.
 
 A pod that finishes stopping exits at once, so a longer grace period costs a rollout nothing. `backend.extraEnv`
 renders after these values and wins: a `Hosting__ShutdownTimeoutSeconds` set there is not checked against the grace
@@ -338,8 +334,8 @@ The backend is one Deployment, and `backend.strategy` says how a new chart, imag
 | `Recreate` (default) | Every backend pod stops, then the new ones start. Reeve is away for one stop and one start, at any replica count | Every release |
 | `RollingUpdate` | One extra pod starts, and an old one stops when it is ready (`maxSurge: 1`, `maxUnavailable: 0`), so Reeve stays reachable | A release without a migration, or a settings change |
 
-Two builds run side by side during a `RollingUpdate`. A build refuses to start beside one outside its window, and
-[Upgrading](upgrading.md) says which releases that is. The extra pod needs room on a node.
+Two builds run side by side during a `RollingUpdate`. A build that has to migrate the database refuses to start beside
+them ([which releases need every replica stopped](upgrading.md#which-releases-need-every-replica-stopped)). The extra pod needs room on a node.
 
 `kubectl rollout restart deployment/<fullname>-backend` follows the same strategy.
 
@@ -764,7 +760,7 @@ values. The pool runs the image `ghcr.io/reeve-iot/reeve-plugin-pool` at the run
 configuration](workloads-configuration.md)) names another, for instance through `backend.extraEnv`. [Plugin
 pools](plugin-pools.md) describes the pool's settings, its token and its updates.
 
-A pool runs one cluster silo and listens on three ports of its workload, 11111 for the silo, 30000 for the gateway and 8081 for its health endpoint ([the health endpoint](plugin-pools.md#the-pools-health-endpoint)), which the `plugin-pool` application sets and exposes. Only the first two carry cluster traffic. Neither is a chart value, and the chart renders no Service and no NetworkPolicy for them. Every backend pod has to reach the gateway port of each pool pod, and the pods of one pool each other's two ports ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports), [network policy](deployment.md#network-policy)). The pools' clusters are stored in the schema `cluster` of the application database, or of the database that `postgresql.clusterStore.database` names ([the cluster store](#the-cluster-store)).
+Each pod of a pool runs one silo of the pool's cluster and listens on three ports, 11111 for the silo, 30000 for the gateway and 8081 for its health endpoint ([the health endpoint](plugin-pools.md#the-pools-health-endpoint)), which the `plugin-pool` application sets and exposes. Only the first two carry cluster traffic. Neither is a chart value, and the chart renders no Service and no NetworkPolicy for them. Every backend pod has to reach the gateway port of each pool pod, and the pods of one pool each other's two ports ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports), [network policy](deployment.md#network-policy)). The pools' clusters are stored in the schema `cluster` of the application database, or of the database that `postgresql.clusterStore.database` names ([the cluster store](#the-cluster-store)).
 
 The chart refuses to render when:
 
@@ -814,9 +810,7 @@ With `backend.strategy: Recreate` no pod of the old build is running by then.
 ## Health checks
 
 - The liveness probe (`/health/live`) checks that the pod is alive.
-- The readiness probe (`/health/ready`) covers the primary database and the cluster library's check, which passes while
+- The readiness probe (`/health/ready`) covers the start of the host and the cluster library's check, which passes while
   the replica serves (it has joined and applied what was acknowledged). The synchronous-replication check only warns and
-  never takes a pod out. A replica that is loading, fenced or running in safe mode is out of rotation, and a lone
-  safe-mode replica leaves the Service without an endpoint, see
-  [Troubleshooting](troubleshooting.md#a-single-replica-in-safe-mode-on-kubernetes). Redis and
+  never takes a pod out. A replica that is loading, fenced or stopping is out of rotation. PostgreSQL, Redis and
   the read replica never take a pod out.

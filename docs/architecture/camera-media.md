@@ -381,8 +381,8 @@ the owner through its event sink, any other plugin through the event contributio
 For a camera whose own plugin reports `camera.motion` as state, the host's ingest sends the same heartbeats while
 that source's accepted state says true, with one repeater per source. A repeat reads the camera from the device's
 cached ingest view and looks the source up in the database only when that view no longer lists it, so a source moved
-to another device repeats onto that device and a deleted device ends the repeater. One motion gate handles every heartbeat and
-keeps a per-camera Redis key for the motion stretch, which expires 6 seconds after the last heartbeat from any
+to another device repeats onto that device and a deleted device ends the repeater. One motion gate takes every
+heartbeat to the camera's motion grain, which ends the motion stretch 6 seconds after the last heartbeat from any
 source (two lost repeats). A counted stretch is announced by two host-published device events,
 `camera.motionStarted` and `camera.motionStopped`, carrying the stretch id, so the feed, the "Camera — motion"
 trigger, the badge push and the event history see one pair per stretch. An event with a hold needs no writer order,
@@ -392,40 +392,27 @@ motion ends 6 seconds later. No rule reads which plugin sent a heartbeat; see
 
 `camera.motion` state stays what the owning plugin reports. The device page, the phone's camera sheet, the Matter
 bridge and `StateChange` triggers on `camera.motion` show the owning plugin's sensor only; motion from any source
-shows in the dashboard badge, the event history, the motion trigger and the baby monitor, which reads the gate key.
+shows in the dashboard badge, the event history, the motion trigger and the baby monitor, which asks the grain.
 A camera whose owner declares no motion gains no capability. Because the state adapter is not opt-in, a
 "DeviceEvent, any event" trigger on a camera whose own plugin reports motion fires on both edges of every stretch.
 Heartbeats never appear on the event feed, where such a trigger would fire every 2 seconds.
 
-### A stretch is opened, extended and closed atomically in Redis
+### One grain per camera holds the stretch in memory
 
-Redis holds the only state, every store method throws when Redis does not answer, and an undecidable heartbeat is
-dropped. A stretch's expected end only moves later (`XX` so none precedes the opening, `GT` so a repeated opening
-cannot pull it back, `NX` so a new key gets a lifetime), and of two concurrent openers one wins. A new stretch is
-always announced; waiting up to a second for the previous close is only a courtesy to edge order. When the replica
-that started a run's key could not open its stretch (the opening failed before its started event reached the
-device-event feed, or the start itself got no answer after the key may have been written), it remembers that stretch
-for the camera, replacing any it remembered before, and its next heartbeat that finds the same run still going opens it
-then, with the run's first onset; a heartbeat that starts a new run forgets it. The next heartbeat does not repeat an opening
-whose started event reached the feed; when only marking it announced failed, the closer publishes the start again
-before the stop. The stop is
-published by whoever closes the stretch: normally the announcing replica on a local timer; if it died, the next
-stretch's opener or a 30-second probe of the gate's index of open stretches, which every replica runs on every
-deployment, after a 10-second grace so the owner's timer goes first. A per-stretch claim admits one closer and a dead
-closer's claim lapses after a minute; a failed close is retried with backoff (1 s doubling to 30 s). The gate key, not
-the index score, decides whether a stretch ended; an index member without a record gets no stop, nor does a deleted
-camera, and the closer does not depend on the database (when it cannot answer, the camera counts as existing).
-Delivery is at least once, and a repeated edge carries the same identity, which the trigger deduplicates. Re-arm
-timings have a one-second floor against clock skew, and gate, opener, closer and probe share one wall clock, not the
-workflow clock.
+`CameraMotionGrain` is keyed by the camera's id, so every replica reaches the same activation. It holds the running
+stretch, its last heartbeat and the pan-tilt-zoom quiet window, all in memory. The first heartbeat starts a stretch and
+publishes `camera.motionStarted`; a grain timer closes it 6 seconds after the last heartbeat and publishes
+`camera.motionStopped` with the same stretch id. A heartbeat older than 6 seconds is dropped. Both edges leave through
+the event feed of the replica the grain runs on, in order and outside the grain's turn, so a slow database never holds
+back a heartbeat or a read.
 
-### While Redis is unreachable there is no camera motion
+A call to the grain has 2 seconds to answer. A heartbeat that fails is dropped and logged once per outage; the next one
+follows 2 seconds later. A camera move whose signal fails goes ahead without masking motion. A read that fails is an
+error and never "no motion": the baby monitor then treats motion as unknown.
 
-Heartbeats are dropped, no stretch opens or closes, and automations and the baby monitor see none; no per-process
-fallback copy exists, because one would hide continuous motion from the baby monitor once taken. A stretch open when
-the outage began is closed by the probe once Redis answers, so motion spanning the outage shows as a late stop and a
-new start. The rule is [Redis runs no server-side code](constraints.md#redis-runs-no-server-side-code) applied with
-native commands only.
+A replica that stops in an orderly way closes its open stretches first; motion that goes on starts a new one on another
+replica. A replica that dies during motion loses the stretch: its `camera.motionStopped` is never sent, so a light that
+an automation turns off on that event stays on until the camera's next stretch ends.
 
 ### A pan-tilt-zoom move suppresses motion
 

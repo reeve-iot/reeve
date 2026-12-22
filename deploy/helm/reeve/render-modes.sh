@@ -1223,15 +1223,15 @@ printf '%s\n' "$sd_deploy" | grep -A1 'name: Hosting__ShutdownTimeoutSeconds' | 
   || bad "(sd-1) the Deployment has no Hosting__ShutdownTimeoutSeconds: 200"
 
 refuses "(sd-3) a kill deadline the host's window would run past is refused, by both numbers" \
-  'must exceed backend.shutdown.timeoutSeconds' \
+  'must be greater than backend.shutdown.timeoutSeconds' \
   "${SETS[@]}" --set backend.shutdown.gracePeriodSeconds=35
-refuses "(sd-3) exactly ten seconds of room is the floor, and nine is refused" \
-  'must exceed backend.shutdown.timeoutSeconds' \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=200 --set backend.shutdown.gracePeriodSeconds=209 \
+refuses "(sd-3) a kill deadline equal to the stop window is refused" \
+  'must be greater than backend.shutdown.timeoutSeconds' \
+  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=200 --set backend.shutdown.gracePeriodSeconds=200 \
     --set backend.shutdown.preStopSleepSeconds=0
 helm template rel "$CHART" "${SETS[@]}" "${sd_set[@]}" >/dev/null 2>&1 \
-  && ok "(sd-3) exactly ten seconds of room renders" \
-  || bad "(sd-3) a ten-second gap should render and did not"
+  && ok "(sd-3) a kill deadline past the stop window renders" \
+  || bad "(sd-3) a kill deadline past the stop window should render and did not"
 
 sd_sleep_deploy="$(doc "$(helm template rel "$CHART" "${SETS[@]}" 2>&1)" Deployment -backend$)"
 printf '%s\n' "$sd_sleep_deploy" | grep -A2 '^ *preStop:' | grep -q 'seconds: 5$' \
@@ -1240,14 +1240,14 @@ printf '%s\n' "$sd_sleep_deploy" | grep -A2 '^ *preStop:' | grep -q 'seconds: 5$
 printf '%s\n' "$sd_deploy" | grep -q 'preStop:' \
   && bad "(sd-5) a zero sleep still rendered a preStop" \
   || ok "(sd-5) a zero sleep renders no preStop"
-refuses "(sd-5) the sleep comes out of the kill deadline, so nine seconds of room after it is refused" \
-  'must exceed backend.shutdown.timeoutSeconds' \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=200 --set backend.shutdown.gracePeriodSeconds=214 \
+refuses "(sd-5) the sleep comes out of the kill deadline, so no room left after it is refused" \
+  'must be greater than backend.shutdown.timeoutSeconds' \
+  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=200 --set backend.shutdown.gracePeriodSeconds=205 \
     --set backend.shutdown.preStopSleepSeconds=5
 helm template rel "$CHART" "${SETS[@]}" --set backend.shutdown.timeoutSeconds=200 \
-  --set backend.shutdown.gracePeriodSeconds=215 --set backend.shutdown.preStopSleepSeconds=5 >/dev/null 2>&1 \
-  && ok "(sd-5) ten seconds of room after the sleep renders" \
-  || bad "(sd-5) ten seconds of room after the sleep should render and did not"
+  --set backend.shutdown.gracePeriodSeconds=206 --set backend.shutdown.preStopSleepSeconds=5 >/dev/null 2>&1 \
+  && ok "(sd-5) room after the sleep renders" \
+  || bad "(sd-5) room after the sleep should render and did not"
 refuses "(sd-5) a sleep past the chart's ceiling is refused" \
   "preStopSleepSeconds must be at most 60, the most the chart accepts" \
   "${SETS[@]}" --set backend.shutdown.preStopSleepSeconds=61
@@ -1733,36 +1733,11 @@ refuses "(cl-7) a digest that is not sha256:<64 hex> is refused" "must read sha2
 refuses "(cl-7) a truncated digest is refused" "must read sha256" \
   "${SETS[@]}" --set image.frontend.digest=sha256:0123
 
-cl_stop="$(clsecs "$(clenv "$cl_three" Cluster__StopBudget)")"
 cl_proxy="$(clsecs "$(clenv "$cl_three" Cluster__ProxyReadTimeout)")"
-cl_renew="$(clsecs "$(clenv "$cl_three" Cluster__RenewTimeout)")"
-cl_timeout="$(clenv "$cl_three" Hosting__ShutdownTimeoutSeconds)"
-cl_drain=$((cl_stop + cl_proxy + 2 * cl_renew + (5 * cl_timeout + 15) / 16))
-cl_grace="$(printf '%s\n' "$cl_three" | sed -n 's/^ *terminationGracePeriodSeconds: \([0-9]*\)$/\1/p')"
-if [[ "$cl_proxy" -gt 0 ]] && [[ "$cl_timeout" -ge "$cl_drain" ]] && [[ "$cl_grace" -gt "$cl_drain" ]] && [[ "$cl_grace" -ge $((cl_timeout + 10)) ]]; then
-  ok "(cl-4) the rendered grace period outlasts both drains and the host's stop window by their margins"
-else
-  bad "(cl-4) grace ($cl_grace) and timeout ($cl_timeout) must cover the drains ($cl_drain) with the 10 s margin"
-fi
-refuses "(cl-4) a grace period no longer than the drain is refused" "cluster.stopBudgetSeconds" \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=121 --set backend.shutdown.gracePeriodSeconds=131 \
-    --set backend.shutdown.preStopSleepSeconds=0
-refuses "(cl-4) a stop window shorter than the drain is refused" "the host would stop before the drain does" \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=100 --set backend.shutdown.gracePeriodSeconds=300
-refuses "(cl-4) the pair sized for the library's drain alone is refused, naming the member-request drain" "member-request drain" \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=140 --set backend.shutdown.gracePeriodSeconds=150 \
-    --set backend.shutdown.preStopSleepSeconds=0
-refuses "(cl-4) one second under the combined drain is refused" "member-request drain" \
-  "${SETS[@]}" --set backend.shutdown.timeoutSeconds=190 --set backend.shutdown.gracePeriodSeconds=200 \
-    --set backend.shutdown.preStopSleepSeconds=0
-helm template rel "$CHART" "${SETS[@]}" --set backend.shutdown.timeoutSeconds=191 --set backend.shutdown.gracePeriodSeconds=201 \
-  --set backend.shutdown.preStopSleepSeconds=0 >/dev/null 2>&1 \
-  && ok "(cl-4) exactly the combined drain renders" \
-  || bad "(cl-4) a stop window equal to both drains should render and did not"
 refuses "(cl-4) a proxy read timeout past the frontend's own is refused" "cluster.proxyReadTimeoutSeconds must not exceed" \
-  "${SETS[@]}" --set cluster.proxyReadTimeoutSeconds=121 --set backend.shutdown.timeoutSeconds=140 --set backend.shutdown.gracePeriodSeconds=160
-refuses "(cl-4) a much longer proxy read timeout is refused even with a matching stop window" "cluster.proxyReadTimeoutSeconds must not exceed" \
-  "${SETS[@]}" --set cluster.proxyReadTimeoutSeconds=300 --set backend.shutdown.timeoutSeconds=330 --set backend.shutdown.gracePeriodSeconds=345
+  "${SETS[@]}" --set cluster.proxyReadTimeoutSeconds=121
+refuses "(cl-4) a much longer proxy read timeout is refused" "cluster.proxyReadTimeoutSeconds must not exceed" \
+  "${SETS[@]}" --set cluster.proxyReadTimeoutSeconds=300
 cl_short="$(tmpl backend-deployment.yaml --set cluster.proxyReadTimeoutSeconds=60)"
 [[ "$(clsecs "$(clenv "$cl_short" Cluster__ProxyReadTimeout)")" = 60 ]] \
   && ok "(cl-4) a shorter proxy read timeout renders as hh:mm:ss" \

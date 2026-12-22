@@ -9,6 +9,13 @@ checked against.
 
 Added:
 
+- **One replica can be restarted by itself.** `POST /api/system/replicas/{id}/restart` with `{"confirm": true}`.
+- **Administrators can keep password sign-in while single sign-on is in use.**
+  `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start. Under Compose set
+  `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
+- **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
+- **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
+
 - **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
   ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
 
@@ -17,8 +24,53 @@ Fixed:
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
   answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
   or a 403.
+- **A replica that is gone delays a request by 2 s at most.** The Compose balancer, the frontend and the chart's Ingress
+  skip a backend that does not accept a connection in that time. The Compose balancer sends a GET once more when its
+  replica left while the request waited.
+- **`docker compose up --wait` waits for the backend.** The Compose backend has a health check.
 
 Upgrading:
+
+- **Stop every replica before this upgrade.** From this release a migration needs every replica stopped; a release
+  without one may replace the replicas one at a time. A build that has to migrate waits up to 2 minutes for the others to
+  stop, then exits and names them. An older build does not start on a newer database: going back is a restore.
+- **Safe mode, the start-up watchdog and the build window are gone**, with:
+  - the flags `--safe-mode`, `--cluster-floor`, `--roll-from-for-testing` and `--migrate-only`, and the Docker build
+    argument `REEVE_ROLL_FROM`;
+  - the settings `Bootstrap:MaxStartupSeconds`, `Bootstrap:AutoEngageThreshold`, `Bootstrap:WatchdogEnabled`,
+    `Database:Startup:RunMigrationsOnStartup` and the whole section `Coordination`;
+  - the routes `/api/admin/recovery/*` and `DELETE /api/system/replicas/{id}`, and `safeMode` and `safeModeReason` in
+    `/health/details`;
+  - the alerts `cluster.safe_mode`, `cluster.replica_id_conflict`, `cluster.boot_failing` and `cluster.start_refused`;
+  - the refusals `host_builds_mixed`, `host_membership_unconfirmed` and `storage_mixed_fleet`.
+- **A failed start exits with code 75** and gives its reason in the last `[start]` line of the log. Code 76 is gone; 78
+  stays for a refused managed configuration. `/health/ready` stays 200 while PostgreSQL or Redis is down, and
+  `Hosting:ShutdownTimeoutSeconds` defaults to 45.
+- **A backend that stops is killed after 60 s instead of 214 s** in the chart and the Compose files, and has 45 s to stop.
+  A longer request, such as a very large upload, is cut off. Raise `backend.shutdown.timeoutSeconds` and
+  `gracePeriodSeconds` together when your plugins need longer; the chart checks only that the pod outlives the stop.
+- **The chart runs the backend as one Deployment that migrates the database itself.** An upgrade stops every backend pod
+  before the new ones start; `backend.strategy: RollingUpdate` replaces them one by one, for a release without a
+  migration. The chart refuses `persistence.plugins`, `databaseMigration`, `cluster.fullStopUpgrade` and
+  `cluster.rollingUpdate`. An installation with one plugin volume per replica scales its StatefulSet to 0 first and
+  deletes the volume claims afterwards
+  ([steps](docs/operations/upgrading.md#the-chart-runs-the-backend-as-one-deployment)).
+- **The cache of plugins moves from Redis to PostgreSQL.** Plugins start with an empty cache once. The values are stored
+  unencrypted and are part of a database backup. A key longer than about 2,500 bytes is refused.
+- **The viewer limit of a camera counts per replica.** Three replicas admit three times as many viewers.
+- **Each replica remembers the last telemetry value itself.** After a restart the first reading of every series is stored
+  even when it repeats the last one, so a utility meter that sums deltas can count one twice. The settings
+  `TelemetryIngest:CopyDedupWindow` and `TelemetryIngest:CopyClaimCommitWindow`, the metric
+  `reeve_telemetry_dedup_store_failures_total` and the alert `ClusterTelemetryDedupStoreFailing` are gone.
+- **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
+  stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
+- **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that
+  nobody listens, and phones ring once for it after 5 minutes. For fast sound alarms set Frigate's `max_not_heard` to 3
+  to 5 seconds.
+- **A baby-monitor alarm that is open during the upgrade is lost.** A camera whose plugin is disabled now shows as
+  offline in the baby monitor.
+- **The jobs `alert-delivery`, `alert-maintenance`, `cluster-workload-alert` and `replica-status-alert` are gone** from
+  the Cluster tab, and `BabyMonitor:EvaluatorTickMilliseconds` and `BabyMonitor:ProfileRefreshSeconds` are no longer read.
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
   'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and
@@ -38,7 +90,7 @@ Upgrading:
 - **A pool's supervisor and the backend react at once when a replica dies.** The supervisor starts the instances of a
   silo that the membership shows Dead, and a backend replica registers its host observer again and asks for an ensure
   when the pool's membership shows a silo gone, so failover no longer waits for the 30 s ensure
-  ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
+  ([plugin pools](docs/operations/plugin-pools.md#when-a-replica-dies)).
 
 - **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
   process that stops gracefully move to a surviving replica with their build, generation and drain, and the stopping
@@ -68,7 +120,7 @@ Upgrading:
   ([the full stop](docs/operations/upgrading.md#the-full-stop),
   [plugin pools on Orleans](docs/operations/upgrading.md#plugin-pools-are-orleans-clusters)).
   - **The pools' cluster store is the schema `cluster`.** The backend creates the schema in the application database
-    and installs the store into it when it starts (the migration job does it too), so a default install sets nothing and
+    and installs the store into it when it starts, so a default install sets nothing and
     needs no second database; the application's role needs `CREATE` on the database, which its owner
     has. `ConnectionStrings:ClusterStore` is an optional setting that names another database for the store (the schema is
     still `cluster`), with a password of its own that `ClusterStore:Password` takes from a secret source. The store needs no
@@ -128,9 +180,9 @@ Upgrading:
     lease](docs/architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)). A type that moves
     to another pool starts its instances there only after the pool it left reports them stopped, or is lost everywhere
     ([the move of a type](docs/architecture/plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)).
-  - **Limits of this model.** A pool runs as one process, a long backend outage freezes a pool's membership, an
-    instance can briefly run twice during a membership change, and a revoked pool ends on its next call
-    ([known limitations](docs/architecture/security/known-limitations.md#operational-limitations)).
+  - **Limits of this model.** A long backend outage freezes a pool's membership, an instance can briefly run twice
+    during a membership change, and a revoked pool ends on its next call
+    ([known limitations](docs/architecture/security/known-limitations.md#pool-replicas)).
 
 - **Reeve SDK 1.12.0.** The host provides SDK 1.12.0, so a plugin whose manifest requires it installs. SDK 1.11.0 adds
   the `EvCharger` device type, members on channels and several new members of existing types; SDK 1.12.0 removes the
@@ -157,8 +209,7 @@ Upgrading:
   them; the `fleet_size_unset` refusal, the `plugin-roll-fleet` and `coordination` health checks and the Docker refusal
   at boot (exit code 75) are gone, and a plugin pool may not run more than one replica on a provider without the
   workloads library's replicas feature, such as Docker. The chart drops `coordination.clustered` and
-  `workloads.pluginRoll.fleetSize`, and the backend Deployment renders `RollingUpdate` (`maxSurge: 0`,
-  `maxUnavailable: 1`) at every replica count unless `cluster.fullStopUpgrade` is set. The Compose files drop
+  `workloads.pluginRoll.fleetSize`. The Compose files drop
   `COORDINATION_CLUSTERED` and `WORKLOADS_PLUGINROLL_FLEETSIZE`. A leftover `Coordination:Clustered` or
   `Workloads:PluginRoll:FleetSize` in your configuration is no longer read and does no harm; remove it when convenient
   ([running multiple replicas](docs/operations/running-multiple-replicas.md),

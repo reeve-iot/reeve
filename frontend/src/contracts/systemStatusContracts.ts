@@ -1,18 +1,23 @@
 import { z } from 'zod'
 import {
   systemCertificatesDetailSchema,
-  systemClusterDetailSchema,
   systemGatewayDetailSchema,
   systemKeyRingSchema,
   systemPluginsDetailSchema,
+  systemReplicasDetailSchema,
   systemSecretsDetailSchema,
   systemStatusBoxSchema as systemStatusBoxWireSchema,
   systemStatusResponseSchema as systemStatusResponseWireSchema,
   systemWorkloadsDetailSchema,
 } from './generated/ops'
 
+export const SystemReplicaErrorCodes = {
+  NotRunning: 'REPLICA_NOT_RUNNING',
+  NoAnswer: 'REPLICA_NO_ANSWER',
+} as const
+
 export const systemStatusDetailSchema = z.union([
-  systemClusterDetailSchema, systemPluginsDetailSchema, systemSecretsDetailSchema, systemWorkloadsDetailSchema,
+  systemReplicasDetailSchema, systemPluginsDetailSchema, systemSecretsDetailSchema, systemWorkloadsDetailSchema,
   systemCertificatesDetailSchema, systemGatewayDetailSchema, systemKeyRingSchema,
 ])
 

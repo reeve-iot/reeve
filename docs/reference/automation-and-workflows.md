@@ -301,9 +301,8 @@ that requires references still takes typed trigger secrets, and they are not lis
 purpose, or as a `ref:` through the binding policy. Imports (bundle import, blueprint install, marketplace rollback)
 drop what an edit would refuse and list it as `droppedSecrets`. Exports mask protected values. See [secrets and audit](../architecture/security/secrets-and-audit.md#secret-headers-of-workflow-nodes).
 
-**The workflow schema at boot.** The workflow library migrates its own tables before the host's migration. A replica
-with `Database:Startup:RunMigrationsOnStartup=false` only verifies the schema and fails its boot with exit code 75
-while it is not migrated.
+**The workflow schema at boot.** The workflow library migrates its own tables before the host's migration, at
+every start and under the same lock.
 
 ### Camera triggers
 
@@ -454,15 +453,17 @@ belongs to the running workflow's owner.
 | `WaitForDuration`, `WaitForTrigger`, `WaitTemplate` | See [wait blocks](#wait-blocks) |
 | `CSharpScript` | Provided by the plugin `csharp-script` (see [C# scripting](#c-scripting)). Author-declared dynamic ports; config `Code`, `InputPorts`, `OutputPorts` |
 
-**`SendNotification`** reaches a connected client only: a toast in the browser, and an operating-system notification
-in the Android app only while it is open. A phone whose owner declined the notification permission is told nothing.
-A browser that was offline asks the server for what it missed when it connects again. It shows a single message as a
-toast with its time, and several (at most the newest 50) as a list.
-Neither silence raises an error. The same title, message and level also go to every notification-sink output plugin,
-which is the only path that reaches someone with no client open. The clients and every sink on the replica running
-the workflow are tried independently. If one fails, the block fails with that target's error after the others were
-tried, or with an `AggregateException` naming several. The workflow's retry policy reruns the block, so a target that
-took the first attempt can receive the notification twice.
+**`SendNotification`** stores the message for the workflow's owner and hands it to every known notification channel (a
+notification-sink output plugin). The block succeeds once the message is accepted for delivery. It fails only when the
+message cannot be stored, which takes the database, and an error branch behind the block runs only then. A channel that
+fails or is not running shows in the server log and is tried again for 24 hours, by whichever replica gets to it first
+(see [the sender](alerts.md#sender)). The title is cut to 200 characters and the message to 4000.
+
+A connected client gets the message at once: a toast in the browser, an operating-system notification in the Android app.
+A client that was offline asks the server for what it missed when it connects again (`GET /api/notifications?after={id}`,
+at most the newest 50 of its own user, kept for seven days). The browser shows a single message as a toast with its
+time, and several as a list. A phone whose owner declined the notification permission shows nothing. Only a notification
+channel reaches someone with no client open.
 
 **`SendCameraNotification`** is the same notification plus the detection as fields (`deviceId`, `eventId`, `kind`). The
 web app renders them. The Android app shows the text only. `Media` is `snapshot` (default, and what a blank field
@@ -904,9 +905,8 @@ cancellations (a sleep that recovery ends after its replica died). The gauge doe
 
 **A stopping replica has room to save.** Resumed runs on a stopping replica save `Cancelled`, or hand over, inside the
 host's shutdown timeout, so a pod stopped mid-run leaves its journal `Cancelled` or handed over, never `Running` for
-recovery to replay. `Hosting:ShutdownTimeoutSeconds` defaults to 204 s and the Helm chart's
-`backend.shutdown.gracePeriodSeconds` to 214 s. The chart refuses a render that leaves less than 10 s between them.
-Raise both together if a deployment's runs are slower than that.
+recovery to replay. `Hosting:ShutdownTimeoutSeconds` defaults to 45 s, and the Helm chart's
+`backend.shutdown.gracePeriodSeconds` to 60 s. Raise both together if a deployment's runs are slower than that.
 
 **Turning it off.** An empty `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` disables new parking (in Helm,
 `automations.durableSleep.parkWhenAtLeastSeconds=null`). Drain first:

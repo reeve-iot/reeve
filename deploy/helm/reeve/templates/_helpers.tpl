@@ -140,30 +140,15 @@ present at all, whatever it holds.
 {{- end }}
 
 {{- define "reeve.backend.validateShutdownBudget" -}}
-{{- /* Through wholeNumber, so a number either side refuses fails the render instead of the pod, and so a
-       non-numeric one cannot read as 0 and slip past the gap below. */ -}}
 {{- $timeout := include "reeve.backend.shutdownTimeoutSeconds" . | int -}}
-{{- /* The kubelet counts the grace period from the stop, the preStop sleep included, and the host's window only
-       starts when the sleep ends: every check below is against what is left after it. */ -}}
 {{- $sleep := include "reeve.backend.preStopSleepSeconds" . | int -}}
-{{- $grace := sub (include "reeve.backend.shutdownGracePeriodSeconds" . | int) $sleep -}}
-{{- if lt (sub $grace $timeout) 10 -}}
-{{- fail (printf "backend.shutdown.gracePeriodSeconds less backend.shutdown.preStopSleepSeconds (%d) must exceed backend.shutdown.timeoutSeconds (%d) by at least 10s: the host gives its hosted services the timeout to stop once the preStop sleep ends and the kubelet kills the pod at the grace period, so a durable-sleep walk that begins saving at the timeout needs room to land. Raise gracePeriodSeconds or lower timeoutSeconds." $grace $timeout) -}}
+{{- $grace := include "reeve.backend.shutdownGracePeriodSeconds" . | int -}}
+{{- if le $grace (add $timeout $sleep | int) -}}
+{{- fail (printf "backend.shutdown.gracePeriodSeconds (%d) must be greater than backend.shutdown.timeoutSeconds (%d) plus backend.shutdown.preStopSleepSeconds (%d): the kubelet would kill the pod while the backend still stops. Raise gracePeriodSeconds or lower timeoutSeconds." $grace $timeout $sleep) -}}
 {{- end -}}
 {{- /* The frontend image's nginx reads for 120 s, so a larger declared value would overstate the real hop. */ -}}
 {{- if gt (include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int) 120 -}}
 {{- fail "cluster.proxyReadTimeoutSeconds must not exceed 120: the frontend nginx and the Compose balancer read for 120 s, so a larger value would let the library size its budgets past the real hop. Lower it, or rebuild the frontend image with a longer proxy_read_timeout first." -}}
-{{- end -}}
-{{- /* The library's rule: a draining replica waits out a request already in flight at a proxy's read timeout. */ -}}
-{{- $library := add (include "reeve.cluster.seconds" (dict "root" . "key" "stopBudgetSeconds") | int) (include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int) (mul 2 (include "reeve.cluster.seconds" (dict "root" . "key" "renewTimeoutSeconds") | int)) -}}
-{{- /* The host's member-request dispatcher drains first, for 5/16 of the timeout (a quarter, then a sixteenth to cancel), rounded up. */ -}}
-{{- $dispatcher := div (add (mul 5 (int $timeout)) 15) 16 -}}
-{{- $drain := add $library $dispatcher -}}
-{{- if le $grace $drain -}}
-{{- fail (printf "backend.shutdown.gracePeriodSeconds less backend.shutdown.preStopSleepSeconds (%d) must exceed cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of backend.shutdown.timeoutSeconds (%d), %d in all: a replica that is stopping first finishes the requests it took from peers and then answers the requests it holds, and the kubelet would kill it first. Raise gracePeriodSeconds." $grace $library $dispatcher $drain) -}}
-{{- end -}}
-{{- if lt (int $timeout) (int $drain) -}}
-{{- fail (printf "backend.shutdown.timeoutSeconds (%d) must be at least cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of itself (%d), %d in all: the host would stop before the drain does. Raise timeoutSeconds." $timeout $library $dispatcher $drain) -}}
 {{- end -}}
 {{- end }}
 

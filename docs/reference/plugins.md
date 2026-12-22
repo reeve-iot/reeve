@@ -352,17 +352,16 @@ Two answers travel on every `/api/plugins/instances` response, for two kinds of 
 | `replicaHealthStatus`, `replicaHealthMessage` (with `replicaId`) | The serving replica's own live `GetHealth` report, to confirm an action taken on that replica. | SPA reload modal (success, failure); SPA starting poll (with the fleet verdict: either `Unknown` keeps it polling) |
 
 The mobile app reads neither. Workload state and the adapter session are shared, so two replicas compute them from the
-same rows. The plugin's report is shared only where the published sections are read, and the pool input is read only
+same rows. The plugin's report is shared only where the fleet's reports are read, and the pool input is read only
 where they are not (the list ends with it):
 
-1. **The plugin's own report, from the published sections.** Each replica publishes the `GetHealth` report of every
-   instance it runs, has faulted or holds for a secret in its `reeve` status section (`PluginHealth`, messages cut to
-   300 characters). The report is the last one the pool gave, so a hung plugin never silences the section. The host
-   refuses a `Cluster:StatusReportInterval` under 3 s, because a section not collected within the interval is dropped. In a cluster the view reads these sections only, this replica's own included,
-   never its live getter. A Faulted report from any replica wins (a load failure is that replica's fact); otherwise
+1. **The plugin's own report, from the replicas' status reports.** Each active replica is asked for its status report,
+   which carries the `GetHealth` report of every instance it runs, has faulted or holds for a secret (`PluginHealth`,
+   messages cut to 300 characters). The report is the last one the pool gave, so a hung plugin never silences the
+   replica's report. A Faulted report from any replica wins (a load failure is that replica's fact); otherwise
    the report of the replica holding the instance's adapter session; with no owner, the worst (Unhealthy, Degraded,
    NotConfigured, Healthy, then Unknown), a tie going to the lowest replica id. No report at all reads Unknown. A host
-   whose roster read fails reads its own live report (an instance it does not run is no report).
+   that cannot read the fleet reads its own live report (an instance it does not run is no report).
 2. **Workload state**, folded across the instance's workloads, which leaves a suspended workload out: `Failed` makes it Unhealthy with the redeploy route in the message; `Degraded`, `VersionSkew` and
    `Unknown` Degraded; `PendingConfiguration` and `AdoptionPending` NotConfigured; every workload suspended Degraded.
    `Deploying` and `Switching` add their name to the message only.
@@ -371,7 +370,7 @@ where they are not (the list ends with it):
    parameters or adoption, suspended or terminating, or no replica reports the instance at all within two minutes
    of its last change (a plugin start and a status interval). A plugin's own Unknown explains nothing. An
    unreadable session adds nothing.
-4. **The pool of a pooled instance.** On a host that reads its own live report (one whose roster read fails) the pool is read from this replica's own pool clients: when the
+4. **The pool of a pooled instance.** On a host that reads its own live report (one that cannot read the fleet) the pool is read from this replica's own pool clients: when the
    instance's plugin type is pooled and this replica's client of the pool the type is assigned to is not connected, and
    the picked report is Faulted, Unhealthy or Unknown, unless the instance has a standing fault that does not carry that
    pool ([a pool that is not connected raises one
@@ -412,8 +411,8 @@ type's entry, each replica pulls the artifact for every installed type it does n
 registers it, unless a newer generation has replaced the entry meanwhile. A walk that leaves an entry unfinished for a
 reason that can pass (a pull cut off by `Plugins:TypeCatchUpTimeout`, a replica not ready, a busy lock, a type held by
 an open update) waits `Plugins:TypeCatchUpRetryDelay` and walks again, doubling the wait up to
-`Plugins:TypeCatchUpRetryMaxDelay`. An artifact the install judged invalid is not retried. A replica in safe mode
-applies nothing, and a replica still booting waits for its boot first.
+`Plugins:TypeCatchUpRetryMaxDelay`. An artifact the install judged invalid is not retried. A replica
+still booting waits for its boot first.
 
 Two versions of one type never prepare at once, and an uninstall waits for an activation in flight. An update reloads
 one replica at a time. After an uninstall, every replica deletes its copy of the artifact and evicts the registration;

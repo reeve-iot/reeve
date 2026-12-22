@@ -3,7 +3,6 @@ using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Application.Serialization;
 using Reeve.Domain.Alerts;
@@ -13,7 +12,7 @@ namespace Reeve.Application.ReplicaStatus;
 public sealed record ReplicaStatusReconcileResult(bool Skipped, int Raised, int Cleared);
 
 public sealed partial class ReplicaStatusAlertReconciler(
-    IReplicaRosterReader rosterReader,
+    IFleetReports fleetReports,
     IPluginInstanceNames instanceNames,
     IAlertRegistry alerts,
     IOpenAlertReader openAlerts,
@@ -27,8 +26,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
     private const string PoolParameter = "poolId";
     private const string ProviderUnhealthy = "secrets.provider_unhealthy";
     private const string ReferencesUnresolved = "secrets.references_unresolved";
-    private const string SafeMode = "cluster.safe_mode";
-    private const string StartRefused = "cluster.start_refused";
     private const string ConfigurationInvalid = "configuration.invalid";
     private const string ConfigurationPending = "configuration.pending";
     private const string ReplicaParameter = "replica";
@@ -39,14 +36,14 @@ public sealed partial class ReplicaStatusAlertReconciler(
     private const int SingleReasonLength = 1000;
     private const int MessageLength = 1900;
 
-    private static readonly string[] Kinds = [LoadFault, PoolNotConnected, PoolDegraded, ProviderUnhealthy, ReferencesUnresolved, SafeMode, StartRefused, ConfigurationInvalid, ConfigurationPending];
+    private static readonly string[] Kinds = [LoadFault, PoolNotConnected, PoolDegraded, ProviderUnhealthy, ReferencesUnresolved, ConfigurationInvalid, ConfigurationPending];
 
     private IReadOnlyDictionary<string, PoolReplicaWatch> watches = new Dictionary<string, PoolReplicaWatch>(StringComparer.Ordinal);
 
     private sealed record Desired(AlertKindDefinition Kind, AlertFingerprint Fingerprint, string Message, string MetadataJson, string? DocsUrl);
 
     private sealed record Evidence(
-        IReadOnlyList<ReplicaStatusReport> Reports, IReadOnlyList<string> Silent, IReadOnlyList<ReplicaRefusal> Refusals,
+        IReadOnlyList<ReplicaStatusReport> Reports, IReadOnlyList<string> Silent,
         IReadOnlySet<string> RequiredPoolIds, IReadOnlyDictionary<string, PoolReplicaWatch> Watches)
     {
         public ReplicaStatusReport? LatestReferenceScan { get; } = Reports.Where(report => report.UnresolvedSecretReferences is not null)
@@ -56,7 +53,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
         public bool MayClear(OpenAlertRef alert) => alert.Kind switch
         {
-            StartRefused => true,
             PoolDegraded => PoolIsFullOrNoLongerJudged(alert),
             _ => Silent.Count == 0 && MayClearWithEveryReplicaHeard(alert),
         };
@@ -73,7 +69,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
             ReferencesUnresolved => Reports.Count > 0 && Reports.All(report => report.UnresolvedSecretReferences is not null)
                 && RaisedAt(alert) is { } raised
                 && Reports.Any(report => report.UnresolvedSecretReferences == 0 && report.UnresolvedSecretReferencesScannedAtUtc > raised),
-            SafeMode => true,
             ConfigurationInvalid => Reports.All(report => report.ManagedConfigurationErrors is not null),
             ConfigurationPending => alert.Parameters.ContainsKey(ReplicaParameter)
                 && Reports.All(report => report.ManagedConfigurationAwaitingRestart is not null),
@@ -130,15 +125,16 @@ public sealed partial class ReplicaStatusAlertReconciler(
     {
         try
         {
-            var roster = await rosterReader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var fleet = await fleetReports.ReadAsync(cancellationToken).ConfigureAwait(false);
             var facts = await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false);
             var required = facts.ConnectingPools.Where(pool => pool.RequiredProcesses > 0).ToList();
             var now = clock.UtcNow;
             watches = required.ToDictionary(pool => pool.PoolId,
                 pool => PoolReplicaWatch.Of(pool.Silos ?? throw new InvalidOperationException($"The pool {pool.PoolId} needs a process and has no silo reading."), pool.Replicas, watches.GetValueOrDefault(pool.PoolId) ?? new PoolReplicaWatch.Unobserved(), now),
                 StringComparer.Ordinal);
-            return new Evidence(roster.Reports.Values.OrderBy(report => report.ReplicaId, StringComparer.Ordinal).ToList(), SilentReplicas(roster),
-                roster.Refusals.Values.OrderBy(refusal => refusal.ReplicaId, StringComparer.Ordinal).ToList(),
+            if (fleet.Silent.Count > 0)
+                LogClearsHeld(logger, fleet.Silent);
+            return new Evidence(fleet.Replicas.Select(replica => replica.Report).OfType<ReplicaStatusReport>().ToList(), fleet.Silent,
                 required.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal), watches);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -146,18 +142,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
             logger.LogWarning(exception, "Replica status reconciliation skipped: the reports or the pools could not be read.");
             return null;
         }
-    }
-
-    private List<string> SilentReplicas(ReplicaRoster roster)
-    {
-        var silent = roster.Silent.ToList();
-        if (silent.Count > 0 && logger.IsEnabled(LogLevel.Information))
-        {
-            var silentReplicas = string.Join(", ", silent);
-            LogClearsHeld(logger, silentReplicas);
-        }
-
-        return silent;
     }
 
     private async Task<Dictionary<string, Desired>> DeriveAsync(Evidence evidence, IReadOnlyList<OpenAlertRef> open, DateTimeOffset now, CancellationToken cancellationToken)
@@ -171,10 +155,8 @@ public sealed partial class ReplicaStatusAlertReconciler(
         AddDegradedPools(desired, evidence);
         AddUnhealthyProviders(desired, reports);
         AddUnresolvedReferences(desired, evidence, open, now);
-        AddSafeMode(desired, reports);
         AddInvalidConfiguration(desired, reports);
         AddPendingConfiguration(desired, reports);
-        AddRefusedStarts(desired, evidence);
 
         return desired;
     }
@@ -218,11 +200,11 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
     private static HashSet<string> PoolsLostEverywhere(Evidence evidence, DateTimeOffset now)
     {
-        var serving = evidence.Reports.Where(report => !report.SafeMode).Select(report => report.ReplicaId).ToHashSet(StringComparer.Ordinal);
+        var reporting = evidence.Reports.Select(report => report.ReplicaId).ToHashSet(StringComparer.Ordinal);
         var everywhere = new HashSet<string>(StringComparer.Ordinal);
         foreach (var group in AgedClientFaults(evidence, now).Where(item => item.Fault.Reach() == PoolClientReach.NotConnected).GroupBy(item => item.Fault.PoolId, StringComparer.Ordinal))
         {
-            if (serving.Count > 0 && serving.IsSubsetOf(group.Select(item => item.ReplicaId)))
+            if (reporting.IsSubsetOf(group.Select(item => item.ReplicaId)))
                 everywhere.Add(group.Key);
         }
 
@@ -292,20 +274,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
         }
     }
 
-    private static void AddSafeMode(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports)
-    {
-        foreach (var report in reports.Where(report => report.SafeMode))
-        {
-            Add(desired, SafeMode, new() { [ReplicaParameter] = report.ReplicaId },
-                kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
-                {
-                    [ReplicaParameter] = report.ReplicaId,
-                    [ReasonParameter] = Reasons([report.SafeModeReason ?? "no reason recorded"], SingleReasonLength),
-                }),
-                new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata);
-        }
-    }
-
     private static void AddInvalidConfiguration(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports)
     {
         foreach (var report in reports)
@@ -342,20 +310,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
         }
     }
 
-    private static void AddRefusedStarts(Dictionary<string, Desired> desired, Evidence evidence)
-    {
-        foreach (var refusal in evidence.Refusals.Where(refusal => refusal.Recent))
-        {
-            Add(desired, StartRefused, new() { [ReplicaParameter] = refusal.ReplicaId },
-                kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
-                {
-                    [ReplicaParameter] = refusal.ReplicaId,
-                    [ReasonParameter] = Reasons([refusal.Reason], SingleReasonLength),
-                }),
-                new RefusedAlertMetadata([refusal.ReplicaId], refusal.AtUtc), ApplicationJsonContext.Default.RefusedAlertMetadata);
-        }
-    }
-
     private static DateTimeOffset? RaisedAt(OpenAlertRef alert)
     {
         if (alert.MetadataJson is null)
@@ -378,6 +332,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
         .Distinct(StringComparer.Ordinal)
         .DefaultIfEmpty("no reason recorded"));
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Replica status reconciliation holds its clears: no report yet from {Replicas}.")]
-    private static partial void LogClearsHeld(ILogger logger, string replicas);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Replica status reconciliation holds its clears: no answer from {Replicas}.")]
+    private static partial void LogClearsHeld(ILogger logger, IReadOnlyList<string> replicas);
 }

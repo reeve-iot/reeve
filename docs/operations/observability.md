@@ -54,17 +54,16 @@ scrape_configs:
 | Endpoint | Contract | Purpose |
 |---|---|---|
 | `GET /health/live` | `200` `text/plain` `Healthy` | Liveness: healthy whenever the process runs |
-| `GET /health/ready` | `200` when every `ready`-tagged check passes, else `503` | Readiness: PostgreSQL, safe mode and the replica's own cluster state (a fenced, loading or not yet admitted replica fails it) |
-| `GET /health/details` | `200` `application/json`. Anonymous: `{ status, safeMode, checks[{ name, status }] }`. With `home.manage`: also `duration`, `safeModeReason`, `unresolvedSecretReferenceCount`, `unresolvedSecretReferencesAsOf` and each check's `description` and `duration` | Report for monitors and dashboards, including checks that do not affect readiness. A caller without `home.manage` gets the anonymous form, never a 401 or 403. It answers 503 on a replica in safe mode, since the `safe-mode` check is unhealthy there. The secret count is per replica; `null` means that replica's scan failed or has not completed |
+| `GET /health/ready` | `200` when every `ready`-tagged check passes, else `503` | Readiness: this replica has started, is not stopping and serves (a fenced, loading or not yet admitted replica fails it). A PostgreSQL or Redis outage does not change it |
+| `GET /health/details` | `200` `application/json`. Anonymous: `{ status, checks[{ name, status }] }`. With `home.manage`: also `duration`, `unresolvedSecretReferenceCount`, `unresolvedSecretReferencesAsOf` and each check's `description` and `duration` | Report for monitors and dashboards, including checks that do not affect readiness. A caller without `home.manage` gets the anonymous form, never a 401 or 403. It answers 503 when a check is unhealthy. The secret count is per replica; `null` means that replica's scan failed or has not completed |
 
 Unmatched routes, a bare `/health` included, return an RFC 7807 `application/problem+json` document carrying a trace
 id, not a health response.
 
 | Check | Tag | Probe | Why that tag |
 |---|---|---|---|
-| `postgresql` | `ready` | Open a connection | Nothing can be served without it |
+| `postgresql` | `degraded` | Open a connection | Every replica shares the database, so a replica that left rotation would help nobody |
 | `reeve-cluster` | `ready` | The cluster library's serving check and its readiness reasons, from memory | The replica serves only in the library's `Serving` phase; an open skip is reported in the description and never changes the status |
-| `safe-mode` | `ready` | Unhealthy while the replica runs in safe mode | A safe-mode replica leaves rotation; recovery goes through a peer or a restart |
 | `self` | `live` | None | Liveness only |
 | `postgresql-replica` | `degraded` | Open a connection to `ReplicaDatabase` and check `pg_is_in_recovery()`; healthy when none is configured | Replica-safe reads fall back to the primary |
 | `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the realtime backplane and the session store degrade meanwhile |
@@ -77,8 +76,8 @@ Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or 
 
 No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
 replica whose pool is
-not connected stays ready; its signals are the `Faulted` instances (on a host whose roster read fails, the system status line of each pooled instance that found the pool away when it
-started, with the cause `Pool`, linking to the Pools tab; otherwise the cause `Pool` is read from the roster's
+not connected stays ready; its signals are the `Faulted` instances (on a host that cannot read the fleet, the system status line of each pooled instance that found the pool away when it
+started, with the cause `Pool`, linking to the Pools tab; otherwise the cause `Pool` is read from the fleet's
 reports instead, for an instance of a pool that every serving replica reports a client fault of; an instance whose own
 call was running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which instances the pool's alert
 counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the alert
@@ -115,7 +114,7 @@ with a `home.manage` credential. Degraded checks never pull a pod out of rotatio
 
 The `reeve_cluster_*` series exist on every installation, a single replica included; rules about peers, fencing a replica beside others or the replica bus have nothing to report on one node. The timings are
 the cluster defaults: `LeaseTtl` 30 s, `ReconcileTimeout` 15 s, applier stall fence 45 s, `ReleaseGrace` 12 s, and a
-library drain of up to 131 s, which starts after the member-request drain (up to 5/16 of the shutdown timeout). A
+stop of up to 45 s, the shutdown timeout. A
 rolling deploy drains and fences one pod at a time and moves every owned kind once, so each rule either excludes a
 draining pod, waits out the drain with `for:`, or is silenced for an hour by a replica that started or restarted (a new
 `instance` label or a counter reset). Replicas are told apart by `instance`.
@@ -261,7 +260,7 @@ reaches the exporters up to five seconds after the plugin records it.
   instrument that carries it out of its report and logs the instrument with the reason in its own log, and drops a
   measurement that carries it and counts it in the dropped warning below. A pool process that restarts has a new
   generation, so its series are new and a counter starts from zero. The series of a process stop within 15 s after
-  its silo is dead or gone from the pool's membership, and those of a pool that has ended stop with its session. A
+  its silo is dead or gone from the pool's membership, and those of a pool that has ended stop the same way. A
   silo that is stopping keeps reporting until it ends, so its series stay until then. A backend replica holds the
   series of at most 20 processes of one pool, and refuses the reports of a further process with `busy` (the pool logs
   `busy` as the reason a report was not delivered); the backend logs one warning naming the pool and the cap, and again
@@ -278,7 +277,7 @@ reaches the exporters up to five seconds after the plugin records it.
 - **A restart of the pool resets the plugin's counters**, as a restart of the backend does.
 - **Spans and runtime metrics of code in the pool are not exported.** See [Traces](#traces).
 - **The measurements of the last seconds before a pool stops are lost.** The pool sends no final report: it tears down
-  after its session has ended.
+  after its silo has stopped.
 - **A pool collects at most 256 meters and 1024 instruments** of the namespace, with bounded names, tags and series per
   instrument (the limits are listed in
   [plugin authoring](../development/plugin-authoring.md#user-interface-diagnostics-and-telemetry)). What is over a
@@ -428,7 +427,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_cluster_owned_running` | observable gauge | `kind`: tenures this replica runs; `sum by (kind)` across replicas is the number of owners (a handover can sum to 0 or 2 for one scrape) |
 | `reeve_cluster_skip_open` | up-down counter | `aggregate_type`: open skips as each replica reads them; N replicas report N per skip |
 | `reeve_cluster_capture_discards_total` | counter | Transactions that ended around EF Core, whose captured entries were discarded |
-| `reeve_cluster_admission_refusals_total` | counter | `reason` (`replica_not_serving`, `replica_fenced`, `replica_behind`): requests refused by the library before anything ran; safe-mode refusals come from the host and are not counted here |
+| `reeve_cluster_admission_refusals_total` | counter | `reason` (`replica_not_serving`, `replica_fenced`, `replica_behind`): requests refused by the library before anything ran |
 | `reeve_cluster_write_refused_total` | counter | Requests answered `503 write_refused` |
 | `reeve_cluster_write_unconfirmed_total` | counter | Requests answered `202 write_unconfirmed` |
 | `reeve_cluster_slot_acquires_total` | counter | `store` (`postgresql`, `redis`); `result` (`acquired`, `full`, `not_serving`, `unknown`) |
@@ -525,9 +524,8 @@ Permission denials are logged with the exact missing code; the client sees a gen
   passed, a renewal the library refused, or a fence). A loss the holder asked for, or one caused by a graceful stop, is
   Debug.
 - A `/health/ready` 503 whose only cause is the replica's own boot or stop phase (starting, loading, catching up,
-  activated, draining, exited), with every other ready check healthy, logs at Information; so does one whose only cause
-  is safe mode, and a `/health/details` 503 whose only unhealthy check is `safe-mode`. Any other unready answer logs at
-  Error. A request a safe-mode replica refuses logs at Warning, like a fenced member's.
+  activated, draining, exited), with every other ready check healthy, logs at Information. Any other unready answer logs at
+  Error.
 
 ### Secret masking
 
@@ -546,7 +544,7 @@ base64/base64url substrings. Every new pattern rebuilds the matcher under a lock
 snapshot at the cost of work proportional to all registered patterns for each new value.
 
 The matcher cannot recover a hashed, truncated or split value, workload container stdout, workflow run payloads or
-memory dumps, and two safe-mode start-up writes to standard error bypass Serilog. Masking is a safety net:
+memory dumps, and the `[start]` and `[managed]` lines a failed start writes to standard error bypass Serilog. Masking is a safety net:
 code still avoids logging secrets, and workflow payload key masking stays in force. A pooled plugin's log lines are
 written by the pool to its own output and never pass the backend's sinks, so they are not masked: a plugin that logs a
 secret has a bug. Whoever can read the pool's workload log reads them unmasked, which takes `integrations.manage`

@@ -29,7 +29,7 @@ and a length of at least 32 characters, and the initial password for presence on
 | `BootstrapAdmin:InitialPassword` | The first administrator. Flagged must-change, so the first sign-in issues a password-change token rather than a session |
 | The database connection and its password | The only persistent store. PostgreSQL 18 or newer with TimescaleDB, with `transaction_timeout` and `statement_timeout` at 0 for the role, the database and the session (see below) |
 | `ConnectionStrings:ClusterStore` (optional) | Another database for the cluster store (the plugin pools' clusters and the backend cluster); without it the store is the schema `cluster` of the application database ([the cluster store](#the-cluster-store)) |
-| `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership, recovery and the workflow store. Required on every start, a single replica and `--migrate-only` included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
+| `REPLICA_ID` (or `Workflow:Engine:ReplicaId`) | Names this process in the cluster library's membership and the workflow store. Required on every start, a single replica included; a host without one exits before it is built. The chart sets it from the pod name; Compose sets it already |
 | An MQTT broker, if an integration needs one | Reeve ships none. Run your own (any MQTT 3.1.1 or 5 broker) and name it in each MQTT plugin instance's settings. Sidecar workloads need none and must not be given broker credentials |
 
 The cluster library checks every database connection it opens and refuses a non-zero
@@ -43,8 +43,8 @@ included: the backend opens the connection eagerly and every authenticated reque
 from it. The chart holds the backend pod in an init container until Redis answers `PING`, and Compose
 starts the backend after Redis's healthcheck passes. After a host reboot the Docker daemon restarts
 containers in no particular order, so the backend also retries Redis for `Redis:StartupWaitSeconds`
-(90 s by default) before it counts a failed boot, and PostgreSQL for `Database:StartupWaitSeconds`
-(90 s by default) before it exits without counting one. Once the database has answered, an error during
+(90 s by default) and PostgreSQL for `Database:StartupWaitSeconds`
+(90 s by default) before it exits with code 75. Once the database has answered, an error during
 start, such as losing the connection while the migration advisory lock is held, ends the process; the
 container restart policy or the pod brings it back.
 
@@ -285,10 +285,9 @@ pools with the Manual provider ([plugin pools](plugin-pools.md#with-the-manual-p
 
 ### Stopping the stack
 
-The backend's `stop_grace_period` is 214 s, 10 s past `Hosting:ShutdownTimeoutSeconds` (204 s, set beside
-it). Docker's default of 10 s is shorter than the host's stop window, so a stack without it is killed
-part-way through stopping. A backend you add or a compose file you write keeps the pair together: a walk
-that starts saving at the host's deadline has to land before the container is killed.
+The backend stops within 45 s (`Hosting:ShutdownTimeoutSeconds`), and its `stop_grace_period` is 60 s. Docker's default of
+10 s is shorter than the host's stop window, so a stack without it is killed part-way through stopping. Set both on a
+backend you add or in a Compose file you write.
 
 ### Single-replica coordination costs
 
@@ -498,7 +497,7 @@ either end.
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
 
-The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other's silo and gateway ports; both ports speak mTLS ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)). The proxy listens on every address of each backend pod and a pool dials the pod address of
+The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other's silo and gateway ports; both ports speak mTLS ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)). The readiness probe of a pool pod on TCP 8081 comes from the kubelet of its node, which a network policy does not block, so it needs no rule. The proxy listens on every address of each backend pod and a pool dials the pod address of
 the backend replica that holds the binding, so the pool hop is to a backend pod's address on the proxy port, not to the backend
 Service, which does not carry the port. A host-network pod (the Matter bridge, a host-network adapter) egresses from the
 node's own namespace, and pod-selector rules do not cover it. The chart ships no policy and sets none.
