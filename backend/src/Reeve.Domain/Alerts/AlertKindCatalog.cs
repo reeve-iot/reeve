@@ -46,7 +46,6 @@ public static class AlertKindCatalog
     private const string ReplicaParameter = "replica";
     private const string AutomationIdParameter = "automationId";
     private const string DeviceIdParameter = "deviceId";
-    private const string ClusterRoute = "/app/system/cluster";
     private const string AutomationRoute = "/app/automations/{automationId}";
     private const string DevicesBox = "devices";
     private const string ClusterBox = "cluster";
@@ -82,10 +81,6 @@ public static class AlertKindCatalog
             Kind("tls.certificate_rejected", "TLS certificate rejected", ["subsystem", "host", "issuer"], IssueSeverity.Error, AlertLifecycle.Event, "{subsystem} refused the certificate of {host} issued by '{issuer}': {reason}.", null, "docs/operations/configuration.md", PermissionCodes.HomeManage, box: "certificates", highRate: true),
             Kind("secrets.provider_unhealthy", "Secret provider unhealthy", ["providerId"], IssueSeverity.Error, AlertLifecycle.Condition, "Secret provider '{id}' is unhealthy on {replicas}: {reason}.", "/app/admin/integrations/secrets", null, PermissionCodes.SecretsBind, box: "secrets"),
             Kind("secrets.references_unresolved", "Secret references unresolved", [], IssueSeverity.Warning, AlertLifecycle.Condition, "{n} secret references do not resolve.", "/app/admin/integrations/secrets?tab=stored", null, PermissionCodes.SecretsBind, box: "secrets"),
-            Kind("cluster.safe_mode", "Replica in safe mode", [ReplicaParameter], IssueSeverity.Critical, AlertLifecycle.Condition, "Replica {replica} is in safe mode: {reason}.", ClusterRoute, null, PermissionCodes.HomeManage, box: ClusterBox),
-            Kind("cluster.replica_id_conflict", "Replica id conflict", ["replicaId"], IssueSeverity.Error, AlertLifecycle.Condition, "Two processes are using REPLICA_ID={replicaId}. Each replica needs a unique id.", ClusterRoute, null, PermissionCodes.HomeManage, box: ClusterBox),
-            Kind("cluster.boot_failing", "Replica failing to boot", [ReplicaParameter], IssueSeverity.Error, AlertLifecycle.Condition, "Replica {replica} failed to boot {n} times: {reason}.", ClusterRoute, null, PermissionCodes.HomeManage, box: ClusterBox),
-            Kind("cluster.start_refused", "Replica refused to start", [ReplicaParameter], IssueSeverity.Warning, AlertLifecycle.Condition, "Replica {replica} was refused at start-up: {reason}.", ClusterRoute, "docs/operations/upgrading.md#the-full-stop", PermissionCodes.HomeManage, box: ClusterBox),
             Kind("configuration.invalid", "Managed configuration refused", ["feature", ReplicaParameter], IssueSeverity.Error, AlertLifecycle.Condition, "The managed configuration of '{feature}' is invalid on replica {replica}: {reason}.", null, "docs/operations/managed-configuration.md", PermissionCodes.HomeManage, box: ClusterBox),
             Kind("configuration.pending", "Declared configuration not applied", ["feature", ReplicaParameter], IssueSeverity.Warning, AlertLifecycle.Condition, "The declared configuration of '{feature}' is not applied: {reason}.", null, "docs/operations/managed-configuration.md#applied-snapshots", PermissionCodes.HomeManage, box: ClusterBox, optionalParameters: [ReplicaParameter]),
             Kind("automation.disabled", "Automation disabled", [AutomationIdParameter], IssueSeverity.Error, AlertLifecycle.Condition, "Automation '{name}' was disabled: {reason}.", AutomationRoute, null, PermissionCodes.AutomationsManage, box: AutomationsBox, subjectAccessParameter: AutomationIdParameter),

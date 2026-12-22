@@ -504,7 +504,14 @@ Motion on a camera is an event, not a state, and the host decides when a stretch
 - `camera.motionStarted` and `camera.motionStopped` are the host's alone, one pair per stretch with the stretch id as `EventId`. Both event paths refuse them from a plugin. Automations, the camera's history, the dashboard badge and the baby monitor follow them.
 - Pass the time the detector saw the motion as the observed-at when you have one. A heartbeat more than the hold behind its arrival is dropped.
 - The camera's owner state `camera.motion` stays what the owner says. A camera whose plugin reports motion as state needs no heartbeat code, because the host turns that state into heartbeats through the host adapter.
-- Heartbeats are dropped while Redis is unreachable, so no camera has motion then.
+- A heartbeat the camera's motion gate cannot take is dropped and the next one repeats it.
+
+### Reporting that somebody listens
+
+A plugin that detects sounds on a camera also reports that it is listening. Contribute the device event `camera.listening` onto the camera every 5 seconds while the detector works, and set `SoundClass` in the payload to the sound it hears at that moment. Leave the class out when it hears none, and send one event for each class when it hears several. When the detector stops or you can no longer tell, stop sending.
+
+- The [baby monitor](../reference/baby-monitor.md#listening-reports) is the only reader. It counts a named class as a repeated detection, and a profile with sound classes shows `not-listening` when no report arrives for 20 seconds.
+- Only a device of type `Camera` accepts it. It is never published or stored, so it starts no automation and fills no history. Send `camera.soundDetected` as well, once when a sound begins.
 
 ## Write as if the plugin ran in its own process
 

@@ -69,6 +69,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\FixedFleetReports.cs" Link="Shared\FixedFleetReports.cs" />
     <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />
     <Compile Include="..\Shared\FakeReplicaRequests.cs" Link="Shared\FakeReplicaRequests.cs" />
     <Compile Include="..\Shared\Pools\FixedPluginPoolWorkloads.cs" Link="Shared\Pools\FixedPluginPoolWorkloads.cs" />
@@ -114,8 +115,6 @@
     <Compile Include="..\Shared\RoundTripCounter.cs" Link="Shared\RoundTripCounter.cs" />
     <Compile Include="..\Shared\GatewaySettingsRowData.cs" Link="Shared\GatewaySettingsRowData.cs" />
     <Compile Include="..\Shared\FakeClusterBus.cs" Link="Shared\FakeClusterBus.cs" />
-    <Compile Include="..\Shared\FakeRedisClaims.cs" Link="Shared\FakeRedisClaims.cs" />
-    <Compile Include="..\Shared\WindowClaimRig.cs" Link="Shared\WindowClaimRig.cs" />
     <Compile Include="..\Shared\HostTlsTestSupport.cs" Link="Shared\HostTlsTestSupport.cs" />
     <Compile Include="..\Shared\IngestViewCaching.cs" Link="Shared\IngestViewCaching.cs" />
     <Compile Include="..\Shared\GateAnnouncementFakes.cs" Link="Shared\GateAnnouncementFakes.cs" />

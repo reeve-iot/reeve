@@ -102,7 +102,6 @@ Further consequences an operator should know:
   log](network-egress.md#what-the-log-holds)). Established relays and dials in progress are unaffected. The listener has
   no limit on authentication attempts, since a password is 32 random bytes.
 - The listener is open to whoever can reach its port. Who can reach the port is the operator's network setting.
-- The listener is not started in safe mode, so no listener is open for a pool that cannot use it.
 - Nothing bounds the total number of relays across bindings: each binding has at most 256, and every relay holds two
   sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
 - The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create
@@ -519,8 +518,8 @@ These are not security boundaries, but an operator reading the figures they affe
   is lost for good, and the only trace is a log line.
 - **The active-suspension count can undercount.** An ending suspension is counted only when its caller reports
   it.
-- **A recovery restart's outcome can be ambiguous.** "No running replica has that id" cannot be told apart from
-  a reply lost just after the target restarted.
+- **A replica restart's outcome can be ambiguous.** `503 REPLICA_NO_ANSWER` is also the answer when the replica took the
+  request and went down before its reply arrived.
 - **A camera confidence floor the host cannot use is dropped.** The object-detection trigger then admits every
   detection, and only a log line says so.
 - **A camera motion stretch is announced once per hour.** A stretch longer than the one-hour edge claim is

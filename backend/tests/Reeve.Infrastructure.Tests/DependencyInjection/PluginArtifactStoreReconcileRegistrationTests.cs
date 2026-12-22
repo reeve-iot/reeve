@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
-using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.DependencyInjection;
@@ -41,7 +40,6 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        services.AddSingleton(Substitute.For<Reeve.Application.Bootstrap.ISafeModeState>());
         return services;
     }
 
@@ -61,23 +59,14 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
     }
 
     [Fact]
-    public void The_baby_monitor_and_oauth_refresh_are_unit_kinds_the_library_runs()
+    public void The_oauth_refresh_is_a_unit_kind_the_library_runs()
     {
         var services = Registered();
 
-        foreach (var (kind, unit) in new[]
-        {
-            (BabyMonitorEvaluatorOwnedUnit.Key, typeof(BabyMonitorEvaluatorOwnedUnit)),
-            (OAuthTokenRefreshOwnedUnit.Key, typeof(OAuthTokenRefreshOwnedUnit)),
-        })
-        {
-            services.Should().ContainSingle(descriptor =>
-                descriptor.ImplementationInstance is ReeveUnitKind
-                && ((ReeveUnitKind)descriptor.ImplementationInstance).Kind == kind
-                && ((ReeveUnitKind)descriptor.ImplementationInstance).Unit == unit, kind);
-        }
-
-        services.Should().Contain(descriptor => descriptor.ServiceType == typeof(ReeveUnit<BabyMonitorEvaluatorOwnedUnit>));
+        services.Should().ContainSingle(descriptor =>
+            descriptor.ImplementationInstance is ReeveUnitKind
+            && ((ReeveUnitKind)descriptor.ImplementationInstance).Kind == OAuthTokenRefreshOwnedUnit.Key
+            && ((ReeveUnitKind)descriptor.ImplementationInstance).Unit == typeof(OAuthTokenRefreshOwnedUnit));
     }
 
     [Fact]
@@ -99,7 +88,6 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
         var services = Registered();
         services.AddClusterCapture(services.BuildServiceProvider().GetRequiredService<IConfiguration>());
         services.AddSingleton(Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Plugins.Cluster.PluginTypeState>>());
-        services.AddSingleton(Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>());
         services.WithoutNativeBootLoad();
         Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolClusterServiceCollectionExtensions.AddPoolClusterStore(services);
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });

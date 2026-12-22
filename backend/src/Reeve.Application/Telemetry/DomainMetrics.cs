@@ -30,7 +30,6 @@ public sealed class DomainMetrics : IDisposable
     private readonly Counter<long> clusterBusPublished;
     private readonly Counter<long> clusterBusReceived;
     private readonly Counter<long> matterBridgeButtonPresses;
-    private readonly Counter<long> windowClaimErrors;
     private readonly Counter<long> triggerRunsDropped;
     private readonly Counter<long> telemetryDedupStoreFailures;
     private readonly Histogram<int> deviceIngestBatchSize;
@@ -130,10 +129,6 @@ public sealed class DomainMetrics : IDisposable
         clusterBusPublished = meter.CreateCounter<long>(
             "reeve_cluster_bus_published_total",
             description: "Total cross-replica messages published on the cluster bus. Labels: channel.");
-
-        windowClaimErrors = meter.CreateCounter<long>(
-            "reeve_window_claim_errors_total",
-            description: "Window claims admitted because Redis failed in a way the cluster library does not decide. Labels: use.");
 
         clusterBusReceived = meter.CreateCounter<long>(
             "reeve_cluster_bus_received_total",
@@ -377,9 +372,6 @@ public sealed class DomainMetrics : IDisposable
 
     public void RecordMatterBridgeButtonPress(string outcome) =>
         matterBridgeButtonPresses.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
-
-    public void RecordWindowClaimError(string use) =>
-        windowClaimErrors.Add(1, new KeyValuePair<string, object?>("use", use));
 
     public void RecordClusterBusReceived(string channel) =>
         clusterBusReceived.Add(1, new KeyValuePair<string, object?>("channel", channel));

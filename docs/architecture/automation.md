@@ -350,7 +350,7 @@ because a throw reads as "degrade open" and would run unlocked. The lock reads i
 from drain start, so a run ends at its next heartbeat, at most 10 s later. A readmitted replica does not resume a run it
 lost ([held tenures](constraints.md#the-tenure-contract)). The run-slot gate holds one self-renewing PostgreSQL slot per
 run, and an acquire the database cannot answer admits the run on its in-process permit
-([Postgres arbitrates held slots](constraints.md#postgres-arbitrates-ownership-windows-are-redis-claims)).
+([Postgres arbitrates held slots](constraints.md#postgres-arbitrates-ownership)).
 
 Restart supersession, debugger commands and breakpoint sets travel on the workflow library's Redis publish/subscribe with
 Reeve's channel names and message bodies. Changing one of these shapes is a wire change that would silence mid-rollout peers.

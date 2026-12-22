@@ -99,14 +99,4 @@ public sealed class AdminRealtimeAudienceTests
 
         await notify.Should().NotThrowAsync();
     }
-
-    [Fact]
-    public async Task Recovery_status_goes_to_home_manage_holders_only()
-    {
-        await AdminRealtime.NotifyRecoveryStatusChangedAsync(hubContext);
-
-        clients.Received(1).Group(AdminHubGroups.Permission(PermissionCodes.HomeManage));
-        clients.ReceivedCalls().Should().HaveCount(1);
-        await Sent(AdminUpdatesHub.RecoveryStatusChangedMethod);
-    }
 }

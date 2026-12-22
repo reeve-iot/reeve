@@ -69,13 +69,13 @@ describe('notification bubble', () => {
 
   it('lists the new alerts and links to System status', async () => {
     const user = setupUser()
-    const alert = wireAlert({ severity: 'Critical', message: 'Replica reeve-1 is in safe mode.' })
+    const alert = wireAlert({ severity: 'Critical', message: 'Provider vault-a is unhealthy.' })
     serveBubble([alert])
 
     await renderApp({ path: '/app/dashboard', user: buildUser(OPERATOR, ['Operator']) })
 
     const dialog = await openBell(user)
-    expect(await within(dialog).findByTestId(`bubble-item-${alert.id}`)).toHaveTextContent('Replica reeve-1 is in safe mode.')
+    expect(await within(dialog).findByTestId(`bubble-item-${alert.id}`)).toHaveTextContent('Provider vault-a is unhealthy.')
     expect(within(dialog).getByRole('link', { name: 'Open System status' })).toHaveAttribute('href', '/app/system')
   })
 

@@ -42,11 +42,9 @@ the workloads migrator. The host's keys and indexes point at library tables, so 
 
 Migrations apply at boot, followed by reference-data seeders, the bootstrap administrator and repository seeds.
 In a fleet one replica takes the boot lock (`BootLock`, a PostgreSQL session advisory lock on
-its own unpooled connection) and initialises while the others retry every two seconds for as long as it is held.
-Nobody initialises without the lock. An operator who wants schema
-applied separately from serving traffic runs the API with `--migrate-only`, which initialises and exits.
-`ReeveDatabaseInitializer` refuses to boot a database whose migration history holds an id this build does not
-know.
+its own unpooled connection) and initialises while the others wait for it, without a limit and with a log line every 30
+seconds. Before it migrates, the start check refuses a database that is newer than the build, and a pending migration
+while another replica is alive ([the start check](cluster.md#the-start-check)).
 
 A schema rollback is never a downgrade command. It is a restore from backup, or a hand-written procedure that
 reverses the specific object. During such surgery the migration ledger is left alone, so the database stays
@@ -62,11 +60,11 @@ knowingly out of step with the model until the object is converted back.
   embedded model differs from the committed snapshot, or when a script between two migrations would emit a drop
   that no migration in that range asks for. The workloads context refuses to boot on undescribed model drift.
 - Do not ship an empty migration as a marker, because it records a name in the ledger that lies about what ran.
-  The exception is a migration whose snapshot is the point: one that stops mapping an object the database must
-  keep because another context owns it or the previous release still reads it. Its class says so.
-- A drop, rename or tightening is a contract step and carries its marker
-  ([rule](constraints.md#a-contract-step-waits-two-releases-and-carries-a-marker)). A hot table is never rebuilt
-  in a rolling release ([rule](constraints.md#a-hot-table-is-never-rebuilt-in-a-rolling-release)).
+  The exceptions are a migration whose snapshot is the point, one that stops mapping an object the database must
+  keep because another context owns it, and one that marks a release whose replicas cannot talk to those of the release
+  before it, which makes that release a full stop. Its class says so.
+- A drop, a rename or a tightening ships in one migration, together with the code that needs it. No older build runs beside
+  it ([rule](constraints.md#a-schema-change-needs-every-replica-stopped)).
 - No migration builds an index `CONCURRENTLY` or records the annotation that makes EF scaffold one.
 - A seed literal sets every required property and writes the named enum cast, never a bare number. Omitting a
   property breaks the model's seed validator and fails everything that builds the model at once.
@@ -431,10 +429,9 @@ explicitly in the user-deletion path; their snapshots cascade, and neither remov
   `lower(Name COLLATE pg_c_utf8)` per home, plugin type ids and auto-update subscriptions `lower(PluginTypeId)`. The
   model carries the plain case-sensitive unique index only for EF's benefit and must not be "corrected" to match. Two
   partial unique indexes treat the NULL device-id scope as its own scope.
-- Columns arrive with defaults so builds in a window keep working. A column a newer build appends arrives with a
-  default, and a migration re-snapshots existing rows. A retired column stays mapped and unread until a contract step
-  drops it, so a replica of the previous build still works
-  ([rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)). Domain entities may gain defaulted
+- A column added to a table with rows arrives with a default, and a migration re-snapshots existing rows. A column that no
+  code reads is dropped by the migration of the same release
+  ([rule](constraints.md#a-schema-change-needs-every-replica-stopped)). Domain entities may gain defaulted
   appended constructor members because they are built only in this solution; the mirrored plugin contract is closed.
 - Onboarding and durable command rows carry a domain-controlled concurrency version, so two writers of one row
   cannot both win.
@@ -643,7 +640,7 @@ backend is retained until an operator explicitly purges it.
 - An operator can abort a running migration from any replica, though only the owner drives it. The abort is one
   conditional write that marks the latest migration failed (`Aborted by an operator.`) only while it is unfinished,
   together with a `storage.migration.aborted` audit entry naming source and target. It does not take the migration
-  mutex, which a claim holds while it waits on the drain, and it is refused in a mixed fleet, because an older engine would overwrite the failed row. A migration that finished first is
+  mutex, which a claim holds while it waits on the drain. A migration that finished first is
   left alone and the abort answers `storage_abort_nothing_running`; a cutover that is committing holds the row, so the
   abort waits for it and then finds it done. Every status save and progress flush of the owner, and the step before
   verification deletes anything (checked under the fence before each batch of deletes), is conditional on the row being
@@ -663,7 +660,7 @@ backend is retained until an operator explicitly purges it.
 
 What stays relational: structured per-field integration configuration surfaced in the admin interface, live workflow
 execution state (it needs transactional guarantees with other tables), helper configuration whose dependency tracking is
-relational by design, token scope documents queried with JSON operators, refresh-token families, the boot-state rows, and
+relational by design, token scope documents queried with JSON operators, refresh-token families, and
 the hypertables.
 
 ## Runtime settings store
@@ -753,8 +750,8 @@ the context is never shared.
   its epoch and is delivered, and silencing again at a higher level raises the stored level. By silencing a problem at
   its worst the operator accepted it, so a milder form of it is no news. One suppression row per fingerprint and mode is
   enough. The Snoozed and Silenced lists are narrowed by the server, never on the client, so a page and its total agree.
-- Maintenance runs on one replica. Snooze expiry and the purge of old inactive rows are the `alert-maintenance` job,
-  run by the owner of that kind, each re-checked under the fingerprint's lock.
+- Maintenance runs on one replica. Snooze expiry and the purge of old inactive rows are part of
+  the [health pass](../reference/alerts.md#the-health-pass), each re-checked under the fingerprint's lock.
 
 ### Alert delivery
 
@@ -774,19 +771,26 @@ a backstop.
 - Only a raise enqueues. Lifting a suppression, a snooze expiry, an acknowledgement and a settings change send
   nothing; an alert suppressed when raised stays unsent until it rises or starts a new occurrence. The bubble already
   brings back an alert a suppression held, and a backfill would flood the sink the moment an operator turns it on.
-- One replica sends. The owner of the `alert-delivery` kind claims a batch and sends row by row. Each send first
-  counts the attempt and extends the claim (a null answer means the claim was lost or the row is no longer pending, so it
-  is not sent), and the dispatcher checks its tenure before every send, so a replica whose stop has begun sends nothing; a
-  refused tenure ends the pass without counting as a sink failure. Delivery is at least once.
+- Every replica sends. Rows are claimed with `SKIP LOCKED` under a claim token that expires after two minutes, so the
+  database shares the work and no replica owns it. Each send first counts the attempt and extends the claim (a null
+  answer means the claim was lost or the row is no longer pending, so it is not sent). A replica that dies leaves its
+  claims to expire, and another one sends the rows. Delivery is at least once.
+- A claim takes a share of every sink. A sink with a long queue or without an answer would otherwise fill every
+  claim and hold up the others, so the claim is limited per sink and leaves out the sinks the replica is still sending to.
 - The dispatcher re-checks suppression just before sending and marks the row `Skipped`. A condition that resolved
   before dispatch is still sent, with no damping of flapping; flapping is a known risk, not handled.
-- A failed send is retried and capped. It is tried five times, after 30 seconds, 2, 10 and 30 minutes, then marked
-  `Failed`; failed rows are kept seven days, and the Delivery box shows the time of the last failure. No alert kind is
-  raised for a delivery failure. The sinks are third-party, so a failure is retried, and capped so an unreachable sink
-  cannot keep a row alive. A sink not running on the owner of `alert-delivery` only gets retries and then fails.
+- A failed send is retried for a day. It is tried again after 30 seconds, 2, 10 and 30 minutes, then every 30 minutes
+  until the row is 24 hours old, and is then marked `Failed`; failed rows are kept seven days, and the Delivery box shows
+  the time of the last failed alert. No alert kind is raised for a delivery failure. The sinks are third-party, so an
+  outage of hours is ordinary, and the end keeps an unreachable sink from keeping a row alive. The sink is looked up
+  before the attempt is counted, so one that is restarting costs none.
+- A user notification shares the outbox. `core.user_notifications` holds the message and the outbox row names it instead of
+  an alert; a check constraint demands exactly one of the two. The sinks that get a row are read from
+  `is_notification_sink` on the plugin instance, which is set when a sink is first seen running, because a sink that is
+  down cannot say that it is one.
 - The text attributes plugin-written text to the instance: the title is the kind's display name, with the plugin
   instance's name first for a plugin alert, and the message is capped before the page path is appended, so the path is
-  never truncated. The selectable sinks are the notification sinks running on the answering replica plus those already
+  never truncated. The selectable sinks are the known, enabled notification sinks plus those already
   selected, so a `home.manage` holder sees sink display names without holding `integrations.manage`. A change writes
   the audit row `alerts.delivery_changed`. There is no test-send button; the plugin page has
   "Send test".
@@ -839,17 +843,17 @@ exist.
 - The page shows what needs attention within five seconds, and nothing else about storage. It reports workload volume
   capacity only. Database size, free disk, object storage and backups belong to the operator's monitoring layer, and a
   per-device availability list would bury what matters.
-- An open Critical alert, or a replica in safe mode, shows a banner on every page for a user who may see it. In
-  Advanced it carries the message (for safe mode the reason and the replicas) and a link; in Basic it is one line, "Reeve
+- An open Critical alert shows a banner on every page for a user who may see it. In
+  Advanced it carries the message and a link; in Basic it is one line, "Reeve
   needs an administrator's attention", linking to System status, so Basic stays free of technical detail while an
   administrator still learns that the home is in trouble. The page's routes are not hidden in Basic, since view mode is
   presentation only and every endpoint checks its permission.
 - An alert row links documentation only for a plugin's own https `DocsUrl`. The catalogue's repository-relative
   `docsPath` is kept but not linked, because the deployed image serves no documentation; the fix hint and the message
   carry what the operator needs.
-- `/health/details` stays anonymous, reduced to statuses. It answers every caller with 200, or 503 when unhealthy
-  (which includes a replica in safe mode): overall and per-check status and a `safeMode` flag. A caller whose session or
-  token holds `home.manage` also gets the safe-mode reason, the unresolved secret reference count and each check's
+- `/health/details` stays anonymous, reduced to statuses. It answers every caller with 200, or 503 when unhealthy:
+  overall and per-check status. A caller whose session or
+  token holds `home.manage` also gets the unresolved secret reference count and each check's
   description; a caller without it is never refused. Probes and external monitors read the endpoint without credentials,
   and a 401 would break them. A credentialed `/health/*` request takes the global concurrency partition, since it resolves
   a token.
@@ -895,7 +899,7 @@ per-workflow or bundle export, and automation patterns by blueprints. See
 | Replicas collide on start-up with duplicate-key errors | Several are applying schema and seed at once without the boot lock; the lock serialises them and the loser re-runs the idempotent initializer. |
 | Devices and their history are gone after a plugin was removed | The removal was an instance delete: every source of those devices belonged to that instance, so the aggregates were hard-deleted and the sweep removed their history. Devices with a second source only lost that source. Uninstalling the type cascades nothing and is refused while any instance exists. |
 | A removed device's history is still in the database | The sweep runs on the owner of `device-history-orphan-sweep`; without an owner the rows wait for the next owner's first pass. |
-| The instance will not boot | After two consecutive failed boots it engages safe mode, with non-essential subsystems disabled and the Cluster tab of System status for recovery. Boot state is kept only in the database: a boot that fails because the database cannot be reached waits for it first (`Database:StartupWaitSeconds`), then exits uncounted. |
+| The instance does not start | The process writes the reason as its last log line, `[start] <type>: <message>`, exits with code 75 and is started again by the container runtime. A database that cannot be reached is waited for first (`Database:StartupWaitSeconds`). See [troubleshooting](../operations/troubleshooting.md#the-backend-restarts-again-and-again). |
 | The status line shows Attention while the Alerts badge is zero | A box is in `Attention` on its own facts (for example a version split), which raises no alert. |
 
 ## See also

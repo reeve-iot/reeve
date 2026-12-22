@@ -15,7 +15,7 @@ public sealed class MotionEdgePublisherTests
 {
     private static readonly Guid Camera = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001");
     private static readonly Guid Stretch = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
-    private static readonly DateTimeOffset Instant = new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero).AddTicks(1_234_567);
+    private static readonly DateTimeOffset Instant = new(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
 
     private readonly List<DeviceEventSnapshot> feed = [];
     private readonly List<DeviceEventOccurredEvent> pushed = [];
@@ -36,41 +36,18 @@ public sealed class MotionEdgePublisherTests
             new DeviceEventEdgePublisher(events, services.GetRequiredService<IServiceScopeFactory>(), NullLogger.Instance, "test"));
     }
 
-    [Fact]
-    public async Task A_started_edge_is_published_to_the_feed_and_the_push_at_whole_milliseconds()
+    [Theory]
+    [InlineData(true, DeviceEventTypeTokens.CameraMotionStarted)]
+    [InlineData(false, DeviceEventTypeTokens.CameraMotionStopped)]
+    public async Task An_edge_reaches_the_feed_and_the_push_with_the_stretch_id_as_event_id(bool started, string eventType)
     {
-        await publisher.PublishStartedAsync(Camera, Stretch, Instant, default);
+        await publisher.PublishAsync(Camera, new MotionEdge(Stretch, started, Instant), CancellationToken.None);
 
         var snapshot = feed.Should().ContainSingle().Subject;
-        snapshot.EventType.Should().Be(DeviceEventTypeTokens.CameraMotionStarted);
+        snapshot.LogicalDeviceId.Should().Be(Camera);
+        snapshot.EventType.Should().Be(eventType);
         snapshot.EventId.Should().Be(Stretch.ToString("N"));
-        snapshot.ObservedAtUtc.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Instant.ToUnixTimeMilliseconds()));
-        pushed.Should().ContainSingle().Which.OccurredAtUtc.Should().Be(snapshot.ObservedAtUtc);
-    }
-
-    [Fact]
-    public async Task A_started_edge_whose_push_fails_after_the_feed_took_it_says_it_was_announced()
-    {
-        notifier.NotifyDeviceEventOccurredAsync(default!, default).ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("push failed")));
-
-        var publish = () => publisher.PublishStartedAsync(Camera, Stretch, Instant, default);
-
-        await publish.Should().ThrowAsync<MotionStartAnnouncedException>();
-        feed.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task An_instant_the_ledger_stored_in_milliseconds_gives_the_same_edge_as_the_original_instant()
-    {
-        var stored = DateTimeOffset.FromUnixTimeMilliseconds(Instant.ToUnixTimeMilliseconds());
-
-        await publisher.PublishStartedAsync(Camera, Stretch, Instant, default);
-        await publisher.PublishStartedAsync(Camera, Stretch, stored, default);
-        await publisher.PublishStoppedAsync(Camera, Stretch, Instant, default);
-        await publisher.PublishStoppedAsync(Camera, Stretch, stored, default);
-
-        feed.Select(snapshot => (snapshot.EventType, snapshot.EventId, snapshot.ObservedAtUtc)).Should().HaveCount(4);
-        feed.Take(2).Select(snapshot => snapshot.ObservedAtUtc).Distinct().Should().ContainSingle();
-        feed.Skip(2).Select(snapshot => snapshot.ObservedAtUtc).Distinct().Should().ContainSingle();
+        snapshot.ObservedAtUtc.Should().Be(Instant);
+        pushed.Should().ContainSingle().Which.OccurredAtUtc.Should().Be(Instant);
     }
 }

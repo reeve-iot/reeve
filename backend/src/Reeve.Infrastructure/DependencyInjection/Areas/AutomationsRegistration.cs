@@ -48,10 +48,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.PluginAbstractions.Automations.ISceneService>(sp => sp.GetRequiredService<Reeve.Application.Scenes.ISceneService>() as SceneService ?? throw new InvalidOperationException("SceneService not registered."));
         services.AddScoped<IAutomationService, AutomationService>();
         services.AddScoped<Reeve.Application.Automations.IPropertyTargetDeviceTypes, Automations.PropertyTargetDeviceTypes>();
-        services.AddSingleton(sp => new Cluster.WindowClaim(
-            sp.GetRequiredService<Reeve.Cluster.Redis.IRedisClaims>(),
-            sp.GetRequiredService<Reeve.Application.Telemetry.DomainMetrics>(),
-            sp.GetRequiredService<ILogger<Cluster.WindowClaim>>()));
         services.AddSingleton(sp => (ReeveWorkflow.Core.Execution.WorkflowEngine)sp.GetRequiredService<IWorkflowEngine>());
         services.AddSingleton<Automations.IWorkflowDeleteAudit>(sp => new Automations.WorkflowDeleteAudit(
             sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<ILogger<Automations.WorkflowDeleteAudit>>()));
@@ -73,7 +69,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowJournalReconciler>();
         services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowRunCanceller>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.WorkflowJournalReconcileOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.WorkflowJournalReconcileOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
+            Reeve.Infrastructure.Cluster.OwnedUnits.WorkflowJournalReconcileOwnedUnit.Key);
     }
 
     private static void RegisterAutomationPlugins(IServiceCollection services)

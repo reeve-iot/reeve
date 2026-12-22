@@ -3,9 +3,10 @@ import { Box, Container, Stack, Tab, Tabs } from '@mui/material'
 import { useAttention } from '../alerts/useAttention'
 import { useAuthStore } from '../auth/authStore'
 import type { AlertSeverity } from '../../contracts/alertContracts'
+import { systemReplicasDetailSchema } from '../../contracts/generated/ops'
+import { detailOf } from './detailOf'
 import { StatusLine } from './StatusLine'
 import { AreaTabLabel, TabBadge } from './TabBadge'
-import { expectedReplicaCount } from './replicaFacts'
 import { canSeeSystemPage, SYSTEM_TABS, tabHref, visibleSystemTabs, type SystemTab } from './systemTabs'
 import { useSystemStatus } from './useSystemStatus'
 import { PageHeader } from '../../components/PageHeader'
@@ -25,7 +26,8 @@ export function SystemStatusPage() {
 
   if (!canSeeSystemPage(permissions)) return <Navigate to="/app" replace />
 
-  const replicaCount = status.data ? expectedReplicaCount(status.data) : null
+  const cluster = status.data?.boxes.find((box) => box.id === 'cluster')
+  const replicaCount = cluster ? detailOf(cluster, systemReplicasDetailSchema)?.replicas.length : undefined
 
   const tabs = visibleSystemTabs(permissions)
   const owner = [...SYSTEM_TABS].sort((a, b) => tabHref(b).length - tabHref(a).length)
@@ -42,7 +44,7 @@ export function SystemStatusPage() {
               status.data ? (
                 <>
                   <span data-testid="system-version">
-                    Reeve {status.data.version}{replicaCount === null ? '' : ` · ${replicaCount} ${replicaCount === 1 ? 'replica' : 'replicas'}`}
+                    Reeve {status.data.version}{replicaCount === undefined ? '' : ` · ${replicaCount} ${replicaCount === 1 ? 'replica' : 'replicas'}`}
                   </span>
                   <span data-testid="system-sdk-version"> · SDK {status.data.sdkVersion}</span>
                 </>

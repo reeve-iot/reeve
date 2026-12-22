@@ -257,13 +257,13 @@ backend's connection.
 The init container runs only when the pod is created, not when the backend container restarts inside it. For those
 restarts, and for a Redis that restarts during an upgrade, the backend retries the `PING` itself for
 `Redis:StartupWaitSeconds` (90 s by default) before it fails the boot, waiting 2 s after each failed `PING`, which
-takes up to its 5 s timeout. The start-up watchdog (`Bootstrap__MaxStartupSeconds`) does not count that wait. This
+takes up to its 5 s timeout. This
 relies on the `abortConnect=false` that the chart adds to the connection string.
 
 PostgreSQL is waited for in the same way: by `wait-for-postgres` when the pod is created, and by the backend on every
 start before anything else touches the database. The wait is `backend.postgresStartupWaitSeconds` (90 s by default,
 0 to 600), rendered as `Database__StartupWaitSeconds` on the backend. `backend.extraEnv` cannot
-override it. A start that runs out of the wait exits with code 75 and does not count toward safe mode.
+override it. A start that runs out of the wait exits with code 75, and the kubelet starts the container again.
 
 ## Starting and stopping the backend
 
@@ -338,8 +338,8 @@ The backend is one Deployment, and `backend.strategy` says how a new chart, imag
 | `Recreate` (default) | Every backend pod stops, then the new ones start. Reeve is away for one stop and one start, at any replica count | Every release |
 | `RollingUpdate` | One extra pod starts, and an old one stops when it is ready (`maxSurge: 1`, `maxUnavailable: 0`), so Reeve stays reachable | A release without a migration, or a settings change |
 
-Two builds run side by side during a `RollingUpdate`. A build refuses to start beside one outside its window, and
-[Upgrading](upgrading.md) says which releases that is. The extra pod needs room on a node.
+Two builds run side by side during a `RollingUpdate`. A build that has to migrate the database refuses to start beside
+them ([which releases need every replica stopped](upgrading.md#which-releases-need-every-replica-stopped)). The extra pod needs room on a node.
 
 `kubectl rollout restart deployment/<fullname>-backend` follows the same strategy.
 
@@ -814,9 +814,7 @@ With `backend.strategy: Recreate` no pod of the old build is running by then.
 ## Health checks
 
 - The liveness probe (`/health/live`) checks that the pod is alive.
-- The readiness probe (`/health/ready`) covers the primary database and the cluster library's check, which passes while
+- The readiness probe (`/health/ready`) covers the start of the host and the cluster library's check, which passes while
   the replica serves (it has joined and applied what was acknowledged). The synchronous-replication check only warns and
-  never takes a pod out. A replica that is loading, fenced or running in safe mode is out of rotation, and a lone
-  safe-mode replica leaves the Service without an endpoint, see
-  [Troubleshooting](troubleshooting.md#a-single-replica-in-safe-mode-on-kubernetes). Redis and
+  never takes a pod out. A replica that is loading, fenced or stopping is out of rotation. PostgreSQL, Redis and
   the read replica never take a pod out.

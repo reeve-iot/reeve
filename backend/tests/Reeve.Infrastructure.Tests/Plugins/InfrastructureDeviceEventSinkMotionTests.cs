@@ -6,6 +6,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations.Matching;
+using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Persistence;
@@ -26,6 +27,8 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
     private sealed class Harness : IAsyncDisposable
     {
         public ICameraMotionGate Gate { get; } = Substitute.For<ICameraMotionGate>();
+
+        public IBabyMonitorListeningIngest Listening { get; } = Substitute.For<IBabyMonitorListeningIngest>();
 
         public IDeviceRealtimeNotifier Notifier { get; } = Substitute.For<IDeviceRealtimeNotifier>();
 
@@ -64,6 +67,7 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
             provider.GetService(typeof(IPluginDeviceRuntimeService)).Returns(runtime);
             provider.GetService(typeof(IDeviceRealtimeNotifier)).Returns(Notifier);
             provider.GetService(typeof(ICameraMotionGate)).Returns(Gate);
+            provider.GetService(typeof(IBabyMonitorListeningIngest)).Returns(Listening);
             provider.GetService(typeof(DeviceIngestViewCache)).Returns(ingestViews);
             provider.GetService(typeof(ReeveDbContext)).Returns(_ =>
             {
@@ -128,6 +132,19 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
             CameraId, Harness.Event(DeviceEventTypeTokens.CameraMotionDetected), Observed, CancellationToken.None);
 
         await h.Gate.Received(1).OnHeartbeatAsync(CameraId, DeviceTypes.Camera, Observed, Arg.Any<CancellationToken>());
+        h.ShouldHavePublishedNothing();
+    }
+
+    [Fact]
+    public async Task A_sign_that_somebody_listens_goes_to_the_baby_monitor_and_is_never_published()
+    {
+        await using var h = new Harness();
+        var heard = new DeviceEventOccurredEvent(
+            Guid.Empty, BabyMonitorSoundIngest.ListeningEventType, new DeviceEventPayload { SoundClass = "crying" }, Observed);
+
+        await ((IContributedDeviceEventSink)h.Sink).ContributeEventOntoDeviceAsync(CameraId, heard, Observed, CancellationToken.None);
+
+        await h.Listening.Received(1).OnListeningAsync(CameraId, "crying", Arg.Any<CancellationToken>());
         h.ShouldHavePublishedNothing();
     }
 

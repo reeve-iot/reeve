@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Locks;
 using Reeve.Infrastructure.Plugins;

@@ -38,7 +38,6 @@ public sealed class PluginInstallGateRegistrationTests
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
-        services.AddSingleton<IRedisClaims>(new FakeRedisClaims());
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.BackendCluster.IBackendSilos>());
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 

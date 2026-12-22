@@ -26,7 +26,5 @@ internal static class InertPartsRegistrar
     private sealed class NoInstalledAssemblies : IPluginAssemblyPaths
     {
         public PluginAssemblyPathSelection Resolve(string pluginTypeId) => new PluginAssemblyPathSelection.Missing(false);
-
-        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
     }
 }

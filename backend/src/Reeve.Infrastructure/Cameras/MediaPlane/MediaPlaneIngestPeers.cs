@@ -1,21 +1,16 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
+using Reeve.Application.ReplicaStatus;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
 
-public sealed partial class MediaPlaneIngestPeers(
-    IClusterStatus status,
-    IReplicaIdentity replica,
-    TimeProvider time,
-    ILogger<MediaPlaneIngestPeers> logger)
+public sealed partial class MediaPlaneIngestPeers(IFleetReports fleetReports, ILogger<MediaPlaneIngestPeers> logger)
 {
     public async Task<IReadOnlyList<Uri>> RunningIngestAddressesAsync(CancellationToken cancellationToken)
     {
-        ClusterStatusRead roster;
+        Fleet fleet;
         try
         {
-            roster = await ClusterStatusReads.ReadBoundedAsync(status, time, cancellationToken).ConfigureAwait(false);
+            fleet = await fleetReports.ReadAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -23,18 +18,18 @@ public sealed partial class MediaPlaneIngestPeers(
         }
         catch (Exception failure)
         {
-            LogRosterUnread(logger, failure);
+            LogFleetUnread(logger, failure);
             return [];
         }
 
-        return roster.Members
-            .Where(member => !string.Equals(member.ReplicaId, replica.ReplicaId, StringComparison.Ordinal)
-                && ReplicaRunning.IsRunning(member))
-            .Select(MediaPlaneIngestStatusSection.IngestAddressOf)
-            .OfType<Uri>()
+        return fleet.Replicas
+            .Where(replica => !replica.IsCurrent)
+            .Select(replica => replica.Report?.MediaPlaneIngestAddress)
+            .OfType<string>()
+            .Select(address => new Uri(address))
             .ToArray();
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The cluster roster could not be read, so no other replica's media-plane path counts as held; this replica takes the path.")]
-    private static partial void LogRosterUnread(ILogger logger, Exception exception);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The replicas could not be read, so no other replica's media-plane path counts as held; this replica takes the path.")]
+    private static partial void LogFleetUnread(ILogger logger, Exception exception);
 }
