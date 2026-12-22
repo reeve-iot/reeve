@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +17,6 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Repairs;
@@ -44,7 +44,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
 
     private readonly string _databaseName = $"alert-subscriber-grant-backstop-scope-{Guid.NewGuid():N}";
     private readonly MutableGrantStore _store = new();
-    private readonly FakeGenerationStore _generations = new();
+    private readonly FakePluginConfigView _generations = new();
     private readonly RecordingLogger _logs = new();
     private ServiceProvider _provider = null!;
     private ReeveDbContext _db = null!;
@@ -65,9 +65,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         var systemUsers = Substitute.For<IPluginSystemUserResolver>();
         systemUsers.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
         services.AddSingleton(systemUsers);
-        var scopes = Substitute.For<IClusterScopeAccessor>();
-        scopes.Current.Returns((IClusterScope?)null);
-        services.AddSingleton<IPluginGenerationGuard>(new PluginGenerationGuard(_generations, scopes));
+        services.AddSingleton<IPluginGenerationGuard>(new PluginGenerationGuard(_generations));
         _provider = services.BuildServiceProvider();
 
         _db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
@@ -171,8 +169,9 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         _store.Codes = [PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound];
 
     private void PublishGrant(params string[] codes) =>
-        _generations.Publish((PluginGrantConvergence.AggregateType, PluginGrantState.Build(
-            [new PluginGrant(PluginGrant.BundledRepositoryId, TypeId, codes, [], [], DateTimeOffset.UtcNow)], null)));
+        _generations.Publish(
+            grants: PluginGrantState.Build(
+            [new PluginGrant(PluginGrant.BundledRepositoryId, TypeId, codes, [], [], DateTimeOffset.UtcNow)], null));
 
     private static async Task WaitForAsync(Func<bool> condition)
     {

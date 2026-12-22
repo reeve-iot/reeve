@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.PluginAbstractions.Repairs;
@@ -48,7 +49,7 @@ internal static class PluginInstanceStartInputs
         Guid systemUserId,
         InfrastructureDeviceEventSink eventSink,
         PluginIssueRegistry issueRegistry,
-        Reeve.Cluster.IGeneration? builtOn,
+        PluginConfig? builtOn,
         IReadOnlyDictionary<string, string> config,
         IReadOnlyCollection<PluginConfigField> configSchema,
         CancellationToken cancellationToken) =>

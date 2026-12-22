@@ -42,8 +42,8 @@ the workloads migrator. The host's keys and indexes point at library tables, so 
 
 Migrations apply at boot, followed by reference-data seeders, the bootstrap administrator and repository seeds.
 In a fleet one replica takes the boot lock (`BootLock`, a PostgreSQL session advisory lock on
-its own unpooled connection) and initialises while the others retry every two seconds. After 60 attempts a final
-unguarded attempt relies on the migration provider's own lock to serialise the DDL. An operator who wants schema
+its own unpooled connection) and initialises while the others retry every two seconds for as long as it is held.
+Nobody initialises without the lock. An operator who wants schema
 applied separately from serving traffic runs the API with `--migrate-only`, which initialises and exits.
 `ReeveDatabaseInitializer` refuses to boot a database whose migration history holds an id this build does not
 know.

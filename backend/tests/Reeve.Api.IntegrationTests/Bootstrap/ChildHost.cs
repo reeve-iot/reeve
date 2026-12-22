@@ -42,6 +42,8 @@ internal static class ChildHostEnvironment
         port = FreePort();
         var environment = MigrationJob(services, replicaId);
         environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
+        environment["BackendCluster__AdvertisedAddress"] = "127.0.0.1";
+        environment["BackendCluster__SiloPort"] = SiloPorts.NextSetting();
         environment["Bootstrap__MaxStartupSeconds"] = maxStartupSeconds.ToString(CultureInfo.InvariantCulture);
         environment["Cluster__LeaseTtl"] = leaseTtl;
         environment["Cluster__ProxyReadTimeout"] = "00:10:00";
@@ -65,15 +67,8 @@ internal sealed class ChildHost : IDisposable
 {
     private readonly Process process;
     private readonly StringBuilder log = new();
-    private readonly string contentRoot;
-    private readonly bool ownsContentRoot;
 
-    private ChildHost(Process process, string contentRoot, bool ownsContentRoot)
-    {
-        this.process = process;
-        this.contentRoot = contentRoot;
-        this.ownsContentRoot = ownsContentRoot;
-    }
+    private ChildHost(Process process) => this.process = process;
 
     public bool HasExited => process.HasExited;
 
@@ -88,9 +83,9 @@ internal sealed class ChildHost : IDisposable
         }
     }
 
-    public static ChildHost Start(Dictionary<string, string> environment, string[] arguments, string? sharedContentRoot = null)
+    public static ChildHost Start(Dictionary<string, string> environment, string[] arguments, string? contentRoot = null)
     {
-        var contentRoot = sharedContentRoot ?? Directory.CreateTempSubdirectory("reeve-cluster-start-").FullName;
+        contentRoot ??= ContentRootOfEveryChild();
         var psi = new ProcessStartInfo
         {
             FileName = "dotnet",
@@ -115,7 +110,7 @@ internal sealed class ChildHost : IDisposable
             psi.Environment[key] = value;
         }
 
-        var child = new ChildHost(new Process { StartInfo = psi }, contentRoot, sharedContentRoot is null);
+        var child = new ChildHost(new Process { StartInfo = psi });
         child.process.OutputDataReceived += (_, e) => child.Append(e.Data);
         child.process.ErrorDataReceived += (_, e) => child.Append(e.Data);
         child.process.Start();
@@ -176,11 +171,10 @@ internal sealed class ChildHost : IDisposable
     {
         Kill();
         process.Dispose();
-        if (ownsContentRoot)
-        {
-            try { Directory.Delete(contentRoot, recursive: true); } catch { }
-        }
     }
+
+    private static string ContentRootOfEveryChild() =>
+        Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "reeve-cluster-start")).FullName;
 
     private void Append(string? line)
     {
