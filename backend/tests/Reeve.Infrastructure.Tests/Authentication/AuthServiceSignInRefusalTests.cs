@@ -44,7 +44,7 @@ public sealed class AuthServiceSignInRefusalTests : IAsyncDisposable
         return new AuthService(
             db, hasher, new PasswordPolicyValidator(), new JwtTokenService(Options.Create(jwt)), clock, settings,
             Options.Create(jwt), Options.Create(new OidcOptions { StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234" }),
-            new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()),
+            new LoginAttemptGate(clock,
                 Options.Create(new LoginLockoutOptions { MaxAttempts = maxAttempts }), NullLogger<LoginAttemptGate>.Instance), Substitute.For<IOidcBackchannelClient>(), TestDomainMetrics.Create(),
             totp, Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(),
             new SafeModeState(safeMode, safeMode ? "Test safe mode." : null), authorizationService: null!,

@@ -18,7 +18,6 @@ public static partial class ServiceCollectionExtensions
         RegisterCredentialProtection(services, configuration);
         RegisterRedis(services, configuration);
         RegisterSessions(services);
-        RegisterRateLimits(services, configuration);
         RegisterObservationReplicationMode(services);
         RegisterMatterRelays(services);
         RegisterReplicaRequests(services, configuration);

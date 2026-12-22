@@ -73,7 +73,7 @@ With the `--safe-mode` flag every restart is safe mode again; unset it first. Do
 | Every real-time connection dies with an unknown-connection error, and updates stop application-wide | A client that negotiates before it opens the socket — a stock SignalR client, or an outdated companion app — behind a balancer that sent its negotiate and transport calls to different pods. The connection id exists only on the pod that issued it | Update the client. Until every client is updated, keep cookie-based session affinity on the ingress |
 | Real-time updates never start and the browser reports that the hub WebSocket failed | The route to the backend drops the WebSocket upgrade on `/hubs`. Clients open the socket directly and never fall back to long polling | Forward `Upgrade` and `Connection` on the hub path, as the shipped frontend nginx does |
 | Sessions drop at a fixed interval | A reverse-proxy read or idle timeout shorter than the heartbeat | Raise the read timeout above the heartbeat interval |
-| Brute-force protection allows several times the configured attempts | Replicas count under different `RateLimiting:KeyPrefix` values or against different Redis instances | Give every replica the same prefix and the same Redis |
+| Brute-force protection allows several times the configured attempts | Limits and the failed-sign-in lock count per replica | Lower `Auth:Lockout:MaxAttempts` or the policy's limit if the number of replicas makes them too generous |
 | A save takes up to a minute and then says not every server has confirmed it | The write answered `202 write_unconfirmed`: a replica crashed and its lease had not run out, or its applier stalled and had not fenced yet. The write is committed | Find the replica: `reeve_cluster_fences_total` by trigger, and the pods that restarted. Later saves are quick once it has fenced or its lease has expired |
 | A backend never starts listening and its pod or container restarts again and again (it exits with code 75 after `Hosting__StartupTimeoutSeconds`, 300 s by default), or a replica that rejoined after a fence stays out of rotation with readiness `loading.failed` | A configuration type's full load keeps failing there; the Error log names the type and the first entry it could not apply | When no replica has applied that entry, open a skip (`--cluster-skip`, see [running multiple replicas](running-multiple-replicas.md#readiness-and-degradation)). When others have, the fix is a release. Safe mode does not help |
 | Every replica logs that an acknowledged write may be lost on a failover | The cluster library's synchronous-replication check: the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`. It is a warning in the log and the `replication` status section; readiness is not affected | Make the standby synchronous; see [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg) |
@@ -648,16 +648,8 @@ UPDATE auth.users SET "Status" = 1 WHERE "IsBuiltInAdministrator";
 so nobody can lock the bootstrap administrator out; anyone sending them blocks only that address. It is the
 sender's own only when the proxy chain is counted and trusted (see the rows above); otherwise it is a shared
 proxy's, and the block refuses everyone behind it.
-Wait out the window (`Retry-After` gives the seconds left), sign in from another address, or delete the
-address's count from Redis:
-
-```sh
-redis-cli DEL ratelimit:login-failures:203.0.113.7
-redis-cli DEL 'ratelimit:login-failures:2001:db8:1:2::/64'
-```
-
-`ratelimit` is `RateLimiting:KeyPrefix`, and an IPv6 address is counted as its /64. A restart clears
-nothing: the count lives in Redis until its window ends.
+Wait out the window (`Retry-After` gives the seconds left), sign in from another address, or restart the
+backend: each replica keeps its counts in memory, so a restart clears them. An IPv6 address is counted as its /64.
 `Auth:Lockout:Enabled=false` turns the lock off altogether; the per-address `auth` rate limit
 (`RateLimiting:Auth:*`) still applies.
 

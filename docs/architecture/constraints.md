@@ -935,7 +935,7 @@ Some short-lived state lives only in Redis and expires by itself. The baby monit
 
 The app always runs as a cluster, with one replica or many: the Matter live-state relay, the plugin roll's census, the host-build comparison, the observation-replication default and the replica-id conflict check run at every replica count, and no setting switches any of them off. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
-Rate limits are not a cluster primitive. The named policies and the failed-login gate count in Redis on every replica count and fail closed. The workload handshake limiter is per replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget, fire de-duplication or run lock unfilled refuses to start.
+Rate limits are not a cluster primitive. The named policies, the failed-login gate and the workload handshake limiter count in the memory of each replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget, fire de-duplication or run lock unfilled refuses to start.
 
 ### A request to another replica goes through the relay port, sealed
 
@@ -993,7 +993,7 @@ Inside a plugin-roll turn, the reload guard asks `IPluginRollFenceCheck` before 
 
 ### Redis is mandatory on every deployment
 
-Every host that serves requests needs a reachable Redis, whatever the replica count. Sessions, sign-in challenges, rate-limit counters, cluster coordination and the realtime backplane live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
+Every host that serves requests needs a reachable Redis, whatever the replica count. Sessions, sign-in challenges, cluster coordination and the realtime backplane live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
 
 `--migrate-only` composes the host without Redis. Nothing it resolves may read the Redis options.
 
@@ -1166,7 +1166,7 @@ The workflow scripting block runs user code with full privileges of the process 
 ### Sign-in rules
 
 - A passkey is never the only way in. The rule that every account keeps a way in counts passwords and live provider links only, because a passkey is bound to one handset. A sensitive ceremony needs a purpose-bound step-up token, plus the current password when the account has one.
-- Failed password sign-ins are counted in the rate-limit storage by source address, never on the account, because an account lock lets anyone lock anyone out. Wrong authenticator codes are the one count kept on the account, and backup codes and passkeys are never refused by it. The address is `HttpContext.Connection.RemoteIpAddress` after the forwarded-headers middleware, never a header or body field. A forwarded-header trust-list entry that does not parse fails the boot.
+- Failed password sign-ins are counted by source address, never on the account, because an account lock lets anyone lock anyone out. Wrong authenticator codes are the one count kept on the account, and backup codes and passkeys are never refused by it. The address is `HttpContext.Connection.RemoteIpAddress` after the forwarded-headers middleware, never a header or body field. A forwarded-header trust-list entry that does not parse fails the boot.
 - An operation that changes what an account can do or how it signs in writes its audit row in the same save. Audit metadata and logs never carry a plaintext secret: no challenge tokens, raw credential ids, session ids, setup passcodes, pairing codes or private keys. A line that must correlate a session across replicas carries a short non-reversible fingerprint.
 - Write roles through `User.AssignRole` and `User.ReplaceRoles` and status through `User.SetStatus`. The entity refuses to take the built-in administrator out of Active or give it a role set without Administrator, and `BuiltInAdministratorGuardInterceptor` enforces this at save (409 with `built_in_administrator`, and 403 for deleting the Administrator role). Writes that skip the change tracker (`ExecuteUpdate`, `ExecuteDelete`, raw SQL) bypass it, so do not use them on user, role and user-role tables.
 

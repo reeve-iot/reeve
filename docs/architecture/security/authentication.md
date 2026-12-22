@@ -314,7 +314,7 @@ name, an inactive account or an error before the verdict, and returned when the 
 safe-mode refusal of a member never takes one. A success does not clear earlier failures: with any valid
 account at the same address, an attacker could otherwise reset his own budget. Concurrent guesses cannot
 overshoot: at most `MaxAttempts` permits are held per address at once, so no more than that many can be
-waiting on a verdict together. A returned permit is handed to whichever window is running when the verdict
+waiting on a verdict together. Each replica counts for itself, so N replicas allow up to N times as many. A returned permit is handed to whichever window is running when the verdict
 lands; if the window turned over after the permit was taken, the return frees a slot in the next one.
 Timed that way, a caller with a valid account can move unused budget forward, so one window can verify up
 to twice `MaxAttempts` passwords, while the average stays at most `MaxAttempts` per window length.
@@ -322,7 +322,7 @@ to twice `MaxAttempts` passwords, while the average stays at most `MaxAttempts` 
 
 **Accepted:** because a correct password holds its permit until its verdict, more than `MaxAttempts`
 correct sign-ins racing from one address can briefly see 429 until the earlier ones hand their permits
-back, and a return that keeps losing to concurrent takes leaves its permit spent. That is the price of
+back. That is the price of
 never holding more than `MaxAttempts` permits per address at once.
 
 A blocked address gets 429 with `Retry-After` set to the seconds left in its window, the problem detail
@@ -358,12 +358,12 @@ count off with the address lock.
 **Accepted:** someone who has the password can keep the account's authenticator-code sign-in locked by
 spending its budget every window. The account still signs in with a backup code or a passkey, and an
 administrator who sets a new password ends the attacker's supply of challenges. That is the price of
-bounding guesses at one account to `MaxAttempts` per window, about 480 a day, from any number of addresses.
+bounding guesses at one account to `MaxAttempts` per window and replica, about 480 a day on one replica, from any number of addresses.
 
-### Every counter and one-time token holds across replicas
+### Every challenge and one-time token holds across replicas
 
 Behind a balancer with no session affinity, concurrent requests for one account land on different
-replicas. Every piece of security state is therefore counted or consumed in one atomic step in shared
+replicas. Every challenge and one-time token is therefore counted or consumed in one atomic step in shared
 storage, never read, changed in memory and written back, which lets two requests read the same value.
 Stores live in Redis because the halves of a ceremony may land on different pods.
 
@@ -378,15 +378,14 @@ Stores live in Redis because the halves of a ceremony may land on different pods
 | Admin-issued TOTP reset link | Redis | `GETDEL` |
 | OIDC hand-off | Redis | `GETDEL`; a wrong verifier burns the hand-off |
 | An OIDC session's identity-provider refresh token | Redis, in the session entry | Refreshed under a PostgreSQL slot lease of limit one per session; the token the provider issues is written as soon as it answers, and a refused one deletes the session, by a transaction conditioned on the entry still holding the token spent |
-| Failed-login permits per source address | Redis, through the rate-limit storage | `INCR` and `PEXPIRE ... NX` in one transaction take a permit and start the window; a `DECR` in a transaction conditioned on the key existing and being above zero returns one |
 
 Single-use always means one `GETDEL`, never a `GET` then a `DEL`, and a malformed payload counts as
 absent. The passkey, step-up, admin-reset-link and OIDC hand-off stores live in Redis on every replica
-count; there is no in-memory variant. Every named rate-limit policy counts through the rate-limit storage
-in Redis, shared by every replica (see [rate limiting](authorization.md#rate-limiting)).
+count; there is no in-memory variant. The named rate limits and the failed-login lock count in the memory of
+each replica (see [rate limiting](authorization.md#rate-limiting)).
 
-When Redis is unreachable these doors fail closed: the rate limiter, the failed-login lock and the
-challenge stores throw, and the request is answered with an error rather than let through uncounted. A
+When Redis is unreachable the challenge stores throw, and the request is answered with an error rather than
+let through. A
 factor change that races a verify on the same account (a disable, an admin reset or a code-sheet
 regeneration saved just after a verify spent a step or a code) is answered 409, and repeating it succeeds.
 

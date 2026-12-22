@@ -97,7 +97,7 @@ public sealed class AccountSelfServiceTests : IAsyncDisposable
             new Reeve.Tests.Shared.OidcConfigFromStore(Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(_dbContext, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance)),
             Options.Create(jwt),
             Options.Create(new OidcOptions { StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234" }),
-            new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()), Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance),
+            new LoginAttemptGate(clock, Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance),
             Substitute.For<IOidcBackchannelClient>(),
             TestDomainMetrics.Create(),
             totpService: null!,

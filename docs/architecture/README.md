@@ -138,7 +138,7 @@ and heavy native runtimes run there; a protocol that is only a network socket st
 
 PostgreSQL with TimescaleDB holds everything durable: relational tables and hypertables for telemetry and
 event series, with the schema applied at boot. Redis is mandatory and holds only
-state that is safe to lose or rebuild: sessions, caches, flows, rate-limit counters, coordination claims and
+state that is safe to lose or rebuild: sessions, caches, flows, coordination claims and
 the real-time backplane. Blob-shaped state goes to a namespaced object store backed by the database, a
 filesystem or an S3-compatible endpoint. An optional read replica serves reporting-shaped reads, never
 security-sensitive ones. Detail: [data](data.md).
