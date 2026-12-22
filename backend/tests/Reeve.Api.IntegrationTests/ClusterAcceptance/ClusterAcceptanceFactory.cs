@@ -233,7 +233,7 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
 
     internal static async Task FenceAsync(IServiceProvider host)
     {
-        await FencedReplica.RemoveMemberAsync(host);
+        await FencedReplica.EndMembershipAsync(host);
         await ReplicaPhases.WaitUntilNotAsync(host, ReplicaPhase.Serving, FleetServing);
     }
 

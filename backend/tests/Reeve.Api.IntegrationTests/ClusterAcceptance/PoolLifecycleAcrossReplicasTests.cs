@@ -18,7 +18,7 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 [Collection("ClusterAcceptance")]
 public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory factory) : IDisposable
 {
-    private const long InheritedGeneration = 1_000_000;
+    private const long InheritedGeneration = long.MaxValue / 2;
 
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
 
