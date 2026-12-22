@@ -2770,7 +2770,6 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The pool offers the script host only with the permission, keeps the backend's clock, and throws the same exceptions for each trigger answer | `PoolScriptHostServicesTests` |
 | Only a privileged block of `csharp-script`, with scripting on, may register `CSharpScript` | `WorkflowBlockRegistryTests` |
 | A trigger arms, fires and stops in a type scope as [a workflow trigger runs in a type scope][trigger-scope] describes | `TriggerTypeEndpointsTests`, `TriggerWireTests` |
-| No workflow starts, resumes or recovers in safe mode | `ReeveWorkflowExecutionGateTests` |
 
 ### What proves the triggers and alert subscribers of a pooled type
 
@@ -4176,7 +4175,7 @@ answer one pool and `pool_exists`. The generic application routes refuse to depl
 the type `plugin-pool`: the pool's row and its application are created and deleted together here, and the pools are
 updated together through `api/plugins/pools/update` ([updating the pools](../operations/plugin-pools.md#updating-the-pools),
 [applications](applications.md#plugin-pools)): `GET` previews the cohort for `integrations.manage` (200, 204 when
-nothing is to update, 409 while the replicas run different builds), and `POST` with each pool's `applicationId` and
+nothing is to update), and `POST` with each pool's `applicationId` and
 `requirementsFingerprint` starts it for `workloads.approve` as well (202 with the `cohortId`, 400 for a pool named twice,
 409 for a pool deployed or removed since the review, a stopped pool, a pending provider switch or a fingerprint that
 does not match). The cluster unit `plugin-pool-follower` starts the update itself when it widens nothing. A pool's image

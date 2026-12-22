@@ -6,7 +6,6 @@ using Reeve.Infrastructure.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Automations;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Persistence;
@@ -131,7 +130,7 @@ public sealed class TriggerRunModeDispatchTests : IAsyncLifetime
 
         var runner = new TriggerSyncRunner(
             scopeFactory, new TriggerPluginRegistry([triggerFactory], []), _engine,
-            TestTriggerSync.Reloader(), new SafeModeState(false, null),
+            TestTriggerSync.Reloader(),
             NullLogger<TriggerSyncRunner>.Instance, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
