@@ -399,8 +399,15 @@ resume release it, breakpoints set while the run runs apply to it, and a pause n
 (300 s by default) cancels the run. Step, step into and step over are one command.
 
 A debug session follows one activation of its run. A run that is activated again, after its silo stopped or died, goes
-on without its debugger, and so does every attempt after the first of a run that is retried. The workflow grain keeps the
-mark of a debug run in memory: a queued debug run whose workflow grain is lost runs without its debugger.
+on without its debugger, and so does every attempt after the first of a run that is retried. Debugging also ends when the
+run moves without a silo stop: its replica was fenced, or another writer took over its row. The workflow grain keeps the
+mark of a debug run in memory until the debugger attached, and then forgets it: a queued debug run whose workflow grain
+is lost runs without its debugger.
+
+A silo that dies tells no session. A resumed run is no longer marked, so its session on a living silo stays `Paused`, or
+`Running`, until a command finds that the run is not held, or until a read of the session finds the finished row. When
+only the session's silo is lost, a held run stays held until the orphan timeout and is then cancelled, and every debugger
+call answers as for a session that does not exist.
 
 ### Waking a parked run
 
