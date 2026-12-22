@@ -171,7 +171,7 @@ public sealed class SupervisorCoreTests
         await control.Calls(1);
         await first.EnsureAsync(Set(2, (id, 1)));
         var late = first.Observed().Stamp;
-        first.Close();
+        await first.CloseAsync(CancellationToken.None);
         var stored = store.Writes[^1];
 
         var second = Core();
@@ -209,7 +209,7 @@ public sealed class SupervisorCoreTests
         control.Answer(id, () => Running(1));
         await core.EnsureAsync(Set(1, (id, 1)));
         (await Operate(core, id, new InstanceOperation.Start())).Should().BeOfType<OperatorAnswer.Accepted>();
-        core.Close();
+        await core.CloseAsync(CancellationToken.None);
 
         var answer = await Operate(core, id, new InstanceOperation.Reload()).WaitAsync(Guard);
 
@@ -229,9 +229,10 @@ public sealed class SupervisorCoreTests
 
         var stop = Operate(core, id, new InstanceOperation.Stop());
         await store.Entered;
-        core.Close();
+        var close = core.CloseAsync(CancellationToken.None);
         store.Let();
         var answer = await stop.WaitAsync(Guard);
+        await close.WaitAsync(Guard);
 
         answer.Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().Be(OperatorCodes.Unconfirmed);
         control.Log.Should().Equal($"start:{id}");
@@ -264,7 +265,7 @@ public sealed class SupervisorCoreTests
         var core = Core();
         control.Answer(id, new InstanceState.Failed(new Fault(InstanceFaults.StartFailed, "It broke.", NoData)));
         await core.EnsureAsync(Set(1, (id, 1)));
-        await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.BackingOff));
+        await store.WhenWritten(state => state.Instances.Any(instance => instance is { Phase: PersistedPhase.BackingOff, RetryAt: not null }));
         control.Answer(id, () => Running(1));
 
         await core.EnsureAsync(Set(1, (id, 1)));
@@ -300,9 +301,9 @@ public sealed class SupervisorCoreTests
         var failure = new InstanceState.Failed(new Fault(InstanceFaults.StartFailed, "It broke.", NoData));
         control.Answer(id, failure);
         await core.EnsureAsync(Set(1, (id, 1)));
-        await store.WhenWritten(state => state.Instances.Any(instance => instance.Attempts == 1));
+        await store.WhenWritten(state => state.Instances.Any(instance => instance is { Attempts: 1, RetryAt: not null }));
         await core.EnsureAsync(Set(1, (id, 1)));
-        await store.WhenWritten(state => state.Instances.Any(instance => instance.Attempts == 2));
+        await store.WhenWritten(state => state.Instances.Any(instance => instance is { Attempts: 2, RetryAt: not null }));
 
         await core.EnsureAsync(Set(1, (id, 1)));
         clock.Advance(SupervisorTimings.EnsureInterval - TimeSpan.FromSeconds(1));
@@ -371,7 +372,7 @@ public sealed class SupervisorCoreTests
     {
         var id = Guid.NewGuid();
         var core = Core();
-        control.Answer(id, () => Running(1));
+        control.Hold(id, "start");
         store.Hold();
 
         var ensure = core.EnsureAsync(Set(1, (id, 1)));
@@ -556,7 +557,7 @@ public sealed class SupervisorCoreTests
         var core = Core();
         control.Answer(id, new InstanceState.Failed(new Fault(InstanceFaults.SecretsUnreadable, "The key ring cannot read them.", NoData)));
         await core.EnsureAsync(Set(1, (id, 1)));
-        await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.BackingOff));
+        await store.WhenWritten(state => state.Instances.Any(instance => instance is { Phase: PersistedPhase.BackingOff, RetryAt: not null }));
         control.Answer(id, () => Running(1));
 
         var swept = await core.EnsureAsync(Set(1, (id, 1)));
@@ -586,6 +587,168 @@ public sealed class SupervisorCoreTests
 
         control.Log.Should().Equal($"stop:{id}");
         early.Instances.Single().State.Should().NotBeOfType<InstanceState.Starting>();
+    }
+
+    [Fact]
+    public async Task A_start_under_way_when_the_supervisor_died_counts_as_a_failed_attempt_of_the_next_supervisor()
+    {
+        var id = Guid.NewGuid();
+        await RetryUnderWayAsync(id);
+
+        var next = Core();
+        await next.ResumeAsync(store.Writes[^1]);
+        var resumed = await next.EnsureAsync(Set(1, (id, 1)));
+        clock.Advance(SupervisorTimings.EnsureInterval - TimeSpan.FromSeconds(1));
+        var early = await next.EnsureAsync(Set(1, (id, 1)));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var due = await next.EnsureAsync(Set(1, (id, 1)));
+
+        resumed.Instances.Single().State.Should().BeOfType<InstanceState.Failed>();
+        early.Instances.Single().State.Should().BeOfType<InstanceState.Failed>();
+        due.Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+    }
+
+    [Fact]
+    public async Task A_first_start_that_ended_the_supervisor_is_tried_again_at_once_and_then_after_an_interval()
+    {
+        var id = Guid.NewGuid();
+        control.Hold(id, "start");
+        await Core().EnsureAsync(Set(1, (id, 1)));
+
+        var second = Core();
+        await second.ResumeAsync(store.Writes[^1]);
+        var third = Core();
+        await third.ResumeAsync(store.Writes[^1]);
+
+        second.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+        third.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Failed>();
+    }
+
+    [Fact]
+    public async Task A_reload_under_way_when_the_supervisor_died_counts_as_a_failed_start()
+    {
+        var id = Guid.NewGuid();
+        var dying = Core();
+        control.Answer(id, () => Running(1));
+        await dying.EnsureAsync(Set(1, (id, 1)));
+        await Settled(dying, id);
+        control.Hold(id, "reload");
+        await dying.EnsureAsync(Set(2, (id, 2)));
+        control.Hold(id, "start");
+
+        var second = Core();
+        await second.ResumeAsync(store.Writes[^1]);
+        var third = Core();
+        await third.ResumeAsync(store.Writes[^1]);
+
+        second.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+        third.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Failed>();
+    }
+
+    [Fact]
+    public async Task A_newer_configuration_ends_the_back_off_of_a_start_that_ended_the_supervisor()
+    {
+        var id = Guid.NewGuid();
+        await RetryUnderWayAsync(id);
+        var next = Core();
+        await next.ResumeAsync(store.Writes[^1]);
+
+        var answer = await next.EnsureAsync(Set(2, (id, 2)));
+
+        answer.Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+    }
+
+    [Fact]
+    public async Task A_start_under_way_when_the_supervisor_closes_is_sent_again_at_once_and_keeps_only_its_earlier_failures()
+    {
+        var id = Guid.NewGuid();
+        var closing = await RetryUnderWayAsync(id);
+        await closing.CloseAsync(CancellationToken.None);
+
+        var next = Core();
+        await next.ResumeAsync(store.Writes[^1]);
+        var resumed = next.Observed();
+        control.Let(id, "start");
+        await store.WhenWritten(state => state is { Epoch: > 0 } && state.Instances.Any(instance => instance is { Attempts: 2, RetryAt: not null }));
+        clock.Advance(SupervisorTimings.EnsureInterval);
+        var due = await next.EnsureAsync(Set(1, (id, 1)));
+
+        resumed.Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+        due.Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+    }
+
+    [Fact]
+    public async Task A_supervisor_that_cannot_store_its_close_still_closes_and_leaves_the_start_counted()
+    {
+        var id = Guid.NewGuid();
+        var closing = await RetryUnderWayAsync(id);
+        store.FailNext = true;
+
+        await closing.CloseAsync(CancellationToken.None);
+        var next = Core();
+        await next.ResumeAsync(store.Writes[^1]);
+
+        next.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Failed>();
+    }
+
+    [Fact]
+    public async Task A_supervisor_that_could_not_store_its_resumption_leaves_the_start_counted_when_it_closes()
+    {
+        var id = Guid.NewGuid();
+        await RetryUnderWayAsync(id);
+        var persisted = store.Writes[^1];
+        var writes = store.Writes.Count;
+        var refused = Core();
+        store.FailNext = true;
+        await refused.Invoking(core => core.ResumeAsync(persisted)).Should().ThrowAsync<IOException>();
+
+        await refused.CloseAsync(CancellationToken.None);
+
+        store.Writes.Should().HaveCount(writes);
+    }
+
+    [Fact]
+    public async Task A_closed_supervisor_stores_nothing_more()
+    {
+        var id = Guid.NewGuid();
+        var core = await RetryUnderWayAsync(id);
+        await core.CloseAsync(CancellationToken.None);
+        var writes = store.Writes.Count;
+
+        await core.EnsureAsync(Set(2, (id, 2)));
+
+        store.Writes.Should().HaveCount(writes);
+    }
+
+    [Fact]
+    public async Task A_sweep_and_a_close_of_a_supervisor_whose_instances_run_store_nothing()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        control.Answer(id, () => Running(1));
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await Settled(core, id);
+        await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.Idle));
+        var writes = store.Writes.Count;
+
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await Settled(core, id);
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await core.CloseAsync(CancellationToken.None);
+
+        store.Writes.Should().HaveCount(writes);
+    }
+
+    private async Task<SupervisorCore> RetryUnderWayAsync(Guid id)
+    {
+        var core = Core();
+        control.Answer(id, new InstanceState.Failed(new Fault(InstanceFaults.StartFailed, "It broke.", NoData)));
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await store.WhenWritten(state => state.Instances.Any(instance => instance is { Attempts: 1, RetryAt: not null }));
+        control.Hold(id, "start");
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await control.Calls(2);
+        return core;
     }
 
     private sealed class OrderLog

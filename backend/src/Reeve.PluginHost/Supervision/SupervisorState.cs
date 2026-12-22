@@ -58,6 +58,11 @@ internal static class SupervisorSnapshots
 {
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
+    private static readonly Fault Interrupted = new(
+        InstanceFaults.Resumed,
+        "The pool's supervisor ended while the instance was starting, so the start counts as failed. If this repeats, the plugin or one that starts beside it may be ending the pool process.",
+        NoData);
+
     public static SupervisorState Of(Guid lineage, long epoch, long generation, IReadOnlyDictionary<Guid, InstanceEntry> entries) =>
         new()
         {
@@ -67,12 +72,32 @@ internal static class SupervisorSnapshots
             Instances = [.. entries.OrderBy(pair => pair.Key).Select(pair => Persisted(pair.Key, pair.Value))],
         };
 
-    public static InstanceEntry Resume(PersistedInstance persisted) =>
-        new(WantOf(persisted.Want), persisted.Build, ResumedPhase(persisted), persisted.Generation, persisted.HeldAt);
+    public static InstanceEntry Resume(PersistedInstance persisted, DateTimeOffset now) =>
+        new(WantOf(persisted.Want), persisted.Build, ResumedPhase(persisted, now), persisted.Generation, persisted.HeldAt);
 
-    private static InstancePhase ResumedPhase(PersistedInstance persisted) => (persisted.Want, persisted.Phase) switch
+    public static SupervisorState WithoutStartsUnderWay(SupervisorState written) =>
+        new()
+        {
+            Lineage = written.Lineage,
+            Epoch = written.Epoch,
+            Generation = written.Generation,
+            Instances = [.. written.Instances.Select(instance => IsStartUnderWay(instance) ? BeforeStart(instance) : instance)],
+        };
+
+    private static bool IsStartUnderWay(PersistedInstance persisted) => persisted is { Phase: PersistedPhase.BackingOff, RetryAt: null };
+
+    private static PersistedInstance BeforeStart(PersistedInstance persisted) => persisted.Attempts > 1
+        ? persisted with { Attempts = persisted.Attempts - 1, RetryAt = DateTimeOffset.MinValue }
+        : persisted with { Phase = PersistedPhase.Idle, Attempts = 0, FailedOnVersion = 0 };
+
+    private static InstancePhase ResumedPhase(PersistedInstance persisted, DateTimeOffset now) => (persisted.Want, persisted.Phase) switch
     {
         (PersistedWant.Wanted, PersistedPhase.Idle) => new InstancePhase.Absent(),
+        (PersistedWant.Wanted, PersistedPhase.BackingOff) when IsStartUnderWay(persisted) => new InstancePhase.BackingOff(
+            persisted.Attempts,
+            now + StartBackoff.DelayAfter(persisted.Attempts, SupervisorTimings.EnsureInterval),
+            persisted.FailedOnVersion,
+            Interrupted),
         (PersistedWant.Wanted, PersistedPhase.BackingOff) => new InstancePhase.BackingOff(
             persisted.Attempts,
             persisted.RetryAt ?? DateTimeOffset.MinValue,
@@ -88,11 +113,16 @@ internal static class SupervisorSnapshots
     private static PersistedInstance Persisted(Guid instanceId, InstanceEntry entry) => entry.Phase switch
     {
         InstancePhase.BackingOff backingOff => Record(instanceId, entry, PersistedPhase.BackingOff, backingOff.Attempts, backingOff.RetryAt, backingOff.FailedOnVersion, backingOff.Fault.Code, 0),
+        InstancePhase.Starting starting => StartUnderWay(instanceId, entry, starting.On, starting.Attempts),
+        InstancePhase.Reloading reloading => StartUnderWay(instanceId, entry, reloading.On, 0),
         InstancePhase.Refused refused => Record(instanceId, entry, PersistedPhase.Refused, 0, null, 0, refused.Fault.Code, refused.At),
         InstancePhase.Unknown unknown => Unfinished(instanceId, entry, unknown.After),
         InstancePhase.Stopping stopping => Unfinished(instanceId, entry, stopping.After),
         _ => Record(instanceId, entry, PersistedPhase.Idle, 0, null, 0, null, 0),
     };
+
+    private static PersistedInstance StartUnderWay(Guid instanceId, InstanceEntry entry, InstanceBuild on, int attempts) =>
+        Record(instanceId, entry, PersistedPhase.BackingOff, attempts + 1, null, on.ConfigurationVersion, null, 0);
 
     private static PersistedInstance Unfinished(Guid instanceId, InstanceEntry entry, InstancePhase after) => after is InstancePhase.BackingOff backingOff
         ? Record(instanceId, entry, PersistedPhase.Unknown, backingOff.Attempts, backingOff.RetryAt, backingOff.FailedOnVersion, backingOff.Fault.Code, 0)

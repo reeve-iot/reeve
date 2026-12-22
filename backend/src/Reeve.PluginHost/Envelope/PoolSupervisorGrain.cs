@@ -43,7 +43,7 @@ internal sealed class PoolSupervisorGrain(
         }
         finally
         {
-            core.Close();
+            await core.CloseAsync(cancellationToken).ConfigureAwait(true);
         }
     }
 

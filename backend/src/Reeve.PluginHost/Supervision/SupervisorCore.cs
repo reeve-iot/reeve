@@ -32,11 +32,11 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         await mutation.WaitAsync().ConfigureAwait(true);
         try
         {
-            var draft = new Draft(persisted.Instances.ToDictionary(instance => instance.InstanceId, SupervisorSnapshots.Resume), persisted.Generation);
-            written = persisted;
+            var now = clock.GetUtcNow();
+            var draft = new Draft(persisted.Instances.ToDictionary(instance => instance.InstanceId, instance => SupervisorSnapshots.Resume(instance, now)), persisted.Generation);
             lineage = persisted.Lineage == Guid.Empty ? Guid.NewGuid() : persisted.Lineage;
             epoch = persisted.Epoch + 1;
-            draft.Sweep(clock.GetUtcNow());
+            draft.Sweep(now);
             await CommitAsync(draft, strict: true).ConfigureAwait(true);
         }
         finally
@@ -147,7 +147,28 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         }
     }
 
-    public void Close()
+    public async Task CloseAsync(CancellationToken cancellationToken)
+    {
+        Close();
+        try
+        {
+            await mutation.WaitAsync(cancellationToken).ConfigureAwait(true);
+            try
+            {
+                await WriteAsync(SupervisorSnapshots.WithoutStartsUnderWay(written)).ConfigureAwait(true);
+            }
+            finally
+            {
+                mutation.Release();
+            }
+        }
+        catch (Exception exception)
+        {
+            LogStartsNotReleased(logger, exception);
+        }
+    }
+
+    private void Close()
     {
         lock (gate)
         {
@@ -183,6 +204,14 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
 
     private async Task<Commit> CommitAsync(Draft draft, bool strict)
     {
+        lock (gate)
+        {
+            if (closed)
+            {
+                return Commit.Closed;
+            }
+        }
+
         var snapshot = SupervisorSnapshots.Of(lineage, epoch, draft.Generation, draft.Entries);
         if (strict)
         {
@@ -328,6 +357,9 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The supervisor state could not be stored; the next change stores it again.")]
     private static partial void LogNotPersisted(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The supervisor ended without storing which starts it left under way; the next supervisor counts each of them as a failed attempt.")]
+    private static partial void LogStartsNotReleased(ILogger logger, Exception exception);
 
     private enum Commit
     {

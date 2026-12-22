@@ -597,10 +597,10 @@ What holds for every pool, with one replica or several:
   same way, because the delete revokes the token first.
 - **A plugin that crashes its process takes the pool's replicas down one after another.** Its instance starts again on a
   surviving replica and can end that one too, with every other instance there. A crash during the start is held back by
-  the growing delay between start attempts, but only while the pool's supervisor runs on another replica. When the
-  supervisor dies with the process, which is always so in a pool with one replica, the attempts are counted from the
-  beginning. Then, and for a crash after a successful start, only the workload provider's restart delay slows the
-  crashes. Mitigation: disable the instance, and give a plugin you do not trust to stay up a pool of its
+  the growing delay between start attempts, up to 15 minutes, also in a pool with one replica. When the pool's supervisor
+  dies with the process, every instance that was starting at that moment counts a failed attempt and waits too, because
+  nothing tells which one ended the process. For a crash after a successful start only the workload provider's restart
+  delay slows the crashes. Mitigation: disable the instance, and give a plugin you do not trust to stay up a pool of its
   own.
 
 What comes with several replicas:

@@ -766,7 +766,9 @@ An unplanned death of a replica moves nothing: its instances start again on a su
 state and drain. The pool's supervisor follows the cluster's membership. When a replica is declared dead, the supervisor
 starts every instance it holds as running, without waiting for the backend, so failover takes the time the cluster needs
 to declare the death plus one start. An instance that already runs is only confirmed. A start that gave up on its time
-budget is not repeated at once, because the plugin may still hang.
+budget is not repeated at once, because the plugin may still hang. A start that was under way when the supervisor died
+with its replica counts as a failed attempt: the first one is repeated at once, the next ones wait for the growing delay,
+and the instance reads Backing off meanwhile.
 
 A supervisor that died with the replica comes back when a backend replica asks for it. Each backend replica reads the
 pool's membership every 10 s, and when a replica of the pool has died it registers with the pool again and asks it to

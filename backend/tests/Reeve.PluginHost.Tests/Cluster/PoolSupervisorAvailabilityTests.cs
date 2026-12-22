@@ -52,6 +52,53 @@ public sealed class PoolSupervisorAvailabilityTests
         silos.Pulls.Should().NotContain(pull => pull.Silo == InstanceMoveSilos.Target && pull.InstanceId == stopped);
     }
 
+    [Fact]
+    public async Task A_retry_under_way_when_the_silo_of_the_supervisor_dies_backs_off_on_the_remaining_silo()
+    {
+        await using var silos = await InstanceMoveSilos.StartAsync();
+        var id = Guid.NewGuid();
+        var supervisor = await RetryingUnderLeavingAsync(silos, id);
+
+        await Guarded.For(silos.Leaving.KillAsync(), "the death of the leaving silo");
+        var observed = await Guarded.For(supervisor.Observe(), "the observation of the next supervisor");
+        silos.ReleaseSpecsOn(InstanceMoveSilos.Source);
+        silos.ReleaseSpecsOn(InstanceMoveSilos.Target);
+
+        observed.Instances.Single().State.Should().BeOfType<InstanceState.Failed>();
+    }
+
+    [Fact]
+    public async Task A_retry_under_way_when_the_silo_of_the_supervisor_stops_gracefully_goes_on_under_the_next_supervisor()
+    {
+        await using var silos = await InstanceMoveSilos.StartAsync();
+        var id = Guid.NewGuid();
+        var supervisor = await RetryingUnderLeavingAsync(silos, id);
+
+        await Guarded.For(silos.Leaving.StopGracefullyAsync(), "the graceful stop of the leaving silo");
+        var observed = await Guarded.For(supervisor.Observe(), "the observation of the next supervisor");
+        silos.ReleaseSpecsOn(InstanceMoveSilos.Source);
+        silos.ReleaseSpecsOn(InstanceMoveSilos.Target);
+
+        observed.Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+    }
+
+    private static async Task<IPoolSupervisorGrain> RetryingUnderLeavingAsync(InstanceMoveSilos silos, Guid id)
+    {
+        silos.RefuseSpecsOn(InstanceMoveSilos.Source);
+        silos.RefuseSpecsOn(InstanceMoveSilos.Target);
+        await Guarded.For(InstanceMoveSilos.PlacedAsync(silos.Staying, () => silos.GrainOn(silos.Staying, id).Health()), "the activation of the instance on the remaining silo");
+        var supervisor = silos.Staying.Grains.GetGrain<IPoolSupervisorGrain>(PoolId);
+        var desired = new DesiredInstances(Generation, [new DesiredInstance(id, Build)]);
+        await Guarded.For(InstanceMoveSilos.PlacedAsync(silos.Leaving, () => supervisor.Ensure(desired)), "the ensure that places the supervisor on the leaving silo");
+        var failed = await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start(), Generation), "the failure of the first start");
+        failed.Should().BeOfType<OperatorAnswer.Refused>();
+        silos.HoldSpecsOn(InstanceMoveSilos.Source);
+        silos.HoldSpecsOn(InstanceMoveSilos.Target);
+        var retried = await Guarded.For(supervisor.Ensure(desired), "the ensure that starts the instance again");
+        retried.Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
+        return supervisor;
+    }
+
     private static async Task<IPoolSupervisorGrain> SupervisedOnLeavingAsync(InstanceMoveSilos silos, IReadOnlyList<Guid> ids)
     {
         foreach (var id in ids)
