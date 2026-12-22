@@ -15,6 +15,8 @@ public interface IPluginPoolService
     Task UpdateAsync(
         Guid actorUserId, string poolId, int? requiredProcesses, int? replicas = null, CancellationToken cancellationToken = default);
 
+    Task<int> SpreadAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
+
     Task RotateTokenAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
 
     Task DeleteAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);

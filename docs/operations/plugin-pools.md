@@ -686,7 +686,8 @@ raise an alert ([a pool's required process count](#a-pools-required-process-coun
 
 An instance stays on the replica it runs on until that replica stops or dies, or until the instance itself is stopped
 and started, for example by disabling and enabling it. A reload keeps it where it is. A replica that joins a running
-pool therefore takes over no running instance by itself, and an uneven spread over the replicas stays.
+pool therefore takes over no running instance by itself, and an uneven spread over the replicas stays until you
+[spread the plugins](#spreading-the-plugins-over-the-replicas).
 
 ### Rolling update
 
@@ -704,6 +705,28 @@ depends on the new count:
 
 A rolling update to a new image runs pods of two builds in one pool for its duration. The backend serves both, and a
 call between two builds may fail ([updating the pools](#updating-the-pools)).
+
+### Spreading the plugins over the replicas
+
+The replicas of a pool can end up with uneven shares. A replica that joins while the others keep running takes over
+nothing: a container added to a pool of the Manual provider, or a pod that comes back after a crash. After a
+[rolling update](#rolling-update), which a change of the replica count on Kubernetes is too, each instance has moved to a
+replica picked by hash rather than by load, and the replica replaced last can end up with few or none. Spread plugins
+evenly, on the card of a pool with more than one active replica
+(`POST api/plugins/pools/{id}/spread`), moves running instances until the counts of the active replicas differ by at
+most one, with as few moves as that takes. Each moved plugin restarts once, with its drain state restored, and its
+devices do not answer for a moment. The answer, `{ "moved": 2 }`, counts the instances whose move began and does not
+wait for them to arrive: the supervisor shows each as starting until it runs on its new replica. 0 means that no move
+began, because the pool was already even or because a replica did not accept one, which the pool's log names. Nothing
+moves on its own, and the host registry, the supervisor and type scopes stay where they are. The request needs
+`integrations.manage` and writes the audit entry `plugin.pool.spread`.
+
+It is refused with 409, and nothing moves, when fewer than two replicas are active (`pool_spread_too_few_replicas`: raise
+the replica count or wait for the replicas), when the active replicas run different builds (`pool_spread_mixed_builds`:
+wait until the update ends), while the plugins of an earlier spread have not started yet (`pool_spread_under_way`: try
+again once they run) and when the pool is not connected (`pool_not_connected`). `pool_spread_unanswered` means that the
+pool, or every replica asked to move a plugin, did not answer in time, so whether anything moved is not known; the audit entry says so, and you can spread again once the
+pool is healthy. A plugin that is starting while you click is not counted.
 
 ### When fewer replicas run than configured
 

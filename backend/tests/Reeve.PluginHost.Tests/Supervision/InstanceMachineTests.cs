@@ -51,6 +51,11 @@ public sealed class InstanceMachineTests
         new("a dismissal during a reload waits for the reload", Entry(Want.Wanted, V1, Reloading()), new InstanceEvent.Dismiss(), Entry(Want.Unwanted, V1, Reloading())),
         new("a dismissal retries a stop that failed", Entry(Want.Unwanted, V1, Unknown(Transient)), new InstanceEvent.Dismiss(), Entry(Want.Unwanted, V1, Stopping()), new InstanceEffect.Stop()),
 
+        new("an operator stop during a moved start holds the instance until the start settles", Entry(Want.Wanted, V1, MovedStarting()), new InstanceEvent.OperatorStop(1), Entry(Want.Held, V1, MovedStarting(), heldAt: 1)),
+        new("a desire of another build during a moved start is kept", Entry(Want.Wanted, V1, MovedStarting()), new InstanceEvent.Desire(V2, 1), Entry(Want.Wanted, V2, MovedStarting())),
+        new("a moved start that settles on an older build reloads", Entry(Want.Wanted, V2, MovedStarting()), new InstanceEvent.StartSettled(RunningState(V1)), Entry(Want.Wanted, V2, Reloading(V2)), Reload(V2)),
+        new("a move of an outdated incarnation does nothing", Entry(Want.Wanted, V1, Running(V1, 2)), new InstanceEvent.Moved(1), Entry(Want.Wanted, V1, Running(V1, 2))),
+
         new("a start that settles running runs", Entry(Want.Wanted, V1, Starting()), new InstanceEvent.StartSettled(RunningState(V1)), Entry(Want.Wanted, V1, Running(V1))),
         new("a first failed start backs off for nothing", Entry(Want.Wanted, V1, Starting()), new InstanceEvent.StartSettled(Failed(Transient)), Entry(Want.Wanted, V1, BackingOff(1, T0, 1))),
         new("a second failed start backs off one interval", Entry(Want.Wanted, V1, Starting(1)), new InstanceEvent.StartSettled(Failed(Transient)), Entry(Want.Wanted, V1, BackingOff(2, T0 + Unit, 1))),
@@ -279,6 +284,8 @@ public sealed class InstanceMachineTests
     private static InstancePhase Starting(int attempts = 0, InstanceBuild? on = null, long at = 1) => new InstancePhase.Starting(attempts, on ?? V1, at);
 
     private static InstancePhase Reloading(InstanceBuild? on = null) => new InstancePhase.Reloading(on ?? V1, 1);
+
+    private static InstancePhase MovedStarting() => new InstancePhase.Starting(0, V1, 1, Moved: true);
 
     private static InstancePhase Running(InstanceBuild build, long incarnation = 1) => new InstancePhase.Running(RunningState(build, "", incarnation));
 
