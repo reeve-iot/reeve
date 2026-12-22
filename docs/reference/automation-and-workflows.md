@@ -873,6 +873,41 @@ offered because it would bypass this.
 If a trigger fire misses a parked row, that run waits to its timeout and takes the timeout branch, and no counter
 shows it. An oversize suspend payload fails with a structured error.
 
+### Modelling a process that takes hours or days
+
+A run is for work that is happening now. A run parked for hours or days stays on the version it started with, so an
+edit does not reach it, and it cannot be corrected except by cancelling it. While it sleeps, a `Single` workflow skips
+every new fire. When a process has a long pause, end the run at the pause and let a second workflow continue. The two
+share a [helper](helpers.md) that says what is due and when.
+
+Example: the filter fan should stop 8 hours after the last cleaning.
+
+| Part | What it does |
+|---|---|
+| Helper `fan_stop_at`, type `DateTime` | Holds the moment the work is due, as Unix seconds. `0` means nothing is due. |
+| Workflow A, started by the cleaning | Its last block is `SetHelperValue` on the helper, with the value `expr:${now.epoch} + 8 * 3600`. The run then ends. |
+| Workflow B, started by a `Cron` trigger, for example `*/5 * * * *` | An `IfElse` whose condition is `expr:${helper.fan_stop_at} > 0 && ${helper.fan_stop_at} <= ${now.epoch}`. `Then` turns the fan off and sets the helper back to `0`. `Else` stays empty. |
+
+What this gives, and what to decide:
+
+- **A second cleaning moves the moment.** A writes the helper again and B sees only the newest value.
+- **A missed check does no harm.** The condition compares with the current time, so the first check after a restart
+  finds work that came due meanwhile. The work starts up to one Cron interval late.
+- **The state is visible.** The helper shows what is due, and changing its value reschedules or drops the work.
+- **Where B resets the helper decides what a failure does.** Reset it after the work when repeating the work is
+  harmless, as turning a device off is: a failed run leaves the helper set and the next check tries again. Reset it
+  before the work when it must not happen twice: a failed run then does not repeat it.
+- **One helper holds one piece of work.** Give each device or process its own helper.
+
+When the second half waits for something to happen and not for a moment, use a helper that names the phase and give
+workflow B a `StateChange` trigger on that helper or on the device. The two do not replace the check above: a helper
+that holds a moment does not change when the moment comes, so a `StateChange` trigger on it can only notice that A
+wrote it. `Cron` and `StateChange` combined as [`All`](#combining-triggers) start B at a tick at which the state
+matches. That suits a helper that names a phase, but a trigger cannot compare a helper with the current time.
+
+A wait inside a run fits a pause of seconds or minutes: a light that goes off two minutes after the last motion, or a
+door that should close before the alarm is armed.
+
 ### A long sleep parks its run
 
 `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` defaults to 30 seconds. A `WaitForDuration` shorter than that
