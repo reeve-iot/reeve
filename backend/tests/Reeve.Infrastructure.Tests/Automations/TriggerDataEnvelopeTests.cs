@@ -2,29 +2,45 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Tests.Automations.Fires;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Automations;
 
 public sealed class TriggerDataEnvelopeTests
 {
-    private static readonly Guid TriggerId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     private static readonly DateTimeOffset FiredAt = new(2026, 8, 24, 23, 14, 0, TimeSpan.Zero);
+
+    private Guid _triggerId;
 
     private static JsonElement Parse(string json) => JsonElement.Parse(json);
 
-    [Fact]
-    public void A_trigger_with_no_payload_still_stamps_triggerId_id_and_firedAt()
+    private async Task<string> WakeOfAsync(IReadOnlyDictionary<string, object?>? payload, int maxValueBytes = 1024)
     {
-        var root = Parse(TriggerSyncRunner.BuildTriggerDataEnvelope(TriggerId, null, FiredAt, 1024).ToJsonString());
+        await using var rig = new AutomationFiresRig(options: new WorkflowOptions { MaxPayloadValueBytes = maxValueBytes });
+        var fire = (await rig.AutomationAsync(triggerId: rig.WaitedForTrigger)) with { Payload = payload, OccurredAtUtc = FiredAt };
+        _triggerId = fire.TriggerId;
 
-        root.GetProperty("triggerId").GetString().Should().Be(TriggerId.ToString());
-        root.GetProperty("id").GetString().Should().Be(TriggerId.ToString());
+        await rig.Fires.FireAsync(fire, CancellationToken.None);
+
+        var wake = rig.Wakes.Should().ContainSingle().Subject;
+        wake.Data.Should().ContainSingle();
+        return wake.Data!["triggerData"].Should().BeOfType<JsonObject>().Subject.ToJsonString();
+    }
+
+    [Fact]
+    public async Task A_trigger_with_no_payload_still_stamps_triggerId_id_and_firedAt()
+    {
+        var root = Parse(await WakeOfAsync(null));
+
+        root.GetProperty("triggerId").GetString().Should().Be(_triggerId.ToString());
+        root.GetProperty("id").GetString().Should().Be(_triggerId.ToString());
         root.GetProperty("firedAt").GetString().Should().Be("2026-08-24T23:14:00.0000000+00:00");
     }
 
     [Fact]
-    public void The_payload_travels_alongside_the_reserved_keys()
+    public async Task The_payload_travels_alongside_the_reserved_keys()
     {
         var payload = new Dictionary<string, object?>
         {
@@ -35,7 +51,7 @@ public sealed class TriggerDataEnvelopeTests
             ["confidence"] = 0.92,
         };
 
-        var root = Parse(TriggerSyncRunner.BuildTriggerDataEnvelope(TriggerId, payload, FiredAt, 1024).ToJsonString());
+        var root = Parse(await WakeOfAsync(payload));
 
         root.GetProperty("objectClass").GetString().Should().Be("person");
         root.GetProperty("zone").GetString().Should().Be("""the "front" gate""",
@@ -45,7 +61,7 @@ public sealed class TriggerDataEnvelopeTests
     }
 
     [Fact]
-    public void A_plugin_cannot_misattribute_the_run_by_supplying_a_reserved_key()
+    public async Task A_plugin_cannot_misattribute_the_run_by_supplying_a_reserved_key()
     {
         var payload = new Dictionary<string, object?>
         {
@@ -54,33 +70,33 @@ public sealed class TriggerDataEnvelopeTests
             ["zone"] = "driveway",
         };
 
-        var root = Parse(TriggerSyncRunner.BuildTriggerDataEnvelope(TriggerId, payload, FiredAt, 1024).ToJsonString());
+        var root = Parse(await WakeOfAsync(payload));
 
-        root.GetProperty("id").GetString().Should().Be(TriggerId.ToString());
+        root.GetProperty("id").GetString().Should().Be(_triggerId.ToString());
         root.GetProperty("firedAt").GetString().Should().Be("2026-08-24T23:14:00.0000000+00:00");
         root.GetProperty("zone").GetString().Should().Be("driveway", "the rest of the payload survives");
     }
 
     [Fact]
-    public void A_tight_budget_truncates_the_payload_but_never_the_host_members()
+    public async Task A_tight_budget_truncates_the_payload_but_never_the_host_members()
     {
         var payload = new Dictionary<string, object?> { ["zone"] = new string('z', 60) };
 
-        var root = Parse(TriggerSyncRunner.BuildTriggerDataEnvelope(TriggerId, payload, FiredAt, 20).ToJsonString());
+        var root = Parse(await WakeOfAsync(payload, maxValueBytes: 20));
 
-        root.GetProperty("id").GetString().Should().Be(TriggerId.ToString());
-        root.GetProperty("triggerId").GetString().Should().Be(TriggerId.ToString());
+        root.GetProperty("id").GetString().Should().Be(_triggerId.ToString());
+        root.GetProperty("triggerId").GetString().Should().Be(_triggerId.ToString());
         root.GetProperty("firedAt").GetString().Should().Be("2026-08-24T23:14:00.0000000+00:00");
         root.GetProperty("zone").GetString().Should()
             .EndWith("...[truncated]", "the budget still applies to what the plugin sent");
     }
 
     [Fact]
-    public void A_sensitive_key_is_masked_rather_than_written_into_the_suspension_outcome()
+    public async Task A_sensitive_key_is_masked_rather_than_written_into_the_suspension_outcome()
     {
         var payload = new Dictionary<string, object?> { ["X-Api-Key"] = "hunter2", ["zone"] = "driveway" };
 
-        var root = Parse(TriggerSyncRunner.BuildTriggerDataEnvelope(TriggerId, payload, FiredAt, 1024).ToJsonString());
+        var root = Parse(await WakeOfAsync(payload));
 
         root.GetProperty("X-Api-Key").GetString().Should().Be("***");
         root.GetProperty("zone").GetString().Should().Be("driveway");
@@ -107,13 +123,11 @@ public sealed class TriggerDataEnvelopeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_secret_at_any_depth_is_masked_and_the_rest_of_the_object_kept(bool asTheBoundKeepsIt)
+    public async Task A_secret_at_any_depth_is_masked_and_the_rest_of_the_object_kept(bool inAWake)
     {
-        var payload = asTheBoundKeepsIt
-            ? Reeve.Infrastructure.Automations.Triggers.TriggerPayloadBounds.Apply(NestedSecrets(), out _, out _)
-            : NestedSecrets();
-
-        var json = TriggerSyncRunner.BuildTriggerDataEnvelope(TriggerId, payload, FiredAt, 1024).ToJsonString();
+        var json = inAWake
+            ? await WakeOfAsync(NestedSecrets())
+            : WorkflowPayloadSanitizer.Sanitize(NestedSecrets(), 1024).ToJsonString();
         var root = Parse(json);
 
         foreach (var secret in Secrets)
@@ -128,44 +142,33 @@ public sealed class TriggerDataEnvelopeTests
         item.GetProperty("X-Api-Key").GetString().Should().Be("***");
         item.GetProperty("n").GetInt32().Should().Be(1);
         root.GetProperty("credentials").GetString().Should().Be("***", "a masked key loses its whole subtree");
-        root.GetProperty("triggerId").GetString().Should().Be(TriggerId.ToString());
-        root.GetProperty("id").GetString().Should().Be(TriggerId.ToString());
     }
 
     [Fact]
-    public void The_wake_a_fire_sends_carries_the_masked_envelope()
+    public async Task An_empty_payload_still_yields_the_reserved_keys()
     {
-        var wake = TriggerSyncRunner.BuildTriggerWakeData(TriggerId, NestedSecrets(), FiredAt, 1024);
-
-        var json = JsonSerializer.Serialize(wake);
-
-        foreach (var secret in Secrets)
-            json.Should().NotContain(secret);
-        json.Should().Contain("bob").And.Contain("kept");
-    }
-
-    [Fact]
-    public void An_empty_payload_still_yields_the_object_the_caller_splices()
-    {
-        var root = Parse(TriggerSyncRunner.BuildTriggerDataEnvelope(
-            TriggerId, new Dictionary<string, object?>(), FiredAt, 1024).ToJsonString());
+        var root = Parse(await WakeOfAsync(new Dictionary<string, object?>()));
 
         root.EnumerateObject().Select(p => p.Name)
             .Should().BeEquivalentTo(["triggerId", "id", "firedAt"]);
     }
 
     [Fact]
-    public void A_value_no_serializer_can_render_cannot_break_the_spliced_literal()
+    public async Task A_value_no_serializer_can_render_costs_only_its_own_key()
     {
         var cycle = new Node();
         cycle.Self = cycle;
         var payload = new Dictionary<string, object?> { ["cycle"] = cycle, ["zone"] = "driveway" };
 
-        var root = Parse(TriggerSyncRunner.BuildTriggerDataEnvelope(TriggerId, payload, FiredAt, 1024).ToJsonString());
+        var root = Parse(await WakeOfAsync(payload));
 
-        root.GetProperty("cycle").GetString().Should().Be("[unserializable]");
+        root.TryGetProperty("cycle", out _).Should().BeFalse();
         root.GetProperty("zone").GetString().Should().Be("driveway");
-        root.GetProperty("id").GetString().Should().Be(TriggerId.ToString());
+        root.GetProperty("id").GetString().Should().Be(_triggerId.ToString());
+
+        var sanitized = WorkflowPayloadSanitizer.Sanitize(payload, 1024);
+        sanitized["cycle"]!.GetValue<string>().Should().Be("[unserializable]");
+        sanitized["zone"]!.GetValue<string>().Should().Be("driveway");
     }
 
     [Fact]

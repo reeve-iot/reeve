@@ -279,7 +279,7 @@ groups:
           severity: warning
         annotations:
           summary: "Trigger runs dropped ({{ $labels.reason }})"
-          description: "A trigger fired and its run never started (reason {{ $labels.reason }}). With queue_full raise Automations:TriggerRuns:MaxConcurrent. The shutting_down reason is excluded because every deploy produces it."
+          description: "A trigger fired and its run never started (reason {{ $labels.reason }}). With queue_full a replica had 1,000 fires waiting in one of its queues: look for a slow database, or for many long-running automations, because a replica runs at most 32 of them at once. The shutting_down reason is excluded because every deploy produces it."
 
       - alert: ClusterTelemetryDedupStoreFailing
         expr: sum by (operation) (increase(reeve_telemetry_dedup_store_failures_total[15m])) > 0

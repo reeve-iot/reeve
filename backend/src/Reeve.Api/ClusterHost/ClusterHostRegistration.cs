@@ -84,7 +84,6 @@ internal static class ClusterHostRegistration
             ReadAskAuthentication(configuration).ApplyTo(options);
             options.AskMaxPayloadBytes = Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay.MaxPayload;
         });
-        services.AddReeveClusterRedisClaims(OnRedisUnavailable.Grant);
 
         return services;
     }

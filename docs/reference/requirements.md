@@ -357,15 +357,18 @@ The triggers are `StateChange`, `Cron`, `Sun`, `DeviceEvent`, `Webhook`, `Geofen
 `CameraObjectDetected`, `CameraPlateRecognized`, `CameraSoundDetected` and `CameraMotion`.
 
 Schedule and solar triggers use the household clock and coordinates. While the home has no location a `Sun` trigger does
-not fire, the editor and the home settings page say so, and System status shows `home.location_missing`. A trigger that
-cannot be armed for at least 30 seconds raises one warning alert per automation, `automation.trigger_unarmed`, which
-clears once the trigger arms, and the trigger of a pooled plugin raises it as any other.
+not fire, the editor and the home settings page say so, and System status shows `home.location_missing`. A schedule runs up
+to 10 minutes late after an interruption. One missed by more does not run and raises `automation.schedule_missed`. A
+trigger that can never fire, because its type does not exist or its schedule or configuration is invalid, raises one
+warning alert per automation, `automation.trigger_unarmed`, which clears once the trigger is corrected.
 
 A `Webhook` trigger is only a signal. The body of an accepted call is stored for inspection and replay but never mapped
-into workflow inputs. A call refused for its secret is not stored.
+into workflow inputs. A call refused for its secret is not stored. An accepted call is answered with 202 once its start is
+decided, and with 503 when it could not be stored or started.
 
-A `StateChange` trigger fires on the first real change after it is armed (created, edited, enabled, restarted or failed
-over to). A device that has never reported only seeds it. The target value is required, and the form does not save
+A `StateChange` trigger compares a report with the stored state it replaced, so it fires on the first real change after it
+is created, edited or enabled and after a restart. The first report of a device has nothing to compare with and does not
+fire. The target value is required, and the form does not save
 without it.
 
 An edit to an automation or its triggers takes effect on every replica within moments. A workflow, input or debug-mode
@@ -841,11 +844,11 @@ Several backend replicas can run behind a load balancer with no session affinity
 [Multi-replica cluster](../architecture/cluster.md).
 
 - PostgreSQL 18 or newer is required. PostgreSQL decides ownership, liveness and held slots. Redis is mandatory
-  on every deployment and carries fire de-duplication, trigger cooldowns and hints. A Redis outage never stops a
+  on every deployment and carries claims, sessions and hints. A Redis outage never stops a
   replica. Lost hints cost one poll, and listeners re-read database state when Redis returns.
 - Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica
   included. Startup is refused when neither is set.
-- Single-owner units (trigger host, workflow resume, repository sync, OAuth refresh, bridge link, presence sweep)
+- Single-owner units (workflow resume, repository sync, OAuth refresh, bridge link, presence sweep)
   each run on one replica. The workload reconciler, watcher and retained scan run under an elected leader.
 - A configuration write is answered once every serving replica has applied it. A replica that cannot keep up fences
   itself instead of serving stale configuration.

@@ -7,7 +7,6 @@ using Reeve.Contracts;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Persistence;
-using Reeve.PluginAbstractions;
 using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
@@ -21,18 +20,10 @@ public sealed class AutomationAuditTests
 
     private AutomationService CreateService(ReeveDbContext db, IDeviceModelRevalidator? revalidator = null)
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("Webhook");
-        factory.ConfigurationSchema.Returns(new[]
-        {
-            new PluginConfigField("webhookId", "Webhook ID", PluginConfigFieldType.Text, true, false, null, null),
-            new PluginConfigField("secret", "Secret", PluginConfigFieldType.Password, false, true, null, null),
-        });
-        var registry = new TriggerPluginRegistry([factory], []);
         var auditWriter = Substitute.For<IAuditWriter>();
         auditWriter.WriteAsync(Arg.Do<AuditEntry>(_entries.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         return new AutomationService(
-            db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry),
+            db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), revalidator ?? Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(),
             auditWriter);
     }

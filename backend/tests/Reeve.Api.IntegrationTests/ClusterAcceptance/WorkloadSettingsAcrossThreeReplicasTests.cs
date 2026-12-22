@@ -18,8 +18,6 @@ using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
-using Reeve.Infrastructure.Cluster.OwnedUnits;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
@@ -238,15 +236,17 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
     }
 
     [Fact]
-    public async Task A_automation_created_on_A_is_in_the_state_B_and_C_serve_and_is_armed_there()
+    public async Task A_automation_created_on_A_is_in_the_state_B_and_C_serve_and_runs_for_the_events_they_see()
     {
         var peers = await BeginAsync();
         await factory.SeedHouseholdMemberAsync();
-        var workflow = await WorkflowAsync("Armed");
+        await factory.GrantDevicesManageAsync();
+        var device = await HelperReconcilerReplicaTests.CreateDeviceAsync(factory, "hall-button");
+        var workflow = await DeviceAutomationProbe.CreateWorkflowAsync(host, "Hall light");
         await factory.AwaitAppliedAsync();
 
         var response = await WriteAsync(() => host.PostAsJsonAsync("api/automations", new CreateAutomationRequest(
-            "Pulse", null, workflow, null, [new CreateAutomationTriggerRequest(RecordingTriggerFactory.TypeId, "{}")])));
+            "Hall light", null, workflow, null, [DeviceAutomationProbe.OnClick(device)])));
 
         var created = (await response.Content.ReadFromJsonAsync<AutomationResponse>())!;
         var trigger = created.Triggers.Single().Id;
@@ -257,14 +257,13 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
                 .Should().BeTrue("the peer serves the generation that holds the new trigger");
         }
 
-        var hosts = factory.Hosts;
-        var owner = await UnitKinds.WaitForHolderAsync(hosts, TriggerHostOwnedUnit.Key);
-        await Waits.UntilAsync(
-            () => ClusterAcceptanceFactory.TriggersOf(owner).Armed.Any(armed => armed.TriggerId == trigger && armed.IsRunning),
-            "the trigger unit owner arms the trigger");
-        (await UnitKinds.WaitForHolderAsync(hosts, TriggerHostOwnedUnit.Key)).Should().BeSameAs(owner, "no rebalance moved the kind");
-        hosts.Where(services => services != owner).Sum(services => ClusterAcceptanceFactory.TriggersOf(services)
-            .Armed.Count(armed => armed.TriggerId == trigger && armed.IsRunning)).Should().Be(0);
+        foreach (var peer in peers)
+        {
+            await DeviceAutomationProbe.ClickAsync(peer.Services, device, $"seen-by-{peer.ReplicaId}");
+        }
+
+        (await DeviceAutomationProbe.SettledRunsAsync(factory.Hosts, trigger, peers.Count, "each peer runs the event it sees"))
+            .Should().Be(peers.Count);
 
         AssertNoFence();
     }

@@ -199,6 +199,11 @@ public sealed class Automation
         UpdatedAtUtc = updatedAtUtc;
     }
 
+    public void NoteTriggerEdited(DateTimeOffset now)
+    {
+        UpdatedAtUtc = now;
+    }
+
     public bool DisableForDeviceModel(DateTimeOffset now, string? detail = null)
     {
         if (ModelDisabledAtUtc.HasValue)

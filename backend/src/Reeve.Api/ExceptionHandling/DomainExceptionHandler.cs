@@ -136,6 +136,11 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         {
             httpContext.Response.Headers.RetryAfter = WorkflowHostStartingException.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
+
+        if (exception is WebhookUnavailableException)
+        {
+            httpContext.Response.Headers.RetryAfter = WebhookUnavailableException.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 
     private void LogHandled(HttpContext httpContext, Exception exception, int statusCode, bool isRedisOutage, bool isBclUnauthorized)
@@ -177,7 +182,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         bool isRawPostgresException, bool isClientDataDbUpdate, bool isConcurrencyConflict)
     {
         if (CompilationDetail(exception) is { } compilationDetail) return compilationDetail;
-        if (exception is PluginOperationUnconfirmedException or PluginPoolUnreachableException or WorkflowHostStartingException) return exception.Message;
+        if (exception is PluginOperationUnconfirmedException or PluginPoolUnreachableException or WorkflowHostStartingException or WebhookUnavailableException) return exception.Message;
         if (statusCode >= 500 || isBclUnauthorized) return null;
         if (isPermissionDenied) return GenericForbiddenDetail;
         if (isRawPostgresException || isClientDataDbUpdate) return "The request contained a value that could not be processed.";
@@ -445,6 +450,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             ObjectStorageUnavailableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginTypeNotLoadedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginPoolUnreachableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
+            WebhookUnavailableException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             WorkflowHostStartingException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             PluginOperationUnconfirmedException => (StatusCodes.Status504GatewayTimeout, GatewayTimeoutTitle),
             WorkflowCompilationUnansweredException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
