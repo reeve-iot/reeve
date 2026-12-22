@@ -265,6 +265,29 @@ public sealed class InstanceMachineTests
     public void Every_phase_is_observed_as_one_instance_state(int index) =>
         InstanceMachine.Observe(ObservationRows[index].Entry).Should().BeOfType(ObservationRows[index].Expected);
 
+    private static readonly IReadOnlyList<(InstanceEntry Entry, StartFailures? Expected)> FailureRows =
+    [
+        (Entry(Want.Wanted, V1, Absent()), null),
+        (Entry(Want.Wanted, V1, Starting()), null),
+        (Entry(Want.Wanted, V1, Starting(2)), new StartFailures(2, null)),
+        (Entry(Want.Wanted, V1, Reloading()), null),
+        (Entry(Want.Wanted, V1, Running(V1)), null),
+        (Entry(Want.Wanted, V1, Confirming(V1)), null),
+        (Entry(Want.Wanted, V1, BackingOff(3, T0 + Unit, 1)), new StartFailures(3, T0 + Unit)),
+        (Entry(Want.Wanted, V1, Refused(V1)), null),
+        (Entry(Want.Wanted, V1, Unknown(Unconfirmed, BackingOff(2, T0, 1))), new StartFailures(2, T0)),
+        (Entry(Want.Wanted, V1, Unknown(Transient)), null),
+        (Entry(Want.Wanted, V1, Stopping(BackingOff(4, T0, 1))), new StartFailures(4, T0)),
+        (Entry(Want.Unwanted, V1, Stopping()), null),
+    ];
+
+    public static IEnumerable<object[]> FailureCases() => Enumerable.Range(0, FailureRows.Count).Select(index => new object[] { index });
+
+    [Theory]
+    [MemberData(nameof(FailureCases))]
+    public void Every_phase_tells_the_failed_starts_and_the_next_try_it_holds(int index) =>
+        InstanceMachine.FailuresOf(FailureRows[index].Entry).Should().Be(FailureRows[index].Expected);
+
     private static InstanceEntry Entry(Want want, InstanceBuild build, InstancePhase phase, long generation = 1, long heldAt = 0) => new(want, build, phase, generation, heldAt);
 
     private static InstanceEffect Start(InstanceBuild build, long generation = 1) => new InstanceEffect.Start(build, generation);

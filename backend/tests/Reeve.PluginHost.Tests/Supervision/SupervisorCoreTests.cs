@@ -409,6 +409,27 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
+    public async Task The_observation_counts_failed_starts_with_the_next_try_until_a_start_succeeds()
+    {
+        var id = Guid.NewGuid();
+        var core = Core();
+        control.Answer(id, new InstanceState.Failed(new Fault(InstanceFaults.StartFailed, "It broke.", NoData)));
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await store.WhenWritten(state => state.Instances.Any(instance => instance.Attempts == 1));
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await store.WhenWritten(state => state.Instances.Any(instance => instance.Attempts == 2));
+
+        var failed = core.Observed().Instances.Single().Failures;
+        control.Answer(id, () => Running(1));
+        clock.Advance(SupervisorTimings.EnsureInterval);
+        await core.EnsureAsync(Set(1, (id, 1)));
+        await Settled(core, id);
+
+        failed.Should().Be(new StartFailures(2, clock.GetUtcNow()));
+        core.Observed().Instances.Single().Failures.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_resumed_supervisor_starts_its_wanted_instances_and_keeps_a_stored_back_off()
     {
         var wanted = Guid.NewGuid();
