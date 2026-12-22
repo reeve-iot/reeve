@@ -69,8 +69,4 @@ internal static class AcceptanceSupport
 
     public static Task<string?> MemberStateAsync(ClusterAcceptanceFactory factory, string replicaId) =>
         ScalarAsync<string>(factory, "SELECT state FROM reeve_cluster.member WHERE replica_id = @id", ("id", replicaId));
-
-    public static async Task<long> ChangeLogHeadAsync(ClusterAcceptanceFactory factory) =>
-        await ScalarAsync<long?>(factory, "SELECT max(seq) FROM reeve_cluster.change_log") ?? 0;
-
 }
