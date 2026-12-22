@@ -8,6 +8,7 @@ using Reeve.Contracts.Applications;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Grains;
 
 namespace Reeve.Api.Controllers;
 
@@ -69,6 +70,23 @@ public sealed partial class PluginPoolsController(
         {
             await poolService.UpdateAsync(CurrentUserId, id, request.RequiredProcesses, request.Replicas, cancellationToken);
             return NoContent();
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+    }
+
+    [HttpPost("{id}/spread")]
+    [ProducesResponseType<PluginPoolSpreadResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<PluginPoolSpreadResponse>> Spread(string id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(new PluginPoolSpreadResponse(await poolService.SpreadAsync(CurrentUserId, id, cancellationToken)));
         }
         catch (PluginPoolRefusedException exception)
         {
@@ -250,7 +268,9 @@ public sealed partial class PluginPoolsController(
             PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode
                 or PoolRequestRefusals.PoolDefaultChangedCode or PoolRequestRefusals.PoolNotDeployedCode
                 or PoolRequestRefusals.PoolClusterBusyCode or PoolRequestRefusals.PoolDeleteTimedOutCode
-                or PoolRequestRefusals.ReplicasUnsupportedCode => StatusCodes.Status409Conflict,
+                or PoolRequestRefusals.ReplicasUnsupportedCode or PoolRequestRefusals.PoolNotConnectedCode
+                or PoolRequestRefusals.SpreadUnansweredCode or SpreadRefusals.TooFewReplicasCode
+                or SpreadRefusals.MixedBuildsCode => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));

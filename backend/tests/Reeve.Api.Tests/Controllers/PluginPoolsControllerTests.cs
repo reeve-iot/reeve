@@ -12,6 +12,7 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Grains;
 using Xunit;
 
 namespace Reeve.Api.Tests.Controllers;
@@ -64,6 +65,38 @@ public sealed class PluginPoolsControllerTests
             new PluginPoolTypeResponse("acme-pooled", "Acme", [new PluginPoolInstanceResponse(instanceId, "Hall", true, "default")]),
             new PluginPoolTypeResponse("acme-gone", null, []),
         }, options => options.WithStrictOrdering());
+    }
+
+    [Fact]
+    public async Task Spread_answers_200_with_the_number_asked_to_move()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.SpreadAsync(ActorId, "garage", Arg.Any<CancellationToken>()).Returns(2);
+
+        var result = await CreateController(service).Spread("garage", CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(new PluginPoolSpreadResponse(2));
+    }
+
+    [Theory]
+    [InlineData(SpreadRefusals.TooFewReplicasCode, StatusCodes.Status409Conflict)]
+    [InlineData(SpreadRefusals.MixedBuildsCode, StatusCodes.Status409Conflict)]
+    [InlineData(PoolRequestRefusals.PoolNotConnectedCode, StatusCodes.Status409Conflict)]
+    [InlineData(PoolRequestRefusals.SpreadUnansweredCode, StatusCodes.Status409Conflict)]
+    [InlineData(PoolRequestRefusals.PoolUnknownCode, StatusCodes.Status404NotFound)]
+    public async Task Spread_answers_a_refusal_with_its_status_code_and_text(string code, int status)
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.SpreadAsync(ActorId, "garage", Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<int>(new PluginPoolRefusedException(code, "Do this instead.")));
+
+        var result = await CreateController(service).Spread("garage", CancellationToken.None);
+
+        var refused = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(status);
+        var problem = refused.Value.Should().BeAssignableTo<ProblemDetails>().Subject;
+        problem.Detail.Should().Be("Do this instead.");
+        JsonSerializer.Serialize(problem).Should().Contain(code);
     }
 
     [Fact]

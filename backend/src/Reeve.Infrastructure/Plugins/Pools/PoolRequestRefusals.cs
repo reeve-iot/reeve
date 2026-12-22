@@ -19,6 +19,8 @@ public static class PoolRequestRefusals
     public const string PoolDefaultChangedCode = "pool_default_changed";
     public const string PoolClusterBusyCode = "pool_cluster_busy";
     public const string PoolDeleteTimedOutCode = "pool_delete_timed_out";
+    public const string PoolNotConnectedCode = "pool_not_connected";
+    public const string SpreadUnansweredCode = "pool_spread_unanswered";
 
     public const int NameMaxLength = 100;
 
@@ -72,6 +74,14 @@ public static class PoolRequestRefusals
 
     public static PluginPoolRefusedException PoolDeleteTimedOut(string poolId, TimeSpan limit) =>
         new(PoolDeleteTimedOutCode, $"The pool '{poolId}' was not deleted within {limit.TotalSeconds:0} seconds. Delete it again: what was removed stays removed.");
+
+    public static PluginPoolRefusedException PoolNotConnected(string poolId) =>
+        new(PoolNotConnectedCode,
+            $"The pool '{poolId}' is not connected, so nothing was moved. Wait until the pool is connected, then try again.");
+
+    public static PluginPoolRefusedException SpreadUnanswered(string poolId) =>
+        new(SpreadUnansweredCode,
+            $"The pool '{poolId}' did not answer, so whether any plugin moved is not known. Check the pool, then spread its plugins again.");
 
     private static string NamedTypes(IReadOnlyList<string> sortedTypeIds)
     {

@@ -20,6 +20,7 @@ using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -49,6 +50,7 @@ public sealed partial class PluginPoolService(
     Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership membership,
     TimeProvider timeProvider,
     PoolMembershipReadings membershipReadings,
+    Func<IPoolSupervisors> supervisors,
     ILogger<PluginPoolService> logger) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
@@ -59,6 +61,7 @@ public sealed partial class PluginPoolService(
     public const string DefaultClearedAuditEvent = "plugin.pool.default-cleared";
     public const string RequiredProcessesChangedAuditEvent = "plugin.pool.required-processes-changed";
     public const string ReplicasChangedAuditEvent = "plugin.pool.replicas-changed";
+    public const string SpreadAuditEvent = "plugin.pool.spread";
 
     public async Task<PluginPoolView> DeployAsync(
         Guid actorUserId, PluginPoolDeployRequest request, CancellationToken cancellationToken = default)
@@ -248,6 +251,36 @@ public sealed partial class PluginPoolService(
                 throw PoolRequestRefusals.ReplicasUnsupported(notOffered.Provider);
             case PoolReplicaSupport.Offered:
                 return;
+        }
+    }
+
+    public async Task<int> SpreadAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
+    {
+        await EnsureMayRevokeAsync(actorUserId, cancellationToken);
+        var row = await FindRowAsync(poolId, cancellationToken);
+        var pool = clients().Connected().FirstOrDefault(connected => string.Equals(connected.PoolId, row.Id, StringComparison.Ordinal))
+            ?? throw PoolRequestRefusals.PoolNotConnected(row.Id);
+        SpreadAnswer answer;
+        try
+        {
+            answer = await supervisors().SpreadAsync(pool, cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
+        {
+            LogSpreadUnanswered(logger, exception, row.Id);
+            throw PoolRequestRefusals.SpreadUnanswered(row.Id);
+        }
+
+        switch (answer)
+        {
+            case SpreadAnswer.Moving moving:
+                db.AuditEntries.Add(AuditEntryOf(actorUserId, SpreadAuditEvent, new { poolId = row.Id, movedInstances = moving.Instances }));
+                await db.SaveChangesAsync(CancellationToken.None);
+                return moving.Instances;
+            case SpreadAnswer.Refused refused:
+                throw new PluginPoolRefusedException(refused.Code, refused.Message);
+            default:
+                throw new InvalidOperationException($"The spread answer {answer.GetType().Name} is not a known case.");
         }
     }
 
@@ -617,6 +650,9 @@ public sealed partial class PluginPoolService(
             return null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool '{PoolId}' did not answer the request to spread its plugins.")]
+    private static partial void LogSpreadUnanswered(ILogger logger, Exception exception, string poolId);
 
     [LoggerMessage(Message = "The silo membership of the pool '{PoolId}' cannot be read, so its active replica count is not shown.")]
     private static partial void LogMembershipUnreadable(ILogger logger, LogLevel level, string poolId, Exception exception);
