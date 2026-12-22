@@ -39,7 +39,7 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 
 ## Requests between replicas
 
-A request one replica sends another travels over the cluster library's member ask, at every replica count. Examples are a flow step submitted to a replica that does not run the flow, a flow's end, a manual redescribe, a replica's logs and a recovery restart. The Matter bridge's commissioning verbs, its resync and the question of which replica holds its link use the library's keyed ask, which reaches whichever replica holds the `matter-bridge-link` unit.
+A request one replica sends another travels over the cluster library's member ask, at every replica count. Examples are a flow step submitted to a replica that does not run the flow, a flow's end, a replica's logs and a recovery restart. The Matter bridge's commissioning verbs, its resync and the question of which replica holds its link use the library's keyed ask, which reaches whichever replica holds the `matter-bridge-link` unit.
 
 Each request and its answer are sealed with the replicas' shared Data Protection key ring before they reach Redis, and a handler's failure carries no text. Underneath, the relay authenticates every message with `Cluster:Redis:AskAuthenticationKey`, which every replica must share, so a writer of Redis can neither make a replica run a handler nor forge an answer or a decline ([authenticating requests between replicas](configuration.md#authenticating-requests-between-replicas)). A replica with another key sees none of the fleet's requests, and a keyed fleet ignores the requests of a replica with another key or none: they end `NotTaken`. The relay uses the Redis channels `reeve:ask:q:*` and `reeve:ask:r:*` and the keys `reeve:ask:c:*`, which a Redis ACL must allow.
 
@@ -71,14 +71,9 @@ Two cases are refused rather than supported:
 
   Run the DELETE only once the pod is gone. Deleting the row of a fenced replica whose process still runs makes it read as gone, so peers may adopt its flows. The same statement without the `state` filter is the housekeeping for rows that are `draining` or expired and whose pod is gone. The library never deletes member rows, so under a Deployment each pod replacement leaves one.
 
-**Manual device redescribe** uses the member ask on every deployment. The claiming replica first asks its local plugin
-instance. After `NotOwner`, or with no local instance, it tries the other running members in turn. A native instance
-runs only in its pool, so the walk is how the job reaches it from a replica that holds no local instance.
-
-- `TargetGone` and `NotTaken` move to the next peer, and so does a peer that also answers `NotOwner`.
-- No owner before the job deadline produces `failed/no-owner` after retry backoff.
-- `NoAnswer` and relay failure leave the job running so lease recovery can retry it.
-- With no running peer (always so with one replica), `NotOwner` produces `failed/unreachable` and a missing instance `failed/plugin-not-running`.
+**Manual device redescribe** runs on the replica that claims the job, and that replica asks the plugin instance in its
+pool. An instance that is not running produces `failed/plugin-not-running`. While the pool is not connected, the job is
+tried again until its deadline, and then fails with the same reason.
 
 ## Load balancing without session affinity
 

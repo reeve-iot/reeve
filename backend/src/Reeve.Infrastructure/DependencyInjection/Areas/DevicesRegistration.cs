@@ -108,7 +108,6 @@ public static partial class ServiceCollectionExtensions
         services.AddDeviceModelGate();
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.IDeviceModelRedescribeSourceResolver,
             Reeve.Infrastructure.Devices.ModelChanges.DeviceModelRedescribeSourceResolver>();
-        services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.RedescribeJobHandler>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceRediscoveryService,
             Reeve.Infrastructure.Devices.ModelChanges.DeviceRediscoveryService>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelCollapseHandler,
@@ -135,7 +134,6 @@ public static partial class ServiceCollectionExtensions
         services.AddHostedService<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceStopWorker>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelRedescribeHandler,
             Reeve.Infrastructure.Devices.ModelChanges.RedescribeJobHandler>();
-        services.AddHostedService<Reeve.Infrastructure.Devices.ModelChanges.RedescribeRelayHandler>();
         services.AddHostedService<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobWorker>();
         services.AddReeveJob<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelRetentionJob>(Reeve.Infrastructure.Devices.ModelChanges.DeviceModelRetentionJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.RetiredDevicePurger>();

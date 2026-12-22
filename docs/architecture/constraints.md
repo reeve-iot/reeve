@@ -956,7 +956,7 @@ Rate limits are not a cluster primitive. The named policies and the failed-login
 
 ### A request to another replica goes through the relay port, sealed
 
-A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart or a plugin's holder call) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask.
+A request one replica sends another (a flow step or end, the replica logs, the recovery restart or a plugin's holder call) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask.
 
 The library writes requests and answers to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
 
@@ -1115,7 +1115,7 @@ These are shared between builds by name and are never renamed or reshaped outsid
 - change-log types and their key formats
 - owned-unit kinds, keyed-resource kinds and their keys, capability names and eligibility filters
 - Redis claim key formulas (`cooldown:`, `fire:`, `babymonitor-sound:`, `babymonitor-test:`) and held-slot keys
-- Ask kinds (including `device.redescribe`, `recovery.restart`, `plugin.holder-call` and the three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit`) and sealing purposes
+- Ask kinds (including `recovery.restart`, `plugin.holder-call` and the three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit`) and sealing purposes
 - the plugin connection lease key `plugin-conn:<type>:<instance>:<resource>`
 - the `plugin.holder-call` payload, including the typed `DeviceCommand` inside it. A holder refuses a field or enum value it does not know, so an addition reaches a holder only once its build knows it.
 - bus channels, hub types and method names

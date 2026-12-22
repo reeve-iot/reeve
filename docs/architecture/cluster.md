@@ -211,8 +211,8 @@ section makes the roll's census incomplete, and the roll waits.
 ### The roster is the library's
 
 Every roster reader goes through the library's members: the status page, replica removal, the plugin roll's census, the
-host-build check, observation shares, requests between replicas, the recovery restart, the replica logs and the redescribe
-walk. Reeve keeps no membership table or heartbeat of its own. A crashed replica stops counting as running when its lease
+host-build check, observation shares, requests between replicas, the recovery restart and the replica logs.
+Reeve keeps no membership table or heartbeat of its own. A crashed replica stops counting as running when its lease
 runs out (`Cluster:LeaseTtl`).
 
 A replica is **running** while its member row reads `joining` or `active` with a valid lease, or `fenced`. A `draining`
@@ -472,7 +472,7 @@ ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-r
 | Call | Addresses | Used for |
 |---|---|---|
 | `SendAsync` | A process | Flow submits, the flow end hook |
-| `SendToReplicaAsync` | A replica id, no process check | Replica logs, the recovery restart, the redescribe walk, a plugin's holder call |
+| `SendToReplicaAsync` | A replica id, no process check | Replica logs, the recovery restart, a plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
 
 A request for a unit kind's holder (the Matter link's verbs and its holder question) goes over the library's keyed ask to
@@ -572,13 +572,12 @@ A run starts on the replica that is asked to start it: the one that holds the tr
 reached, or the one that resumes it. Which pools its blocks are in does not move it. The run opens a scope grain of each
 pool it needs and calls it from where it runs ([the block](plugins.md#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow)).
 
-### Redescribe walks the running peers
+### Redescribe runs on the replica that has the job
 
-A manual redescribe asks its local plugin instance first, then each running peer in turn over the member ask. Only the
-plugin knows which connection lease serves a device, so the host has no lease key to read a holder for. A peer that
-crashed inside its lease still reads as running, and the ask to it waits `DeviceModel:RedescribeCallTimeout` (120 s) plus
-2 s before the walk moves on. The job stays durable in the device-model job store. Its lease is at least that timeout and
-is renewed while the job runs.
+The replica that claims a manual redescribe job runs it: it asks the plugin instance in its pool and applies the answer
+through the instance's event sink, which every replica can build. No other replica is asked. The job stays durable in the
+device-model job store. Its lease is at least `DeviceModel:RedescribeCallTimeout` (120 s) and is renewed while the job
+runs.
 
 ### A recovery restart names its replica, and that replica confirms it
 

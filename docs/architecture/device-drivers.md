@@ -303,10 +303,8 @@ it to the canonical model instead
 ## Re-description and channel identity
 
 A plugin may re-read a source's current model through `RedescribeDeviceAsync`, and opts in by
-overriding `SupportsRedescribe` to `true`. It is a replica-level call: a replica that does not hold the
-source's connection lease returns `NotOwner`, so the host can ask the owner. A plugin never returns
-`Unreachable` for a peer-owned connection; a plugin without a per-source lease never returns
-`NotOwner`. Returned descriptors follow
+overriding `SupportsRedescribe` to `true`. The host asks the one running instance of the plugin. `NotOwner` and
+`Unreachable` both end the job as `unreachable`. Returned descriptors follow
 the ordinary discovery validation and application path, and the result runs through the model change
 pipeline ([device-model.md](device-model.md#device-model-changes)).
 
