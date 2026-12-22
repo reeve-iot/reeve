@@ -19,7 +19,7 @@ internal sealed partial class AdapterSessionExchange(
 {
     internal static readonly TimeSpan PublishInterval = TimeSpan.FromSeconds(30);
 
-    private readonly List<IDisposable> running = [];
+    private List<IDisposable> running = [];
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -39,8 +39,7 @@ internal sealed partial class AdapterSessionExchange(
         replicas.Changed -= AskUnknownReplicas;
         registry.LocalSessionOpened -= OnOpened;
         registry.LocalSessionClosed -= OnClosed;
-        running.ForEach(item => item.Dispose());
-        running.Clear();
+        Interlocked.Exchange(ref running, []).ForEach(item => item.Dispose());
         return Task.CompletedTask;
     }
 

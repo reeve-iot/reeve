@@ -4,7 +4,6 @@ using Reeve.Application.Devices;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
-using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Devices;
 using AccessWindow = (System.DayOfWeek DayOfWeek, System.TimeOnly StartTime, System.TimeOnly EndTime);
 
@@ -16,7 +15,6 @@ public sealed class AccessState
         Guid.Empty,
         UserStatus.Disabled,
         Array.Empty<string>().ToFrozenSet(StringComparer.OrdinalIgnoreCase),
-        new UserGrants([], []),
         FrozenDictionary<Guid, DeviceAccessOverrideMode>.Empty,
         FrozenDictionary<Guid, IReadOnlyList<AccessWindow>>.Empty,
         FrozenDictionary<Guid, SceneAccessOverrideMode>.Empty,
@@ -26,30 +24,23 @@ public sealed class AccessState
     private readonly FrozenDictionary<Guid, DeviceViewers> deviceViewers;
     private readonly DeviceViewers defaultViewers;
     private readonly FrozenDictionary<Guid, Guid> presenceOwners;
-    private readonly FrozenDictionary<Guid, DateTimeOffset?> tokenExpiries;
 
     private AccessState(FrozenDictionary<Guid, AccessUser> users,
         DeviceViewers defaultViewers, FrozenDictionary<Guid, DeviceViewers> deviceViewers,
-        FrozenDictionary<Guid, Guid> presenceOwners, FrozenDictionary<Guid, DateTimeOffset?> tokenExpiries)
+        FrozenDictionary<Guid, Guid> presenceOwners)
     {
         this.users = users;
         this.defaultViewers = defaultViewers;
         this.deviceViewers = deviceViewers;
         this.presenceOwners = presenceOwners;
-        this.tokenExpiries = tokenExpiries;
     }
 
     public DeviceViewers ViewersOf(Guid logicalDeviceId) =>
         deviceViewers.TryGetValue(logicalDeviceId, out var viewers) ? viewers : defaultViewers;
 
-    public UserGrants? GrantsOf(Guid userId) => UserOf(userId) is { Status: UserStatus.Active } user ? user.Grants : null;
+    public UserStatus? StatusOf(Guid userId) => users.TryGetValue(userId, out var user) ? user.Status : null;
 
-    public bool IsTokenLive(Guid tokenId, DateTimeOffset utcNow) =>
-        tokenExpiries.TryGetValue(tokenId, out var expiresAtUtc) && (expiresAtUtc is null || expiresAtUtc > utcNow);
-
-    internal bool Knows(Guid userId) => users.ContainsKey(userId);
-
-    internal IReadOnlyCollection<string> RoleCodesOf(Guid userId) => UserOf(userId).RoleCodes;
+    public IReadOnlyCollection<string> RoleCodesOf(Guid userId) => UserOf(userId).RoleCodes;
 
     internal EffectiveDeviceAccess EffectiveDeviceAccess(
         Guid userId, Guid deviceId, IReadOnlyCollection<string> codes, Lazy<HomeLocalMoment?> homeNow) =>
@@ -145,25 +136,19 @@ public sealed class AccessState
         var codes = rows.RoleCodes
             .GroupBy(row => row.UserId)
             .ToDictionary(group => group.Key, group => group.Select(row => row.Code).ToFrozenSet(StringComparer.OrdinalIgnoreCase));
-        var roleNames = rows.RoleNames.ToLookup(row => row.UserId, row => row.Name);
         var overrides = OverridesByUser(rows.Overrides);
         var windows = WindowsByUser(rows.Windows);
         var sceneOverrides = OverridesByUser(rows.SceneOverrides);
         var sceneWindows = WindowsByUser(rows.SceneWindows);
 
-        var userMap = rows.Users.ToFrozenDictionary(row => row.Id, row =>
-        {
-            var roleCodes = codes.GetValueOrDefault(row.Id) ?? UnknownUser.RoleCodes;
-            return new AccessUser(
-                row.Id,
-                row.Status,
-                roleCodes,
-                UserGrants.Of(roleNames[row.Id], roleCodes),
-                overrides.GetValueOrDefault(row.Id) ?? UnknownUser.DeviceOverrides,
-                windows.GetValueOrDefault(row.Id) ?? UnknownUser.DeviceWindows,
-                sceneOverrides.GetValueOrDefault(row.Id) ?? UnknownUser.SceneOverrides,
-                sceneWindows.GetValueOrDefault(row.Id) ?? UnknownUser.SceneWindows);
-        });
+        var userMap = rows.Users.ToFrozenDictionary(row => row.Id, row => new AccessUser(
+            row.Id,
+            row.Status,
+            codes.GetValueOrDefault(row.Id) ?? UnknownUser.RoleCodes,
+            overrides.GetValueOrDefault(row.Id) ?? UnknownUser.DeviceOverrides,
+            windows.GetValueOrDefault(row.Id) ?? UnknownUser.DeviceWindows,
+            sceneOverrides.GetValueOrDefault(row.Id) ?? UnknownUser.SceneOverrides,
+            sceneWindows.GetValueOrDefault(row.Id) ?? UnknownUser.SceneWindows));
 
         var defaultUserIds = userMap.Values
             .Where(user => user.Status == UserStatus.Active
@@ -214,8 +199,7 @@ public sealed class AccessState
             deviceViewers.Add(deviceId, ViewersFor(ids));
         }
 
-        return new AccessState(userMap, defaultViewers, deviceViewers.ToFrozenDictionary(), presenceOwners,
-            rows.LiveTokens.ToFrozenDictionary(row => row.Id, row => row.ExpiresAtUtc));
+        return new AccessState(userMap, defaultViewers, deviceViewers.ToFrozenDictionary(), presenceOwners);
     }
 
     private static Dictionary<Guid, FrozenDictionary<Guid, TMode>> OverridesByUser<TMode>(
@@ -238,7 +222,7 @@ internal sealed record AccessVisibility(bool ByDefault, List<Guid> Exceptions)
         new(byDefault, candidates.Where(id => isVisible(id) != byDefault).ToList());
 }
 
-internal sealed record AccessUser(Guid Id, UserStatus Status, FrozenSet<string> RoleCodes, UserGrants Grants,
+internal sealed record AccessUser(Guid Id, UserStatus Status, FrozenSet<string> RoleCodes,
     FrozenDictionary<Guid, DeviceAccessOverrideMode> DeviceOverrides,
     FrozenDictionary<Guid, IReadOnlyList<AccessWindow>> DeviceWindows,
     FrozenDictionary<Guid, SceneAccessOverrideMode> SceneOverrides,
@@ -251,11 +235,7 @@ internal sealed record AccessRows(
     IReadOnlyList<(Guid UserId, Guid DeviceId, DayOfWeek Day, TimeOnly Start, TimeOnly End)> Windows,
     IReadOnlyList<(Guid DeviceId, Guid OwnerUserId)> PresenceDevices)
 {
-    public IReadOnlyList<(Guid UserId, string Name)> RoleNames { get; init; } = [];
-
     public IReadOnlyList<(Guid UserId, Guid SceneId, SceneAccessOverrideMode Mode)> SceneOverrides { get; init; } = [];
 
     public IReadOnlyList<(Guid UserId, Guid SceneId, DayOfWeek Day, TimeOnly Start, TimeOnly End)> SceneWindows { get; init; } = [];
-
-    public IReadOnlyList<(Guid Id, DateTimeOffset? ExpiresAtUtc)> LiveTokens { get; init; } = [];
 }

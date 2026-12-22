@@ -15,7 +15,6 @@ namespace Reeve.Api.Services;
 
 public sealed class WorkflowExecutionNotifier(
     IHubContext<WorkflowExecutionHub> hubContext,
-    IWorkflowWatcherRegistry watchers,
     IOptions<WorkflowOptions> workflowOptions) : IWorkflowExecutionNotifier
 {
     private readonly int _maxPayloadValueBytes = workflowOptions.Value.MaxPayloadValueBytes;
@@ -23,7 +22,6 @@ public sealed class WorkflowExecutionNotifier(
 
     public Task NotifyNodeStartedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default)
     {
-        if (!watchers.HasWatchers(workflowId)) return Task.CompletedTask;
         var payload = new
         {
             ExecutionId = executionId,
@@ -35,7 +33,6 @@ public sealed class WorkflowExecutionNotifier(
 
     public Task NotifyNodeCompletedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, IReadOnlyDictionary<string, object?> outputs, long durationMs, CancellationToken cancellationToken = default)
     {
-        if (!watchers.HasWatchers(workflowId)) return Task.CompletedTask;
         var payload = new
         {
             ExecutionId = executionId,
@@ -49,7 +46,6 @@ public sealed class WorkflowExecutionNotifier(
 
     public Task NotifyNodeFailedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, string error, long durationMs, CancellationToken cancellationToken = default)
     {
-        if (!watchers.HasWatchers(workflowId)) return Task.CompletedTask;
         var payload = new
         {
             ExecutionId = executionId,

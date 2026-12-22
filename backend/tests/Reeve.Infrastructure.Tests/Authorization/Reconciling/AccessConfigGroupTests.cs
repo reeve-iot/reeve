@@ -1,7 +1,6 @@
 using System.Threading.Channels;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Devices;
@@ -12,22 +11,18 @@ namespace Reeve.Infrastructure.Tests.Authorization.Reconciling;
 public sealed class AccessConfigGroupTests
 {
     [Fact]
-    public async Task A_change_requests_the_admin_recheck_and_tells_the_access_subscribers()
+    public async Task A_change_tells_the_access_subscribers()
     {
-        var recheck = new AdminPermissionRecheckNotifier();
         var changes = new DeviceAccessChangeSource();
         var signals = Channel.CreateUnbounded<string>();
-        recheck.Requested += () => signals.Writer.TryWrite("recheck");
         using var subscription = changes.Subscribe(() => signals.Writer.TryWrite("access"));
         await using var reaction = await RunningConfigReaction<AccessState>.StartAsync(State(), services => services
-            .AddSingleton<IAdminPermissionRecheckNotifier>(recheck).AddSingleton(changes).AddAccessConfigGroup());
-        string[] first = [await signals.NextAsync(), await signals.NextAsync()];
+            .AddSingleton(changes).AddAccessConfigGroup());
+        await signals.NextAsync();
 
         reaction.View.Set(State());
 
-        string[] second = [await signals.NextAsync(), await signals.NextAsync()];
-        first.Should().BeEquivalentTo("recheck", "access");
-        second.Should().BeEquivalentTo("recheck", "access");
+        (await signals.NextAsync()).Should().Be("access");
     }
 
     private static AccessState State() => AccessState.Build(new AccessRows([], [], [], [], []));

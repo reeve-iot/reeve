@@ -90,7 +90,7 @@ public sealed class TotpService(
         return new TotpEnrollmentResponse(secretBase32, qrCodeUrl, rawBackupCodes);
     }
 
-    public async Task ConfirmEnrollmentAsync(Guid userId, string totp, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+    public async Task ConfirmEnrollmentAsync(Guid userId, string totp, Func<CancellationToken, Task<bool>>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Confirming two-factor enrolment is refused.");
         var enrollment = await dbContext.UserTotpEnrollments
@@ -123,10 +123,7 @@ public sealed class TotpService(
             throw new TotpEnrollmentNotConfirmedException();
         }
 
-        if (commitGate is not null && !commitGate())
-        {
-            throw new StepUpRequiredException();
-        }
+        await using var gate = await StepUpGate.PassAsync(dbContext, commitGate, cancellationToken);
 
         var now = systemClock.UtcNow;
         enrollment.Confirm(now);
@@ -137,11 +134,13 @@ public sealed class TotpService(
             dbContext.Entry(confirmed).State = EntityState.Detached;
             throw new TotpAlreadyEnrolledException();
         }
+
+        await gate.CommitAsync(cancellationToken);
     }
 
     public async Task<TotpVerifyResponse> VerifyForLoginAsync(string challengeToken, string? bindingVerifier, string? totp, string? backupCode, CancellationToken cancellationToken = default)
     {
-        var bound = challengeStore.Peek(challengeToken);
+        var bound = await challengeStore.PeekAsync(challengeToken, cancellationToken);
         if (bound is null)
         {
             throw new TotpChallengeExpiredException();
@@ -165,7 +164,7 @@ public sealed class TotpService(
             throw new TotpChallengeExpiredException();
         }
 
-        var resolution = challengeStore.Resolve(challengeToken);
+        var resolution = await challengeStore.ResolveAsync(challengeToken, cancellationToken);
         if (resolution is null)
         {
             await auditWriter.WriteAsync(
@@ -189,7 +188,7 @@ public sealed class TotpService(
 
         if (enrollment is null && !string.IsNullOrWhiteSpace(totp))
         {
-            challengeStore.Invalidate(challengeToken);
+            await challengeStore.InvalidateAsync(challengeToken, cancellationToken);
             await auditWriter.WriteAsync(
                 new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
                     new { reason = "expired_challenge" }),
@@ -297,7 +296,7 @@ public sealed class TotpService(
         return new TotpVerifyResponse(resolution.UserId.ToString(), resolution.PrimaryMethod) { Federation = resolution.Federation };
     }
 
-    public async Task DisableAsync(Guid userId, string? currentPassword, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+    public async Task DisableAsync(Guid userId, string? currentPassword, Func<CancellationToken, Task<bool>>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         capabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Removing two-factor authentication is refused.");
         var user = await dbContext.Users
@@ -312,10 +311,7 @@ public sealed class TotpService(
             throw new InvalidCredentialsException();
         }
 
-        if (commitGate is not null && !commitGate())
-        {
-            throw new StepUpRequiredException();
-        }
+        await using var gate = await StepUpGate.PassAsync(dbContext, commitGate, cancellationToken);
 
         var enrollment = await dbContext.UserTotpEnrollments
             .SingleOrDefaultAsync(e => e.UserId == userId, cancellationToken);
@@ -328,6 +324,7 @@ public sealed class TotpService(
 
         await backupCodeService.StagePruneIfNoFactorsRemainAsync(userId, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await gate.CommitAsync(cancellationToken);
     }
 
     public async Task<TotpClearResult> ClearEnrollmentAsync(
@@ -421,7 +418,7 @@ public sealed class TotpService(
 
     private async Task ConsumeChallengeOrThrowAsync(string challengeToken, Guid userId, CancellationToken cancellationToken)
     {
-        if (challengeStore.Invalidate(challengeToken))
+        if (await challengeStore.InvalidateAsync(challengeToken, cancellationToken))
         {
             return;
         }
@@ -464,11 +461,8 @@ public sealed class TotpService(
         };
     }
 
-    public Task<string> CreateChallengeAsync(Guid userId, string primaryMethod, string? bindingChallenge, FederatedSessionLink? federation = null, CancellationToken cancellationToken = default)
-    {
-        var token = challengeStore.CreateChallenge(userId, primaryMethod, bindingChallenge, federation);
-        return Task.FromResult(token);
-    }
+    public Task<string> CreateChallengeAsync(Guid userId, string primaryMethod, string? bindingChallenge, FederatedSessionLink? federation = null, CancellationToken cancellationToken = default) =>
+        challengeStore.CreateChallengeAsync(userId, primaryMethod, bindingChallenge, federation, cancellationToken);
 
     internal static (bool Valid, long UsedStep) VerifyTotp(byte[] secretBytes, string candidateCode, long? lastUsedStep, DateTimeOffset now)
     {

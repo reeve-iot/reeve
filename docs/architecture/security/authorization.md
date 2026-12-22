@@ -66,8 +66,8 @@ Consequences:
   for an existing code; that needs a migration.
 - A code that a migration (not the initializer) inserts must grant itself to the roles that need it,
   because the initializer then sees it as already present.
-- The seeder changes the database and purges no session; a live session picks the new grant up on its
-  next slide (see [authentication](authentication.md#the-session-is-read-on-every-request-only-the-slide-is-throttled)).
+- The seeder changes the database and purges no session; a live session has the new grant as soon as its
+  replica serves it (see [authentication](authentication.md#a-session-is-answered-from-memory-for-thirty-seconds)).
 - Missing defaults are not re-added on every boot, so a removal made in the role editor stays removed after a
   restart.
 
@@ -270,10 +270,10 @@ latches; an automation that named one never fires again.
 
 ### The `access` state
 
-Permission checks, device and scene lists, reads, commands, camera, analytics, utility and the grants of a session
+Permission checks, device and scene lists, reads, commands, camera, analytics, utility and the permissions of a session
 are decided by the `access` state, and a realtime push goes to the audience it holds for the device. The state holds
-the users with their status, role names and role permission codes, their device and scene overrides and time
-windows, the owners of presence devices, and the personal access tokens that are not revoked with their expiry
+the users with their status and role permission codes, their device and scene overrides and time
+windows, and the owners of presence devices
 ([constraint](../constraints.md#access-data-is-read-from-the-access-state)). The state is reloaded from
 PostgreSQL after any access change and replaces the previous one on every replica, and none of it is re-read from
 PostgreSQL per request. A right that is taken away stops working at once on the replica that saved the change and within
@@ -298,10 +298,10 @@ without it.
 
 `AdminUpdatesHub` admits any signed-in user but adds the connection only to the groups of permissions it
 holds; alert pushes carry an id, and the client refetches its own filtered view. Membership is decided at
-connect and rechecked against PostgreSQL when an applied access change requests it and every 5 s, so a user
-who loses `integrations.manage` leaves the group at the next recheck, not at once. A PAT connection is
-bounded by the permission codes its claims carried at connect and is dropped once the token stops being
-live.
+connect and rechecked against the replica's access state in memory when it has loaded an access change and every
+60 s, so a user who loses `integrations.manage` leaves the group once the replica has loaded the change. A
+PAT connection is bounded by the permission codes its claims carried at connect and is closed once the token
+stops being live.
 
 On `DeviceUpdatesHub` a connection receives pushes for every device it may access and cannot narrow them
 ([delivery](../../reference/signalr.md#delivery)). Debugger hub commands
@@ -378,9 +378,10 @@ Last-used markers are written best-effort from a fresh scope.
 
 ## Rate limiting
 
-Every named policy counts through `IRateLimitStorage` in Redis, shared by every replica, so a budget never
-multiplies by the pod count. Replicas share a budget only when they share the Redis and the `RateLimiting:KeyPrefix` (default `ratelimit`).
-There is no in-process mode, so budgets survive restarts.
+Every named policy is ASP.NET Core's fixed-window limiter in the memory of the replica that answers. Limits
+therefore count per replica: N replicas together allow up to N times as many tries, and a restart starts every
+count at zero. The second factor and the password hash protect an account, not the budget; lower a limit if it
+is too generous for the number of replicas.
 
 | Policy | Partition | Budget |
 |---|---|---|
@@ -405,17 +406,15 @@ with no peer address share one bucket, so a missing address never escapes a limi
 every client shares one bucket per policy (see
 [forwarded headers](authentication.md#forwarded-headers-and-trusted-networks)).
 
-The fixed-window limiter needs storage that increments and arms the first-increment expiry atomically: one
-`MULTI`/`EXEC` of `INCR`, an expiry with `NX` (which keeps the window fixed and re-arms a counter that lost
-its expiry rather than locking the key out) and a TTL read for `Retry-After`. Returning a permit credits
-whichever window is running, never creates a counter, never goes below zero and never moves a window end.
-No covered policy queues, and the synchronous non-blocking acquire is unsupported and denies. A limiter for a
-key nobody has used for ten seconds is dropped from memory; its count lives in the storage, so dropping it
-loses nothing. While Redis does not answer, every named limit and the login gate fail closed.
+No named policy queues. The failed-login gate (`LoginAttemptGate`) counts in memory as well, because it needs what
+the limiter does not have: an attempt that succeeds gives its permit back. Returning a permit credits whichever
+window is running, never goes below zero and never moves a window end. The gate follows up to 10,000 addresses and
+accounts and forgets the oldest beyond that.
 
-Two limits are deliberately per replica. A global concurrency limiter sheds load with 429 and a
-`Retry-After` header, because it protects that replica's own database pool: size
-`RateLimiting:Concurrency:MaxConcurrentRequests` (80) around four times the pool. Health and metrics
+A global concurrency limiter protects the replica's own database pool: size
+`RateLimiting:Concurrency:MaxConcurrentRequests` (80) around four times the pool. Up to
+`RateLimiting:Concurrency:QueueLimit` (200) further requests wait their turn, which carries the burst of clients that
+reconnect after a restart; the next one gets 429 and a `Retry-After` header. Health and metrics
 endpoints are exempt so probes always answer, unless a `/health` request carries a credential. The long-lived
 connections are exempt too, because the limiter holds its permit until the response ends: every SignalR hub, the
 workload gateway, the camera `stream.ws`, `webrtc.ws`, `stream.mp4` and event clip routes, and the Matter-bridge

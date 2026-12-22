@@ -95,6 +95,8 @@ TOML
   cat > "${values}" <<YAML
 backend:
   extraEnv:
+    - name: Plugins__PluginsDirectory
+      value: /app/plugins/e2e-notifications-source
     - name: Repositories__AllowedHosts__0
       value: ${MIRROR_CONTAINER}
     - name: Repositories__AllowedHosts__1

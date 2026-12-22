@@ -64,34 +64,13 @@ public sealed class ApiRequestLogLevelTests
     }
 
     [Theory]
-    [InlineData("Starting", false, false, LogEventLevel.Information)]
-    [InlineData("Loading", false, false, LogEventLevel.Information)]
-    [InlineData("CatchingUp", false, false, LogEventLevel.Information)]
-    [InlineData("Draining", false, false, LogEventLevel.Information)]
-    [InlineData("Exited", false, false, LogEventLevel.Information)]
-    [InlineData("Starting", true, false, LogEventLevel.Error)]
-    [InlineData("Draining", false, true, LogEventLevel.Error)]
-    [InlineData("Fencing", false, false, LogEventLevel.Error)]
-    [InlineData("Serving", false, false, LogEventLevel.Error)]
-    [InlineData("Serving", true, false, LogEventLevel.Error)]
-    public async Task Readiness_refused_for_a_boot_or_stop_phase_alone_is_information_and_any_real_cause_stays_an_error(
-        string phase, bool withReason, bool otherCheckFails, LogEventLevel expected)
-    {
-        var context = await AnsweredAsync("/health/ready", phase, withReason, otherCheckFails);
-
-        ApiRequestLogLevel.GetLevel(context, 0, null).Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData("Serving", false, false, LogEventLevel.Information)]
-    [InlineData("Starting", false, false, LogEventLevel.Information)]
-    [InlineData("Serving", false, true, LogEventLevel.Error)]
-    [InlineData("Serving", true, false, LogEventLevel.Error)]
-    [InlineData("Fencing", false, false, LogEventLevel.Error)]
+    [InlineData(false, false, LogEventLevel.Information)]
+    [InlineData(false, true, LogEventLevel.Error)]
+    [InlineData(true, true, LogEventLevel.Error)]
     public async Task Readiness_refused_by_a_host_that_starts_or_stops_is_information_and_any_other_cause_stays_an_error(
-        string phase, bool withReason, bool otherCheckFails, LogEventLevel expected)
+        bool hostRuns, bool otherCheckFails, LogEventLevel expected)
     {
-        var context = await AnsweredAsync("/health/ready", phase, withReason, otherCheckFails, hostRuns: false);
+        var context = await AnsweredAsync("/health/ready", hostRuns, otherCheckFails);
 
         ApiRequestLogLevel.GetLevel(context, 0, null).Should().Be(expected);
     }
@@ -99,17 +78,17 @@ public sealed class ApiRequestLogLevelTests
     [Theory]
     [InlineData("/health/details")]
     [InlineData("/api/devices")]
-    public async Task Only_the_readiness_endpoint_gets_the_phase_exemption(string path)
+    public async Task Only_the_readiness_endpoint_gets_the_exemption(string path)
     {
-        var context = await AnsweredAsync(path, "Draining", false, false);
+        var context = await AnsweredAsync(path);
 
         ApiRequestLogLevel.GetLevel(context, 0, null).Should().Be(LogEventLevel.Error);
     }
 
     [Fact]
-    public async Task A_draining_readiness_probe_that_throws_stays_an_error()
+    public async Task A_readiness_probe_of_a_stopping_host_that_throws_stays_an_error()
     {
-        var context = await AnsweredAsync("/health/ready", "Draining", false, false);
+        var context = await AnsweredAsync("/health/ready");
 
         ApiRequestLogLevel.GetLevel(context, 0, new InvalidOperationException()).Should().Be(LogEventLevel.Error);
     }
@@ -117,31 +96,20 @@ public sealed class ApiRequestLogLevelTests
     [Fact]
     public async Task The_readiness_body_is_still_the_status_text()
     {
-        var context = await AnsweredAsync("/health/ready", "Draining", false, false);
+        var context = await AnsweredAsync("/health/ready");
 
         context.Response.Body.Position = 0;
         (await new StreamReader(context.Response.Body).ReadToEndAsync()).Should().Be("Unhealthy");
     }
 
-    private static async Task<DefaultHttpContext> AnsweredAsync(
-        string path, string phase, bool withReason, bool otherCheckFails, bool hostRuns = true)
+    private static async Task<DefaultHttpContext> AnsweredAsync(string path, bool hostRuns = false, bool otherCheckFails = false)
     {
-        var data = new Dictionary<string, object> { ["phase"] = phase };
-        if (withReason)
-        {
-            data["joining.refused"] = "the join was refused";
-        }
-
         var entries = new Dictionary<string, HealthReportEntry>
         {
-            [ReadinessResponse.ClusterCheck] = new(
-                phase == "Serving" && !withReason ? HealthStatus.Healthy : HealthStatus.Unhealthy, "Not ready", TimeSpan.Zero, null, data),
+            [ReadinessResponse.HostCheck] = new(
+                hostRuns ? HealthStatus.Healthy : HealthStatus.Unhealthy, "starting", TimeSpan.Zero, null, null),
             ["other"] = new(otherCheckFails ? HealthStatus.Unhealthy : HealthStatus.Healthy, null, TimeSpan.Zero, null, null),
         };
-        if (!hostRuns)
-        {
-            entries[ReadinessResponse.HostCheck] = new(HealthStatus.Unhealthy, "starting", TimeSpan.Zero, null, null);
-        }
 
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();

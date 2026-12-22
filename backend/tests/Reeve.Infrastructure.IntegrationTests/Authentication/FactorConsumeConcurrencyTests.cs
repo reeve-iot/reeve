@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Reeve.Tests.Shared.Fakes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -8,15 +9,16 @@ using OtpNet;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Authentication.OneTime;
 using Reeve.Infrastructure.Persistence;
-using StackExchange.Redis;
 using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
 
 namespace Reeve.Infrastructure.IntegrationTests.Authentication;
 
 [Collection("InfrastructureIntegration")]
-public sealed class FactorConsumeConcurrencyTests(RedisContainerFixture redis) : IClassFixture<RedisContainerFixture>
+public sealed class FactorConsumeConcurrencyTests
 {
+    private const string Verifier = "browser-verifier";
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1_900_000_005L / 30 * 30 + 15);
 
     [Fact]
@@ -44,22 +46,19 @@ public sealed class FactorConsumeConcurrencyTests(RedisContainerFixture redis) :
         var (database, userId) = await SeedAsync();
         var secret = await EnrollAsync(database, userId);
         var codes = await RegenerateCodesAsync(database, userId);
-        using var multiplexer = await redis.ConnectAsync();
-        var challenges = new RedisTotpChallengeStore(multiplexer, NullLogger<RedisTotpChallengeStore>.Instance);
-        const string verifier = "browser-verifier";
-        var challenge = challenges.CreateChallenge(userId, "password", ChallengeBinding.Compute(verifier));
+        var challenge = await ChallengeAsync(database, userId);
 
         using var replicaB = TestDbContextFactory.Create(database, ensureFresh: false);
         var signedInB = false;
         var raceB = new RunOnceBeforeSave(async () =>
         {
-            await TotpOver(replicaB, challenges).VerifyForLoginAsync(challenge, verifier, totp: null, backupCode: codes[0]);
+            await TotpOver(replicaB).VerifyForLoginAsync(challenge, Verifier, totp: null, backupCode: codes[0]);
             signedInB = true;
         });
         using var replicaA = TestDbContextFactory.Create(database, ensureFresh: false, interceptors: [raceB]);
 
-        var signInA = () => TotpOver(replicaA, challenges).VerifyForLoginAsync(
-            challenge, verifier, CodeAt(secret, Now.AddSeconds(30)), backupCode: null);
+        var signInA = () => TotpOver(replicaA).VerifyForLoginAsync(
+            challenge, Verifier, CodeAt(secret, Now.AddSeconds(30)), backupCode: null);
 
         await signInA.Should().ThrowAsync<TotpChallengeExpiredException>("replica B already turned the challenge into a session");
         signedInB.Should().BeTrue();
@@ -106,6 +105,104 @@ public sealed class FactorConsumeConcurrencyTests(RedisContainerFixture redis) :
         (await service.TryConsumeAsync(userId, codes[1])).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task The_sixth_wrong_code_is_refused_although_every_code_was_checked_on_another_replica()
+    {
+        var (database, userId) = await SeedAsync();
+        await EnrollAsync(database, userId);
+        var challenge = await ChallengeAsync(database, userId);
+
+        for (var attempt = 1; attempt <= TotpChallengeStoreConstants.MaxAttempts; attempt++)
+        {
+            await AnswerOnAnotherReplica().Should().ThrowAsync<TotpWrongCodeException>("attempt {0} is within the limit", attempt);
+        }
+
+        await AnswerOnAnotherReplica().Should().ThrowAsync<TotpRateLimitedException>();
+        await AnswerOnAnotherReplica().Should().ThrowAsync<TotpChallengeExpiredException>("the refused attempt ended the challenge");
+
+        Func<Task> AnswerOnAnotherReplica() => async () =>
+        {
+            await using var replica = TestDbContextFactory.Create(database, ensureFresh: false);
+            await TotpOver(replica).VerifyForLoginAsync(challenge, Verifier, "not-a-code", backupCode: null);
+        };
+    }
+
+    [Fact]
+    public async Task A_protected_change_that_rolls_back_leaves_the_step_up_proof_usable()
+    {
+        var (database, userId) = await SeedAsync();
+        await EnrollAsync(database, userId);
+        var proof = await ProofAsync(database, userId);
+
+        var failing = () => DisableAsync(database, userId, proof, new RunOnceBeforeSave(() => throw new IOException("save failed")));
+
+        await failing.Should().ThrowAsync<IOException>();
+        (await HasConfirmedFactorAsync(database, userId)).Should().BeTrue();
+        await DisableAsync(database, userId, proof);
+        (await HasConfirmedFactorAsync(database, userId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_step_up_proof_pays_for_one_change()
+    {
+        var (database, userId) = await SeedAsync();
+        await EnrollAsync(database, userId);
+        var proof = await ProofAsync(database, userId);
+        await DisableAsync(database, userId, proof);
+        await EnrollAsync(database, userId);
+
+        var again = () => DisableAsync(database, userId, proof);
+
+        await again.Should().ThrowAsync<StepUpRequiredException>();
+        (await HasConfirmedFactorAsync(database, userId)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_database_that_does_not_answer_is_not_reported_as_an_expired_challenge()
+    {
+        await using var unreachable = new ReeveDbContext(
+            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=127.0.0.1;Port=1;Database=none;Username=none").Options);
+
+        var answer = () => TotpOver(unreachable).VerifyForLoginAsync("challenge", Verifier, "123456", backupCode: null);
+        var redeem = () => new StepUpTokenStore(OneTimeOver(unreachable))
+            .TryRedeemAsync("proof", Guid.NewGuid(), StepUpPurpose.DisableTwoFactor);
+
+        (await answer.Should().ThrowAsync<Exception>()).Which.GetBaseException().Should().BeOfType<SocketException>();
+        (await redeem.Should().ThrowAsync<Exception>()).Which.GetBaseException().Should().BeOfType<SocketException>();
+    }
+
+    private static async Task<string> ChallengeAsync(string database, Guid userId)
+    {
+        await using var context = TestDbContextFactory.Create(database, ensureFresh: false);
+        return await new TotpChallengeStore(OneTimeOver(context))
+            .CreateChallengeAsync(userId, "password", ChallengeBinding.Compute(Verifier));
+    }
+
+    private static async Task<string> ProofAsync(string database, Guid userId)
+    {
+        await using var context = TestDbContextFactory.Create(database, ensureFresh: false);
+        return await new StepUpTokenStore(OneTimeOver(context)).MintAsync(userId, StepUpPurpose.DisableTwoFactor);
+    }
+
+    private static async Task DisableAsync(string database, Guid userId, string proof, params IInterceptor[] interceptors)
+    {
+        await using var context = TestDbContextFactory.Create(database, ensureFresh: false, interceptors: interceptors);
+        var proofs = new StepUpTokenStore(OneTimeOver(context));
+        await TotpOver(context).DisableAsync(
+            userId,
+            currentPassword: null,
+            commitGate: token => proofs.TryRedeemAsync(proof, userId, StepUpPurpose.DisableTwoFactor, token));
+    }
+
+    private static async Task<bool> HasConfirmedFactorAsync(string database, Guid userId)
+    {
+        await using var context = TestDbContextFactory.Create(database, ensureFresh: false);
+        return await TotpOver(context).HasConfirmedEnrollmentAsync(userId);
+    }
+
+    private static PostgresOneTimeTokens OneTimeOver(ReeveDbContext context) =>
+        new(context, TestDbContextFactory.DataProtectionProvider, FixedClock());
+
     private static async Task<(string Database, Guid UserId)> SeedAsync()
     {
         var database = $"factor-race-{Guid.NewGuid():N}";
@@ -149,11 +246,11 @@ public sealed class FactorConsumeConcurrencyTests(RedisContainerFixture redis) :
     private static BackupCodeService BackupOver(ReeveDbContext context) =>
         new(context, FixedClock(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
-    private static TotpService TotpOver(ReeveDbContext context, ITotpChallengeStore? challenges = null) =>
+    private static TotpService TotpOver(ReeveDbContext context) =>
         new(
             context,
             new TotpSecretEncryptor(TestDbContextFactory.DataProtectionProvider),
-            challenges ?? Substitute.For<ITotpChallengeStore>(),
+            new TotpChallengeStore(OneTimeOver(context)),
             new Pbkdf2PasswordHasher(),
             FixedClock(),
             Substitute.For<IAuditWriter>(),

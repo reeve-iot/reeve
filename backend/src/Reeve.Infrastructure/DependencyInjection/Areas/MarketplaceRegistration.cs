@@ -119,6 +119,6 @@ public static partial class ServiceCollectionExtensions
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.WidgetRepositorySyncOwnedUnit>(
             Reeve.Infrastructure.Cluster.OwnedUnits.WidgetRepositorySyncOwnedUnit.Key);
         services.AddScoped<IWidgetGalleryService, WidgetGalleryService>();
-        services.AddSingleton<IWidgetPreviewSessionService, Reeve.Infrastructure.Widgets.RedisWidgetPreviewSessionService>();
+        services.AddScoped<IWidgetPreviewSessionService, WidgetPreviewSessionService>();
     }
 }

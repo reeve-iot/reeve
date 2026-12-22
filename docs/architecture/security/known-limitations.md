@@ -313,9 +313,8 @@ applications on the same host or a sibling subdomain. See
 
 Rights are decided from a state each replica holds in memory ([configuration writes](../cluster.md#configuration-writes)).
 A replica that misses the message of a change honours the earlier rights for up to 60 seconds. A replica that cannot reach
-the database honours the last ones it loaded for as long as the cut lasts. Its readiness check fails, so a load balancer
-that follows readiness sends it no new requests.
-Mitigation: route only to ready replicas, and stop a replica that is cut off when a removal must take effect at once.
+the database honours the last ones it loaded for as long as the cut lasts, and it stays in the load balancer.
+Mitigation: stop a replica that is cut off when a removal must take effect at once.
 
 ### Time windows do not hide history aggregates or realtime pushes
 
@@ -538,8 +537,8 @@ These are not security boundaries, but an operator reading the figures they affe
   announced again.
 - **A *Rejected* badge disappears on restart.** The badge lives in memory, and boot does not raise it again; the
   instance's health shows the refusal when its start meets it.
-- **A config-flow end hook can be skipped.** If Redis fails while the flow's end claim is taken, the flow ends
-  without calling the plugin's end hook, and nobody is told.
+- **A config-flow end hook can be skipped.** If the replica that holds a flow stops, the flow ends without calling the
+  plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
 - **A pool whose gateway the backend cannot reach does not work.** Every backend replica connects to the gateway port of

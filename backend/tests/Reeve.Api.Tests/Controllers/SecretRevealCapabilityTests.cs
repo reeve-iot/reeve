@@ -86,19 +86,21 @@ public sealed class SecretRevealCapabilityTests : IAsyncDisposable
         var act = () => Stored(Off, stepUp).Reveal(RevealRequest(), CancellationToken.None);
 
         (await act.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be(CapabilitySwitches.SecretReveal.Capability);
-        stepUp.DidNotReceive().TryRedeem(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<StepUpPurpose>());
+        await stepUp.DidNotReceive().TryRedeemAsync(
+            Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<StepUpPurpose>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Reveal_reaches_the_step_up_check_when_the_switch_is_on()
     {
         var stepUp = Substitute.For<IStepUpService>();
-        stepUp.TryRedeem(Arg.Any<string>(), Arg.Any<Guid>(), StepUpPurpose.RevealSecret).Returns(false);
+        stepUp.TryRedeemAsync(Arg.Any<string>(), Arg.Any<Guid>(), StepUpPurpose.RevealSecret, Arg.Any<CancellationToken>()).Returns(false);
 
         var result = await Stored(DeploymentCapabilities.All, stepUp).Reveal(RevealRequest(), CancellationToken.None);
 
         result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
-        stepUp.Received(1).TryRedeem("step-up-token", Arg.Any<Guid>(), StepUpPurpose.RevealSecret);
+        await stepUp.Received(1).TryRedeemAsync(
+            "step-up-token", Arg.Any<Guid>(), StepUpPurpose.RevealSecret, Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -1,5 +1,9 @@
 using System.Net;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Api.Hubs;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence.SeedData;
 
 namespace Reeve.Api.IntegrationTests.ClusterHost;
@@ -8,7 +12,7 @@ namespace Reeve.Api.IntegrationTests.ClusterHost;
 public sealed class FencedReplicaHttpTests(ReeveApiFactory factory)
 {
     [Fact]
-    public async Task A_fenced_replica_reads_not_ready_and_answers_the_requests_that_still_reach_it()
+    public async Task A_fenced_replica_stays_ready_answers_requests_and_keeps_its_live_connections()
     {
         await factory.ResetDatabaseAsync();
         var defaultUserId = TestAuthHandler.UserId;
@@ -19,10 +23,17 @@ public sealed class FencedReplicaHttpTests(ReeveApiFactory factory)
             (await replica.Client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.OK);
             var expected = await replica.Client.GetStringAsync("/api/rooms");
 
-            await replica.FenceAsync();
+            await using var connection = new HubConnectionBuilder()
+                .WithUrl("http://localhost" + DeviceUpdatesHub.Route, options => options.UseTestServer(replica.Server))
+                .Build();
+            await connection.StartAsync();
 
-            (await replica.Client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+            await replica.FenceAsync();
+            await replica.Services.GetRequiredService<ReplicaEligibility>().WaitForFenceAsync(0, CancellationToken.None).WaitAsync(FencedReplica.Wait);
+
+            (await replica.Client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.OK);
             (await replica.Client.GetStringAsync("/api/rooms")).Should().Be(expected);
+            connection.State.Should().Be(HubConnectionState.Connected);
         }
         finally
         {

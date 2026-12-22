@@ -59,8 +59,7 @@ internal static class HealthRegistration
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
             .AddCheck<ResilientRedisHealthCheck>("redis", tags: [DegradedTag])
             .AddCheck<DiscoveryHealthCheck>("discovery", tags: [DegradedTag])
-            .AddCheck<HostRunningHealthCheck>(ReadinessResponse.HostCheck, tags: ["ready"])
-            .AddReeveClusterReadiness(ReadinessResponse.ClusterCheck, ["ready"]);
+            .AddCheck<HostRunningHealthCheck>(ReadinessResponse.HostCheck, tags: ["ready"]);
     }
 
     public static void MapReeveHealth(this WebApplication app)

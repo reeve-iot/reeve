@@ -20,8 +20,7 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
                                                which carries the hint bus
    PostgreSQL: configuration, members and leases, owned units, held slots,
                backend cluster membership and reminders (schema cluster)
-   Redis:      member-ask transport, workflow signals,
-               SignalR backplane, sessions and sign-in flow stores, rate-limit counters
+   Redis:      member-ask transport, workflow signals
 ```
 
 ## The cluster library
@@ -54,12 +53,12 @@ Redis is mandatory on every deployment ([constraint](constraints.md#redis-is-man
 nothing whose loss breaks correctness. Each Redis use states what happens when Redis does not answer. See
 [the arbitration rule](constraints.md#postgres-arbitrates-ownership).
 
-### State kept in Redis has no in-memory twin
+### State across requests has no in-memory twin
 
-The second-factor, passkey, step-up and OIDC hand-off stores, repair-flow sessions and widget previews live in Redis at
-every replica count. There is no in-memory implementation in production and no backend switch. Nothing pins a follow-up
-request to the replica that served the first one, so a per-replica store would break the flow. While Redis is down these
-flows fail closed, as sessions do. A new store for cross-request state is written against Redis or PostgreSQL
+The second-factor, passkey, step-up and OIDC hand-off stores live in PostgreSQL at every replica count. There is no
+in-memory implementation in production and no backend switch. Nothing pins a follow-up request to the replica that served
+the first one, so a per-replica store would break the flow. While the database is down these flows fail closed. A new
+store for cross-request state is written against PostgreSQL or Redis, or is a grain
 ([no correctness-critical state in one replica's memory](constraints.md#no-correctness-critical-state-in-one-replicas-memory)).
 
 ## The backend cluster
@@ -233,9 +232,9 @@ A replica is **running** while its member row reads `joining` or `active` with a
 row, an expired lease and an id with no row are not running. The library never deletes a member row, so "has a row" is not
 "running". A replica that restarts under the same id is the same replica. Under Helm a replaced pod is a new replica.
 
-A fenced replica's process lives and is readmitted, so its flows wait rather than being adopted. A replica that exits
-while fenced keeps its `fenced` row and reads as running until the same id joins again, and its flows wait. This case (a
-pod replaced during a fence) is refused, not handled. The operator deletes the row
+A fenced replica's process lives and is readmitted. A replica that exits
+while fenced keeps its `fenced` row and reads as running until the same id joins again. This case (a pod replaced
+during a fence) is refused, not handled. The operator deletes the row
 ([running multiple replicas](../operations/running-multiple-replicas.md)).
 
 
@@ -301,7 +300,6 @@ They take `BootLock`, a PostgreSQL session lock on its own connection, and wait 
 |---|---|---|
 | Schedule occurrences, minimum intervals of camera triggers | Conditional write in PostgreSQL (`automations.trigger_marks`) | Refuses: nothing starts, and no run could start without PostgreSQL |
 | Workflow run slots (`Parallel`, `Queued`) | PostgreSQL held slot | Admits |
-| OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
 A slot is held by a run on one replica, so it must end at that replica's fence, which only the database's member rows
@@ -349,6 +347,7 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Configuration group changed | The reload of every group once a minute and whenever a replica appears |
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Device ingest view changed | The view's absolute time to live |
+| Live update of a hub (`hub_relay`) | The client's refetch after a reconnect, and the next push |
 | Adapter session list of a replica | The same list, sent again every 30 s |
 | Adapter session terminate | The session's own check of its token |
 | Device-history sweep requested | The owner's own timer |
@@ -412,8 +411,8 @@ and serves. What needs that group is answered with 503 until the first load succ
 refused, and background work waits.
 
 **Limits.** A replica that misses a message works with its earlier state for up to 60 seconds. A replica that is cut off
-from the database keeps the last rights, plugins and settings it loaded for as long as the cut lasts; it leaves the load
-balancer because its readiness check fails, but a client that still reaches it is judged by that state.
+from the database keeps the last rights, plugins and settings it loaded for as long as the cut lasts. It stays in the load
+balancer, and its clients are judged by that state.
 
 ### Groups with special rules
 
@@ -467,7 +466,6 @@ A replica's report, its log lines and its stop are asked through `IReplicaReques
 
 | Call | Addresses | Used for |
 |---|---|---|
-| `SendAsync` | A process | Flow submits, the flow end hook |
 | `SendToReplicaAsync` | A replica id, no process check | A plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
 
@@ -475,7 +473,7 @@ The Matter bridge's pairing actions and its resync go through `IReplicaRequests`
 
 **Sealed.** Every request and answer is a format byte followed by JSON sealed with ASP.NET Data Protection (purpose
 `Reeve.ReplicaRequestRelay`, one sub-purpose per direction) on the key ring the replicas share. The library keeps both
-directions in Redis in plain text, and a flow submit carries raw form answers and the user id; a pooled OAuth refresh-context read
+directions in Redis in plain text, and a plugin's holder call carries the plugin's own payload; a pooled OAuth refresh-context read
 carries the instance's client secret in the answer, but it travels as a call on the pool's grain and not through this relay. A handler's exception and a
 request that does not open answer `failed` with no text, logged on the serving replica. A replica whose key ring differs
 from its peers' can neither serve their requests nor read their answers.
@@ -488,13 +486,11 @@ an answer for a body, so a caller can refuse a request that cannot fit before it
 limit from the one value the size check uses.
 
 **Outcomes.** A process-addressed send asks only a target the roster reads as running. The target answers `gone` when
-another process of that replica id took the request. `gone` is the only outcome that lets a flow be adopted elsewhere.
-Roster faults, busy or fenced targets and unanswered asks never yield it.
+another process of that replica id took the request.
 
 A request that never ran (nobody took it, the target was stopping or had no handler, the roster was unreadable) is safe to
 retry. A roster that cannot be read in time throws, which differs from "not running". A replica that crashed inside its
-lease reads as running until the lease expires, so a request to it waits its whole budget. A forwarded flow submit is
-withdrawn when not taken within 5 s and answers `503 FLOW_OWNER_BUSY`. A stopping process takes no new request, and peers
+lease reads as running until the lease expires, so a request to it waits its whole budget. A stopping process takes no new request, and peers
 read it as running until its drain writes `draining`.
 
 **No request is a durable command.** The host registers no handler for the library's durable commands. Opening a Matter
@@ -518,40 +514,21 @@ The caller's cancellation surfaces as an exception. The caller's timeout ends th
 caller waits longer than 10 minutes for another replica. A replica that crashed without a trace counts as active until the cluster declares it dead,
 so a request to it waits until then or until the timeout. Nothing is repeated: the caller decides whether to ask again.
 
-### Flow submits are forwarded to the owning process
+### A flow is one grain
 
-A plugin config, options, action or repair flow is owned by the process that started it, because a plugin may keep the
-flow's work in memory. A submit arriving elsewhere is forwarded through the relay and runs on the owner. A forwarded submit
-is never forwarded again, and when the owner is gone the receiver adopts the flow.
+A configuration, options, action or repair flow is one activation of the dialog grain (`IDialogGrain`) in the memory of
+one replica, and nothing of it is stored. The replica a step arrives at takes the turn from the grain, runs the step itself
+and saves the result, so no step is forwarded. The grain gives one turn at a time and takes it back when its bound passes,
+which covers a replica that dies inside a step. A step that comes back after its turn or its flow ended is refused.
 
-- A submit made with a personal access token carries the token's id. The owner runs it as that token, resolved again from
-  the database, so the scope applies there too. A token revoked or expired meanwhile answers 401.
-- The forwarding wait is the owner's submit timeout plus a margin, so the owner's answer to a timed-out plugin arrives
-  first.
-- A fenced replica runs no flow step until readmitted. A draining one starts no work that could outlive the plugin host.
-  A retry reaches a peer.
-- When a peer adopts a flow while a step runs, the step's write is refused and the client retries on the code alone.
-- Relay handlers stay registered until the process exits, so requests already taken finish while stopping.
-- Flow finish payloads can contain secrets, so the result is populated only on the action branch.
+Ending the grain returns the flow's state to exactly one caller, so an abort, a finish and a timeout that race have one
+winner: a finish creates, updates or repairs nothing unless it is the one that ended the flow. A flow nobody continues runs
+out in the grain, which ends it the same way. When the replica that holds the grain stops, the flow is gone and nobody is
+told.
 
-The web application and the companion retry a busy owner for 249 s, which covers the longest stop and the lease of a
-replica killed before it wrote `draining`.
-
-### Flows of a pooled type run on any replica
-
-A flow of a plugin type that runs in a pool keeps its work in the pool, in the type's factory, not in a backend process, so
-no replica owns it in the sense above. A start runs on the replica that received it. A submit arriving at another replica
-than the flow's recorded owner is not forwarded: that replica takes the flow over with the same check-and-set that
-adopts a flow whose owner is gone (`FlowPlacement.Roaming`), so one takeover wins and a replica that loses it answers
-503 `FLOW_OWNER_BUSY`, which the client retries. The step then runs here: the replica opens a scope in the pool, calls it
-and closes it (see [plugins](plugins.md)).
-
-- No start is relayed. `configflow.start` and `repairflow.start` do not exist, and a start refuses nothing because of the
-  replica it arrived at.
-- `configflow.submit`, `repairflow.submit` and `configflow.end` still exist, for the flows of types that run in the
-  backend process.
-- A step of a flow whose pool this replica has no client for fails as the call of an instance does: a configuration, options
-  or repair step answers a retry, and a start answers the pool's absence.
+A step of a pooled type opens a scope in the pool, calls it and closes it (see [plugins](plugins.md#flows-of-a-pooled-type)).
+A step of a flow whose pool this replica has no client for fails as the call of an instance does: a configuration, options
+or repair step answers a retry, and a start answers the pool's absence.
 
 ### Plugin calls go to the connection-lease holder
 
@@ -615,19 +592,18 @@ occurred in the cluster library, or the database has moved to a new timeline. It
 
 A fenced replica:
 
-- fails `/health/ready`, which takes it out of the load balancer;
-- stops its unit kinds and mutexes, runs no flow step, dispatches to no plugin instance and claims no job or trigger fire
+- stops its unit kinds and mutexes, dispatches to no plugin instance and claims no job or trigger fire
   ([eligibility](#eligibility-after-a-fence));
-- aborts the WebSockets (every hub connection among them) and camera streams it holds;
 - rejoins by itself.
 
-Requests and hub calls are not refused: one that still reaches a fenced replica runs, and its database writes commit. What
+It stays ready, keeps its open connections and refuses no request or hub call: each one runs, and its database writes
+commit when the database answers. What
 must run once is protected by its tenure, not by the request. A single-replica home whose replica fences after a long pause
-loses its live updates and its automations until it rejoins.
+loses its automations until it rejoins.
 
 ### Eligibility after a fence
 
-Actors that act for the fleet but hold no tenure (background plugin dispatch, peer calls, discovery providers, flow steps,
+Actors that act for the fleet but hold no tenure (background plugin dispatch, peer calls, discovery providers,
 device-model job claims, trigger fires) read the singleton `ReplicaEligibility`. The fence sink turns it off at fence step
 4 and `ReplicaReadmissionHostedService` turns it on again
 ([constraint](constraints.md#exclusive-work-stops-while-the-replica-is-fenced)). Readmission reads the local phase, never
@@ -723,10 +699,10 @@ the store as it is.
 ### Liveness and readiness
 
 `/health/live` answers while the process answers. `/health/ready` answers 200 once the host has started, which includes an
-active silo, and until it begins to stop, while the cluster library reports the replica as serving. PostgreSQL, Redis,
+active silo, and until it begins to stop. A fence does not change it. PostgreSQL, Redis,
 discovery and the read replica are shown as degraded in `/health/details` and never take a replica out of rotation: they fail
 for every replica at once, and a request then gets a clear error instead of no backend
-([constraint](constraints.md#readiness-says-that-the-replica-started-and-serves)).
+([constraint](constraints.md#readiness-says-that-the-replica-has-started)).
 
 ### The stop budget
 
@@ -772,8 +748,8 @@ connection is one request any replica can take. The server offers the WebSocket 
 WebSocket upgrades gets no realtime, and nothing falls back to long polling or server-sent events.
 
 - Every connection joins its user's group (`user_{userId}`). Each push goes to the groups of the users who may see the
-  device, read from the `access` state at broadcast time. The Redis backplane carries it to whichever replica holds the
-  socket.
+  device, read from the `access` state at broadcast time. `RelayHubLifetimeManager` sends it to the local connections and then
+  once over the bus, and every other replica hands it to its own connections.
 - A replica that has not loaded the `access` state sends nothing.
 - Alert pushes carry only the id and go to the view-permission group (or to the users who may see the subject).
 - A client that left its group to mute the stream leaves it again after each reconnect, and anything pushed while the

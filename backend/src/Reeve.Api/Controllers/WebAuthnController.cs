@@ -53,7 +53,7 @@ public sealed class WebAuthnController(
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.AddFactor))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.AddFactor, cancellationToken))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
@@ -101,7 +101,7 @@ public sealed class WebAuthnController(
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.AddFactor))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.AddFactor, cancellationToken))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
@@ -123,7 +123,7 @@ public sealed class WebAuthnController(
                 userId,
                 request.ChallengeToken,
                 request.AttestationResponseJson,
-                commitGate: () => stepUpService.TryRedeem(request.StepUpToken, userId, StepUpPurpose.AddFactor),
+                commitGate: token => stepUpService.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.AddFactor, token),
                 cancellationToken: cancellationToken);
             return Ok(new WebAuthnFinishEnrollmentResponse(
                 result.Credential.Id,
@@ -233,7 +233,7 @@ public sealed class WebAuthnController(
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.RevokeCredential))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.RevokeCredential, cancellationToken))
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
@@ -250,7 +250,7 @@ public sealed class WebAuthnController(
                 userId,
                 credentialId,
                 request.CurrentPassword,
-                commitGate: () => stepUpService.TryRedeem(request.StepUpToken, userId, StepUpPurpose.RevokeCredential),
+                commitGate: token => stepUpService.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.RevokeCredential, token),
                 cancellationToken: cancellationToken);
             return NoContent();
         }

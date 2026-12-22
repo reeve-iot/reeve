@@ -146,14 +146,14 @@ Served to every signed-in user, for rendering an installed widget:
 | GET | `/api/widgets/installed/{installationId}/manifest` |
 | GET | `/api/widgets/installed/{installationId}/runtime.html` and `/api/widgets/installed/{installationId}/files/{fileName}` |
 
-Preview sessions live in Redis only. No installation row is written, and the iframe's file requests are served by
-whichever replica they reach. A session has a time-to-live that Redis enforces, so the store stays bounded even when
-a caller never returns, and a per-user cap evicts the oldest session when it is exceeded.
+Preview sessions live encrypted in PostgreSQL (`auth.one_time_tokens`). No installation row is written, and the
+iframe's file requests are served by whichever replica they reach, only to the user who started the preview. A session
+ends when the preview is closed or its lifetime is over, and starting a later one removes expired rows.
 
 Audit events are `widget.installed`, `widget.updated` (with the versions before and after) and `widget.uninstalled`. Browsing the gallery, previewing and checking for updates write no row.
 
 ```json
-{ "Widgets": { "GalleryPageSize": 30, "PreviewSessionTtlMinutes": 15, "MaxPreviewSessionsPerUser": 5 } }
+{ "Widgets": { "GalleryPageSize": 30, "PreviewSessionTtlMinutes": 15 } }
 ```
 
 The values shown are the defaults. `GalleryPageSize` accepts 1 to 200 and `PreviewSessionTtlMinutes` 1 to 120.

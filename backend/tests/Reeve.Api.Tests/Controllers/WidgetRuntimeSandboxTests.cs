@@ -48,8 +48,8 @@ public sealed class WidgetRuntimeSandboxTests
             .Returns(new InstalledWidgetRuntimeContent(["widget.js"]));
         widgets.GetCacheFileAsync(RepositoryId, "clock", "widget.js", Arg.Any<CancellationToken>()).Returns(bundle);
         var previews = Substitute.For<IWidgetPreviewSessionService>();
-        previews.GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
-            new WidgetPreviewSessionDto(call.Arg<Guid>(), UserId, RepositoryId, "clock", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5)));
+        previews.GetAsync(Arg.Any<Guid>(), UserId, Arg.Any<CancellationToken>()).Returns(call =>
+            new WidgetPreviewSessionDto(call.ArgAt<Guid>(0), UserId, RepositoryId, "clock", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5)));
         var httpContext = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, UserId.ToString())], "test")),

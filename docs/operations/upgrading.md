@@ -258,6 +258,19 @@ kubectl wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubern
 After the upgrade you may delete what the chart no longer manages: the claims `plugins-<fullname>-backend-<n>` and the
 ServiceAccount, Secrets and ExternalSecrets whose names contain `-db-migrate`.
 
+### Sign-in sessions are stored in PostgreSQL
+
+Sessions live in the database, and a session that an older build stored in Redis is unknown to this one, so everyone
+signs in once more after the upgrade. A sign-in or a step-up in progress has to be started again, and a 2FA reset link
+issued before the upgrade has to be issued again.
+
+Two settings are named differently. A value under the old name is not read:
+
+| Old name | Name |
+|---|---|
+| `Redis:SessionLifetimeDays` | `Sessions:LifetimeDays` |
+| `Redis:SessionSlideIntervalMinutes` | `Sessions:SlideIntervalMinutes` |
+
 ### A multi-replica install accepts plugin pools
 
 A multi-replica install accepts [plugin pools](plugin-pools.md): every backend replica is a
@@ -634,7 +647,7 @@ A restore needs the backup's TimescaleDB version on the target server ([backup a
 - Open tabs keep the web app they loaded, and the API keeps the shape the previous app expects.
 - A tab whose lazy chunk a deploy removed reloads once. A repeat within its guard window is left to the error boundary, so a missing chunk cannot loop.
 - An older backend may answer 404 without an error code, which the client reads as "the row is gone". An enum value the client does not know renders as its raw token.
-- A configuration-flow submit that lands while another replica takes the flow over, or while its plugin type is still loading, is retried for up to 249 s, which outlasts a replica stop (killed at 60 s at the latest) and the 30 s lease that outlives a kill. A deployment with a much longer grace period can outlast the retries.
+- A configuration-flow submit that lands while its plugin type is still loading is retried for up to 249 s.
 - A cluster refusal at admission is retried once after its `Retry-After` (5 s).
 - The mobile app's HTTP timeout is 130 s, and long actions such as an action-flow submit wait past the host's 180 s polling-submit budget, so the client never gives up first.
 

@@ -52,7 +52,6 @@ internal static class ClusterHostRegistration
         services.AddSingleton<ClusterConnections>();
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>());
         services.AddClusterMutex(configuration);
-        services.AddOidcRefreshLease();
 
         services.AddOidcFeatureConfig(configuration);
         services.AddFeatureConfig(FeatureKeys.MediaPlane, configuration, ManagedMediaPlane.Binding);

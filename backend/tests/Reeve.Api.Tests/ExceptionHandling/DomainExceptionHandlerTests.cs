@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Net.Sockets;
 using System.Text.Json;
 using Contoso.Reeve.Plugin;
 using AwesomeAssertions;
@@ -624,6 +625,50 @@ public sealed class DomainExceptionHandlerTests
 
         problem.Status.Should().Be(StatusCodes.Status500InternalServerError);
         problem.Detail.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("refused")]
+    [InlineData("timeout")]
+    [InlineData("shutdown")]
+    [InlineData("save")]
+    [InlineData("query")]
+    public async Task A_database_that_does_not_answer_is_answered_with_503_and_a_retry_whatever_wraps_it(string shape)
+    {
+        var refused = new NpgsqlException($"Failed to connect to {InternalHost}", new SocketException((int)SocketError.ConnectionRefused));
+        Exception exception = shape switch
+        {
+            "refused" => refused,
+            "timeout" => new NpgsqlException("Exception while reading from stream", new TimeoutException()),
+            "shutdown" => new PostgresException("terminating connection", "FATAL", "FATAL", PostgresErrorCodes.AdminShutdown),
+            "save" => new DbUpdateException("An error occurred while saving the entity changes.", refused),
+            _ => new InvalidOperationException("An exception has been raised that is likely due to a transient failure.", refused),
+        };
+
+        var (context, body) = await HandleRawAsync(exception);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        context.Response.Headers.RetryAfter.ToString().Should().Be("5");
+        body.GetProperty("errorCode").GetString().Should().Be("database_unavailable");
+        body.GetRawText().Should().NotContain(InternalHost);
+    }
+
+    [Fact]
+    public async Task A_refusal_with_its_own_answer_keeps_it_when_a_database_outage_caused_it()
+    {
+        var (context, body) = await HandleRawAsync(new ObjectStorageUnavailableException(
+            "The object storage is unavailable.", new NpgsqlException("Failed to connect", new TimeoutException())));
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        body.TryGetProperty("errorCode", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_database_error_that_is_no_outage_stays_500()
+    {
+        var problem = await HandleAsync(new PostgresException("relation does not exist", "ERROR", "ERROR", PostgresErrorCodes.UndefinedTable));
+
+        problem.Status.Should().Be(StatusCodes.Status500InternalServerError);
     }
 
     private static async Task<(HttpContext Context, JsonElement Body)> HandleRawAsync(Exception exception)

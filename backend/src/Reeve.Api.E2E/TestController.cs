@@ -19,7 +19,6 @@ using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
-using StackExchange.Redis;
 using Reeve.Api.Http;
 
 namespace Reeve.Api.E2E;
@@ -37,7 +36,6 @@ public sealed class TestController : ControllerBase
     private readonly ReeveDatabaseInitializer _initializer;
     private readonly IPluginInstanceManager _pluginInstanceManager;
     private readonly ILogger<TestController> _logger;
-    private readonly IConnectionMultiplexer _redis;
     private readonly IMemoryCache _cache;
     private readonly WorkloadsStoreOptions _workloadsStore;
     private readonly WorkloadsDbContext _workloads;
@@ -51,7 +49,6 @@ public sealed class TestController : ControllerBase
         ReeveDatabaseInitializer initializer,
         IPluginInstanceManager pluginInstanceManager,
         ILogger<TestController> logger,
-        IConnectionMultiplexer redis,
         IMemoryCache cache,
         WorkloadsStoreOptions workloadsStore,
         WorkloadsDbContext workloads,
@@ -64,7 +61,6 @@ public sealed class TestController : ControllerBase
         _initializer = initializer;
         _pluginInstanceManager = pluginInstanceManager;
         _logger = logger;
-        _redis = redis;
         _cache = cache;
         _workloadsStore = workloadsStore;
         _workloads = workloads;
@@ -212,7 +208,6 @@ public sealed class TestController : ControllerBase
             memoryCache.Clear();
         }
         _ingestViews.InvalidateAll();
-        await ClearAuthenticationSessionsAsync();
         await _initializer.InitializeAsync(cancellationToken);
         await ResetDeviceStateAsync(cancellationToken);
         return Ok();
@@ -651,25 +646,6 @@ public sealed class TestController : ControllerBase
                         displayName, description, Reeve.PluginAbstractions.PluginCategory.Output, [], [], [], [], [], false),
                     new Reeve.PluginPackaging.Declarations.PluginPartsDescriptor([], [], []))),
         }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
-    }
-
-    private async Task ClearAuthenticationSessionsAsync()
-    {
-        var database = _redis.GetDatabase();
-        var endpoints = _redis.GetEndPoints();
-        var keys = endpoints
-            .SelectMany(endpoint =>
-            {
-                var server = _redis.GetServer(endpoint);
-                return server.Keys(database.Database, "reeve:*session*");
-            })
-            .Distinct()
-            .ToArray();
-
-        if (keys.Length > 0)
-        {
-            await database.KeyDeleteAsync(keys);
-        }
     }
 }
 

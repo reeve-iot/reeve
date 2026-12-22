@@ -194,7 +194,7 @@ redis:
       size: 2Gi
 ```
 
-The built-in Redis accepts unauthenticated connections unless you give it a password. It holds the session store, and
+The built-in Redis accepts unauthenticated connections unless you give it a password. It holds device observations and requests between replicas, and
 plugin workloads run in the release namespace by default, so set a password, and add a
 [network policy](deployment.md#network-policy) of your own that admits only the backend pods:
 
@@ -669,9 +669,8 @@ cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the po
 replicaCount: 3
 ```
 
-The chart renders no HorizontalPodAutoscaler: you scale by changing
-`replicaCount`. Rate-limit
-counters live in Redis, so a per-user limit holds across replicas with no setting.
+The chart renders no HorizontalPodAutoscaler: you scale by changing `replicaCount`. Rate limits
+count per replica, so N replicas allow up to N times as many tries.
 
 `replicaCount` controls the backend and is also the frontend default. Set `frontend.replicaCount` to scale the
 stateless frontend independently. The pods of each prefer different nodes (a preferred hostname anti-affinity):
@@ -772,7 +771,5 @@ With `backend.strategy: Recreate` no pod of the old build is running by then.
 ## Health checks
 
 - The liveness probe (`/health/live`) checks that the pod is alive.
-- The readiness probe (`/health/ready`) covers the start of the host and the cluster library's check, which passes while
-  the replica serves (it has joined and is not fenced). The synchronous-replication check only warns and
-  never takes a pod out. A replica that is loading, fenced or stopping is out of rotation. PostgreSQL, Redis and
-  the read replica never take a pod out.
+- The readiness probe (`/health/ready`) covers the start and the stop of the host. The synchronous-replication check
+  only warns. A fence, PostgreSQL, Redis and the read replica never take a pod out.

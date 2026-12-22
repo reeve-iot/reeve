@@ -8,6 +8,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Infrastructure.Authentication.Sessions;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Secrets;
@@ -39,9 +40,8 @@ public sealed class ConfigurationBindingTests
 
     private static readonly Case[] Cases =
     [
-        Setting<RedisOptions>("Redis:SessionLifetimeDays", "7", o => o.SessionLifetimeDays, 7),
+        Setting<SessionOptions>("Sessions:LifetimeDays", "7", o => o.LifetimeDays, 7),
         Setting<RedisOptions>("Redis:ConnectionString", "127.0.0.1:2,connectTimeout=100", o => o.ConnectionString, "127.0.0.1:2,connectTimeout=100"),
-        Setting<RateLimitingStorageOptions>("RateLimiting:KeyPrefix", "rl-test", o => o.KeyPrefix, "rl-test"),
         Setting<PostgresOptions>("Database:CommandTimeoutSeconds", "45", o => o.CommandTimeoutSeconds, 45),
         Setting<JwtOptions>("Authentication:Jwt:Issuer", "issuer-test", o => o.Issuer, "issuer-test"),
         Setting<BootstrapAdminOptions>("BootstrapAdmin:InitialPassword", Password, o => o.InitialPassword, Password),
@@ -160,7 +160,7 @@ public sealed class ConfigurationBindingTests
     }
 
     [Theory]
-    [InlineData("Redis:SessionLifetimeDays", "999", "The field SessionLifetimeDays must be between 1 and 365.")]
+    [InlineData("Sessions:LifetimeDays", "999", "The field LifetimeDays must be between 1 and 365.")]
     [InlineData("Redis:StartupWaitSeconds", "601", "The field StartupWaitSeconds must be between 0 and 600.")]
     [InlineData("Authentication:Oidc:StateSigningKey", "too-short", "The field StateSigningKey must be a string or array type with a minimum length of '32'.")]
     [InlineData("BootstrapAdmin:Email", "not-an-address", "The Email field is not a valid e-mail address.")]
@@ -190,11 +190,11 @@ public sealed class ConfigurationBindingTests
     [Fact]
     public void A_malformed_value_is_refused_instead_of_replaced_by_the_default()
     {
-        using var provider = Provider(new Dictionary<string, string> { ["Redis:SessionLifetimeDays"] = "a-week" }, Source.Json);
+        using var provider = Provider(new Dictionary<string, string> { ["Sessions:LifetimeDays"] = "a-week" }, Source.Json);
 
-        var read = () => provider.GetRequiredService<IOptions<RedisOptions>>().Value;
+        var read = () => provider.GetRequiredService<IOptions<SessionOptions>>().Value;
 
-        read.Should().Throw<InvalidOperationException>().WithMessage("*SessionLifetimeDays*");
+        read.Should().Throw<InvalidOperationException>().WithMessage("*LifetimeDays*");
     }
 
     private static ServiceProvider Provider(

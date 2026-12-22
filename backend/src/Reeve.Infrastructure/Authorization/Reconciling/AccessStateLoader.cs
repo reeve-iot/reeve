@@ -14,10 +14,6 @@ internal static class AccessStateLoader
             .SelectMany(userRole => userRole.Role.RolePermissions, (userRole, mapping) => new { userRole.UserId, mapping.Permission.Code })
             .OrderBy(row => row.UserId).ThenBy(row => row.Code)
             .ToListAsync(cancellationToken);
-        var roleNames = await db.UserRoles.AsNoTracking()
-            .Select(userRole => new { userRole.UserId, userRole.Role.Name })
-            .OrderBy(row => row.UserId).ThenBy(row => row.Name)
-            .ToListAsync(cancellationToken);
         var overrides = await db.DeviceAccessOverrides.AsNoTracking().OrderBy(row => row.UserId).ThenBy(row => row.LogicalDeviceId)
             .Select(row => new { row.UserId, row.LogicalDeviceId, row.Mode })
             .ToListAsync(cancellationToken);
@@ -34,12 +30,6 @@ internal static class AccessStateLoader
             .ThenBy(row => row.StartTime).ThenBy(row => row.EndTime)
             .Select(row => new { row.UserId, row.SceneId, row.DayOfWeek, row.StartTime, row.EndTime })
             .ToListAsync(cancellationToken);
-        var liveTokens = await db.PersonalAccessTokens.AsNoTracking()
-            .Where(token => token.RevokedAtUtc == null)
-            .OrderBy(token => token.Id)
-            .Select(token => new { token.Id, token.ExpiresAtUtc })
-            .ToListAsync(cancellationToken);
-
         var presenceDevices = await db.UserPresenceDevices.AsNoTracking().OrderBy(row => row.LogicalDeviceId)
             .Select(row => new { row.LogicalDeviceId, row.UserId })
             .ToListAsync(cancellationToken);
@@ -51,10 +41,8 @@ internal static class AccessStateLoader
             [.. windows.Select(row => (row.UserId, row.LogicalDeviceId, row.DayOfWeek, row.StartTime, row.EndTime))],
             [.. presenceDevices.Select(row => (row.LogicalDeviceId, row.UserId))])
         {
-            RoleNames = [.. roleNames.Select(row => (row.UserId, row.Name))],
             SceneOverrides = [.. sceneOverrides.Select(row => (row.UserId, row.SceneId, row.Mode))],
             SceneWindows = [.. sceneWindows.Select(row => (row.UserId, row.SceneId, row.DayOfWeek, row.StartTime, row.EndTime))],
-            LiveTokens = [.. liveTokens.Select(row => (row.Id, row.ExpiresAtUtc))],
         };
     }
 }

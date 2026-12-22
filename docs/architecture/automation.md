@@ -268,7 +268,7 @@ to the camera's broker, so a wrong firing on a gate automation can open the gate
 
 ### A webhook is a fire signal, not a data channel
 
-The webhook endpoint is anonymous, rate-limited per webhook id across every replica, and optionally protected by a
+The webhook endpoint is anonymous, rate-limited per webhook id on each replica, and optionally protected by a
 shared secret compared in constant time. The body is never mapped into workflow inputs, because that would be an
 untrusted path into blocks, scripting included.
 

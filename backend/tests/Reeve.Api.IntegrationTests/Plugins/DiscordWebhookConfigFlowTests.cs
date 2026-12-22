@@ -5,6 +5,8 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Dialogs;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
@@ -91,7 +93,7 @@ public sealed class DiscordWebhookConfigFlowTests
         body2.Step.Mode.Should().Be("Validate",
             "step-form must advance to a Validate-mode step so the client auto-submits the probe");
 
-        await AssertSentinelAbsentFromRedisAsync(flowId, SentinelWebhookUrl,
+        await AssertSentinelAbsentFromFlowStateAsync(flowId, SentinelWebhookUrl,
             "after step-form submit (WebhookUrl is Sensitive=true and must be encrypted)");
 
         var submit3 = await client.PostAsJsonAsync($"/api/plugins/config-flow/{flowId}/submit",
@@ -182,20 +184,13 @@ public sealed class DiscordWebhookConfigFlowTests
         return flowId;
     }
 
-    private async Task AssertSentinelAbsentFromRedisAsync(string flowId, string sentinel, string context)
+    private async Task AssertSentinelAbsentFromFlowStateAsync(string flowId, string sentinel, string context)
     {
-        using var scope = factory.Services.CreateScope();
-        var redis = scope.ServiceProvider.GetRequiredService<IConnectionMultiplexer>();
-        var db = redis.GetDatabase();
-        var key = RedisConfigFlowStore.FlowKey(flowId);
-        var raw = await db.StringGetAsync(key);
+        var dialog = factory.Services.GetRequiredService<IBackendCluster>().Grains.GetGrain<IDialogGrain>(flowId);
+        var held = await dialog.Peek(TestAuthHandler.UserId);
 
-        raw.HasValue.Should().BeTrue(
-            $"flow-state key must exist while flow is in-progress ({context})");
-        var asUtf8 = System.Text.Encoding.UTF8.GetString((byte[])raw!);
-
-        asUtf8.Should().NotContain(sentinel,
-            $"sensitive WebhookUrl must not appear in plaintext in Redis flow-state ({context})");
+        held.Access.Should().Be(DialogAccess.Granted, context);
+        held.StateJson.Should().NotContain(sentinel, context);
     }
 
     private async Task AssertWebhookUrlEncryptedInDbAsync(Guid instanceId)

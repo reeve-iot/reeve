@@ -2,8 +2,8 @@ using System.Net.Http.Json;
 using System.Text;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Application.Configuration;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Security;
@@ -19,18 +19,18 @@ public sealed class SettingsAcrossReplicasTests(ReeveApiFactory factory) : IDisp
     public void Dispose() => TestAuthHandler.UserId = defaultUserId;
 
     [Fact]
-    public async Task An_oidc_provider_switching_idp_roles_on_the_host_changes_the_replicas_gate()
+    public async Task An_oidc_provider_switching_idp_roles_on_the_host_is_read_on_the_replica()
     {
         await PrepareAsync();
         var providerId = Guid.NewGuid();
         (await host.PutAsJsonAsync("api/integrations/oidc", OidcRequest(providerId, useIdpRoles: false))).EnsureSuccessStatusCode();
         await using var replica = await FencedReplica.StartServingAsync(factory);
-        RulesOutOn(replica, providerId).Should().BeTrue("the provider takes no roles from the IdP");
+        (await TakesRolesOnAsync(replica, providerId)).Should().BeFalse("the provider takes no roles from the IdP");
 
         (await host.PutAsJsonAsync("api/integrations/oidc", OidcRequest(providerId, useIdpRoles: true))).EnsureSuccessStatusCode();
         await factory.AwaitAppliedAsync(replica.Services);
 
-        RulesOutOn(replica, providerId).Should().BeFalse("the saved provider syncs roles");
+        (await TakesRolesOnAsync(replica, providerId)).Should().BeTrue("the saved provider syncs roles");
     }
 
     [Fact]
@@ -90,8 +90,12 @@ public sealed class SettingsAcrossReplicasTests(ReeveApiFactory factory) : IDisp
             "/api/auth/oidc/callback", false, useIdpRoles, useIdpRoles ? "roles" : null),
     ]);
 
-    internal static bool RulesOutOn(FencedReplica replica, Guid providerId) =>
-        replica.Services.GetRequiredService<OidcRoleSyncGate>().RulesOut(providerId);
+    internal static async Task<bool> TakesRolesOnAsync(FencedReplica replica, Guid providerId)
+    {
+        await using var scope = replica.Services.CreateAsyncScope();
+        var settings = await scope.ServiceProvider.GetRequiredService<IOidcSettingsReader>().ReadAsync();
+        return settings.Providers.Single(provider => provider.Id == providerId).UseIdpRoles;
+    }
 
     private static Task<StoredMediaPlaneSwitches> DeclaredOnAsync(FencedReplica replica) =>
         replica.Services.GetRequiredService<MediaPlaneSwitches>().DeclaredAsync(CancellationToken.None);

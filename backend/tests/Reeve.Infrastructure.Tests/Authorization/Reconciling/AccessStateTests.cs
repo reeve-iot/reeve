@@ -197,39 +197,12 @@ public sealed class AccessStateTests
     }
 
     [Fact]
-    public void An_active_user_is_granted_their_roles_and_codes_once_each()
+    public void The_state_names_the_status_of_a_user_it_holds_and_none_for_an_unknown_one()
     {
-        var state = AccessState.Build(Rows([(Active, UserStatus.Active)], [(Active, "rooms.view"), (Active, "devices.view"), (Active, "Devices.View")])
-            with { RoleNames = [(Active, "Member"), (Active, "Guest")] });
+        var state = AccessState.Build(Rows([(Active, UserStatus.Disabled)]));
 
-        var grants = state.GrantsOf(Active)!;
-
-        grants.Roles.Should().Equal("Guest", "Member");
-        grants.Permissions.Should().Equal(["devices.view", "rooms.view"], StringComparer.OrdinalIgnoreCase.Equals);
-    }
-
-    [Theory]
-    [InlineData(UserStatus.Disabled)]
-    [InlineData(UserStatus.Pending)]
-    public void A_suspended_or_pending_user_is_granted_nothing(UserStatus status)
-    {
-        var state = AccessState.Build(Rows([(Active, status)], [(Active, "devices.view")]) with { RoleNames = [(Active, "Member")] });
-
-        state.GrantsOf(Active).Should().BeNull();
-    }
-
-    [Fact]
-    public void A_token_is_live_until_it_expires_and_never_when_the_state_does_not_hold_it()
-    {
-        var now = new DateTimeOffset(2026, 11, 9, 12, 0, 0, TimeSpan.Zero);
-        var endless = Guid.NewGuid();
-        var expiring = Guid.NewGuid();
-        var state = AccessState.Build(Rows() with { LiveTokens = [(endless, null), (expiring, now.AddMinutes(1))] });
-
-        state.IsTokenLive(endless, now).Should().BeTrue();
-        state.IsTokenLive(expiring, now).Should().BeTrue();
-        state.IsTokenLive(expiring, now.AddMinutes(1)).Should().BeFalse();
-        state.IsTokenLive(Guid.NewGuid(), now).Should().BeFalse();
+        state.StatusOf(Active).Should().Be(UserStatus.Disabled);
+        state.StatusOf(Guid.NewGuid()).Should().BeNull();
     }
 
     private static readonly HomeLocalMoment MondayNoon = new(DayOfWeek.Monday, new TimeOnly(12, 0));

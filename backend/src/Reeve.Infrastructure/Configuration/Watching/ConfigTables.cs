@@ -37,11 +37,9 @@ internal sealed partial class ConfigTables
             ConfigGroup.Devices, e => e.LogicalDeviceId, e => e.PluginInstanceId, e => e.ExternalId, e => e.Priority, e => e.DeviceType),
 
         Of<User>(ConfigGroup.Access, e => e.Status),
-        Of<Role>(ConfigGroup.Access, e => e.Name),
         Of<Permission>(ConfigGroup.Access, e => e.Code),
         Of<RolePermission>(ConfigGroup.Access, e => e.RoleId, e => e.PermissionId),
         Of<UserRole>(ConfigGroup.Access, e => e.UserId, e => e.RoleId),
-        Of<PersonalAccessToken>(ConfigGroup.Access, e => e.RevokedAtUtc, e => e.ExpiresAtUtc),
         Of<DeviceAccessOverride>(ConfigGroup.Access, e => e.UserId, e => e.LogicalDeviceId, e => e.Mode),
         Of<DeviceAccessTimeWindow>(
             ConfigGroup.Access, e => e.UserId, e => e.LogicalDeviceId, e => e.DayOfWeek, e => e.StartTime, e => e.EndTime),

@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222191028_DropAppliedSnapshots";
+    public override string LastMigrationId => "20261222200322_DropAppliedSnapshots";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2268,6 +2268,33 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_onboarding_sessions_status_last_activity_at_utc");
 
                 b.ToTable("onboarding_sessions", "integration");
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.OneTimeToken", b =>
+            {
+                b.Property<string>("KeyHash")
+                    .HasColumnType("text");
+
+                b.Property<string>("Purpose")
+                    .HasColumnType("text");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<byte[]>("Payload")
+                    .IsRequired()
+                    .HasColumnType("bytea");
+
+                b.HasKey("KeyHash", "Purpose");
+
+                b.HasIndex("ExpiresAt");
+
+                b.ToTable("one_time_tokens", "auth");
+
+                NpgsqlEntityTypeBuilderExtensions.IsUnlogged(b, true);
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.Permission", b =>
@@ -4558,6 +4585,46 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("user_roles", "auth");
             });
 
+        modelBuilder.Entity("Reeve.Domain.Entities.UserSession", b =>
+            {
+                b.Property<string>("Key")
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("IdpAccessTokenExpiresAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("IdpRefreshTokenProtected")
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("LastOidcRoleSyncAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("OidcProviderId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("UserName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.HasKey("Key");
+
+                b.HasIndex("ExpiresAt");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("user_sessions", "auth");
+            });
+
         modelBuilder.Entity("Reeve.Domain.Entities.UserTotpEnrollment", b =>
             {
                 b.Property<Guid>("Id")
@@ -6401,6 +6468,15 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Role");
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.UserSession", b =>
+            {
+                b.HasOne("Reeve.Domain.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.UserTotpEnrollment", b =>

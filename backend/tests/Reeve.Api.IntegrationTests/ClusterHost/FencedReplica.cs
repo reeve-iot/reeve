@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Reeve.Cluster;
@@ -67,20 +66,7 @@ internal sealed class FencedReplica : IAsyncDisposable
     public async Task FenceAsync()
     {
         await EndMembershipAsync(host.Services);
-        var health = host.Services.GetRequiredService<HealthCheckService>();
-        using var bound = new CancellationTokenSource(Wait);
-        string? phase;
-        while ((phase = await PhaseAsync(health, bound.Token)) != nameof(ReplicaPhase.Fenced))
-        {
-            try
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(50), bound.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                throw new TimeoutException($"The replica did not fence: it is {phase}.");
-            }
-        }
+        await host.Services.WaitUntilAsync(ReplicaPhase.Fenced);
     }
 
     public static async Task EndMembershipAsync(IServiceProvider services)
@@ -92,12 +78,6 @@ internal sealed class FencedReplica : IAsyncDisposable
             "UPDATE reeve_cluster.member SET state = 'fenced', lease_expires_at = now() WHERE replica_id = @id", connection);
         command.Parameters.AddWithValue("id", services.GetRequiredService<IOptions<ClusterOptions>>().Value.ReplicaId!);
         (await command.ExecuteNonQueryAsync()).Should().Be(1, "the replica holds exactly one member row");
-    }
-
-    private static async Task<string?> PhaseAsync(HealthCheckService health, CancellationToken cancellationToken)
-    {
-        var report = await health.CheckHealthAsync(registration => registration.Name == ClusterReadiness.CheckName, cancellationToken);
-        return report.Entries[ClusterReadiness.CheckName].Data["phase"] as string;
     }
 
     public Task DrainAsync(CancellationToken cancellationToken) => host.Services.GetServices<IHostedService>()

@@ -54,7 +54,7 @@ scrape_configs:
 | Endpoint | Contract | Purpose |
 |---|---|---|
 | `GET /health/live` | `200` `text/plain` `Healthy` | Liveness: healthy whenever the process runs |
-| `GET /health/ready` | `200` when every `ready`-tagged check passes, else `503` | Readiness: this replica has started, is not stopping and serves (a fenced, loading or not yet admitted replica fails it). A PostgreSQL or Redis outage does not change it |
+| `GET /health/ready` | `200` when every `ready`-tagged check passes, else `503` | Readiness: this replica has started and is not stopping. A fence or a PostgreSQL or Redis outage does not change it |
 | `GET /health/details` | `200` `application/json`. Anonymous: `{ status, checks[{ name, status }] }`. With `home.manage`: also `duration`, `unresolvedSecretReferenceCount`, `unresolvedSecretReferencesAsOf` and each check's `description` and `duration` | Report for monitors and dashboards, including checks that do not affect readiness. A caller without `home.manage` gets the anonymous form, never a 401 or 403. It answers 503 when a check is unhealthy. The secret count is per replica; `null` means that replica's scan failed or has not completed |
 
 Unmatched routes, a bare `/health` included, return an RFC 7807 `application/problem+json` document carrying a trace
@@ -63,10 +63,10 @@ id, not a health response.
 | Check | Tag | Probe | Why that tag |
 |---|---|---|---|
 | `postgresql` | `degraded` | Open a connection | Every replica shares the database, so a replica that left rotation would help nobody |
-| `reeve-cluster` | `ready` | The cluster library's serving check and its readiness reasons, from memory | The replica serves only in the library's `Serving` phase |
+| `host` | `ready` | The host has started and is not stopping | A replica takes requests from the end of its start to the begin of its stop |
 | `self` | `live` | None | Liveness only |
 | `postgresql-replica` | `degraded` | Open a connection to `ReplicaDatabase` and check `pg_is_in_recovery()`; healthy when none is configured | Replica-safe reads fall back to the primary |
-| `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the realtime backplane and the session store degrade meanwhile |
+| `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the features that use it degrade meanwhile |
 | `discovery` | `degraded` | The last discovery scan completed within twice its `IntervalSeconds` | A stuck scan only delays new devices |
 | `secret-provider-<id>` | `degraded` | Authenticated provider health request | A provider outage affects references, not the whole instance |
 
@@ -447,9 +447,8 @@ Permission denials are logged with the exact missing code; the client sees a gen
 - A cluster mutex lost without being asked logs `Mutex <key> is lost: <reason>` at Warning (a validity deadline that
   passed, a renewal the library refused, or a fence). A loss the holder asked for, or one caused by a graceful stop, is
   Debug.
-- A `/health/ready` 503 whose only cause is the replica's own boot or stop phase (starting, loading, catching up,
-  activated, draining, exited), with every other ready check healthy, logs at Information. Any other unready answer logs at
-  Error.
+- A `/health/ready` 503 whose only cause is that the replica starts or stops logs at Information. Any other unready answer
+  logs at Error.
 
 ### Secret masking
 

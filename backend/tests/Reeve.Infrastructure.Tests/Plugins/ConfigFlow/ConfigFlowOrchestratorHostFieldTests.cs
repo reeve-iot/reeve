@@ -190,7 +190,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     public async Task Options_flow_updates_the_instance_only_with_a_host_field_value_the_owner_entered_or_already_stored(
         string because, string? finishedHost, bool updated)
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new HostFieldFlowFactory(TextAddress, () =>
         {
             var config = new Dictionary<string, object?> { ["Label"] = "Picked by the plugin" };
@@ -264,10 +264,10 @@ public sealed partial class ConfigFlowOrchestratorTests
         FlowAnswerProtector.OwnerEntryFieldNames(step).Should().HaveCount(counted ? 1 : 0);
     }
 
-    private static (ConfigFlowOrchestrator Orchestrator, InMemoryConfigFlowStore Store, IPluginManagementService Management, IAuditWriter Audit)
+    private static (ConfigFlowOrchestrator Orchestrator, ConfigFlowDialogs Store, IPluginManagementService Management, IAuditWriter Audit)
         HostFieldHarness(HostFieldFlowFactory factory, ReeveDbContext? database = null)
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var management = Substitute.For<IPluginManagementService>();
         management.CreateInstanceAsync(TestUserId, Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),
                 Arg.Any<IReadOnlyCollection<string>?>())
