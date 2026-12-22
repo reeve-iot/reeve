@@ -4021,7 +4021,7 @@ phase:
 | `Absent` | No instance runs |
 | `Starting`, `Reloading` | A lifecycle step is in flight; it records the build and the generation it started with |
 | `Running` | The instance runs the build it reports |
-| `Confirming` | A running instance is asked for an idempotent `Start` at a sweep; it is observed as running meanwhile. The answer refreshes the health and keeps the incarnation: the instance grain stamps an incarnation token when it begins an instance (a start or a reload) and every `Running` answer carries it, so a healthy instance keeps its incarnation across sweeps and a reload gives it a new one. A reload that lands meanwhile waits for the confirmation and then runs |
+| `Confirming` | A running instance is asked for an idempotent `Start` at a sweep; it is observed as running meanwhile, unless a spread moves it: it is then observed as starting, and it is started again if the confirmation came from the old copy. The answer refreshes the health and keeps the incarnation: the instance grain stamps an incarnation token when it begins an instance (a start or a reload) and every `Running` answer carries it, so a healthy instance keeps its incarnation across sweeps and a reload gives it a new one. A reload that lands meanwhile waits for the confirmation and then runs |
 | `BackingOff` | The last start failed; the next try is due at `RetryAt` |
 | `Refused` | The spec was refused for good (`instance_not_startable`, or `type_not_found` for an assembly that exports no plugin of the type); it stands until the build changes, a set of a newer generation lists the instance, or an operator starts it |
 | `Stopping` | A stop is in flight; it records the phase that follows it |

@@ -733,7 +733,7 @@ It is refused with 409, and nothing moves, when fewer than two replicas are acti
 the replica count or wait for the replicas), when the active replicas run different builds (`pool_spread_mixed_builds`:
 wait until the update ends), while the plugins of an earlier spread have not started yet (`pool_spread_under_way`: try
 again once they run) and when the pool is not connected (`pool_not_connected`). `pool_spread_unanswered` means that the
-pool did not answer, so whether anything moved is not known; the audit entry says so, and you can spread again once the
+pool, or every replica asked to move a plugin, did not answer in time, so whether anything moved is not known; the audit entry says so, and you can spread again once the
 pool is healthy. A plugin that is starting while you click is not counted.
 
 ### When fewer replicas run than configured
