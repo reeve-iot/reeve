@@ -240,19 +240,22 @@ that moves between them ends the same way. Nothing recovers such a run: the oper
 **Scripting.** The owner of the run's workflow, and of each workflow it calls, needs the scripting permission for a
 privileged block of that workflow's version; a script block counts as privileged even while it is not registered. The
 permission is asked at every activation, once for each version after it compiled, and again before a parked run is woken
-by a trigger, by a recheck or when its timeout passes, because an activation can outlive a park. The end of a
-`WaitForDuration` in a living activation is not checked yet. A denial ends the whole run `Failed` as `scripting_denied`
-and is written to the audit log with the run's id; a called workflow that is denied ends its caller too.
+by a trigger, by a recheck or when its timeout passes, because an activation can outlive a park. It is not asked again
+when a `WaitForDuration`, or a deadline that passes during one, ends in a living activation. A plugin's privileged block
+that is not registered when its run is woken counts as unprivileged, and it is not asked about again when it registers
+while the run waits for it. A denial ends the whole run `Failed` as `scripting_denied` and is written to the audit log
+with the run's id; a called workflow that is denied ends its caller too.
 
 **A block that is not registered.** After a restart a plugin may not have registered its blocks yet. An activation that
 meets such a block fails and leaves the run as it is. A running run, and a run parked on a sleep or a recheck, is tried
-again once per retry interval by `backstop`. A run parked on a trigger has only the `wake` reminder, which first fires at
-the timeout and then once per retry interval, so before that only a delivery or a call tries again, and without a timeout
-nothing else does. A delivery or a cancel that caused the failed activation is not kept: its caller gets the error. Once
-the block has been missing for `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` the next activation ends the run
-`machine_block_not_registered`. Each replica counts that time for each version from the first failed activation, and
-starts again when the set of registered blocks changes. It counts separately for a block that goes missing after the run
-was activated, so a run can wait up to twice the setting.
+again once per retry interval by `backstop`. A run parked on a trigger has only the `wake` reminder, which first fires
+at the timeout and then once per retry interval, so before that only a delivery or a call tries again, and without a
+timeout nothing else does. A delivery or a cancel that caused the failed activation is not kept: the run grain's caller
+gets the error, which the workflow grain only logs for a cancel it forwarded. Once the block has been missing for
+`Workflow:Engine:RefusedReplayGiveUpAfterSeconds` the next activation ends the run `machine_block_not_registered`. Each
+replica counts that time for each version from the first failed activation, and starts again when the set of registered
+blocks changes. It counts separately for a block that goes missing after the run was activated, so a run can wait up to
+twice the setting.
 
 **Metrics.** An activation counts its run in `reeve_active_workflows` from the first block it runs or the first commit
 that leaves the run running, until a commit parks or finishes it or the activation closes. After the commit that finishes

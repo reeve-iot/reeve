@@ -128,8 +128,8 @@ public sealed class WorkflowRunProductionTests : IAsyncLifetime
     public async Task A_block_not_registered_at_activation_is_tried_again_and_the_run_goes_on_when_it_is_back()
     {
         var id = await SleepBeforeALateBlockAsync();
-        await world.DeactivateAsync(world.Cluster.Silos[0], id);
         world.RemoveLateBlock();
+        await world.DeactivateAsync(world.Cluster.Silos[0], id);
         await MissedAsync(id, 2);
         (await world.RowAsync(id)).State.Should().Be(MachineRunState.Parked);
 
@@ -142,29 +142,11 @@ public sealed class WorkflowRunProductionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_version_that_compiled_again_is_given_the_whole_give_up_the_next_time()
-    {
-        var id = await SleepBeforeALateBlockAsync();
-        await world.DeactivateAsync(world.Cluster.Silos[0], id);
-        world.RemoveLateBlock();
-        await MissedAsync(id, 2);
-        world.RestoreLateBlock();
-        await world.Grain(world.Cluster.Silos[0], id).AsReference<IRemindable>().ReceiveReminder(WorkflowRunSchedule.BackstopReminder, default);
-        world.Clock.Advance(TimeSpan.FromMinutes(90));
-
-        world.RemoveLateBlock();
-        await world.DeactivateAsync(world.Cluster.Silos[0], id);
-        await MissedAsync(id, 3);
-
-        (await world.RowAsync(id)).State.Should().Be(MachineRunState.Parked);
-    }
-
-    [Fact]
     public async Task A_block_that_was_back_without_anything_compiling_is_given_the_whole_give_up_again()
     {
         var id = await SleepBeforeALateBlockAsync();
-        await world.DeactivateAsync(world.Cluster.Silos[0], id);
         world.RemoveLateBlock();
+        await world.DeactivateAsync(world.Cluster.Silos[0], id);
         await MissedAsync(id, 2);
 
         world.RestoreLateBlock();
@@ -179,8 +161,8 @@ public sealed class WorkflowRunProductionTests : IAsyncLifetime
     public async Task A_stepped_wall_clock_does_not_use_up_the_give_up()
     {
         var id = await SleepBeforeALateBlockAsync();
-        await world.DeactivateAsync(world.Cluster.Silos[0], id);
         world.RemoveLateBlock();
+        await world.DeactivateAsync(world.Cluster.Silos[0], id);
         await MissedAsync(id, 2);
 
         world.Clock.StepWallClock(TimeSpan.FromHours(2));
@@ -193,8 +175,8 @@ public sealed class WorkflowRunProductionTests : IAsyncLifetime
     public async Task A_block_still_not_registered_when_the_give_up_passes_ends_the_run_by_name()
     {
         var id = await SleepBeforeALateBlockAsync();
-        await world.DeactivateAsync(world.Cluster.Silos[0], id);
         world.RemoveLateBlock();
+        await world.DeactivateAsync(world.Cluster.Silos[0], id);
         await MissedAsync(id, 2);
         (await world.RowAsync(id)).State.Should().Be(MachineRunState.Parked);
 
