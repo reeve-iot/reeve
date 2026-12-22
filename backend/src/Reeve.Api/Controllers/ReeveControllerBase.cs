@@ -40,7 +40,7 @@ public abstract class ReeveControllerBase : ControllerBase
 
     /// <summary>200 for a command the plugin took; 502 with the plugin's reason, <see cref="CommandFailedErrorCode"/> and
     /// <c>commandLogId</c> for one it reported Failed, which a client must not read as success.</summary>
-    protected ActionResult<DeviceCommandResponse> DeviceCommandResult(DeviceCommandResponse response)
+    protected ActionResult DeviceCommandResult(DeviceCommandResponse response)
     {
         if (!string.Equals(response.Status, nameof(CommandExecutionStatus.Failed), StringComparison.Ordinal))
         {

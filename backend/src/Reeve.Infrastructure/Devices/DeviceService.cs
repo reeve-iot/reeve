@@ -18,7 +18,6 @@ using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Cameras.Motion;
-using Npgsql;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -136,7 +135,7 @@ public sealed class DeviceService(
             : samples.Where(entity => entity.MetricName == metricName || entity.MetricName == lower);
     }
 
-    public async Task<DeviceCommandResponse> SetRawPropertiesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SetRawPropertiesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default)
     {
         var accessContext = await BuildAccessContextAsync(userId, cancellationToken);
         var device = await dbContext.LogicalDevices
@@ -159,7 +158,7 @@ public sealed class DeviceService(
         await EnsureDeviceWithinPatScopeAsync(deviceId, cancellationToken);
         await EnsureNotRetiredAsync(device, accessContext, cancellationToken);
 
-        return await SetRawPropertiesCoreAsync(userId, device, targetSource: null, properties, idempotencyKey, cancellationToken);
+        return await SetRawPropertiesCoreAsync(userId, device, targetSource: null, properties, cancellationToken);
     }
 
     private async Task<DeviceCommandResponse> SetRawPropertiesCoreAsync(
@@ -167,7 +166,6 @@ public sealed class DeviceService(
         LogicalDevice device,
         DeviceSource? targetSource,
         IReadOnlyDictionary<string, JsonElement> properties,
-        string? idempotencyKey,
         CancellationToken cancellationToken)
     {
         var deviceId = device.Id;
@@ -213,11 +211,7 @@ public sealed class DeviceService(
         var payloadJson = JsonSerializer.Serialize(properties, SerializerOptions);
         var commandName = properties.Count == 1 ? properties.Keys.Single() : "composite";
 
-        var (logEntry, existing) = await ReserveCommandLogAsync(device.Id, userId, commandName, payloadJson, idempotencyKey, now, cancellationToken, targetSource?.Id);
-        if (existing is not null)
-        {
-            return await ReplayCommandAsync(existing, () => Task.FromResult(RequireDispatchPlugin(ResolveRawSource(device, targetSource), typed: false, deviceId)));
-        }
+        var logEntry = await AddCommandLogAsync(device.Id, userId, commandName, payloadJson, now, targetSource?.Id, cancellationToken);
 
         await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(
             ActorUserId: userId,
@@ -283,7 +277,7 @@ public sealed class DeviceService(
                 logEntry.CompletedAtUtc),
             cancellationToken);
 
-    public async Task<DeviceCommandResponse> SendCanonicalCommandAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SendCanonicalCommandAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default)
     {
         var accessContext = await BuildAccessContextAsync(userId, cancellationToken);
         var device = await LoadDeviceForCommandAsync(deviceId, cancellationToken);
@@ -297,14 +291,14 @@ public sealed class DeviceService(
         await EnsureDeviceWithinPatScopeAsync(deviceId, cancellationToken);
         await EnsureNotRetiredAsync(device, accessContext, cancellationToken);
 
-        return await DispatchValidatedCanonicalCommandAsync(userId, device, targetSource: null, request, idempotencyKey, cancellationToken);
+        return await DispatchValidatedCanonicalCommandAsync(userId, device, targetSource: null, request, cancellationToken);
     }
 
     public async Task<DeviceCommandResponse> SendCanonicalCommandBypassingAccessAsync(Guid actorUserId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default)
     {
         var device = await LoadDeviceForCommandAsync(deviceId, cancellationToken);
         await EnsureNotRetiredAsync(device, null, cancellationToken);
-        return await DispatchValidatedCanonicalCommandAsync(actorUserId, device, targetSource: null, request, idempotencyKey: null, cancellationToken);
+        return await DispatchValidatedCanonicalCommandAsync(actorUserId, device, targetSource: null, request, cancellationToken);
     }
 
     private async Task<LogicalDevice> LoadDeviceForCommandAsync(Guid deviceId, CancellationToken cancellationToken)
@@ -337,7 +331,7 @@ public sealed class DeviceService(
         return device ?? throw new DeviceNotFoundException(deviceSourceId);
     }
 
-    public async Task<DeviceCommandResponse> SendCanonicalCommandToSourceAsync(Guid userId, Guid deviceSourceId, CanonicalDeviceCommandRequest request, string? idempotencyKey = null, CancellationToken cancellationToken = default)
+    public async Task<DeviceCommandResponse> SendCanonicalCommandToSourceAsync(Guid userId, Guid deviceSourceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default)
     {
         var device = await LoadDeviceForSourceCommandAsync(deviceSourceId, cancellationToken);
         var target = device.Sources.First(s => s.Id == deviceSourceId);
@@ -351,10 +345,10 @@ public sealed class DeviceService(
 
         await EnsureDeviceWithinPatScopeAsync(device.Id, cancellationToken);
 
-        return await DispatchValidatedCanonicalCommandAsync(userId, device, target, request, idempotencyKey, cancellationToken);
+        return await DispatchValidatedCanonicalCommandAsync(userId, device, target, request, cancellationToken);
     }
 
-    public async Task<DeviceCommandResponse> SendCanonicalCommandFromValuesToSourceAsync(Guid userId, Guid deviceSourceId, IReadOnlyDictionary<string, JsonElement> values, string? idempotencyKey = null, CancellationToken cancellationToken = default)
+    public async Task<DeviceCommandResponse> SendCanonicalCommandFromValuesToSourceAsync(Guid userId, Guid deviceSourceId, IReadOnlyDictionary<string, JsonElement> values, CancellationToken cancellationToken = default)
     {
         if (values is null || values.Count == 0)
         {
@@ -387,10 +381,10 @@ public sealed class DeviceService(
             commandValues.Add(BuildInferredCommandValue(key, rawValue, catalogByKey));
         }
 
-        return await SendCanonicalCommandToSourceAsync(userId, deviceSourceId, new CanonicalDeviceCommandRequest(deviceType, commandValues), idempotencyKey, cancellationToken);
+        return await SendCanonicalCommandToSourceAsync(userId, deviceSourceId, new CanonicalDeviceCommandRequest(deviceType, commandValues), cancellationToken);
     }
 
-    public async Task<DeviceCommandResponse> SetRawPropertiesOnSourceAsync(Guid userId, Guid deviceSourceId, IReadOnlyDictionary<string, JsonElement> properties, string? idempotencyKey = null, CancellationToken cancellationToken = default)
+    public async Task<DeviceCommandResponse> SetRawPropertiesOnSourceAsync(Guid userId, Guid deviceSourceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default)
     {
         var device = await LoadDeviceForSourceCommandAsync(deviceSourceId, cancellationToken);
         var target = device.Sources.First(s => s.Id == deviceSourceId);
@@ -404,7 +398,7 @@ public sealed class DeviceService(
 
         await EnsureDeviceWithinPatScopeAsync(device.Id, cancellationToken);
 
-        return await SetRawPropertiesCoreAsync(userId, device, target, properties, idempotencyKey, cancellationToken);
+        return await SetRawPropertiesCoreAsync(userId, device, target, properties, cancellationToken);
     }
 
     private sealed record CommandContext(
@@ -500,7 +494,7 @@ public sealed class DeviceService(
         return refused;
     }
 
-    private async Task<DeviceCommandResponse> DispatchValidatedCanonicalCommandAsync(Guid userId, LogicalDevice device, DeviceSource? targetSource, CanonicalDeviceCommandRequest request, string? idempotencyKey, CancellationToken cancellationToken)
+    private async Task<DeviceCommandResponse> DispatchValidatedCanonicalCommandAsync(Guid userId, LogicalDevice device, DeviceSource? targetSource, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken)
     {
         var deviceId = device.Id;
 
@@ -525,11 +519,7 @@ public sealed class DeviceService(
         var commandName = deviceCommand.Values.Count == 1 ? deviceCommand.Values[0].Key : "composite";
         var payloadJson = JsonSerializer.Serialize(deviceCommand.Values, SerializerOptions);
 
-        var (logEntry, existing) = await ReserveCommandLogAsync(device.Id, userId, commandName, payloadJson, idempotencyKey, now, cancellationToken, targetSource?.Id);
-        if (existing is not null)
-        {
-            return await ReplayCommandAsync(existing, () => Task.FromResult(RequireDispatchPlugin(source, typed: true, deviceId)));
-        }
+        var logEntry = await AddCommandLogAsync(device.Id, userId, commandName, payloadJson, now, targetSource?.Id, cancellationToken);
 
         await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(
             ActorUserId: userId,
@@ -598,8 +588,7 @@ public sealed class DeviceService(
         Guid userId,
         Guid deviceId,
         IReadOnlyDictionary<string, JsonElement> values,
-        CancellationToken cancellationToken = default,
-        string? idempotencyKey = null)
+        CancellationToken cancellationToken = default)
     {
         if (values is null || values.Count == 0)
         {
@@ -641,7 +630,7 @@ public sealed class DeviceService(
 
         var request = new CanonicalDeviceCommandRequest(deviceType, commandValues);
 
-        return await SendCanonicalCommandAsync(userId, deviceId, request, cancellationToken, idempotencyKey);
+        return await SendCanonicalCommandAsync(userId, deviceId, request, cancellationToken);
     }
 
     private static DeviceCommandValue BuildInferredCommandValue(
@@ -1553,16 +1542,6 @@ public sealed class DeviceService(
             ? throw new DeviceCommandTimeoutException(entry.LogicalDeviceId, pluginTypeId, cause)
             : MapCommand(entry);
 
-    private static async Task<DeviceCommandResponse> ReplayCommandAsync(DeviceCommandLog prior, Func<Task> refusalChecks)
-    {
-        if (prior.Status == CommandExecutionStatus.Failed)
-        {
-            await refusalChecks();
-        }
-
-        return CommandOutcome(prior);
-    }
-
     private static DeviceSource ResolveRawSource(LogicalDevice device, DeviceSource? targetSource)
     {
         if (targetSource is not null)
@@ -1582,108 +1561,19 @@ public sealed class DeviceService(
         return typed && !inputPlugin.SupportsTypedCommands ? throw new TypedCommandsNotSupportedException(deviceId) : inputPlugin;
     }
 
-    private static readonly TimeSpan IdempotencyWindow = TimeSpan.FromMinutes(5);
-
-    private static readonly Guid IdempotencyNamespace = new("8f2b6c41-9d7e-4a3f-bb12-2c5e6d4a7f90");
-
-    private static readonly Guid SourceIdempotencyNamespace = new("2a7c9d15-4b83-4f6e-9c02-7e51d3a8b6c4");
-
-    private async Task<(DeviceCommandLog LogEntry, DeviceCommandLog? Existing)> ReserveCommandLogAsync(
+    private async Task<DeviceCommandLog> AddCommandLogAsync(
         Guid deviceId,
         Guid userId,
         string commandName,
         string payloadJson,
-        string? idempotencyKey,
         DateTimeOffset now,
-        CancellationToken cancellationToken,
-        Guid? deviceSourceId = null)
-    {
-        var normalizedKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
-
-        if (normalizedKey is null)
-        {
-            var fresh = new DeviceCommandLog(Guid.NewGuid(), deviceId, userId, commandName, payloadJson, CommandExecutionStatus.Pending, now, deviceSourceId);
-            dbContext.DeviceCommandLogs.Add(fresh);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            return (fresh, null);
-        }
-
-        var commandId = DeriveCommandId(deviceId, userId, normalizedKey, deviceSourceId);
-        var windowStart = now - IdempotencyWindow;
-
-        var prior = await FindIdempotentCommandAsync(commandId, deviceId, deviceSourceId, windowStart, cancellationToken);
-        if (prior is not null)
-        {
-            return (prior, prior);
-        }
-
-        var logEntry = new DeviceCommandLog(commandId, deviceId, userId, commandName, payloadJson, CommandExecutionStatus.Pending, now, deviceSourceId);
-        dbContext.DeviceCommandLogs.Add(logEntry);
-        try
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-            return (logEntry, null);
-        }
-        catch (DbUpdateException insertRace) when (insertRace.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            dbContext.Entry(logEntry).State = EntityState.Detached;
-            var winner = await FindIdempotentCommandAsync(commandId, deviceId, deviceSourceId, windowStart, cancellationToken)
-                ?? throw new InvalidDeviceCommandException("A duplicate command could not be resolved.");
-            return (winner, winner);
-        }
-    }
-
-    private Task<DeviceCommandLog?> FindIdempotentCommandAsync(
-        Guid commandId,
-        Guid deviceId,
         Guid? deviceSourceId,
-        DateTimeOffset windowStart,
         CancellationToken cancellationToken)
     {
-        var query = dbContext.DeviceCommandLogs
-            .AsNoTracking()
-            .Where(e => e.Id == commandId && e.LogicalDeviceId == deviceId && e.CreatedAtUtc >= windowStart);
-
-        query = deviceSourceId is null
-            ? query.Where(e => e.DeviceSourceId == null)
-            : query.Where(e => e.DeviceSourceId == deviceSourceId.Value);
-
-        return query
-            .OrderByDescending(e => e.CreatedAtUtc)
-            .FirstOrDefaultAsync(cancellationToken);
-    }
-
-    private static Guid DeriveCommandId(Guid deviceId, Guid userId, string idempotencyKey, Guid? deviceSourceId)
-    {
-        Span<byte> namespaceBytes = stackalloc byte[16];
-        (deviceSourceId is null ? IdempotencyNamespace : SourceIdempotencyNamespace).TryWriteBytes(namespaceBytes);
-        SwapGuidByteOrder(namespaceBytes);
-
-        var name = deviceSourceId is null
-            ? $"{deviceId:N}:{userId:N}:{idempotencyKey}"
-            : $"{deviceId:N}:{userId:N}:{deviceSourceId.Value:N}:{idempotencyKey}";
-        var keyBytes = System.Text.Encoding.UTF8.GetBytes(name);
-        var buffer = new byte[16 + keyBytes.Length];
-        namespaceBytes.CopyTo(buffer);
-        keyBytes.CopyTo(buffer, 16);
-
-        Span<byte> hash = stackalloc byte[20];
-        System.Security.Cryptography.SHA1.HashData(buffer, hash);
-
-        Span<byte> guidBytes = stackalloc byte[16];
-        hash[..16].CopyTo(guidBytes);
-        guidBytes[6] = (byte)((guidBytes[6] & 0x0F) | 0x50);
-        guidBytes[8] = (byte)((guidBytes[8] & 0x3F) | 0x80);
-        SwapGuidByteOrder(guidBytes);
-        return new Guid(guidBytes);
-    }
-
-    private static void SwapGuidByteOrder(Span<byte> guid)
-    {
-        (guid[0], guid[3]) = (guid[3], guid[0]);
-        (guid[1], guid[2]) = (guid[2], guid[1]);
-        (guid[4], guid[5]) = (guid[5], guid[4]);
-        (guid[6], guid[7]) = (guid[7], guid[6]);
+        var logEntry = new DeviceCommandLog(Guid.NewGuid(), deviceId, userId, commandName, payloadJson, CommandExecutionStatus.Pending, now, deviceSourceId);
+        dbContext.DeviceCommandLogs.Add(logEntry);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return logEntry;
     }
 
     private static string ComputeFreshness(DeviceAvailability availability, DateTimeOffset? lastSeenAtUtc, DateTimeOffset now, TimeSpan labelTtl, bool sourceSessionLost)
@@ -1736,11 +1626,11 @@ public sealed class DeviceService(
         PluginFacadeRecordMapper.ToRecord(await GetDeviceHistoryAsync(userId, deviceId, PluginFacadeRecordMapper.ToDto(query), cancellationToken));
 
     async Task<Reeve.Contracts.Devices.DeviceCommandResult> Reeve.PluginAbstractions.Devices.IDeviceService.SendCanonicalCommandAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken, string? idempotencyKey) =>
-        PluginFacadeRecordMapper.ToRecord(await SendCanonicalCommandAsync(userId, deviceId, request, cancellationToken, idempotencyKey));
+        PluginFacadeRecordMapper.ToRecord(await SendCanonicalCommandAsync(userId, deviceId, request, cancellationToken));
 
     async Task<Reeve.Contracts.Devices.DeviceCommandResult> Reeve.PluginAbstractions.Devices.IDeviceService.SendCanonicalCommandFromValuesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> values, CancellationToken cancellationToken, string? idempotencyKey) =>
-        PluginFacadeRecordMapper.ToRecord(await SendCanonicalCommandFromValuesAsync(userId, deviceId, values, cancellationToken, idempotencyKey));
+        PluginFacadeRecordMapper.ToRecord(await SendCanonicalCommandFromValuesAsync(userId, deviceId, values, cancellationToken));
 
     async Task<Reeve.Contracts.Devices.DeviceCommandResult> Reeve.PluginAbstractions.Devices.IDeviceService.SetRawPropertiesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken, string? idempotencyKey) =>
-        PluginFacadeRecordMapper.ToRecord(await SetRawPropertiesAsync(userId, deviceId, properties, cancellationToken, idempotencyKey));
+        PluginFacadeRecordMapper.ToRecord(await SetRawPropertiesAsync(userId, deviceId, properties, cancellationToken));
 }
