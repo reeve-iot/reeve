@@ -23,7 +23,13 @@ The app has four bottom tabs: Home, Devices, Map and Settings. The app uses its 
 
 ### Realtime connection
 
-One lifecycle manager stops the realtime hub connection when the phone sleeps and restarts it on resume. The reconnect policy retries forever instead of giving up after four attempts as the SignalR default does. Hub trouble is logged to logcat under the tag `DeviceUpdatesClient`: a failed connect, a dropped connection, a reconnect that gave up and the first failed stream change of an outage.
+One lifecycle manager stops the realtime hub connection when the phone sleeps and restarts it on resume. While the connection is wanted, one loop holds it: whatever ended it (a failed first start, a dropped connection, a server stop), the loop opens a new one. It waits 5 seconds between tries while the app is on screen or the controls panel shows, and 30 seconds in the background. It tries at once when the app comes to the front, when the phone's network becomes available and when a screen asks for the connection. A try without an answer is given up after 15 seconds.
+
+Only two things end the loop: the app stops the connection, or the server answers a try with 401. A 401 ends a signed-in session like a 401 of any other call. Any other answer, a 503 included, is followed by the next try.
+
+After more than 5 seconds without a connection, Home shows "Not connected. Showing the state from HH:MM." with the time of the last load or push. The line goes when the connection is back. While Home shows a saved copy, the offline banner says so instead.
+
+Hub trouble is logged to logcat under the tag `DeviceUpdatesClient`: the first failed try of an outage, a dropped connection, a refused session and the first failed stream change of an outage.
 
 Three things keep the connection up while the app is in the background:
 
@@ -33,10 +39,10 @@ Three things keep the connection up while the app is in the background:
 
 Automation notifications arrive over this connection and become OS notifications whether or not the app is visible. They are not replayed: a notification sent to a frozen phone is lost, not delayed. That is why the process has to stay running.
 
-**Muting.** When the app is hidden, the client calls the hub's `SetDeviceStream(false)`, which removes the connection from its user's device group. Automation notifications go to the user, not the group, so they still arrive. Every new server connection joins the group again, so the client applies the mute after every start and reconnect. Any other failure leaves the state uncertain, so the next change sends again. A failed unmute is also retried every five seconds, because a muted foreground app is the one state that must not persist. The controls feed holds the stream open while the panel shows.
+**Muting.** When the app is hidden, the client calls the hub's `SetDeviceStream(false)`, which removes the connection from its user's device group. Automation notifications go to the user, not the group, so they still arrive. Every new server connection joins the group again, so the client applies the mute to every new connection. Any other failure leaves the state uncertain, so the next change sends again. A failed unmute is also retried every five seconds, because a muted foreground app is the one state that must not persist. The controls feed holds the stream open while the panel shows.
 
 
-**Resync.** The client raises `Resynchronised` when frames may have been missed: after an unmute, a reconnect or a restart, never on the first connection. The device sheet, controls feed and baby monitor reload on it at once. The Home and Devices tabs and the widgets reload on `ListRefreshDue`. After a resync caused by a hub reconnect, the client raises it once at a random moment within 5 seconds, as the web app does, so a server restart does not make every phone reload at the same instant. Any other resync raises it at once. While minimised, widgets fall back to their 15-minute refresh.
+**Resync.** The client raises `Resynchronised` when frames may have been missed: after an unmute, a reconnect or a restart, never on a first connection made at the first try. The device sheet, controls feed and baby monitor reload on it at once. The Home and Devices tabs and the widgets reload on `ListRefreshDue`. After a resync caused by a hub reconnect, the client raises it once at a random moment within 5 seconds, as the web app does, so a server restart does not make every phone reload at the same instant. Any other resync raises it at once. While minimised, widgets fall back to their 15-minute refresh.
 
 **Commands.** A command re-reads the device it was sent to. A toggle sends the inverse of what it shows, so a missed push would make every later tap resend the same value. After a successful command the device sheet reads the device and its history, waits two seconds and reads the device again. The controls panel reads the household once right after the command and once two seconds later, and commands in quick succession share the later read. A device that reports its write more than about two seconds after the command answered stays stale until a push, a resync or a pull-to-refresh.
 

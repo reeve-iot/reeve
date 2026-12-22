@@ -156,8 +156,8 @@ There are three scene slots (one tile per manifest-declared component), numbered
 
 ### Device stream, background delivery and location
 
-- The device hub reconnect schedule never gives up (the SignalR default stops after about 30 seconds). Rebuild a connection by state, because one whose negotiation threw stays non-null but disconnected.
-- The server mutes the device stream while the app is hidden and unheld, and the client retries unmuting on a timer. Automation notifications arrive either way. After a mute, reconnect or restart, raise "frames may have been missed" so screens reload, but not for the process's first connection.
+- One loop in `DeviceUpdatesClient` holds the device hub connection and never gives up. SignalR's automatic reconnect stays off, so nothing else opens a connection. Every reason to try now (foreground, network, a screen) goes through the loop's one wake signal.
+- The server mutes the device stream while the app is hidden and unheld, and the client retries unmuting on a timer. Automation notifications arrive either way. After a mute, reconnect or restart, raise "frames may have been missed" so screens reload, but not for a first connection made at the first try.
 - "Notify me when the app is closed" is opt-in and off by default. The hub stays up in the background only when the preference reads true or a baby-monitor session is live. An unreadable preference hangs up.
 - Location sharing consent defaults on, and the GPS loop and foreground service start and stop with it. Polling slows when the battery is low or the phone is not moving.
 

@@ -12,7 +12,6 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
 
     private static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan StillOnEvery = TimeSpan.FromHours(12);
-    private static readonly TimeSpan HubNudgeEvery = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ApiBudget = TimeSpan.FromSeconds(10);
 
     public static readonly TimeSpan NetworkTailBudget = TimeSpan.FromSeconds(6);
@@ -63,7 +62,6 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
     private readonly List<Task> ticks = [];
     private int tickQueued;
     private bool lastLive;
-    private TimeSpan? lastHubNudge;
     private volatile IReadOnlyList<MonitorSessionView> snapshot = [];
     private volatile IReadOnlyList<MonitorSession> sessionList = [];
     private Action? sessionsChanged;
@@ -639,7 +637,6 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
                 break;
             case ContactSucceeded:
                 deadMan.Arm(timeProvider.GetUtcNow() + DeadManLead);
-                NudgeHubIfDown();
                 break;
             case SessionStopped stopped:
                 if (stopped.Reason == StopReason.Disabled)
@@ -962,41 +959,6 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         {
             Track(() => FeedAllAsync(new ConnectionRestored()));
         }
-    }
-
-    private void NudgeHubIfDown()
-    {
-        if (!sessionService.IsAuthenticated || updates.IsConnected)
-        {
-            return;
-        }
-
-        lock (stateLock)
-        {
-            if (lastHubNudge is { } last && Now - last < HubNudgeEvery)
-            {
-                return;
-            }
-
-            lastHubNudge = Now;
-        }
-
-        Track(async () =>
-        {
-            try
-            {
-                await updates.StartAsync(lifetimeToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                Log("starting the hub failed", ex);
-            }
-
-            if (updates.IsConnected)
-            {
-                await FeedAllAsync(new ConnectionRestored()).ConfigureAwait(false);
-            }
-        });
     }
 
     private async Task FeedAllAsync(MonitorInput input)
