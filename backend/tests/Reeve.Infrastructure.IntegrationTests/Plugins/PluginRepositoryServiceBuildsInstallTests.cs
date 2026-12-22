@@ -233,8 +233,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             NullLogger<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy>.Instance);
         return new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories(
             Reeve.Tests.Shared.InertTypeVerification.Instance,
-            new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
-            Reeve.Tests.Shared.InertFileLists.Instance,
+            Reeve.Tests.Shared.TestPluginBuilds.Over(Reeve.Tests.Shared.InertFileLists.Instance),
             new Reeve.Tests.Shared.FixedPoolAssignments(),
             new Reeve.Infrastructure.Plugins.Pools.PoolFailures(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings(),

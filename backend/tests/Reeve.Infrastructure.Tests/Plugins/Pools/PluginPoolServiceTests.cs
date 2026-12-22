@@ -29,6 +29,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.External;
@@ -107,7 +108,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         verification.EnsureAsync(default!, default!, default).ReturnsForAnyArgs(Task.CompletedTask);
         var pooled = PooledFactories
             .FactoriesOver(new PooledBindings(), TimeProvider.System, verification: verification)
-            .Create(TypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
+            .Create(TypeId, "1.0.0", new PluginBuildRef.InDirectory(assemblyPath), PooledFactories.MinimalDeclaration);
         registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
             {
@@ -1694,7 +1695,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     {
         var second = PooledFactories
             .FactoriesOver(new PooledBindings(), TimeProvider.System, verification: verification)
-            .Create(pooledTypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
+            .Create(pooledTypeId, "1.0.0", new PluginBuildRef.InDirectory(assemblyPath), PooledFactories.MinimalDeclaration);
         return new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
             {
@@ -1898,8 +1899,8 @@ public sealed class PluginPoolServiceTests : IDisposable
         var factories = PooledFactories.FactoriesOver(new PooledBindings(), TimeProvider.System, verification: verification, egress: parts.Access);
         var types = new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
         {
-            [EgressTypeId] = factories.Create(EgressTypeId, "1.0.0", assemblyPath, EgressDeclaration),
-            [PlainTypeId] = factories.Create(PlainTypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration),
+            [EgressTypeId] = factories.Create(EgressTypeId, "1.0.0", new PluginBuildRef.InDirectory(assemblyPath), EgressDeclaration),
+            [PlainTypeId] = factories.Create(PlainTypeId, "1.0.0", new PluginBuildRef.InDirectory(assemblyPath), PooledFactories.MinimalDeclaration),
         };
         return Sut(registryOverride: new PluginRegistry(types, new DiscoveryMatcherIndex([])));
     }

@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -428,7 +429,7 @@ public sealed class PluginPoolsApiTests : IDisposable
             new PluginFactoryDescriptor("Egress fixture", "A fixture", PluginCategory.InputOutput, [], [], [PluginPermissions.HttpOutbound], [], [], false),
             new PluginPartsDescriptor([], [], []));
         factory.Services.GetRequiredService<PluginRegistry>().Register(
-            factory.Services.GetRequiredService<PooledPluginFactories>().Create(typeId, "1.0.0", "egress-fixture.dll", declaration), "1.0.0");
+            factory.Services.GetRequiredService<PooledPluginFactories>().Create(typeId, "1.0.0", new PluginBuildRef.InDirectory("egress-fixture.dll"), declaration), "1.0.0");
 
         using var response = await client.PutAsync($"/api/plugins/pools/{poolId}/types/{typeId}", null);
 

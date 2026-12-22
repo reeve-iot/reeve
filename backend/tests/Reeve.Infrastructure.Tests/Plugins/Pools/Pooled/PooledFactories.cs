@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -34,15 +35,13 @@ internal static class PooledFactories
         IPooledTypeVerification? verification = null,
         IPluginFileLists? lists = null)
     {
-        Files.TypePaths.For(bindings).Add(descriptor.PluginTypeId, assemblyPath);
         return new(
             descriptor.PluginTypeId,
             version,
-            assemblyPath,
+            new PluginBuildRef.InDirectory(assemblyPath),
             PluginDeclarations.Of(descriptor),
             verification ?? InertTypeVerification.Instance,
-            Hashes,
-            lists ?? InertFileLists.Instance,
+            TestPluginBuilds.Over(lists ?? InertFileLists.Instance, Hashes),
             assignments ?? FixedPoolAssignments.Placing(descriptor.PluginTypeId),
             new PoolFailures(),
             bindings,
@@ -62,8 +61,7 @@ internal static class PooledFactories
         PoolEgressAccess? egress = null) =>
         new(
             verification ?? InertTypeVerification.Instance,
-            Hashes,
-            lists ?? InertFileLists.Instance,
+            TestPluginBuilds.Over(lists ?? InertFileLists.Instance, Hashes),
             assignments ?? FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds),
             new PoolFailures(),
             bindings,
@@ -97,7 +95,7 @@ internal static class PooledFactories
 
     public static PooledScopeRequest ScopeRequest(
         string pluginTypeId, string assemblyPath, Guid subjectId, IPluginHostServices host, string? version = null, PluginDeclaration? declaration = null) =>
-        new(pluginTypeId, assemblyPath, subjectId, host, declaration ?? MinimalDeclaration, version);
+        new(pluginTypeId, new PluginBuildRef.InDirectory(assemblyPath), subjectId, host, declaration ?? MinimalDeclaration, version);
 
     public static PluginRegistry EmptyRegistry(TimeProvider timeProvider) =>
         new(

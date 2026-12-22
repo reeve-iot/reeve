@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -28,7 +29,7 @@ public sealed class PooledProxiesTests
     public PooledProxiesTests()
     {
         var bindings = new PooledBindings();
-        var factory = PooledFactories.FactoriesOver(bindings, TimeProvider.System).Create(Type, "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
+        var factory = PooledFactories.FactoriesOver(bindings, TimeProvider.System).Create(Type, "1.0.0", new PluginBuildRef.InDirectory("/plugins/Plugin.dll"), PooledFactories.MinimalDeclaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),

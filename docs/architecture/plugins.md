@@ -4012,7 +4012,7 @@ warning that names its size, is not kept, and the next start has none. A drain c
 
 A release unbinds the binding, disposes the instance's host services and event sink, and retires the workload ingestion of the instance.
 
-The pool reads the files of a build by digest through `plugin.files.list` and `plugin.files.read`, host calls without a binding that any replica serves. A replica serves the digest of the build it has loaded for that type, to the pool the type is assigned to and to a pool in which it is verifying the type for an assignment, because the pool reads the build during that verification, before the assignment is written.
+The pool reads the files of a build by digest through `plugin.files.list` and `plugin.files.read`, host calls without a binding that any replica serves. A replica serves two kinds of build: to the pool a type is assigned to, the build it has loaded for that type and the installed build it can fetch by digest; and to a pool in which it is verifying a build, that build while the verification runs, because the pool reads it before the assignment is written.
 
 ### Who drives the supervisor
 
@@ -4268,7 +4268,7 @@ the build and an offset.
 
 | Call | Answer | Bound |
 |---|---|---|
-| `plugin.files.list` | The list: path, size and SHA-256 of each file | The asking pool must be the one the type is assigned to, and the digest must be the digest of the build this replica holds of the type, else `plugin_files_not_offered` |
+| `plugin.files.list` | The list: path, size and SHA-256 of each file | The asking pool must be the one the type is assigned to, and the digest must be the digest of the build this replica holds or fetches of the type; or the replica is verifying the build with that digest in the asking pool. Else `plugin_files_not_offered`. An installed build that cannot be fetched is `plugin_files_unreadable` |
 | `plugin.files.read` | At most 256 KiB at the offset, and whether the file ended there | The same match; the path must be in the list (compared ordinally) and the offset between 0 and the listed size, else `plugin_files_not_offered`; a file that is gone or cannot be read is `plugin_files_unreadable` |
 
 A type id longer than 512 characters, a digest that is not 64 lowercase hexadecimal characters and a path longer than
@@ -4281,6 +4281,16 @@ the type, the number of files, their bytes and the digest. A replica keeps the n
 that the reads of one fetch do not list the build again. A digest is looked up in those lists before the build is listed
 again, and a path the type no longer has is dropped at the next request for the type; a digest that matches no list
 is refused after the type's builds are listed once more.
+
+A replica whose loaded builds do not match the digest looks up the installation record of the type, only for the pool the
+type is assigned to, and opens the recorded artifact through `IPluginBuilds`. The artifact comes from object storage, or
+from the recorded release when storage has no usable copy, which puts it back. Its bytes must hash to the recorded digest before
+they are unpacked, the archive passes the same path and size checks as an install, and the entry assembly must hash to the
+value the manifest declares. Under `Plugins:RequireSignature` only an installation recorded as `Verified` is served this
+way. Callers that ask at the same time share one unpack. The files are unpacked into a directory of the process below the
+system's temporary directory, which only its owner can read; a build is used only once it is unpacked and checked in full. A build whose
+files are gone is unpacked again, one that was not opened for a day is deleted when another is unpacked, and the
+directory is deleted when the process stops.
 
 #### The pool's directory for plugin files and its fetch
 

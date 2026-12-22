@@ -284,7 +284,9 @@ restored grant and parks it again for the same anomalies, so it needs a new appr
 
 An installed artifact has two homes: the per-replica plugins directory it is loaded from, and one
 cluster-wide copy in object storage. A replica with empty local storage reads the stored copy before it goes back
-to the plugin's repository.
+to the plugin's repository. A replica whose plugins directory lacks the build that a pool asks for unpacks that copy into a
+temporary directory and serves the files from there
+([the calls that serve a build](../architecture/plugins.md#what-a-spec-names-about-a-build-and-the-two-calls-that-serve-it)).
 
 That copy lives in the `core:plugin-artifacts` namespace under the key `sha256/<64 lowercase hex>`. The
 key is the content's own digest, so identical bytes deduplicate onto one object and anything fetched by

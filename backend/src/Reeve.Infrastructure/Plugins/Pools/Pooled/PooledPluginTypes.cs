@@ -10,7 +10,7 @@ internal sealed class PooledPluginTypes(
     public PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath)
     {
         if (registry.FindRegistered(pluginTypeId) is { Factory: PooledPluginFactory pooled } registered
-            && SamePath(pooled.AssemblyPath, assemblyPath))
+            && pooled.AssemblyPath is { } pooledPath && SamePath(pooledPath, assemblyPath))
         {
             return new PooledTypeSelection.Selected(pooled, registered.Version);
         }
