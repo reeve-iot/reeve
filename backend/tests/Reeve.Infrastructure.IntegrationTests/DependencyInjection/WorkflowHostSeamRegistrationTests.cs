@@ -54,6 +54,7 @@ public sealed class WorkflowHostSeamRegistrationTests
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
         services.AddSingleton<IRecoveryReplicaIdentity>(new RecoveryReplicaIdentity("seam"));
         services.AddSingleton(Substitute.For<IBabyMonitorMessageSender>());
+        services.AddSingleton<Reeve.Application.Automations.IWorkflowExecutionNotifier, StubLiveNotifier>();
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
@@ -153,7 +154,6 @@ public sealed class WorkflowHostSeamRegistrationTests
     public void The_node_observer_seam_is_the_live_notifier_itself_and_not_a_copy_of_it()
     {
         var services = Collection();
-        services.AddSingleton<Reeve.Application.Automations.IWorkflowExecutionNotifier, StubLiveNotifier>();
         using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IWorkflowNodeObserver>().Should().BeSameAs(

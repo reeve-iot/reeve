@@ -1,6 +1,9 @@
 #pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using ReeveWorkflow.History;
 using Orleans;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
@@ -203,6 +206,30 @@ public sealed class WorkflowRunProductionTests : IAsyncLifetime
 
         (await world.FinishedAsync(parked)).Outcome.Should().Be(MachineRunOutcome.Completed);
         await world.UntilAsync(admitted, row => row.State == MachineRunState.Parked, "the admitted run was not granted");
+    }
+
+    [Fact]
+    public async Task Retention_keeps_the_callee_version_a_parked_run_pins_and_takes_it_once_the_run_ended()
+    {
+        var id = await ParkAsync([("call", "SubWorkflow")], [("w", Wait)]);
+        var pinned = world.VersionOf(world.CalleeId);
+        await world.SupersedeAsync(world.CalleeId);
+        await using var host = world.HostProvider("retention");
+        var clock = new OffsetClock();
+        clock.Advance(TimeSpan.FromDays(30));
+        var retention = new WorkflowVersionRetentionService(
+            host.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new WorkflowRetentionOptions { Versions = new WorkflowVersionRetentionOptions { RetentionDays = 1 } }),
+            clock, new SingleReplicaLeaderGate(), NullLogger<WorkflowVersionRetentionService>.Instance);
+
+        await retention.CleanupUnderLeaderAsync(CancellationToken.None);
+        var whileParked = await world.VersionExistsAsync(pinned);
+        await world.Grain(world.Cluster.Silos[0], id).Cancel();
+        await world.FinishedAsync(id);
+        await retention.CleanupUnderLeaderAsync(CancellationToken.None);
+
+        whileParked.Should().BeTrue();
+        (await world.VersionExistsAsync(pinned)).Should().BeFalse();
     }
 
     private async Task<Guid> ParkAsync((string, string)[] nodes, (string, string)[]? callee = null)

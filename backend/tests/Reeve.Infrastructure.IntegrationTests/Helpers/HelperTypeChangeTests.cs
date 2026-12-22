@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,7 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.EntityFrameworkCore;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Helpers;
@@ -48,6 +50,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         services.AddScoped<ReeveDbContext>(_ => TestDbContextFactory.Create(databaseName, ensureFresh: false, ensureCreated: false));
         services.AddWorkflowContextOver(_seed.Database.GetConnectionString()!);
         services.AddScoped<IAuditWriter>(_ => Substitute.For<IAuditWriter>());
+        services.AddSingleton<IMachineRunStore>(sp => new EfMachineRunStore(sp.GetRequiredService<IServiceScopeFactory>()));
         services.AddLogging();
         services.AddScoped<IWorkflowAuditSink, ReeveWorkflowAuditSink>();
         services.AddScoped(_ => TestWorkflowEngine.NoCapabilities);
@@ -297,6 +300,36 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         var blocker = refused.Blockers.Should().ContainSingle().Subject;
         blocker.Code.Should().Be(HelperTypeChangeBlocker.UnfinishedRun);
         blocker.Subject.Should().Contain("Callee").And.Contain("version 1");
+    }
+
+    [Fact]
+    public async Task An_unfinished_machine_run_that_pins_a_dependent_callee_version_refuses_the_change_until_it_ends()
+    {
+        var level = await ValueHelperAsync(HelperType.Number, "level", "5");
+        var hot = await ValueHelperAsync(HelperType.Boolean, "hot", "false");
+        var callee = await WorkflowAsync("Callee", Definition(Writer("w", hot.Id, "Boolean", "expr:${helper.level} > 3")));
+        var olderVersion = callee.CurrentVersionId!.Value;
+        var newer = new WorkflowVersion(Guid.NewGuid(), callee.Id, 2, SeededWorkflow.WellFormed(SeededWorkflow.StartOnly), null, null, _userId, Now,
+            isPublished: true, publishedAtUtc: Now);
+        _seed.WorkflowStore().WorkflowVersions.Add(newer);
+        await _seed.WorkflowStore().SaveChangesAsync();
+        callee.SetCurrentVersion(newer, Now);
+        await _seed.WorkflowStore().SaveChangesAsync();
+        var caller = await WorkflowAsync("Caller", SeededWorkflow.StartOnly);
+        var machineRuns = _services.GetRequiredService<IMachineRunStore>();
+        var run = Guid.NewGuid();
+        await machineRuns.AdmitAsync(new MachineRunAdmission(
+            run, caller.Id, "{}"u8.ToArray(), "{}", _userId, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Now,
+            [new MachineRunPin(caller.Id, caller.CurrentVersionId!.Value), new MachineRunPin(callee.Id, olderVersion)]));
+
+        var refused = await RefusedAsync(level.Id, Retype(level, HelperType.Counter, "1"));
+        await machineRuns.CancelPendingAsync(run, Now);
+        await _helpers.UpdateAsync(level.Id, Retype(level, HelperType.Counter, "1"), CancellationToken.None);
+
+        var blocker = refused.Blockers.Should().ContainSingle().Subject;
+        blocker.Code.Should().Be(HelperTypeChangeBlocker.UnfinishedRun);
+        blocker.Subject.Should().Contain("Callee").And.Contain("version 1");
+        (await StoredAsync(level.Id)).Type.Should().Be("Counter");
     }
 
     [Fact]

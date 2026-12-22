@@ -8,6 +8,13 @@ internal static class SubWorkflowReferences
 {
     private const string WorkflowIdKey = "WorkflowId";
 
+    public static IReadOnlySet<Guid> Read(WorkflowDefinition definition)
+    {
+        var called = new HashSet<Guid>();
+        Collect(definition, called);
+        return called;
+    }
+
     public static IReadOnlySet<Guid> Read(string? definitionJson)
     {
         var called = new HashSet<Guid>();

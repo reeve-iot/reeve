@@ -209,6 +209,11 @@ serializable type carries an `[Alias]`.
 - A reconcile that fails after the commit loses these records, never the run itself, because running runs are told to
   run at every reconcile. A remembered refusal is lost with them, so a repeated `Admit` answers that the run is missing. A failing sink,
   meter or read is logged and does not change the decision.
+- The cancel endpoints reach `Cancel` for a run that has a row in the run store. A run that waits for a place ends at
+  once; for a running or parked one the grain forwards the cancel to the run grain, and the endpoint answers success
+  when it was forwarded, not when the run has ended. A run without such a row is a run of the workflow library's engine
+  and is cancelled there. The list of a workflow's active runs, the uninstall check of a plugin's blocks and the check
+  before a helper's type change read both stores.
 - `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
   It never delays or fails the start.
 
@@ -361,6 +366,13 @@ that leaves the run running, until a commit parks or finishes it or the activati
 a run, it is counted in `reeve_workflow_executions_total` and `reeve_workflow_execution_duration_seconds`
 ([instruments](../operations/observability.md#instruments)) at most once: a crash right after that commit loses the
 count.
+
+**Live view.** After each commit the activation publishes the commit's block starts and ends to `WorkflowExecutionHub`,
+in the order they happened, and the run does not wait for it. A start carries no inputs; they come with the end of the
+block. The blocks of a called workflow are not published. A block that a cancel, the run's timeout or another early end
+of the run interrupts is published as failed, unless the run ends in a later activation than the one that started the
+block: then nothing is sent, and the view shows the block as running until it is opened again. A failed publish is
+logged and does not touch the run: the history, written in the commit, stays complete.
 
 ### Waking a parked run
 
