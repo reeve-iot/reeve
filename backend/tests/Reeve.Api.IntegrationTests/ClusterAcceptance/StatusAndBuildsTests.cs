@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Reeve.Api.IntegrationTests.Bootstrap;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Application.Abstractions;
@@ -93,8 +94,8 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         Exception? failure = null;
         try
         {
-            var stops = new StopRecorder();
-            fenced = await factory.StartReplicaAsync("st-fenced", stops.Install, LongRejoinBackoff);
+            fenced = await factory.StartReplicaAsync("st-fenced", settings: LongRejoinBackoff);
+            var stopping = fenced.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
             await factory.StallFenceAsync(fenced.Services);
             await ReplicaPhases.WaitForPhaseAsync(fenced.Services, ReplicaPhase.Fenced, RowsBound);
 
@@ -108,7 +109,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
             using var restart = await fenced.Client.PostAsJsonAsync(
                 $"/api/system/replicas/{fenced.ReplicaId}/restart", new SystemReplicaRestartRequest(true));
             restart.StatusCode.Should().Be(HttpStatusCode.Accepted, await restart.Content.ReadAsStringAsync());
-            stops.Requests.Should().Be(1, "the request reached the fenced replica");
+            await Waits.UntilAsync(() => stopping.IsCancellationRequested, "the fenced replica stops its host");
         }
         catch (Exception exception)
         {
@@ -476,21 +477,6 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
                 return reached();
             },
             because);
-
-    private sealed class StopRecorder : IReplicaRequestHandler<StopReplica, StopAccepted>
-    {
-        private int requests;
-
-        public int Requests => Volatile.Read(ref requests);
-
-        public void Install(IServiceCollection services) => services.AddSingleton<IReplicaRequestHandler<StopReplica, StopAccepted>>(this);
-
-        public Task<StopAccepted> HandleAsync(StopReplica request, CancellationToken ct)
-        {
-            Interlocked.Increment(ref requests);
-            return Task.FromResult(new StopAccepted());
-        }
-    }
 
     private sealed class RecordingActivator : IPluginInstallActivator
     {
