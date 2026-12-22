@@ -63,6 +63,7 @@ internal sealed class AutomationsArea : ContractArea
             .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.HasDynamicPorts)).Default(false, MayBeAbsent)
             .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.SupportsDeclaredOutputs)).Default(false, MayBeAbsent)
             .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.RunsWorkflowFrom)).Optional(MayBeAbsent)
+            .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.WaitBoundFrom)).Optional(MayBeAbsent)
             .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.TypeParameters)).Optional(MayBeAbsent)
             .Member<WorkflowBlockTypeResponse>(nameof(WorkflowBlockTypeResponse.DeclaredOutputsCollect)).Optional(MayBeAbsent)
             .Member<BlockPortResponse>(nameof(BlockPortResponse.AllowedValues)).Optional(MayBeAbsent)
