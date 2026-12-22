@@ -368,6 +368,15 @@ between replicas that are never taken, not as an error at start.
 The replica-id conflict and workload alerts are raised and cleared every 30 seconds by the single replica
 that owns that kind. Running a fleet is described in [running multiple replicas](running-multiple-replicas.md).
 
+## Sessions
+
+Sign-in sessions are rows in PostgreSQL. See [authentication](../architecture/security/authentication.md#sessions).
+
+| Setting | Default | Effect |
+|---|---|---|
+| `Sessions:LifetimeDays` | `30` | Server-side session lifetime. Range 1-365. |
+| `Sessions:SlideIntervalMinutes` | `60` | How long after its last extension a session in use has its lifetime extended and its cookie sent again. Must be below both the session lifetime and the 30-day cookie lifetime, or the host refuses to start. An idle session expires between the lifetime minus this interval and the full lifetime |
+
 ## Redis, rate limiting and shedding
 
 | Setting | Default | Effect |
@@ -375,8 +384,6 @@ that owns that kind. Running a fleet is described in [running multiple replicas]
 | `Redis:ConnectionString` | none (`localhost:6379` in Development and E2E) | **Required** on every deployment, single replica included: a host without it refuses to start naming the key. It must answer a PING within `Redis:StartupWaitSeconds`, so an unreachable endpoint aborts start-up rather than degrading. The chart and Compose add `abortConnect=false`; without it the first failed connect aborts start-up at once, before that wait. `--migrate-only` does not read it |
 | `Redis:Password` | unset | Password, combined with the connection string. Any [secret source](#secret-settings-and-their-sources) |
 | `Redis:StartupWaitSeconds` | `90` | How long start-up keeps retrying a Redis that does not answer PING. 0-600, 0 tries once. A try comes about every 7 s, each with a warning. It covers a Redis that restarts or loads its data alongside the backend. Needs `abortConnect=false`. Not counted against `Bootstrap:MaxStartupSeconds`. Counted against `Hosting:StartupTimeoutSeconds`, and refused unless at least 10 s below it |
-| `Redis:SessionLifetimeDays` | `30` | Server-side session lifetime. Range 1-365. |
-| `Redis:SessionSlideIntervalMinutes` | `60` | How often, at most, one replica slides a session's lifetime and re-issues its cookie. Must be below both the session lifetime and the 30-day cookie lifetime, or the host refuses to start. An idle session expires between the lifetime minus this interval and the full lifetime; sign-out takes effect on the next request |
 | `RateLimiting:Auth:PermitLimit`, `RateLimiting:Auth:WindowSeconds` | `10`, `60` | The `auth` policy on the sign-in endpoints and the plugin OAuth callback: requests per address per window |
 | `RateLimiting:BlueprintSync:PermitLimit`, `RateLimiting:BlueprintSync:WindowSeconds` | `1`, `60` | Manual blueprint repository syncs per window |
 | `RateLimiting:Concurrency:MaxConcurrentRequests` | `80` | Global back-pressure limiter: with this many API requests in flight, further ones wait in a queue instead of all competing for the database pool. Size it around four times `Database:Pool:MaxSize`. The metrics endpoint, and the health endpoints when the request carries no credential, are exempt, so probes always answer. Long-lived connections do not count: SignalR hubs, the workload gateway, live camera streams and sockets, event clips and the Matter-bridge media stream |
@@ -1405,7 +1412,7 @@ others wait up to 2 minutes for it ([database migration](helm-values.md#database
 
 ### Redis (`redis`)
 
-A Redis endpoint is required at every replica count (cache, sessions, SignalR backplane):
+A Redis endpoint is required at every replica count (cache, sign-in challenges, SignalR backplane):
 the backend does not boot without one. Enable exactly one of `builtin` and `external`; neither or both fails the
 render. An external Redis must be 8.4 or newer.
 
@@ -1433,7 +1440,7 @@ Redis that restarts during an upgrade, the backend itself retries `PING` for `Re
 default), which the chart's `abortConnect=false` on the connection string makes possible. The chart has no Redis
 TLS setting.
 
-The built-in Redis holds the session store, and plugin workloads run in the release namespace by default. To keep
+The built-in Redis holds sign-in challenges and flow state, and plugin workloads run in the release namespace by default. To keep
 them away from it, set `redis.builtin.passwordSource` and add a network policy of your own that admits only the backend
 pods; the chart ships none (see [Network policy](deployment.md#network-policy), which has an example). Host-network pods
 are not governed by a pod selector, and most CNIs admit traffic from a node to its own pods, so a host-network workload on

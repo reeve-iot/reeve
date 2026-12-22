@@ -66,8 +66,8 @@ Consequences:
   for an existing code; that needs a migration.
 - A code that a migration (not the initializer) inserts must grant itself to the roles that need it,
   because the initializer then sees it as already present.
-- The seeder changes the database and purges no session; a live session picks the new grant up on its
-  next slide (see [authentication](authentication.md#the-session-is-read-on-every-request-only-the-slide-is-throttled)).
+- The seeder changes the database and purges no session; a live session has the new grant as soon as its
+  replica serves it (see [authentication](authentication.md#a-session-is-answered-from-memory-for-thirty-seconds)).
 - Missing defaults are not re-added on every boot, so a removal made in the role editor stays removed after a
   restart.
 

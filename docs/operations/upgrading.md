@@ -241,6 +241,19 @@ A single replica runs as a cluster, like every replica of a fleet. `Coordination
 Remove it when convenient. A plugin roll waits for as many live replicas as the backend cluster has active silos, so
 no value says how many replicas to expect. The backend no longer exits at boot when the workload provider is Docker.
 
+### Sign-in sessions are stored in PostgreSQL
+
+Sessions live in the database, and a session that an older build stored in Redis is unknown to this one, so everyone
+signs in once more after the upgrade. While builds are mixed, a sign-in counts only on replicas of the build that
+served it, so a user can be asked to sign in again until the roll ends.
+
+Two settings are named differently. A value under the old name is not read:
+
+| Old name | Name |
+|---|---|
+| `Redis:SessionLifetimeDays` | `Sessions:LifetimeDays` |
+| `Redis:SessionSlideIntervalMinutes` | `Sessions:SlideIntervalMinutes` |
+
 ### A multi-replica install accepts plugin pools
 
 A multi-replica install accepts [plugin pools](plugin-pools.md): every backend replica is a

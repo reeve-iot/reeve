@@ -20,13 +20,12 @@ public static partial class ServiceCollectionExtensions
             .ValidateOnStart();
         services.AddSingleton<SessionTokenProtector>();
 
-        services.AddScoped<RedisSessionStore>();
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<PostgresSessionStore>(sp, TimeProvider.System));
         services.AddScoped<ISessionStore>(sp => new Reeve.Infrastructure.Authentication.AlertSignInSessionStore(
-            sp.GetRequiredService<RedisSessionStore>(),
+            sp.GetRequiredService<PostgresSessionStore>(),
             sp.GetRequiredService<Reeve.Application.Alerts.IAlertSignInStateStore>(),
             sp.GetRequiredService<Reeve.Application.Abstractions.ISystemClock>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Authentication.AlertSignInSessionStore>>()));
-        services.AddSingleton<SessionSlideThrottle>();
         services.AddScoped<IUserGrantSource, DatabaseUserGrantSource>();
     }
 }

@@ -650,7 +650,7 @@ direction also writes needs an echo guard. `services/matter-bridge/test/mappingC
 
 PostgreSQL with the TimescaleDB extension is the only persistent store: devices, accounts, permissions,
 workflows, scenes, dashboards, integration metadata, the audit trail and all time-series history. Redis holds
-ephemeral cache, sessions and queues only, and broker retained messages are advisory. Losing Redis costs a
+ephemeral cache, short-lived flow state and queues only, and broker retained messages are advisory. Losing Redis costs a
 restart and no data. Any new high-write table is a hypertable, never a plain table.
 
 ### Telemetry carries no foreign key
@@ -923,7 +923,6 @@ How each kind of holder learns of the loss:
 - Idempotent units and the trigger host rely on the stop token.
 - Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
 - Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
-- The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
 - A pooled plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
 - Plugin flows are not a tenure. Every step write and end is conditioned on the recorded owner and refused with `FLOW_OWNER_BUSY` otherwise.
@@ -944,7 +943,7 @@ An endpoint that holds a request open until its client leaves (a WebSocket, a li
 
 Every ownership and liveness decision goes through PostgreSQL, judged on the database's clock. A unit kind's owner is its row in `reeve_cluster.owned` with a fencing token, and a held mutex is its row in `reeve_cluster.slot`. A new at-most-once or concurrency-limit decision uses one of the cluster library's primitives, and each use states its store and what it does when the store does not answer.
 
-Held slots on PostgreSQL are the workflow run slots, the camera viewer and event-media slots (they admit when the database does not answer), the OIDC refresh lease (it refuses then).
+Held slots on PostgreSQL are the workflow run slots, the camera viewer and event-media slots (they admit when the database does not answer).
 
 Window claims (fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims) use the library's Redis claims with the `Grant` policy. They are taken per matching event, which does not justify a database write. While Redis does not answer, every replica that sees an event runs it. A replica that is not serving wins no claim and takes no slot.
 
@@ -1010,11 +1009,11 @@ Inside a plugin-roll turn, the reload guard asks `IPluginRollFenceCheck` before 
 
 ### Redis is mandatory on every deployment
 
-Every host that serves requests needs a reachable Redis, whatever the replica count. Sessions, sign-in challenges, cluster coordination and the realtime backplane live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
+Every host that serves requests needs a reachable Redis, whatever the replica count. Sign-in challenges, cluster coordination and the realtime backplane live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
 
 `--migrate-only` composes the host without Redis. Nothing it resolves may read the Redis options.
 
-Redis keys can hold bearer secrets such as session ids. Redis diagnostics expose no keys, but `Exception.Data["Redis-Message"]` can contain one, so log sinks and enrichers must not capture `Exception.Data` unless they drop that entry.
+Redis keys can hold bearer secrets such as sign-in challenge tokens. Redis diagnostics expose no keys, but `Exception.Data["Redis-Message"]` can contain one, so log sinks and enrichers must not capture `Exception.Data` unless they drop that entry.
 
 ### Redis runs no server-side code
 
@@ -1164,7 +1163,7 @@ A personal access token's effective permissions are the intersection of a capabi
 
 ### Sessions are server-side records behind an opaque cookie
 
-Sign-in creates a server-side session record and an opaque `HttpOnly`, `SameSite` cookie, secure over HTTPS. There is no refresh endpoint and no client-held bearer token, so sign-out and password change revoke immediately by deleting the record. A token signing key and an initial administrator password must be supplied before first start. The backend checks the signing keys for presence and a length of 32 characters and the administrator password for presence only; no example values ship. The bootstrap credential is flagged must-change and issues a single-purpose change token instead of a session.
+Sign-in creates a server-side session record and an opaque `HttpOnly`, `SameSite` cookie, secure over HTTPS. There is no refresh endpoint and no client-held bearer token, so sign-out and password change revoke immediately by deleting the record. The record is a row in PostgreSQL keyed by the SHA-256 of the cookie value, and it never holds permissions. A replica may answer from a copy at most 30 seconds old, or 15 minutes while the database does not answer, and drops it on the revocation hint. A session that cannot be read is answered 503, never 401. A token signing key and an initial administrator password must be supplied before first start. The backend checks the signing keys for presence and a length of 32 characters and the administrator password for presence only; no example values ship. The bootstrap credential is flagged must-change and issues a single-purpose change token instead of a session.
 
 Every new session, PAT or user-status revocation path publishes the hub-revocation cluster hint after its durable change. Each hub connection and live camera stream records its credential and user in a replica-local index, and periodic revalidation is the backstop for lost hints.
 
