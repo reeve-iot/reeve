@@ -76,7 +76,7 @@ Alerts live in `core.alerts`, one row per fingerprint. Snoozes and silences live
 - An unwritable raise (text over the column size, metadata that is not JSON, a non-UTC time, a severity the kind does not allow) throws to the producer.
 - An explicit operation on a fingerprint first writes that fingerprint's buffered raises, so it is not overtaken by them. A transient failure of that write fails the operation. A permanent one (Postgres data and integrity errors) is logged and the buffered raise is dropped.
 - A raise for a plugin instance that no longer exists is dropped.
-- The `alert-maintenance` job, run by the one replica that owns it, deletes expired snoozes and purges alerts that are not active and were last seen longer ago than `Alerts:Retention` (default 30 days).
+- Once a minute the [health pass](#the-health-pass) deletes expired snoozes and purges alerts that are not active and were last seen longer ago than `Alerts:Retention` (default 30 days).
 
 ## Delivery
 
@@ -294,7 +294,7 @@ Every process requires an explicit `REPLICA_ID` or `Workflow:Engine:ReplicaId`. 
 
 ### The reconcile pass
 
-Every 30 seconds the replica that owns `replica-status-alert` reads the reports, raises each alert a report shows and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the cluster status cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
+Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises each alert a report shows and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the cluster status cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
 
 ### Configuration alerts
 
@@ -375,9 +375,27 @@ The next accepted handshake of the same subsystem to the same host clears the re
 - Each replica refreshes its set of open rejections every 30 seconds. The store refuses to clear an alert last seen after the handshake, so a raise still buffered on another replica, or clock skew, can outlive a newer success until the next one.
 - A clear that fails or finds the queue full is retried on the next accepted handshake.
 
+## The health pass
+
+One replica at a time runs the health pass, and another one takes it over when that replica stops or dies. Every 30
+seconds the pass runs its checks one after another. A check that fails is logged and tried again at its next run, and
+the checks after it still run.
+
+| Check | Every |
+|---|---|
+| [Replica status reports](#replica-status-reports) | 30 s |
+| [Cluster and workload conditions](#cluster-workload-and-roll-conditions) | 30 s |
+| Failed workloads | 30 s |
+| Expired snoozes and old alerts | 1 min |
+| When each replica was last seen live | 1 min |
+| Boot-state rows of replicas that are gone | 1 h |
+| Gateway diagnostics of old sessions | 1 h |
+
+A snooze therefore ends up to a minute after its time.
+
 ## Cluster, workload and roll conditions
 
-The owner of `cluster-workload-alert` reconciles two kinds:
+The health pass reconciles two kinds:
 
 - `cluster.boot_failing` is an Error keyed by replica, raised while the replica's consecutive-failure count is nonzero. The message carries the latest count and failure reason. It clears when the count returns to zero.
 - `workload.volumes_awaiting_decision` is a Warning keyed by retained-volume id, raised for each detached volume that no workload instance claims. It clears when the volume is claimed or leaves the active list.
@@ -385,10 +403,10 @@ The owner of `cluster-workload-alert` reconciles two kinds:
 A start-up window refusal ([the full stop](../operations/upgrading.md#the-full-stop)) is recorded in the replica's boot-state row as a failure reason that starts with `[window] ` and leaves the failure count alone.
 
 - While that is the latest record, `cluster.boot_failing` is not raised for the replica and an open one is cleared. A later boot failure overwrites the reason and brings it back.
-- The owner of `replica-status-alert` raises `cluster.start_refused` (Warning, keyed by replica, with the reason without the prefix) while the refusal is younger than 10 minutes.
+- The health pass raises `cluster.start_refused` (Warning, keyed by replica, with the reason without the prefix) while the refusal is younger than 10 minutes.
 - It clears the alert when the replica has booted after the refusal, a failure replaced it, or it is no longer recent.
 
-Boot-state rows are history once a replica has not been seen live for `Coordination:MissingReplicaWindow`. The `replica-status-alert` owner stamps live replicas about once a minute. At most once an hour, it deletes the rows of replicas that are not expected to be running and whose latest sign of life (last seen live, last successful boot or last failed boot) is older than `Coordination:BootStateRetention` (default 7 days, between 1 and 3650 days).
+Boot-state rows are history once a replica has not been seen live for `Coordination:MissingReplicaWindow`. The health pass stamps live replicas about once a minute. Once an hour, it deletes the rows of replicas that are not expected to be running and whose latest sign of life (last seen live, last successful boot or last failed boot) is older than `Coordination:BootStateRetention` (default 7 days, between 1 and 3650 days).
 
 - A row is deleted only if it is unchanged since it was read.
 - A crash-looping replica that records its failures keeps its row and alert.

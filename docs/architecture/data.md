@@ -755,8 +755,8 @@ the context is never shared.
   its epoch and is delivered, and silencing again at a higher level raises the stored level. By silencing a problem at
   its worst the operator accepted it, so a milder form of it is no news. One suppression row per fingerprint and mode is
   enough. The Snoozed and Silenced lists are narrowed by the server, never on the client, so a page and its total agree.
-- Maintenance runs on one replica. Snooze expiry and the purge of old inactive rows are the `alert-maintenance` job,
-  run by the owner of that kind, each re-checked under the fingerprint's lock.
+- Maintenance runs on one replica. Snooze expiry and the purge of old inactive rows are part of
+  the [health pass](../reference/alerts.md#the-health-pass), each re-checked under the fingerprint's lock.
 
 ### Alert delivery
 

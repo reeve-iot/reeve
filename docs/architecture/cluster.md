@@ -680,11 +680,11 @@ replica reads it to leave a camera path on the running replica that registered i
 `GET /api/admin/cluster/status` answers the library's whole read to `home.manage` only, on a fenced replica too. Using
 PostgreSQL rather than Redis keeps the status page and alerts working while Redis is down.
 
-The alert reconciler runs every 30 s on the owner of `replica-status-alert`. It raises on known-present conditions and
+The alert reconciler runs every 30 s in the [health pass](../reference/alerts.md#the-health-pass), on one replica. It raises on known-present conditions and
 clears only on positive evidence of absence. An unknown condition or an unreported replica clears nothing, and an expected
 replica without a fresh report holds every clear until it reports or leaves the window. A refused replica is silent, so its
 refusal is read from its own boot-state row. The alert row keeps the original raise time. A stored recovery override is
-announced and dropped once, by the owner of the alert reconciler.
+announced and dropped once, by the health pass.
 
 ## Start-up and shutdown
 
