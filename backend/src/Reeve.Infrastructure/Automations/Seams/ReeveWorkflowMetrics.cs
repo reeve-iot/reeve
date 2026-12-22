@@ -36,6 +36,8 @@ public sealed class ReeveWorkflowMetrics(DomainMetrics domainMetrics) : IWorkflo
         domainMetrics.RecordSuspensionResolved(label, outcome, durationSeconds);
     }
 
+    public void RecordRunImageSize(long bytes) => domainMetrics.RecordWorkflowRunImageSize(bytes);
+
     public void RecordRecoveryClaim(int rows) => domainMetrics.RecordWorkflowRecoveryClaim(rows);
 
     public void RecordRecoveryEnding(string reason)

@@ -41,6 +41,41 @@ public sealed class PluginPoolsControllerTests
     }
 
     [Fact]
+    public async Task Details_answers_the_replicas_and_instances_of_the_pool()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        var instanceId = Guid.NewGuid();
+        var at = DateTimeOffset.UnixEpoch;
+        service.GetDetailsAsync(ActorId, "garage", Arg.Any<CancellationToken>()).Returns(new PluginPoolDetailsView(
+            new PluginPoolView("garage", "Garage", true, null, null, []),
+            [new PluginPoolReplicaView("abc", "host-1", PluginPoolReplicaState.Active, "1.2.3", at, at)],
+            [new PluginPoolDetailInstanceView(instanceId, "Hall", "acme", true, PluginPoolInstanceState.Failed, null, null, "start_failed", "No port", "abc")],
+            StatesReadable: true,
+            PlacementReadable: false));
+
+        var result = await CreateController(service).Details("garage", CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeEquivalentTo(new PluginPoolDetailsResponse(
+            new PluginPoolResponse("garage", "Garage", true, null, null, []),
+            [new PluginPoolReplicaResponse("abc", "host-1", PluginPoolReplicaState.Active, "1.2.3", at, at)],
+            [new PluginPoolDetailInstanceResponse(instanceId, "Hall", "acme", true, PluginPoolInstanceState.Failed, null, null, "start_failed", "No port", "abc")],
+            true,
+            false));
+    }
+
+    [Fact]
+    public async Task Details_of_an_unknown_pool_answers_404()
+    {
+        var service = Substitute.For<IPluginPoolService>();
+        service.GetDetailsAsync(ActorId, "nowhere", Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PluginPoolDetailsView>(new PluginPoolRefusedException(PoolRequestRefusals.PoolUnknownCode, "Unknown pool.")));
+
+        var result = await CreateController(service).Details("nowhere", CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+    }
+
+    [Fact]
     public async Task List_answers_the_types_of_each_pool_with_their_instances()
     {
         var service = Substitute.For<IPluginPoolService>();

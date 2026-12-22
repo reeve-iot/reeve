@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Starts;
 
 namespace Reeve.Infrastructure.DependencyInjection;
 
@@ -35,6 +37,9 @@ public static partial class ServiceCollectionExtensions
         RefuseMissingStartupSettings(configuration);
         var boundConnectionString = RegisterPrimaryDatabase(services, configuration);
         RegisterWorkflowEngine(services, configuration, boundConnectionString);
+        services.AddWorkflowGrains();
+        services.AddWorkflowRunGrain();
+        services.AddWorkflowStarts();
         RegisterReadDatabase(services, configuration, boundConnectionString);
         RegisterAuthentication(services, configuration);
 

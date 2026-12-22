@@ -80,7 +80,19 @@ function useWorkloadLogStream(id: string, enabled: boolean): { lines: WorkloadLo
   return { lines: enabled ? lines : [], streaming: enabled ? streaming : false }
 }
 
-export function WorkloadLogsPanel({ id, provider }: { id: string; provider: WorkloadProvider | null }) {
+export function WorkloadLogsPanel({
+  id,
+  provider,
+  note,
+  hideHeading = false,
+  hideSessionDiagnosticsHint = false,
+}: {
+  id: string
+  provider: WorkloadProvider | null
+  note?: string
+  hideHeading?: boolean
+  hideSessionDiagnosticsHint?: boolean
+}) {
   const [previous, setPrevious] = useState(false)
   const [follow, setFollow] = useState(false)
   const tailLines = LOG_TAIL_LINES
@@ -98,10 +110,17 @@ export function WorkloadLogsPanel({ id, provider }: { id: string; provider: Work
 
   return (
     <Box data-testid={`workload-logs-panel-${id}`}>
-      <Stack direction="row" spacing={2} sx={{ alignItems: 'center', mb: 1 }}>
-        <Typography variant="subtitle2" color="textSecondary">
-          Logs
+      {note && data?.providerAvailable ? (
+        <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
+          {note}
         </Typography>
+      ) : null}
+      <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 1 }}>
+        {hideHeading ? null : (
+          <Typography variant="subtitle2" color="textSecondary">
+            Logs
+          </Typography>
+        )}
         <FormControlLabel
           control={
             <Switch
@@ -130,7 +149,7 @@ export function WorkloadLogsPanel({ id, provider }: { id: string; provider: Work
       {logsQuery.isLoading ? (
         <CircularProgress size={16} />
       ) : data && !data.providerAvailable ? (
-        <ManualModeChecklist message={data.message} provider={provider} />
+        <ManualModeChecklist message={data.message} provider={provider} hideSessionDiagnosticsHint={hideSessionDiagnosticsHint} />
       ) : displayLines.length > 0 ? (
         <Box
           component="pre"
@@ -184,9 +203,11 @@ export function WorkloadLogsPanel({ id, provider }: { id: string; provider: Work
 function ManualModeChecklist({
   message,
   provider,
+  hideSessionDiagnosticsHint,
 }: {
   message: string | null | undefined
   provider: WorkloadProvider | null
+  hideSessionDiagnosticsHint: boolean
 }) {
   const isManual = provider === 'manual'
   return (
@@ -204,7 +225,9 @@ function ManualModeChecklist({
           <>
             <li>Reeve does not run this workload — inspect the logs on the system you deployed it to.</li>
             <li>Confirm the external gateway URL is set and reachable in the orchestrator settings (Integrations → Workloads).</li>
-            <li>Check the manual-mode session diagnostics below for the last connect/disconnect cause.</li>
+            {hideSessionDiagnosticsHint ? null : (
+              <li>Check the manual-mode session diagnostics below for the last connect/disconnect cause.</li>
+            )}
             <li>Re-render the deployment artifact if the token or spec changed, then re-apply it.</li>
           </>
         ) : (

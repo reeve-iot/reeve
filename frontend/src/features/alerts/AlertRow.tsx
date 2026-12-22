@@ -4,7 +4,7 @@ import { Alert as MuiAlert, Box, Button, Chip, Link as MuiLink, Menu, MenuItem, 
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import ReactMarkdown from 'react-markdown'
 import rehypeSanitize from 'rehype-sanitize'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink, useLocation } from 'react-router-dom'
 import type { Alert, AlertSnoozeDuration } from '../../contracts/alertContracts'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
@@ -85,6 +85,7 @@ export function AlertRow({ alert }: { alert: Alert }) {
       queryClient.invalidateQueries({ queryKey: queryKeys.systemStatus }),
     ]),
   })
+  const { pathname } = useLocation()
   const fix = fixLink(alert)
   const docs = docsLink(alert)
   const snoozed = alert.suppressions.some((item) => item.mode === 'Snoozed')
@@ -124,7 +125,7 @@ export function AlertRow({ alert }: { alert: Alert }) {
       )}
       {alert.fixHint && <FixHint alertId={alert.id} hint={alert.fixHint} />}
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-        {fix && <LinkText link={fix}>Fix</LinkText>}
+        {fix && fix.href !== pathname && <LinkText link={fix}>Fix</LinkText>}
         {docs && <LinkText link={docs}>Documentation</LinkText>}
         {alert.canAct && <>
           <Button
