@@ -74,6 +74,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 
     public SegmentScopes Segments { get; } = new();
 
+    public RecordedLogs Logs { get; } = new();
+
     public WaitPlan Waits { get; } = new();
 
     public ConcurrentDictionary<string, int> MissingBlocks { get; } = new();
@@ -296,7 +298,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             silo.Services.PostConfigure<GrainTypeOptions>(options => options.Classes.RemoveWhere(
                 type => typeof(IWorkflowGrain).IsAssignableFrom(type) && type != typeof(RecordingWorkflowGrain)
                     || typeof(IWorkflowRunGrain).IsAssignableFrom(type) && type != typeof(WorkflowRunGrain)));
-        });
+        },
+        Logs);
 
     private ServiceProvider BuildMain(string name)
     {

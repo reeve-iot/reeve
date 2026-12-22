@@ -18,6 +18,8 @@ internal sealed class WorkflowRunStop : ILifecycleParticipant<ISiloLifecycle>, I
 
     public CancellationToken Token { get; }
 
+    public bool Stopping { get; private set; }
+
     public void Participate(ISiloLifecycle lifecycle) =>
         lifecycle.Subscribe(nameof(WorkflowRunStop), ServiceLifecycleStage.Active + 1, _ => Task.CompletedTask, BeginAsync);
 
@@ -29,6 +31,7 @@ internal sealed class WorkflowRunStop : ILifecycleParticipant<ISiloLifecycle>, I
 
     private Task BeginAsync(CancellationToken cancellationToken)
     {
+        Stopping = true;
         stopping.CancelAfter(grace);
         abort = cancellationToken.Register(() => _ = stopping.CancelAsync());
         return Task.CompletedTask;

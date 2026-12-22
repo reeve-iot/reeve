@@ -1,5 +1,6 @@
 #pragma warning disable RWMACHINE001
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Core.Internal;
 using Orleans.Runtime;
@@ -386,4 +387,67 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         delivery.Key.Should().Be("k");
         delivery.WaitSequence.Should().Be(3);
     }
+
+    [Fact]
+    public async Task A_cancel_lost_with_the_only_silo_is_warned_about_by_the_time_it_has_stopped()
+    {
+        world = await WorkflowRunWorld.StartAsync(1, TwoProbes, new WorkflowRunWorldSettings { RetryInterval = TimeSpan.FromHours(1) });
+        var hold = world.Board.HoldFirst("a", honorsCancellation: false);
+        var id = await world.AdmitAsync();
+        var only = world.Cluster.Silos[0];
+        await world.Grain(only, id).Run();
+        await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
+        await world.Grain(only, id).Cancel();
+
+        await StopDuringLeafAsync(only, hold);
+
+        LossWarningsOf(id).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_delivery_queued_on_the_only_silo_is_handed_back_to_it_until_it_stops_and_then_warned_about()
+    {
+        world = await WorkflowRunWorld.StartAsync(1, AroundAWait, new WorkflowRunWorldSettings { RetryInterval = TimeSpan.FromHours(1) });
+        world.Waits.Trigger("w", ["k"]);
+        var id = await world.AdmitAsync();
+        var only = world.Cluster.Silos[0];
+        await world.Grain(only, id).Run();
+        var parked = await world.ParkedAsync(id);
+        world.FenceAll();
+        await world.Grain(only, id).Deliver(new WorkflowRunDelivery("k", parked.WaitSequence, null, null));
+        await world.LoadedAsync(id, 2);
+        await world.RunOthersAsync(1);
+        LossWarningsOf(id).Should().BeEmpty();
+
+        await world.Cluster.StopGracefullyAsync(only);
+
+        LossWarningsOf(id).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_stop_of_the_only_silo_with_nothing_queued_warns_of_no_loss()
+    {
+        world = await WorkflowRunWorld.StartAsync(1, TwoProbes, new WorkflowRunWorldSettings { RetryInterval = TimeSpan.FromHours(1) });
+        var hold = world.Board.HoldFirst("a", honorsCancellation: false);
+        var id = await world.AdmitAsync();
+        var only = world.Cluster.Silos[0];
+        await world.Grain(only, id).Run();
+        await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
+
+        await StopDuringLeafAsync(only, hold);
+
+        world.Logs.Entries.Should().NotContain(entry =>
+            (entry.Event.Name == "LogHandBackLost" || entry.Event.Name == "LogSendFailed") && entry.Message.Contains(id.ToString()));
+    }
+
+    private async Task StopDuringLeafAsync(ClusterSilo silo, LeafHold hold)
+    {
+        var stop = world.Cluster.StopGracefullyAsync(silo);
+        await world.CancelSignalledStop();
+        hold.Release();
+        await stop;
+    }
+
+    private IEnumerable<LoggedEntry> LossWarningsOf(Guid id) => world.Logs.Entries.Where(entry =>
+        entry.Level == LogLevel.Warning && entry.Event.Name == "LogHandBackLost" && entry.Message.Contains(id.ToString()));
 }

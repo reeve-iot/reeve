@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Orleans;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workflows.Grains;
@@ -334,4 +335,35 @@ internal sealed class HeldKernel(bool holdsStep) : IWorkflowRunKernel
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+internal sealed record LoggedEntry(string Category, LogLevel Level, EventId Event, string Message);
+
+internal sealed class RecordedLogs : ILoggerFactory
+{
+    private readonly ConcurrentQueue<LoggedEntry> entries = new();
+
+    public IReadOnlyList<LoggedEntry> Entries => [.. entries];
+
+    public ILogger CreateLogger(string categoryName) => new Category(categoryName, entries);
+
+    public void AddProvider(ILoggerProvider provider)
+    {
+    }
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class Category(string name, ConcurrentQueue<LoggedEntry> entries) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            entries.Enqueue(new LoggedEntry(name, logLevel, eventId, formatter(state, exception)));
+    }
 }

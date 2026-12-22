@@ -384,7 +384,7 @@ internal sealed partial class WorkflowRunGrain(
 
     private void Move()
     {
-        var others = silos.GetApproximateSiloStatuses(onlyActive: true).Keys.Where(silo => !silo.Equals(silos.SiloAddress)).ToArray();
+        var others = OtherSilos();
         if (others.Length == 0)
         {
             DeactivateOnIdle();
@@ -402,6 +402,9 @@ internal sealed partial class WorkflowRunGrain(
         }
     }
 
+    private SiloAddress[] OtherSilos() =>
+        [.. silos.GetApproximateSiloStatuses(onlyActive: true).Keys.Where(silo => !silo.Equals(silos.SiloAddress))];
+
     private void HandOver(IReadOnlyList<MachineRunDelivery> undelivered, bool cancelPending, bool afterLost)
     {
         var carried = missed.Merge(undelivered, cancelPending);
@@ -411,7 +414,21 @@ internal sealed partial class WorkflowRunGrain(
             LogDeliveryDropped(logger, ExecutionId, dropped.Key, dropped.WaitSequence);
         }
 
+        if (stop.Stopping && OtherSilos().Length == 0)
+        {
+            ReportLost(plan.HandBack);
+            return;
+        }
+
         Send(plan.HandBack is { } handBack ? grain => grain.HandBack(handBack) : grain => grain.Run());
+    }
+
+    private void ReportLost(WorkflowRunHandBack? handBack)
+    {
+        if (handBack is not null)
+        {
+            LogHandBackLost(logger, ExecutionId, handBack.CancelPending, handBack.Undelivered.Length);
+        }
     }
 
     private void Refuse(Func<IWorkflowRunGrain, Task> call)
@@ -467,6 +484,9 @@ internal sealed partial class WorkflowRunGrain(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The delivery {Key} at wait {WaitSequence} of the workflow run {ExecutionId} is dropped: two activations in a row lost the run to another writer.")]
     private static partial void LogDeliveryDropped(ILogger logger, Guid executionId, string key, long waitSequence);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A call of the workflow run {ExecutionId} did not reach its next activation. The run comes back by its reminders; a cancel or a delivery the call carried is lost.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A call of the workflow run {ExecutionId} did not reach its next activation. The run goes on, by its reminders or when a silo starts. A cancel or a delivery the call carried is lost, and a cancel has to be sent again.")]
     private static partial void LogSendFailed(ILogger logger, Exception exception, Guid executionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "This silo is stopping and no other is active, so what was queued for the workflow run {ExecutionId} is lost (cancel lost: {CancelLost}, deliveries lost: {Deliveries}). The run goes on when a silo is back; a lost cancel has to be sent again.")]
+    private static partial void LogHandBackLost(ILogger logger, Guid executionId, bool cancelLost, int deliveries);
 }
