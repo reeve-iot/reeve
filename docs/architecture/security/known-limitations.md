@@ -55,13 +55,14 @@ rule holds all the same.
 
 A native plugin's `reeve-plugin.json` carries the `declared` section that the backend builds the plugin's type, its
 workflow blocks, triggers and alert subscribers from, and the manifest is not covered by the artifact's signature: a
-signature covers the build's files, and the manifest is written by the host or the packer beside them. Whoever can
-write the plugin directory can change the section. Verification before the first use limits what that buys: the pool
+signature covers the build's files, and the manifest is written by the host or the packer beside them. The backend reads the
+section from the installation record, so whoever can write the database can change it. Verification before the first use limits what that buys: the pool
 describes the assembly at the first use of a type on each pool process and the backend refuses the type when the
 description differs from the section, so a section cannot make an assembly do or declare something it does not
 contain. The section grants nothing by itself: every permission, host and device type a plugin holds is an operator's
 grant, clamped to what the manifest requests, and consent is recorded per grant, so a changed section can widen only
-what a plugin requests and never what it holds. Mitigation: keep the plugin volume writable only by the backend.
+what a plugin requests and never what it holds. Mitigation: keep the
+database writable only by the backend.
 
 ### A native plugin's own HTTP client bypasses the egress guard
 

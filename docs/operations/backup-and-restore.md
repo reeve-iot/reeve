@@ -15,7 +15,7 @@ taken.
 | The Matter bridge fabric volume | **Required if you run the bridge** | See [Fabric and credential volumes](#fabric-and-credential-volumes) |
 | Broker retained messages | Optional | Advisory snapshots. Without them devices take longer to report after a broker restart; the system recovers on its own |
 | Redis | No | Cache, sessions and queues only. Losing it costs a restart and re-authentication |
-| Installed plugin artifacts | No | Pulled again at boot from the cluster's object-storage copy or their source; on a filesystem or S3 provider that copy comes back only with the provider's data |
+| Installed plugin artifacts | No | Read from the cluster's object-storage copy, or downloaded again from their source; on a filesystem or S3 provider that copy comes back only with the provider's data |
 | Frontend assets | No | Stateless; they ship in an image |
 
 ## Taking a backup

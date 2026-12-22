@@ -33,7 +33,7 @@ Reference only the published packages: the plugin abstractions, the contracts, t
 
 ## The manifest
 
-`reeve-plugin.json` travels with the artifact and is saved in the install directory. Field names are case-sensitive.
+`reeve-plugin.json` travels with the artifact and is saved on the installation record. Field names are case-sensitive.
 
 | Field | Required | Notes |
 |---|---|---|

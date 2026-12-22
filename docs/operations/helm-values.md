@@ -787,10 +787,11 @@ through the proxy cannot reach it there.
 
 ## Plugin files
 
-Built-in plugins ship in the image. Installed (marketplace) plugins go to `/var/lib/reeve/plugins`, an empty directory
-that each backend pod gets for itself. When a pod starts, the backend restores the installed plugin set recorded in the
-database from the cluster's copy in object storage, and from each plugin's source for any artifact that copy cannot
-supply. An unreachable source never blocks the boot: the plugin is restored on the next install broadcast or restart.
+No plugin ships in the image. Installed plugins live in the cluster's object storage, and the database records what is
+installed, so the chart has no volume for them. Each backend pod gets an empty directory at `/var/lib/reeve/plugins` for
+downloads and copies. A replica that finds no usable copy in object storage downloads the plugin from its source again, and
+an unreachable source never blocks the boot ([where an installed artifact
+lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)).
 
 ## Database migration
 

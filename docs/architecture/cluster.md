@@ -19,7 +19,7 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
           \           |            /           a silo of the backend cluster (silo port, mTLS),
                                                which carries the hint bus
    PostgreSQL: members and leases, owned units, held slots, change log,
-               status sections, command rows, boot state, roll turns,
+               status sections, command rows, boot state,
                backend cluster membership and reminders (schema cluster)
    Redis:      member-ask transport, workflow signals, window claims,
                SignalR backplane, sessions and sign-in flow stores, rate-limit counters
@@ -44,8 +44,8 @@ The `reeve_cluster` schema belongs to the library. Reeve reads it for diagnosis 
 it only through the library. The one direct read is the start-up window check ([rolling upgrades](#rolling-upgrades)).
 
 The app always runs as a cluster, with one replica or many. Owned work, held mutexes, fire de-duplication, the
-host-build check, requests between replicas, configuration writes, the Matter bridge's live-state relay, the plugin
-roll's census and observation replication (on by default) run at every replica count. Only observation replication has an off switch,
+host-build check, requests between replicas, configuration writes, the Matter bridge's live-state relay and
+observation replication (on by default) run at every replica count. Only observation replication has an off switch,
 and no setting declares a replica count: the replicas that count are the active silos of the backend cluster.
 
 ### PostgreSQL decides, Redis hints
@@ -847,7 +847,7 @@ adjacent releases of the cluster library ([constraint](constraints.md#releases-a
 **Build identity.** The build string is the full informational version, so two builds with different metadata are two
 builds. `IHostBuildConsensus` compares this replica's build string with the `Version` of every member that holds a valid
 lease and reads `joining` or `active`, at every replica count. A read fault, or this replica missing from the read, is a
-split. The auto-update wait, the roll stage and the status version box hold their work while the fleet runs more than one build. `ReeveRollFrom` is read from the `Reeve.Api` assembly and only the host
+split. The status version box shows such a split, and the pools' update waits while the active replicas run more than one build. `ReeveRollFrom` is read from the `Reeve.Api` assembly and only the host
 checks it.
 
 **The start-up window check.** Before it migrates anything, a replica reads `reeve_cluster.member` itself, counts every
@@ -877,7 +877,7 @@ workload-gateway URLs. Advisory locks go through the shared package ([constraint
 ## Related
 
 - [Running multiple replicas](../operations/running-multiple-replicas.md): scaling out, removing a replica, skips, floors.
-- [Upgrading](../operations/upgrading.md): rolling and full-stop upgrades, plugin-roll halts.
+- [Upgrading](../operations/upgrading.md): rolling and full-stop upgrades.
 - [Workloads](workloads.md): sidecar sessions, the gateway and workload commands.
 - [Data](data.md): the database, migrations and boot.
 - [Plugins](plugins.md): install, activation and the type registry.

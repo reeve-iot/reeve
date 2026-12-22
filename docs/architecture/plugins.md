@@ -290,8 +290,8 @@ the directory contains the install root.
 
 An install puts the verified artifact into cluster object storage, keyed by its content hash, before it
 commits the installation record, so a record always names an artifact some replica can obtain. The reverse
-order would produce records nothing can repair, while an object nothing names is reclaimable. Orphan objects
-are therefore possible, and they are deleted only by digests known to be finished, never by sweeping the
+order would produce records nothing can repair, while an object nothing names is reclaimable. An object
+that no record names is therefore possible, and objects are deleted only by digests known to be finished, never by sweeping the
 namespace. A failed put is a retryable refusal, and an artifact larger than the active storage backend's
 per-object cap is refused before download.
 
@@ -321,19 +321,17 @@ the workflow library begins a state row for every run when a state store is conf
 `Suspended`, so parked suspensions are not counted on their own. The count is read from the database, so every
 replica judges the same runs. At zero it removes the plugin's block ids, owner-checked and under
 the replica's gate for plugin types. Otherwise the
-blocks stay until the restart, the refusal stays with them, and the runs still going are reported. The wait runs
+blocks stay until the replica restarts, the refusal stays with them, and the runs still going are reported. The wait runs
 outside the gate, which is taken only for the removal, so a refresh does not wait for it. A second uninstall of the type during the wait joins it and gets the same outcome. A
 reinstall ends the retirement and its refusal when its registration starts, and forgets the uninstall's
-outcome; its registration replaces the blocks as any update does. Each replica keeps its outcome in its runtime records
-(`blocks retiring`, `blocks removed`, `blocks kept until restart`) and publishes it in its state report, which a
-type with a block outcome gets even without instances or after its uninstall; the report carries the result, the
-count of runs still going and the reason, not the runs. The serving replica answers the uninstall with its own outcome
+outcome; its registration replaces the blocks as any update does. Each replica logs its outcome and keeps it in its
+runtime records. The serving replica answers the uninstall with its own outcome
 to a caller that asks for it (`Prefer: return=representation`, allowed by the CORS policy): `none` when the type had
 no blocks, `removed`, `kept` with each run's id, workflow and status (and a reason when
 the runs could not be counted), or `ended` with its reason when a reinstall or the replica's stop ended the wait first;
 any other caller gets `204`, the plain acknowledgement. The web dialog stays open on
 the answer: a success note for `none` and `removed`, a warning for `kept` that lists the runs with links, says new
-starts are refused until the restart and links to every live run of the plugin, and a note with the reason for
+starts are refused and links to every live run of the plugin, and a note with the reason for
 `ended`. The audit row `plugin.type.uninstalled` commits in the uninstall's own save, so a caller that goes away
 during the wait loses only the answer; the retirement goes on without the request. A start admitted on a peer that has not begun retiring yet is
 counted by the others' wait; one that slips past a replica's zero reading fails at the block or is abandoned on
@@ -341,22 +339,11 @@ resume, as such a run is after a restart.
 
 ### Versions are pruned after an update
 
-An update, once it has taken effect, keeps its target, the version it replaced and the highest version below
-the replaced one, on the volume and in the object store, and deletes the rest: three versions leave a rollback
-and a roll back from it. Each replica prunes only its own install root at the end of its own turn, waiting for
-the in-process install gate within a budget and taking no cluster lock. The shared object store is pruned once,
-when the roll reports every live replica at the target (an in-place install prunes as the last step of its operation),
-and not while another operation of the type is open. A digest that any
-record, kept version or other release names is never deleted, because a replica that restarts downloads the
-version its record names. A pass still blocked when its budget ends logs a warning and deletes nothing.
-
-A version directory is kept while this process still uses it, whatever the records say: when it holds the assembly of
-a running instance, of a registered pooled type, of the current owner of a pooled type's blocks, trigger types and alert
-subscribers, or of an open scope, the pruner leaves it and logs that it kept it
-([version retention](../reference/plugin-installs.md#version-retention)).
-
-A directory in the install root that no installation record accounts for is named in the log at boot and never loaded or
-deleted. Directories already on disk are not swept at boot, because a boot cannot tell a replaced version from an old one.
+An update, once its version has committed, keeps the stored artifacts of its target, of the version it replaced and of the highest
+version below the replaced one, and deletes the rest: three versions leave a rollback
+and a roll back from it. The pass runs once per update, and not while another operation of the type is open. A digest that any
+record, kept version or other release names is never deleted, because a replica reads the
+version its record names ([version retention](../reference/plugin-installs.md#version-retention)).
 
 ### An installed artifact missing from the artifact store is fetched when it is needed
 
@@ -437,7 +424,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed`, 409 | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
 | The request | The pool was deleted between this request's read and its save | `pool_unknown`, 404 | Nothing is written and no audit entry is made |
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
-| The convergence, per running instance | The reload's judgement finds the same condition: the host has no egress proxy address and the type's effective grant holds `http.outbound` | The instance is kept running in its pool: the reload is refused before the old copy stops, with the text of the start's refusal (`egress_proxy_not_configured`), and the refusal does not repeat on boot | The refusal carries the version, so the install's classification reads it as one of the version's own faults and sets no restart badge. The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats until the assignment changes or the backend restarts with the section |
+| The convergence, per running instance | The reload's judgement finds the same condition: the host has no egress proxy address and the type's effective grant holds `http.outbound` | The instance is kept running in its pool: the reload is refused before the old copy stops, with the text of the start's refusal (`egress_proxy_not_configured`), and the refusal does not repeat on boot | The refusal carries the version. The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats until the assignment changes or the backend restarts with the section |
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`. As for any refusal in the pool a type is assigned to, the type's workflow blocks, trigger types and alert subscribers are withdrawn ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk logs a second one for the instance it left misplaced and repeats until the assigned pool accepts the type or the assignment changes |
 | The convergence, per running instance | The assigned pool's client is not connected on the replica that walks, or it faults while the judgement is open: the judgement meets no pool | The instance is kept running in its pool: the reload is refused before the old copy stops, with the reason that the pool is not connected (the `pool_not_running` text), or the text of the call that failed during the verification (`session_ended`), and the refusal does not repeat on boot. An operator's own reload of the instance in that stretch is not refused: the old copy stops and the start meets no pool | The refusal is one occurrence for the stretch, which ends when the instance starts again, so a later stretch records its own; no failure is counted and nothing backs off. The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats (15 s, doubling to 5 min) until the pool's client is connected, when the next walk moves the instance without an operator's action |
 | The convergence, per running instance | The assigned pool is running, but the verification could not be made (the describe overran its deadline) | The old copy stops, and the start verifies again with the outcomes of any start: a start that fails counts a failure, backs off and reads `Faulted` with the failure's text, not with the cause `Pool` | The instance starts at the recovery sweep once its back-off is due and the verification succeeds; the failed move logs a Warning that names the instance, the type, both pools and the result |
@@ -457,10 +444,10 @@ controller logs that answer at Error. A code the controller does not map is answ
 The texts of the refusals of the assignment have one home, `PoolAssignmentRefusals`. Every one of them but
 `type_not_offered` names the pool.
 
-### A changed artifact on disk is flagged, never reloaded by itself
+### A changed development build is logged, never reloaded by itself
 
-The assembly watcher notices when a loaded artifact changes on disk and flags a pending change; it never
-reloads. An automatic reload is unsafe in the middle of copying a multi-file update, so a reload is always an
+The assembly watcher notices when the assembly of a running development build changes on disk and logs it; it never
+reloads. An automatic reload is unsafe in the middle of copying a multi-file build, so a reload is always an
 operator's action.
 
 ### A reload judges its target before it stops the running instance
@@ -507,7 +494,7 @@ converged. A request that reaches an instance the row no longer admits is
 answered as though the instance were not running, and the caller does not wait. A refused start is
 cancelled, not retried: the newer generation's convergence or the 60-second recovery sweep starts it. Each
 deferred walk covers every key of its type, because a newer generation cancels the running walk whichever key
-it changed. A plugin type install keeps its inline pull and hot-load, because no generation carries files.
+it changed.
 The visible cost: an instance can read "not running" between the response and the writer applying its own
 generation. The request does not wait for the instance's lane, which would hold it for as long
 as a stop or start takes, and no enable, configuration or grant bus hints run beside the generations, which
@@ -1625,8 +1612,8 @@ member that is absent, null or of the wrong type, a text longer than 2048 charac
 error `PluginFactoryRules.ValidateDeclared` finds. That check runs the checks of `Validate` on the described
 values (the display name, the configuration field names, the discovery matchers, the requested permissions, device types
 and hosts) and leaves the OAuth check to the config flow and the `config:` host-token check to `pack` and the install
-gate. The deployment, the requested permissions, the consent judgement, the update gates, the pruner and the restore of
-a replica's files read the manifest whatever `DeclaredProblem` says.
+gate. The deployment, the requested permissions, the consent judgement and the update gates
+read the manifest whatever `DeclaredProblem` says.
 
 The points that admit code refuse on a missing declaration and on a problem. The install and update gate, which every
 manual, marketplace and automatic update goes through, checks the declaration first, before consent, download and
@@ -1641,8 +1628,8 @@ approval parked on a release without a declaration is refused the same way when 
 sync and the OCI walk skip such a release as they skip any release they cannot use: it is logged and never recorded in
 the repository's last sync error, an OCI tag is rejected, and a row synced earlier stays as it was. The auto-update pick
 drops a native release without a usable `declared` before it picks, so a row synced before the upgrade is neither picked
-nor refused again on every pass, and it is not a host hold. The re-pull and the restore from the artifact store do not
-look at the declaration: a replica gets the files of an installed version back, and the catalogue refuses its code.
+nor refused again on every pass, and it is not a host hold. An installed
+version without a usable declaration is refused where the backend builds its type.
 
 A manifest of more than `PluginManifestLimits.MaxManifestBytes` (1 MiB) of UTF-8 is refused with `manifest_too_large`
 by the same points, before they parse it. The GitHub and GitLab downloads and the OCI client's read of the config blob
@@ -3931,7 +3918,7 @@ as the backstop and is the only driver that sends a desired set.
 
 Every serving backend replica runs `PoolInstanceReconciler`. For each connected pool, on each change of the configuration generation (instances, assignments, plugin types or grants), when a pool client connects, and every 30 seconds, it waits until its own observer is registered with the pool and then sends `Ensure`. A replica that is not serving, is fenced or is in safe mode sends nothing, and nothing in the backend starts or stops a pooled instance except this loop; an operator's stop or reload of an instance goes through the supervisor's `Operate(operation, generation)` from the replica that took the request, which writes the audit entries once. An enable or a disable is a write of the row: the supervisor starts the instance from the next desired set, and a disable stops it through `Operate(Stop)`. The call has its own deadline, the cluster's `ActionTimeBudget` (55 s by default) less 2 s, as the connection-lease holder call has. An `Operate` that does not answer in time answers 504 `plugin_operation_unconfirmed` while the supervisor carries on, and a pool that this replica has no client for answers 503 `plugin_pool_unreachable` because nothing was sent. A stop first waits, within the deadline, until this replica's generation shows the row disabled or gone, and is sent at that `Head`, so that no newer set can want the instance; a `Stale` answer to a stop goes straight to the confirmation, and every other `Stale` is sent again once with the head this replica reads now, and a second one answers 409. A `Refused` start or reload answers 409 with the supervisor's code and text (`instance_not_running`, `instance_not_enabled`, or the failure of the start), and a stop the supervisor refuses because the instance's state is unknown answers as unconfirmed. A stop that the supervisor accepted is confirmed by one read-only `Observe()` that is not older than the stop's head and shows the instance stopped (an instance with an unknown outcome is not stopped); the delete of an instance tears down only after that, and a stop that cannot be confirmed fails as a stop that did not finish. The boot pass leaves a supervised instance to the supervisor. A create or an enable of an instance whose type is assigned to a pool that this replica has a connected client for answers once this replica holds the instance's proxy, at once when an observation of the pool at the generation this replica read when the wait began, or a newer one, lists the instance failed, or after 20 seconds (`PluginInstanceManager.StartedWait`), so a request made right after it finds the instance running or failed as it would an in-process one. The wait and the lane's start of a supervised instance share one answer, `PooledStart` (`Running`, `Failed` with the pool's fault, `Unconfirmed`): a start answers the pool's fault as a failure and is unconfirmed only when neither came within `PluginLifecycleCall.Budget`; the demo content seeder waits within 30 seconds for the proxy of an instance it started.
 
-**The generation of a set.** A set is built from one `IGeneration` and carries its `Head`. The set holds the enabled instances of the types the generation assigns to the pool; an instance's build is the type's assembly digest, the digest and the entry path of its files, the instance's configuration revision, and a fingerprint of the grants of the type, so that a change of configuration or of a grant is a different build and reloads the instance. An install or an upgrade commits the `plugin_type` aggregate with the installed version, so the head moves. A replica sends a set for a pool only when, for every installed type in it, the version it loaded equals the version the generation names, and when it has loaded every type of the set; otherwise it sends nothing for that pool and says why once at Information, so that a replica that has not yet applied an upgrade stays silent and never moves an instance back to an old build. A type the generation names as uninstalled leaves the set. A type this replica refused is a different case from a type that is behind. It is refused when this replica holds a registration refusal that carries a refusal code (`NativePluginRefusals`) for the very version the generation names, or when the type is registered without running in a pool; a refusal of another version, a note such as "kind changed" and a raw exception of an install are not counted, and everything else that is not loaded yet is behind. The instances of a refused type leave the set, each stands faulted with the text of the refusal, and the other types of the pool keep converging. A start verification that rejects a build leaves the type registered, so its instances stay in the set and fail as `instance_not_startable`. The first set a replica sends at a head is final for that head: the supervisor treats a set of the held generation as a sweep and ignores its content. A replica therefore sends only what it is sure of, and when it is unsure it stays silent. When the replica finishes applying a generation (the type catch-up, the grant convergence, the assignment and instance convergence) it sends again.
+**The generation of a set.** A set is built from one `IGeneration` and carries its `Head`. The set holds the enabled instances of the types the generation assigns to the pool; an instance's build is the type's assembly digest, the digest and the entry path of its files, the instance's configuration revision, and a fingerprint of the grants of the type, so that a change of configuration or of a grant is a different build and reloads the instance. An install or an upgrade commits the `plugin_type` aggregate with the installed version, so the head moves. A replica sends a set for a pool only when, for every installed type in it, the version it loaded equals the version the generation names, and when it has loaded every type of the set; otherwise it sends nothing for that pool and says why once at Information, so that a replica that has not yet applied an upgrade stays silent and never moves an instance back to an old build. A type the generation names as uninstalled leaves the set. A type this replica refused is a different case from a type that is behind. It is refused when this replica refused its installation record, or when the type is registered without running in a pool; everything else that is not loaded yet is behind. The instances of a refused type leave the set, each stands faulted with the text of the refusal, and the other types of the pool keep converging. A start verification that rejects a build leaves the type registered, so its instances stay in the set and fail as `instance_not_startable`. The first set a replica sends at a head is final for that head: the supervisor treats a set of the held generation as a sweep and ignores its content. A replica therefore sends only what it is sure of, and when it is unsure it stays silent. When the replica finishes applying a generation (the refresh of its plugin types, the grant convergence, the assignment and instance convergence) it sends again.
 
 **The proxies.** The answer of `Ensure` is the supervisor's `PoolObserved`. Each `PoolObserved` carries an `ObservationStamp`: the lineage and the epoch the supervisor keeps in its stored state, and a sequence that grows with every change of its state. Each activation stores the next epoch before it answers anything, and the lineage is drawn once, when the supervisor starts from an empty stored state. The answers of `Ensure` and `Observe` reach a replica in no fixed order, so a replica applies a snapshot to its proxies and its records only when it is not older, by epoch and then by sequence, than the last one it applied for that pool; a late snapshot of an earlier activation therefore changes nothing. A snapshot of another lineage, after the Orleans database was emptied, starts the order afresh, and a replica forgets the order of a pool it no longer knows. An operation the supervisor stores while it is being deactivated, or that is still waiting when it is deactivated, answers `operation_unconfirmed`, which the replica answers as an unconfirmed operation. A pass in which a replica stays silent for a pool reads the same state with the read-only `Observe()`, so that proxies and health stay current on a replica that is behind. The answer of `Ensure` shows an instance that it set off as starting, and the supervisor tells no replica when the start ends. While its last observation of a connected pool lists an instance as starting or stopping, a replica therefore reads that pool again with `Observe()` every second (`PoolInstanceReconciler.SettleInterval`), without sending a set, until no instance of it is starting or stopping. The health of a running instance is not a reason to read again: the proxy reads it from the instance itself. From it each replica keeps one proxy per instance that runs (`GrainPooledInstance`, handed out through `IRemotePlugins`), keyed by the instance id. A capability call of a proxy is a call on the instance grain of that key (`PoolRoute.Instance`): it carries no binding and needs none, so any replica reaches the instance, and the grain pins the call to its key. A scope's call keeps `PoolRoute.Binding`. A proxy is replaced when the instance's incarnation differs from the held one, whether it is higher or lower, and is dropped when the instance is no longer running or when the pool is no longer known. A proxy of a pool that is known and not connected to this replica reads Unknown with "pool unreachable" and does not count as running. An instance the pool lists as starting or stopping reads Unknown with that state. The proxy exposes the observation and drain contracts as an in-process plugin does, and the observation, checkpoint and data-frame paths resolve the proxy and its incarnation through the instance manager. A camera's media origin that only the pool's host can reach answers `camera_origin_local`. A proxy reads its health as a session-hosted pooled instance does: `GetHealth()` answers the last report at once and, when no read is running, starts one, a `plugin.health` call on the instance grain in the urgent class bounded by `PoolDeadlines.Health`. The health a replica shows therefore lags the plugin by one read and waits for no sweep, and each replica reads for itself. The first report is the health the supervisor observed. The reports the pool gives, the observations and the answers of reads, are ordered by the pool's clock: a later observation replaces the held report only when it was checked after the last report the pool gave, so the answer of a sweep that repeats an earlier report changes nothing and does not undo a newer read, and a read's answer replaces it when it was checked no earlier. A read that answers older than what is held, because an observation came in while it ran, is dropped. A failed read, stamped by the replica's clock, stands until a newer report of the pool replaces it and does not hold one off. A read that fails stores `Unhealthy`, a read while the replica holds no client of the pool stores `Faulted` with the pool's text, and a proxy of a pool the replica cannot reach reads Unknown and starts no read. The same observation records what the instance manager records for an in-process plugin: the runtime record (starting, running, faulted, stopped) and the standing fault of a failed instance. An instance that is no longer in its pool's observation counts as stopped, and a stopped instance completes its stop, so that the devices of a disabled instance read Offline.
 
@@ -4391,8 +4378,7 @@ configuration or options flow, the instance of an action or repair flow), the gr
 replica's id, so the pool's host calls of the step return to the replica that issued it. `Close` names the binding and
 ignores another one, and the grain deactivates after it. The call goes to the grain by the binding, and a scope that was
 never opened, or that came back empty after its silo restarted, answers `NotRunning`. An open the backend could not
-confirm (a deadline, a lost connection, a caller that gave up) is closed in the pool by its binding. The assembly of an
-open flow scope counts as in use, so the pruner keeps its directory.
+confirm (a deadline, a lost connection, a caller that gave up) is closed in the pool by its binding.
 
 The first scope this replica opens for a build in a pool asks the pool to describe the type, and the backend judges the
 description against the manifest's declaration as it judges the description an instance start carries

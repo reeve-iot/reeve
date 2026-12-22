@@ -411,10 +411,10 @@ on the remote cluster, bound to the kubeconfig identity.
 
 ### Installed plugin artifacts
 
-Built-in plugins ship inside the image at `/app/plugins`. Marketplace installs go to `/var/lib/reeve/plugins`, an
-empty directory each backend pod gets for itself. At its start the backend fills it with the recorded installed set,
-reading the cluster's copy in object storage before the plugin's source. It depends on a source being reachable at start
-only for artifacts that copy cannot supply, and a missing source never blocks the boot.
+Installed plugins live in the cluster's object storage, and the database records what is installed. No plugin ships inside
+the image, and none needs a volume. Each backend pod gets an empty directory at `/var/lib/reeve/plugins` for downloads and
+copies; a pod that starts with an empty one offers every installed plugin
+([where an installed artifact lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)).
 
 ### Node preparation
 

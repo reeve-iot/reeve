@@ -366,7 +366,7 @@ The next accepted handshake of the same subsystem to the same host clears the re
 - Each replica refreshes its set of open rejections every 30 seconds. The store refuses to clear an alert last seen after the handshake, so a raise still buffered on another replica, or clock skew, can outlive a newer success until the next one.
 - A clear that fails or finds the queue full is retried on the next accepted handshake.
 
-## Cluster, workload and roll conditions
+## Cluster and workload conditions
 
 The owner of `cluster-workload-alert` reconciles two kinds:
 

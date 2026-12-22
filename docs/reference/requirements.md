@@ -606,7 +606,7 @@ selected build of an installed type that has no signing information is refused.
 ### Updates and lifecycle
 
 - The entry assembly is resolved from the manifest, and the factory's declared type must match it.
-- Reload is always operator-approved. A file watcher only flags a pending change. A reload judges its target
+- Reload is always operator-approved. A reload judges its target
   before it stops the running instance, and a refused target leaves the running instance running.
 - Auto-update subscriptions follow the latest patch or minor version. A candidate with an identity or privilege
   anomaly, or one that asks for a network host the installed release did not, parks for approval. So does
@@ -628,17 +628,16 @@ selected build of an installed type that has no signing information is refused.
 - An uninstall stops new starts of workflows that use the plugin's blocks at once. The blocks are removed without
   a restart if no live run uses them within 30 s. Otherwise they stay until the restart, the starts stay refused
   and the answer lists the runs still going. The admin executions list filters by status and plugin and can cancel
-  a live run. A plugin's admin page links to its live runs and shows, per replica, what the last update and the
-  uninstall did to its blocks.
-- Each replica keeps three versions of the type on disk and in the shared object store: the installed one, the one
-  it replaced and the highest older one. The rest are removed only after the update has taken effect. A downgrade
+  a live run. A plugin's admin page links to its live runs.
+- The shared object store keeps three versions of the type: the installed one, the one it replaced and the highest
+  older one. The rest are removed only after the update has committed. A downgrade
   never removes its target or the version it replaced.
 - Every replica offers the plugin types of the installation records and needs no file of a plugin for that. An install or
   uninstall on one replica reaches the others with their next refresh, right after the change is applied there and within
   60 seconds when the change message is lost. A request for a type a replica does not know reads the records first.
 - One installation record that cannot be used does not affect the other plugin types, and its reason is shown.
-- A directory in the install root without an installation record is never loaded. A boot that cannot read the installation
-  records fails.
+- Files on a replica's disk never make a plugin type available, except a development build. A boot that cannot read the
+  installation records fails.
 
 ### Setup flows
 

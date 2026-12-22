@@ -705,8 +705,9 @@ the instance down".
   so mirrors must retain the previous release's digests or rollback is impossible.
 - Every managed object carries prune-suppressing metadata, so a declarative sync does not delete it.
 - Volume claims are create-only except an upward size change.
-- Desired state comes from the plugin's installed grant version. When that version's directory is absent,
-  hold. Never fall back to a newer parked or rolled-back manifest on disk.
+- Desired state comes from the plugin's installed grant version. When neither the installation record nor a
+  release row holds a readable manifest of that version, hold. Never fall back to the manifest of a newer parked or a
+  rolled-back version.
 - A failure inside an authorization or gating path resolves to deny or hold. Secret masking fails closed.
 - Every image requires an authored digest.
 
