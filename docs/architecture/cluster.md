@@ -578,8 +578,6 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Device ingest view changed | The view's absolute time to live |
 | Storage state changed | Each replica's reload on a reconcile |
 | Live update of a hub (`hub_relay`) | The client's refetch after a reconnect, and the next push |
-| Adapter session list of a replica | The same list, sent again every 30 s |
-| Adapter session terminate | The session's own check of its token |
 
 Channel names are wire names. They are append-only and never renamed outside a
 release with a migration ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)), or
@@ -588,18 +586,29 @@ replicas of two builds silently drop each other's hints. A message is the payloa
 
 The workflow library sends its restart and debugger signals over its own Redis publish/subscribe, not over this bus.
 
-### Every replica knows which replica holds an adapter session
+### One grain per adapter knows which replica holds its session
 
-An adapter's session terminates on exactly one replica. Each replica keeps its own sessions and the last list of every
-other active replica in memory. A replica sends its list when a session opens or closes and every 30 s, and asks a replica
-it has no list from once. The lists of a replica that is no longer active are dropped.
+An adapter's session terminates on exactly one replica, and only that replica holds its socket. Which one it is, is the
+state of one grain per workload instance (`IAdapterSessionGrain`): the replica, the start of its process, the session and
+when it connected. The state is stored, so it survives the loss of the grain's own replica. It is written only when an
+adapter connects or disconnects.
 
-A session is *here*, *at* a named replica, *nowhere* or *not known yet*. Nowhere is said only when every active replica has
-sent its list. Until then a read waits up to 2 s for the open question and then answers not known yet, which no reader
-takes for a lost session: the health gate pauses its clock and a plugin's devices stay as they are.
+- **Connect.** The replica that accepted the session tells the grain. The newest session holds, and the replica that
+  holds an older one is asked once to close it. When that request is lost, the older session ends when it misses its
+  heartbeats. A session the grain hears of after a newer one is closed itself.
+- **Disconnect.** The replica tells the grain that the session ended. The grain clears only the session that holds.
+- **The grain or the database does not answer.** The session stays open, and the replica tells the grain again every 5 s
+  until it succeeds.
+- **The replica that holds the session is gone.** Its sessions count as ended as soon as the backend cluster no longer
+  lists it as active, also when it comes back under the same name.
 
-When an adapter reconnects on another replica, the message that announces the new session closes the older one. The list
-sent every 30 s only repairs what the replicas know and closes nothing.
+A session is *here*, *at* a named replica, *nowhere* or *not known yet*. The replica that holds the socket answers *here*
+without asking the grain. *Not known yet* is the answer when the grain gives none within 2 s, for example right after its
+replica was lost. No reader takes it for a lost session: the health gate pauses its clock and a plugin's devices stay as
+they are.
+
+The grain says only where a session is. Its details, such as its last activity, are read from the replica that holds it,
+and the list of all sessions is asked of every active replica.
 
 A command for a session on another replica goes there as one request, and the answer carries the adapter's response. It
 is sent once and stored nowhere. A replica that is gone gives no session, and one that does not answer gives a timeout:

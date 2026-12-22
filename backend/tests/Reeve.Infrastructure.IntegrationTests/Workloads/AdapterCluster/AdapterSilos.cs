@@ -32,10 +32,10 @@ internal static class AdapterSilos
         services.AddSingleton<WorkloadSessionRegistry>();
         services.AddSingleton<IWorkloadSessionRegistry>(provider => provider.GetRequiredService<WorkloadSessionRegistry>());
         services.AddSingleton(Substitute.For<IWorkloadReconcileNudge>());
-        services.AddSingleton<AdapterSessionExchange>();
-        services.AddHostedService(provider => provider.GetRequiredService<AdapterSessionExchange>());
-        services.AddReplicaRequestHandler<AdapterSessionExchange, AskAdapterSessions, AdapterSessionList>();
-        services.AddReplicaRequestHandler<AdapterSessionExchange, SendAdapterCommand, WorkloadCommandAwaitOutcome>();
+        services.AddHostedService<AdapterSessionReconcile>();
+        services.AddReplicaRequestHandler<AdapterSessionRequestHandler, ReadAdapterSessions, WorkloadSessionInfo[]>();
+        services.AddReplicaRequestHandler<AdapterSessionRequestHandler, SendAdapterCommand, WorkloadCommandAwaitOutcome>();
+        services.AddReplicaRequestHandler<AdapterSessionRequestHandler, CloseAdapterSession, bool>();
 
         services.AddSingleton(Substitute.For<IWorkloadDeviceIngestionResolver>());
         services.AddSingleton(Substitute.For<IWorkloadDiscoveryCandidateSink>());

@@ -24,10 +24,10 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IWorkloadSessionRegistry>(sp => sp.GetRequiredService<WorkloadSessionRegistry>());
         services.AddSingleton<IWorkloadSessionTerminator>(sp => sp.GetRequiredService<WorkloadSessionRegistry>());
 
-        services.AddSingleton<AdapterSessionExchange>();
-        services.AddHostedService(sp => sp.GetRequiredService<AdapterSessionExchange>());
-        services.AddReplicaRequestHandler<AdapterSessionExchange, AskAdapterSessions, AdapterSessionList>();
-        services.AddReplicaRequestHandler<AdapterSessionExchange, SendAdapterCommand, WorkloadCommandAwaitOutcome>();
+        services.AddHostedService<AdapterSessionReconcile>();
+        services.AddReplicaRequestHandler<AdapterSessionRequestHandler, ReadAdapterSessions, WorkloadSessionInfo[]>();
+        services.AddReplicaRequestHandler<AdapterSessionRequestHandler, SendAdapterCommand, WorkloadCommandAwaitOutcome>();
+        services.AddReplicaRequestHandler<AdapterSessionRequestHandler, CloseAdapterSession, bool>();
 
         services.AddSingleton<IWorkloadSessionSink>(sp =>
             new MatterBridgeSessionSink(
