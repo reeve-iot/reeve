@@ -37,11 +37,12 @@ public sealed class PluginRepositoriesControllerInstallConflictTests
         problem.Extensions["errorCode"].Should().Be(PluginInstallFailedException.InstallInProgressReason);
     }
 
-    [Fact]
-    public async Task Instance_deleted_is_a_409_from_an_install_and_from_an_approve()
+    [Theory]
+    [InlineData(PluginInstallFailedException.InstanceDeletedReason)]
+    [InlineData(PluginInstallFailedException.PluginDirectoryNotWritableReason)]
+    public async Task A_refusal_the_operator_clears_is_a_409_from_an_install_and_from_an_approve(string reason)
     {
-        var failure = new PluginInstallFailedException(
-            PluginInstallFailedException.InstanceDeletedReason, "Plugin instance was deleted while its update was being prepared.");
+        var failure = new PluginInstallFailedException(reason, "The install was refused.");
         var repositories = Substitute.For<IPluginRepositoryService>();
         repositories.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsyncForAnyArgs(failure);
@@ -61,7 +62,7 @@ public sealed class PluginRepositoriesControllerInstallConflictTests
             var status = result.Should().BeOfType<ObjectResult>().Subject;
             status.StatusCode.Should().Be(StatusCodes.Status409Conflict);
             status.Value.Should().BeOfType<ProblemDetails>()
-                .Which.Extensions["errorCode"].Should().Be(PluginInstallFailedException.InstanceDeletedReason);
+                .Which.Extensions["errorCode"].Should().Be(reason);
         }
     }
 
