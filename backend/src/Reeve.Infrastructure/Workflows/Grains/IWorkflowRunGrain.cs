@@ -26,4 +26,12 @@ public interface IWorkflowRunGrain : IGrainWithGuidKey
     [AlwaysInterleave]
     [Alias("HandBack")]
     Task HandBack(WorkflowRunHandBack handBack);
+
+    [AlwaysInterleave]
+    [Alias("Debug")]
+    Task<WorkflowRunDebugAnswer> Debug(WorkflowRunDebugCommand command);
+
+    [AlwaysInterleave]
+    [Alias("SetBreakpoints")]
+    Task SetBreakpoints(string[] nodeIds);
 }

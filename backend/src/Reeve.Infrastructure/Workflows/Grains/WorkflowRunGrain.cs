@@ -47,6 +47,8 @@ internal sealed partial class WorkflowRunGrain(
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
+        var marked = WorkflowDebugMark.Read();
+        WorkflowDebugMark.Remove();
         scheduler = TaskScheduler.Current;
         stepTimer = CreateTimer(StepAsync);
         wakeTimer = CreateTimer(WakeTimerAsync);
@@ -65,6 +67,7 @@ internal sealed partial class WorkflowRunGrain(
         run = opened;
         LogFailures(activation.Failures);
         ReportPromotion(activation.PromoteWorkflow, opened);
+        var refused = marked && activation is MachineRunActivation.Step or MachineRunActivation.Idle && !await AttachAsync(opened);
         switch (activation)
         {
             case MachineRunActivation.Step:
@@ -81,6 +84,11 @@ internal sealed partial class WorkflowRunGrain(
             default:
                 throw new InvalidOperationException($"The kernel answered an activation the run grain does not know: {activation.GetType().Name}.");
         }
+
+        if (refused)
+        {
+            CancelOpen(opened);
+        }
     }
 
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
@@ -90,6 +98,7 @@ internal sealed partial class WorkflowRunGrain(
             return;
         }
 
+        debugger?.Close();
         var wasStepping = scheduled || ticking;
         run = null;
         closure = Closure.Resend;
@@ -115,12 +124,15 @@ internal sealed partial class WorkflowRunGrain(
 
     public Task Run()
     {
-        if (run is null)
+        var marked = WorkflowDebugMark.Read();
+        WorkflowDebugMark.Remove();
+        if (run is not { } open)
         {
             Refuse(grain => grain.Run());
+            return Task.CompletedTask;
         }
 
-        return Task.CompletedTask;
+        return marked && !attachAsked ? AttachOrCancelAsync(open) : Task.CompletedTask;
     }
 
     public Task Cancel()
@@ -328,6 +340,7 @@ internal sealed partial class WorkflowRunGrain(
 
         LogFailures(result.Failures);
         ReportPromotion(result.PromoteWorkflow, open);
+        debugger?.Announced(result.Announce);
         await ApplyAsync(result);
     }
 
@@ -341,7 +354,7 @@ internal sealed partial class WorkflowRunGrain(
                 break;
             case MachineRunStep.Idle idle:
                 missed.Clear();
-                DelayDeactivation(idle.KeepAlive ? TimeSpan.MaxValue : TimeSpan.Zero);
+                DelayDeactivation(idle.KeepAlive || Debugged ? TimeSpan.MaxValue : TimeSpan.Zero);
                 await AnswerOnIdleAsync();
                 break;
             case MachineRunStep.Held:
@@ -392,6 +405,7 @@ internal sealed partial class WorkflowRunGrain(
         run = null;
         closure = reason;
         scheduled = false;
+        debugger?.Close();
         AnswerClosed(reason);
         return closing.DisposeAsync();
     }

@@ -22,21 +22,31 @@ internal sealed partial class WorkflowGrain(
 {
     private const string Backstop = "backstop";
 
+    private static readonly TimeSpan DebugMarkLifetime = TimeSpan.FromHours(24);
+
     [SingleNodeState("Lives in the workflow's one activation. A deactivation loses the keys, and a fire repeated across it is admitted again, which is accepted.")]
     private readonly FireClaims claims = new(clock.Time);
 
     [SingleNodeState("Lives in the workflow's one activation. It only lets a repeated Admit give the same answer; without it the answer is Missing.")]
     private readonly RememberedRefusals refusals = new(clock.Time);
 
+    [SingleNodeState("Lives in the workflow's one activation. It only marks the run of a debug session when it is told to run; a lost activation sends it unmarked and it runs without its debugger.")]
+    private readonly ExpiringEntries<Guid, bool> debugged = new(clock.Time);
+
     private bool armed;
     private bool openedSinceTick;
 
-    public async Task<WorkflowStartOpening> Open(WorkflowFire? fire)
+    public async Task<WorkflowStartOpening> Open(WorkflowFire? fire, Guid? debugRunId = null)
     {
         await ArmAsync();
         if (fire is not null && !claims.TryClaim(fire.Key, fire.Window, fire.Holder))
         {
             return WorkflowStartOpening.DuplicateFire;
+        }
+
+        if (debugRunId is { } runId)
+        {
+            debugged.Set(runId, true, DebugMarkLifetime);
         }
 
         openedSinceTick = true;
@@ -71,6 +81,12 @@ internal sealed partial class WorkflowGrain(
     }
 
     public Task PlaceReleased() => ReconcileCoreAsync();
+
+    public Task DebuggerAttached(Guid executionId)
+    {
+        debugged.Remove(executionId);
+        return Task.CompletedTask;
+    }
 
     public Task Reconcile() => ReconcileCoreAsync();
 
@@ -201,12 +217,24 @@ internal sealed partial class WorkflowGrain(
     {
         try
         {
+            MarkDebugged(executionId);
             await GrainFactory.GetGrain<IWorkflowRunGrain>(executionId).Run();
         }
         catch (Exception exception)
         {
             LogRunNotSent(logger, exception, this.GetPrimaryKey(), executionId);
         }
+    }
+
+    private void MarkDebugged(Guid executionId)
+    {
+        if (debugged.TryGet(executionId, out _))
+        {
+            WorkflowDebugMark.Set();
+            return;
+        }
+
+        WorkflowDebugMark.Remove();
     }
 
     private async Task SendCancelUntilTakenAsync(Guid executionId)
