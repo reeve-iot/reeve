@@ -112,6 +112,7 @@ public static partial class ServiceCollectionExtensions
         RegisterAutomationPlugins(services);
         RegisterDiscovery(services, configuration);
         RegisterHelpers(services, configuration);
+        RegisterMaintenanceSteps(services, configuration);
 
         return services;
     }
