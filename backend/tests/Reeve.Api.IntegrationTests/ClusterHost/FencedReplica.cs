@@ -66,7 +66,7 @@ internal sealed class FencedReplica : IAsyncDisposable
 
     public async Task FenceAsync()
     {
-        await RemoveMemberAsync(host.Services);
+        await EndMembershipAsync(host.Services);
         var health = host.Services.GetRequiredService<HealthCheckService>();
         using var bound = new CancellationTokenSource(Wait);
         string? phase;
@@ -83,12 +83,13 @@ internal sealed class FencedReplica : IAsyncDisposable
         }
     }
 
-    public static async Task RemoveMemberAsync(IServiceProvider services)
+    public static async Task EndMembershipAsync(IServiceProvider services)
     {
         await using var connection = new NpgsqlConnection(
             services.GetRequiredService<IConfiguration>().GetConnectionString("PrimaryDatabase"));
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("DELETE FROM reeve_cluster.member WHERE replica_id = @id", connection);
+        await using var command = new NpgsqlCommand(
+            "UPDATE reeve_cluster.member SET state = 'fenced', lease_expires_at = now() WHERE replica_id = @id", connection);
         command.Parameters.AddWithValue("id", services.GetRequiredService<IOptions<ClusterOptions>>().Value.ReplicaId!);
         (await command.ExecuteNonQueryAsync()).Should().Be(1, "the replica holds exactly one member row");
     }
