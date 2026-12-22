@@ -7,12 +7,14 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
+using Reeve.Infrastructure.Tests.Cluster;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.ObjectStorage;
@@ -32,7 +34,8 @@ public sealed class ObjectStorageProviderStoreTests
         services.AddSingleton<RuntimeSettingsEncryptor>();
         services.AddScoped<IRuntimeSettingsStore, RuntimeSettingsStore>();
         services.AddKnownSecretRegistry();
-        services.AddSingleton<MigrationStatusCache>();
+        services.AddSingleton<BackendCapReader>();
+        services.AddSingleton<ObjectStorageStateCache>();
         services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddSingleton<ObjectStorageProviderCatalog>();
         services.AddSingleton<ManagedObjectStorageApplier>();
@@ -55,7 +58,9 @@ public sealed class ObjectStorageProviderStoreTests
         }
 
         services.AddScoped<IObjectStorageAdministrationService>(sp => new ObjectStorageAdministrationService(
-            sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<MigrationStatusCache>(),
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            ActivatorUtilities.CreateInstance<ObjectStorageStateFollower>(sp, new FakeClusterBus()),
+            Substitute.For<IBackendCluster>(),
             DeploymentCapabilities.All, NullLogger<ObjectStorageAdministrationService>.Instance));
         var provider = services.BuildServiceProvider();
         if (managed is not null)

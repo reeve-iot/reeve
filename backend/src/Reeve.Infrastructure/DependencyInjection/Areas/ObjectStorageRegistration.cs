@@ -1,5 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.Cluster.Units;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -21,17 +21,17 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IS3ClientFactory, DefaultS3ClientFactory>();
         services.AddSingleton<ObjectStorageBackendRegistry>();
 
-        services.AddSingleton<MigrationStatusCache>();
+        services.AddSingleton<ObjectStorageStateCache>();
+        services.AddSingleton<ObjectStorageStateFollower>();
+        services.AddHostedService(sp => sp.GetRequiredService<ObjectStorageStateFollower>());
 
         services.AddScoped<IObjectStorageBackendResolver>(sp => new ObjectStorageBackendResolver(
             sp,
-            sp.GetRequiredService<MigrationStatusCache>(),
             sp.GetRequiredService<ObjectStorageBackendRegistry>()));
 
         services.AddSingleton<IObjectStorageBackendCapProvider>(sp =>
             new RegisteredBackendCapProvider(sp.GetRequiredService<BackendCapReader>(), sp.GetRequiredService<ObjectStorageProviderCatalog>()));
 
-        services.AddScoped<IObjectStorageGate, ObjectStorageGate>();
         services.AddScoped<IObjectStorageProvider, ObjectStorageProvider>();
 
         services.AddKeyedScoped<IObjectStorage>("core:discovery",
@@ -39,11 +39,8 @@ public static partial class ServiceCollectionExtensions
 
         services.AddPluginArtifactStore();
 
-        services.AddSingleton<IMigrationFence, LibraryMigrationFence>();
         services.AddSingleton<ObjectStorageMigrationEngine>();
-        services.AddReeveJob<ObjectStorageMigrationJob>(ObjectStorageMigrationJob.Key);
-        services.AddSingleton<ObjectStorageMigrationHostedService>();
-        services.AddHostedService(sp => sp.GetRequiredService<ObjectStorageMigrationHostedService>());
+        services.AddReplicaRequestHandler<PrepareStorageSwitchHandler, PrepareStorageSwitch, StorageSwitchReadiness>();
 
         services.AddScoped<IObjectStorageAdministrationService, ObjectStorageAdministrationService>();
     }

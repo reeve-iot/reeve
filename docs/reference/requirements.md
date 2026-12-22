@@ -842,8 +842,9 @@ Several backend replicas can run behind a load balancer with no session affinity
   replica. Lost hints cost one poll, and listeners re-read database state when Redis returns.
 - Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica
   included. Startup is refused when neither is set.
-- Single-owner units (workflow resume, repository sync, OAuth refresh, offline marking of session plugins)
-  each run on one replica. The Matter bridge link runs on the replica the bridge is connected to. The workload reconciler, watcher and retained scan run under an elected leader.
+- Single-owner units (workflow resume, offline marking of session plugins) each run on one replica. Periodic clean-ups,
+  the repository sync and the network scan run once in the home, on one replica. The Matter bridge link runs on the
+  replica the bridge is connected to. The workload reconciler, watcher and retained scan run under an elected leader.
 - A configuration write is answered once every serving replica has applied it. A replica that cannot keep up fences
   itself instead of serving stale configuration.
 - An upgrade with a migration stops the whole fleet first. A build that has to migrate does not start while another
@@ -1157,7 +1158,7 @@ Deleting a room (`rooms.manage`, `DELETE /api/rooms/{id}`) asks for confirmation
 
 The wizard is offered only to a person with `home.manage`, until someone finishes it. Completing or skipping it (`POST /api/users/me/onboarding/complete` and `/skip`) needs `home.manage`. A first room also needs `rooms.manage`. A second completion by the same account is a `409`. The wizard proposes the browser's time zone (`Etc/UTC` when none is sent) and a currency from the language (USD with locale `en-US` as the fallback). The person confirms each.
 
-Demo content is optional. The wizard first runs the workload preflight a demo install runs (answers within 30 seconds). If it finds a blocker, such as a failing check at error severity, a missing StorageClass or an unhealthy Virtual Devices simulator, the card is disabled with the reason and fix. Completing setup with demo content starts a background run and answers at once. The app shell shows progress and then the outcome with the backend's reason. Every person with `home.manage` sees the household's latest run in the app shell and in System, Home settings, and can start a new run there. A failure shows again after a reload until dismissed in that browser. A success hides itself after six seconds. A run survives the loss of its replica: the next owner resumes each step.
+Demo content is optional. The wizard first runs the workload preflight a demo install runs (answers within 30 seconds). If it finds a blocker, such as a failing check at error severity, a missing StorageClass or an unhealthy Virtual Devices simulator, the card is disabled with the reason and fix. Completing setup with demo content starts a background run and answers at once. The app shell shows progress and then the outcome with the backend's reason. Every person with `home.manage` sees the household's latest run in the app shell and in System, Home settings, and can start a new run there. A failure shows again after a reload until dismissed in that browser. A success hides itself after six seconds. A run whose replica stops shows as failed and can be started again.
 
 ### Delivery
 
@@ -1305,7 +1306,7 @@ A blocked outbound call raises one `egress.denied` alert per subject (a core cli
 
 Blob-shaped state lives in named providers: the built-in database provider plus any number of local filesystem or S3-compatible providers. They are edited on the Object storage page, or declared by the deployment with `Managed:ObjectStorage`, which makes the list read-only while switching stays available. See [object storage](../operations/configuration.md#object-storage).
 
-Switching providers is a verified copy-and-flip migration that works on any number of replicas. Once the switch is accepted no replica writes to the old backend, and none uses it once the flip commits. One replica drives a migration at a time, and another replica taking over resumes where it stands. A migration that copies existing data ends by deleting target objects outside its snapshot. An operator with `home.manage` can abort a running migration from the Object storage page. The migration is marked failed and audited, and writes resume on the current provider. Objects already copied stay on the target until the next migration to it deletes them.
+Switching providers is a verified copy-and-flip migration that works on any number of replicas. Nothing is copied before every active replica has confirmed that it refuses writes, and a replica that does not answer fails the migration. After the flip a replica that missed the message follows within a minute, and until then it only reads the old backend. One replica runs a migration at a time. When it stops, another one copies again from the start. A migration ends by deleting target objects that the source does not hold. A failed one is not repeated by itself. An operator with `home.manage` can abort a running migration from the Object storage page. The migration is marked failed and audited, and writes resume on the current provider. Objects already copied stay on the target until the next migration to it deletes them.
 
 ### Resilience
 

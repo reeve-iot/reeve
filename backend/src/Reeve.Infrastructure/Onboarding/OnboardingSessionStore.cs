@@ -21,8 +21,6 @@ public sealed class OnboardingSessionOptions
     public int CorrelationWaitMinutes { get; set; } = 15;
 
     public int TerminalRetentionMinutes { get; set; } = 7 * 24 * 60;
-
-    public int SweepIntervalSeconds { get; set; } = 60;
 }
 
 public sealed class OnboardingSessionStore : IOnboardingSessionStore
@@ -287,25 +285,16 @@ public sealed class OnboardingSessionStore : IOnboardingSessionStore
         return await SaveSweepAsync(uncorrelated.Count, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<int> PurgeTerminalAsync(CancellationToken cancellationToken = default)
+    public Task<int> PurgeTerminalAsync(CancellationToken cancellationToken = default)
     {
         var cutoff = _clock.UtcNow - TimeSpan.FromMinutes(_options.TerminalRetentionMinutes);
-        var expired = await _db.OnboardingSessions
+        return _db.OnboardingSessions
             .Where(s => s.CompletedAtUtc != null
                         && s.CompletedAtUtc < cutoff
                         && (s.Status == OnboardingSessionStatus.Succeeded
                             || s.Status == OnboardingSessionStatus.Failed
                             || s.Status == OnboardingSessionStatus.Cancelled))
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        if (expired.Count > 0)
-        {
-            _db.OnboardingSessions.RemoveRange(expired);
-            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        return expired.Count;
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
     private async Task<int> SaveSweepAsync(int transitioned, CancellationToken cancellationToken)

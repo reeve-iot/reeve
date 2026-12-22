@@ -10,9 +10,8 @@ public sealed class PluginOAuthOptions
 
     public int RefreshAheadSeconds { get; set; } = 300;
 
-    public int MaxTransientRefreshFailures { get; set; } = 3;
-
-    public int MinSecondsBetweenRefreshAttempts { get; set; } = 60;
-
     public string? PublicBaseUrl { get; set; }
+
+    internal bool IsFresh(DateTimeOffset expiresAt, TimeProvider time) =>
+        expiresAt - time.GetUtcNow() > TimeSpan.FromSeconds(RefreshAheadSeconds);
 }

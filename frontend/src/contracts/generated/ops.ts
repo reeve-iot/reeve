@@ -223,6 +223,21 @@ export const systemAppliedSnapshotSchema = z.object({
 })
 export type SystemAppliedSnapshot = z.infer<typeof systemAppliedSnapshotSchema>
 
+export const systemBackgroundWorkStepSchema = z.object({
+  name: z.string(),
+  running: z.boolean(),
+  lastSuccessAtUtc: z.iso.datetime({ offset: true }).nullable(),
+  failingSinceUtc: z.iso.datetime({ offset: true }).nullable(),
+  lastError: z.string().nullable(),
+  nextDueAtUtc: z.iso.datetime({ offset: true }).nullable(),
+})
+export type SystemBackgroundWorkStep = z.infer<typeof systemBackgroundWorkStepSchema>
+
+export const systemBackgroundWorkResponseSchema = z.object({
+  steps: z.array(systemBackgroundWorkStepSchema),
+})
+export type SystemBackgroundWorkResponse = z.infer<typeof systemBackgroundWorkResponseSchema>
+
 export const systemCapabilitiesSchema = z.object({
   cSharpScripting: z.boolean(),
   pluginInstall: z.boolean().optional(),

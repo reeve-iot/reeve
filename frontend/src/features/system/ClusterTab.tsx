@@ -11,6 +11,7 @@ import { queryKeys } from '../../lib/queryKeys'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { useAuthStore, useIsCapabilityOn } from '../auth/authStore'
 import { AlertRows, AlertsLink } from './AlertRows'
+import { BackgroundWorkBox } from './BackgroundWorkBox'
 import { ClusterLogs } from './ClusterLogs'
 import { detailOf } from './detailOf'
 import { LoadFailure } from './LoadFailure'
@@ -179,6 +180,7 @@ export function ClusterTab() {
           {box ? box.fact : `The cluster state could not be loaded: ${status.error?.message}`}
         </Alert>
       )}
+      <BackgroundWorkBox />
     </Stack>
   )
 }

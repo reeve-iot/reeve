@@ -22,7 +22,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
 using Xunit;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -135,7 +134,6 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            Substitute.For<IClusterMutexProvider>(),
             pluginsOptions,
             new FixedClock(DateTimeOffset.UnixEpoch),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -168,7 +166,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }
 

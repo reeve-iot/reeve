@@ -21,6 +21,7 @@ internal sealed class OpsArea : ContractArea
             .Response<SystemGatewayDetail>()
             .Response<SystemKeyRingDto>()
             .Response<SystemReplicaLogsResponse>()
+            .Response<SystemBackgroundWorkResponse>()
             .Response<SystemReplicaRestartResponse>()
             .Request<SystemReplicaRestartRequest>();
         area.Member<SystemWorkloadState>(nameof(SystemWorkloadState.StateMessage)).Optional(MayBeAbsent)

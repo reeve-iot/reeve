@@ -11,9 +11,9 @@ is in [workloads](../architecture/workloads.md). The rest of the configuration i
 | `Workloads:DefaultStorageClassName` | unset | The StorageClass the Kubernetes provider uses by default. Read only while the workload settings have never been saved. Ignored while `Managed:WorkloadProviders` is set, and reported as `configuration.invalid`. The host still starts |
 | `Workloads:Gateway:*` | | The workload gateway. See [the workload gateway](#the-workload-gateway) |
 | `Workloads:GatewayEndpoint:*` | | The address Kubernetes and Docker adapters dial. See [the gateway endpoint](#the-gateway-endpoint) |
-| `Workloads:OrphanSweep:Enabled` | `true` | Background sweep that removes workload resources no instance owns |
-| `Workloads:OrphanSweep:Interval` | `00:05:00` | How often it runs |
-| `Workloads:OrphanSweep:MaxOrphansPerPass` | `5` | Most resources it removes in one pass |
+| `Workloads:OrphanSweep:Enabled` | `true` | The background step `workload-orphans`, which removes workloads that no plugin instance and no application owns |
+| `Workloads:OrphanSweep:Interval` | `00:05:00` | How often it runs. Must be longer than zero, or the start is refused |
+| `Workloads:OrphanSweep:MaxOrphansPerPass` | `5` | Most workloads it removes in one pass. When more have no owner, it removes none |
 | `Workloads:ProductImages:Components:<component>:Ref`, `Tag`, `Digest` | `matter-bridge`: `Ref` `ghcr.io/reeve-iot/reeve-matter-bridge`; `plugin-pool`: `Ref` `ghcr.io/reeve-iot/reeve-plugin-pool`; `media-plane`: `Ref` `ghcr.io/reeve-iot/reeve-media-plane`; for each `Tag` the running Reeve version | The image an application's `image.component` runs. A `plugin-pool` override should name the backend's own build: a pool of another build is served, calls between the builds may fail, and an alert names the pool after 10 minutes. `Ref` carries no tag, so a registry mirror applies to it. With `Digest` the render pins by digest; a tag alone renders as it is. A component with no entry fails closed at render |
 | `Workloads:Reconciler:*`, `Workloads:Repairs:*` | | See [reconciler and repair thresholds](#reconciler-and-repair-thresholds) |
 
@@ -289,4 +289,3 @@ The workload libraries read these keys. Each is a number of seconds, and the env
 | `Workloads:Reconciler:DeployStalledAfterSeconds` | `600` | A workload that is still not ready this long after its deploy started is reported `Degraded` with the engine's reason. |
 | `Workloads:Repairs:StuckWarningAfterSeconds` | `900` | A workload left `Degraded`, `Failed` or `Unknown` this long raises the `workload.<id>.stuck` repair, as a Warning, and as an Error for `Failed`. |
 | `Workloads:Repairs:CrashLoopWindowSeconds` | `900` | A restart count that has not risen for this long clears the `crashloop` repair. |
-

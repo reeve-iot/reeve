@@ -18,7 +18,6 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Repositories;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -313,7 +312,6 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
             settingsStore,
             settingsStore,
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            Substitute.For<IClusterMutexProvider>(),
             pluginsOptions,
             new FixedClock(time),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -345,7 +343,7 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Over(pool),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             indexesConfig: Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             providerSwitchGate: Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             timeProvider: time);

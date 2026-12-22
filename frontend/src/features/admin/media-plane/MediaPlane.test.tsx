@@ -435,7 +435,7 @@ describe('MediaPlaneCamerasPage', () => {
 
     const ours = await screen.findByTestId('media-plane-orphan-reeve-orphaned')
     const theirs = screen.getByTestId('media-plane-orphan-all_others')
-    expect(ours).toHaveTextContent(/the hourly sweep drops it/i)
+    expect(ours).toHaveTextContent(/a sweep drops it within minutes/i)
     expect(theirs).toHaveTextContent(/the sweep never removes it/i)
     expect(theirs).not.toHaveTextContent(/sweep drops it/i)
   })

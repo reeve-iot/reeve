@@ -179,8 +179,7 @@ replicas are running refuses to change it.
   created under another layout keeps working, so the failure appears only on a from-nothing boot. The
   shipped file sets `PGDATA=/var/lib/postgresql/data/pgdata`.
 - **Raise `max_connections` together with the pools.** The shipped database runs with
-  `max_connections=100`. `Database:Pool:MaxSize` and `Database:ObjectStoragePool:MaxSize` both draw on
-  that one budget; raise all three together.
+  `max_connections=100`. `Database:Pool:MaxSize` draws on that budget; raise both together.
 
 ### The Docker socket
 

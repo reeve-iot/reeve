@@ -94,7 +94,7 @@ public sealed class OnboardingServiceTests : IDisposable
         var home = await _dbContext.Homes.AsNoTracking().SingleAsync();
         home.Name.Should().Be("Alice's House");
         home.TimeZoneId.Should().Be("Europe/Warsaw");
-        await _demoRuns.DidNotReceiveWithAnyArgs().StartAsync(default!, default!, default);
+        await _demoRuns.DidNotReceiveWithAnyArgs().StartAsync(default!, default);
     }
 
     [Fact]
@@ -103,18 +103,17 @@ public sealed class OnboardingServiceTests : IDisposable
         var alice = AddUser("alice");
         await _dbContext.SaveChangesAsync();
 
-        string? runId = null;
         DemoContentTarget? captured = null;
         _demoRuns
-            .StartAsync(Arg.Do<string>(id => runId = id), Arg.Do<DemoContentTarget>(t => captured = t), Arg.Any<CancellationToken>())
-            .Returns(call => new DemoContentSeedStatusResponse(call.ArgAt<string>(0), DemoContentSeedStates.Queued));
+            .StartAsync(Arg.Do<DemoContentTarget>(t => captured = t), Arg.Any<CancellationToken>())
+            .Returns(new DemoContentSeedStatusResponse("run-1", DemoContentSeedStates.Queued));
 
         var sut = CreateSut();
         var response = await sut.CompleteAsync(alice.Id, Request(homeName: "Alice's House") with { ChoseDemo = true });
 
         response.DemoStatus.Should().Be("queued");
         response.DemoSeed.Should().NotBeNull();
-        response.DemoSeed!.RunId.Should().Be(runId);
+        response.DemoSeed!.RunId.Should().Be("run-1");
         response.DemoSeed.State.Should().Be(DemoContentSeedStates.Queued);
         captured!.OwnerUserId.Should().Be(alice.Id);
         captured.HomeId.Should().Be((await _dbContext.Homes.AsNoTracking().SingleAsync()).Id);
@@ -131,33 +130,38 @@ public sealed class OnboardingServiceTests : IDisposable
 
         response.DemoStatus.Should().Be("skipped");
         response.DemoSeed.Should().BeNull();
-        await _demoRuns.DidNotReceiveWithAnyArgs().StartAsync(default!, default!, default);
+        await _demoRuns.DidNotReceiveWithAnyArgs().StartAsync(default!, default);
     }
 
     [Fact]
-    public async Task SeedDemoContentAsync_StartsANewRunForTheHome_EachTime()
+    public async Task SeedDemoContentAsync_AnswersTheStartedRunForTheHome_AndAuditsTheRequest()
     {
         var alice = AddUser("alice");
         var home = new Home(Guid.NewGuid(), "Shared Home", _clock.UtcNow);
         _dbContext.Homes.Add(home);
         await _dbContext.SaveChangesAsync();
-
-        var runIds = new List<string>();
+        var started = new DemoContentSeedStatusResponse("run-1", DemoContentSeedStates.Queued);
         DemoContentTarget? captured = null;
         _demoRuns
-            .StartAsync(Arg.Do<string>(runIds.Add), Arg.Do<DemoContentTarget>(t => captured = t), Arg.Any<CancellationToken>())
-            .Returns(call => new DemoContentSeedStatusResponse(call.ArgAt<string>(0), DemoContentSeedStates.Queued));
+            .StartAsync(Arg.Do<DemoContentTarget>(t => captured = t), Arg.Any<CancellationToken>())
+            .Returns(started);
 
-        var sut = CreateSut();
-        var first = await sut.SeedDemoContentAsync(alice.Id);
-        await sut.SeedDemoContentAsync(alice.Id);
+        var status = await CreateSut().SeedDemoContentAsync(alice.Id);
 
-        first.State.Should().Be(DemoContentSeedStates.Queued);
-        runIds.Should().HaveCount(2).And.OnlyHaveUniqueItems("a reseed after a failed run must not answer the failed run again");
-        captured!.HomeId.Should().Be(home.Id);
-        captured.OwnerUserId.Should().Be(alice.Id);
-        captured.WorkflowOwnerUserId.Should().Be(alice.Id);
-        captured.ManageFavorites.Should().BeTrue();
+        status.Should().Be(started);
+        captured.Should().Be(new DemoContentTarget(home.Id, alice.Id, alice.Id, ManageFavorites: true));
+        await _auditWriter.Received(1).WriteAsync(
+            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "home.demo-content.requested" && entry.EntityId == home.Id && entry.ActorUserId == alice.Id),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetLatestDemoContentRunAsync_AnswersTheRunTheClusterKnows_WithoutAnAuditEntry()
+    {
+        var latest = new DemoContentSeedStatusResponse("run-1", DemoContentSeedStates.Failed, "error", "It broke.");
+        _demoRuns.GetLatestAsync(Arg.Any<CancellationToken>()).Returns(latest);
+
+        (await CreateSut().GetLatestDemoContentRunAsync()).Should().Be(latest);
     }
 
     [Fact]
@@ -170,7 +174,7 @@ public sealed class OnboardingServiceTests : IDisposable
 
         response.State.Should().Be(DemoContentSeedStates.Failed);
         response.Detail.Should().NotBeNullOrWhiteSpace();
-        await _demoRuns.DidNotReceiveWithAnyArgs().StartAsync(default!, default!, default);
+        await _demoRuns.DidNotReceiveWithAnyArgs().StartAsync(default!, default);
     }
 
     [Fact]

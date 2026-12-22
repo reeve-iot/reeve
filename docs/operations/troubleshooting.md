@@ -465,12 +465,13 @@ type and no code ([automation reference](../reference/automation-and-workflows.m
 
 The orphaned-workload sweep removes workload rows whose owner, a plugin instance or an application, is gone; the
 workloads schema has no foreign key back to either, so nothing else notices one. A pass is refused while there is
-no plugin instance and no application at all, since every row would then read as orphaned. It runs on the leader only, every
-`Workloads:OrphanSweep:Interval` (5 minutes), and tears a row down only when it sees the same row on two consecutive
+no plugin instance and no application at all, since every row would then read as orphaned. It runs on one replica at a
+time, every `Workloads:OrphanSweep:Interval` (5 minutes), and tears a row down only when it sees the same row on two consecutive
 passes, so an orphan survives about two intervals and a restore caught mid-flight is not mistaken for a leak. When
 more than `Workloads:OrphanSweep:MaxOrphansPerPass` (5) rows qualify in one pass, it reports them and acts on none:
 a leak produces one row, and a fleet of orphans means a half-restored or wrong database. A refused pass forgets what
-it saw. A leadership hand-off costs one more pass. Set `Workloads:OrphanSweep:Enabled=false` to be told instead.
+it saw. A move to another replica costs one more pass. A pass that could not tear a row down fails and names the
+workload. Set `Workloads:OrphanSweep:Enabled=false` to switch the sweep off.
 
 Uninstalling a plugin type keeps its workload volumes; the uninstall dialog says where the retained data lives. A
 retained volume is bound again at install through an `existingClaim.<volumeId>` restore binding. Uninstalling a type
@@ -698,7 +699,7 @@ FROM core.alert_delivery_outbox WHERE state = 'Failed' ORDER BY completed_at_utc
 | A metric never appears in the hourly aggregate | The aggregate filters to rows with a numeric value; text and boolean metrics are excluded by design | Query the raw table for that metric |
 | Long-range statistics come back empty for spread, median or percentiles | Wide windows read the hourly aggregate, which cannot recompute them from buckets | Narrow the window so the query routes to raw rows |
 | The aggregate refresh job keeps failing | A long-running insert holds the chunk lock past the job's runtime budget | Raise the job's maximum runtime, or reduce the refresh cadence |
-| An object storage migration stays at one step and writes keep failing as migrating | The owner of `object-storage-migration` is stuck on the source or the target, for example an S3 endpoint that stopped answering | Choose **Abort migration** on the Object storage page (`POST api/admin/storage/migration/abort`, permission `home.manage`; refused while `HostOperations` is switched off and while replicas run different builds). The migration turns `failed`, writes resume on the current provider and the abort is audited. Fix the provider, then switch again |
+| An object storage migration stays at one step and writes keep failing as migrating | The replica that runs the maintenance step `storage-switch` is stuck on the source or the target, for example an S3 endpoint that stopped answering | Choose **Abort migration** on the Object storage page (`POST api/admin/storage/migration/abort`, permission `home.manage`; refused while `HostOperations` is switched off). The migration turns `failed`, writes resume on the current provider and the abort is audited. Fix the provider, then switch again |
 
 ## Web and phone clients
 

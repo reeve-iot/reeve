@@ -1,3 +1,4 @@
+using System.Globalization;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -6,8 +7,8 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.DependencyInjection;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Plugins.Workloads;
 using NSubstitute;
 using Xunit;
@@ -46,25 +47,31 @@ public sealed class WorkloadOrphanSweepRegistrationTests
         return services;
     }
 
-    [Fact]
-    public void The_sweep_is_a_unit_kind_the_library_places_and_runs()
+    [Theory]
+    [InlineData(null, "00:05:00")]
+    [InlineData("00:11:00", "00:11:00")]
+    public void The_sweep_is_due_at_the_configured_interval(string? configured, string due)
     {
-        var services = Registered();
-        using var provider = services.BuildServiceProvider();
+        using var provider = Registered(new Dictionary<string, string?> { ["Workloads:OrphanSweep:Interval"] = configured }).BuildServiceProvider();
 
-        services.Should().ContainSingle(d => d.ImplementationInstance is ReeveUnitKind
-            && ((ReeveUnitKind)d.ImplementationInstance).Kind == WorkloadOrphanSweepOwnedUnit.Key
-            && ((ReeveUnitKind)d.ImplementationInstance).Unit == typeof(WorkloadOrphanSweepOwnedUnit));
-        provider.GetRequiredService<ReeveUnit<WorkloadOrphanSweepOwnedUnit>>().Should().BeAssignableTo<Reeve.Cluster.IOwnedUnit>();
+        provider.GetServices<MaintenanceStepDefinition>().Single(step => step.Step == typeof(WorkloadOrphansStep))
+            .Period.Should().Be(TimeSpan.Parse(due, CultureInfo.InvariantCulture));
     }
 
     [Fact]
-    public async Task The_sweep_resolves_from_the_scope_its_unit_creates()
+    public void A_sweep_that_is_switched_off_is_never_due()
     {
-        await using var provider = Registered().BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
+        using var provider = Registered(new Dictionary<string, string?> { ["Workloads:OrphanSweep:Enabled"] = "false" }).BuildServiceProvider();
 
-        scope.ServiceProvider.GetRequiredService<WorkloadOrphanSweep>().Should().NotBeNull();
+        provider.GetServices<MaintenanceStepDefinition>().Should().NotContain(step => step.Step == typeof(WorkloadOrphansStep));
+    }
+
+    [Fact]
+    public void An_interval_of_zero_is_refused_and_names_the_setting()
+    {
+        var register = () => Registered(new Dictionary<string, string?> { ["Workloads:OrphanSweep:Interval"] = "00:00:00" });
+
+        register.Should().Throw<InvalidOperationException>().WithMessage("*Workloads:OrphanSweep:Interval*Workloads:OrphanSweep:Enabled*");
     }
 
     [Fact]

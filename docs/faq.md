@@ -38,12 +38,6 @@ the host acknowledges first and stops a moment later; the page then loses its co
 
 Fix: nothing. Wait for the replica to come back and reload.
 
-### Why does a discovery scan report success but miss a device whose plugin runs on another replica?
-
-A scan covers the providers and plugin instances running on the replica that executes it. A plugin loaded only on a
-peer contributes nothing to that scan, which still reports success. Results are stored and every replica runs its own
-scans, so the inventory converges within one scan interval.
-
 ### A plugin is installed but not offered
 
 Cause: this backend refuses the installed version, for example because it needs a newer Reeve. The badge of the plugin's

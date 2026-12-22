@@ -99,7 +99,7 @@ public sealed class HiddenDeviceAnswersNotFoundTests : IDisposable
         var service = new LogicalDeviceService(
             db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now),
             Substitute.For<ILogicalDeviceRealtimeNotifier>(), NullLogger<LogicalDeviceService>.Instance, accessor, authz,
-            Substitute.For<IDeviceHistorySweepSignal>(), Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(),
+            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(),
             Substitute.For<IWorkflowDraftRewriter>(), Substitute.For<Reeve.Cluster.IChangeLog>());
 
         await service.Invoking(s => s.SetFailoverPolicyAsync(hiddenId, ContractFailoverPolicy.Sticky))

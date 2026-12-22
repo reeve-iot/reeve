@@ -93,7 +93,7 @@ public sealed class PluginManagementServiceTests
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: new ActivePluginUpdates(Reeve.Workloads.Testing.HostModuleStore.Context(dbContext), activeIntents),
             consentEnforcer: enforcer,
-            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: changeLog ?? NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
+            workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: changeLog ?? NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(pluginInstanceManager));
@@ -525,7 +525,7 @@ public sealed class PluginManagementServiceTests
 
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(result.Id, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(result.Id, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(result.Id, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(result.Id, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -599,7 +599,7 @@ public sealed class PluginManagementServiceTests
 
         dbContext.PluginInstances.Single(i => i.Id == created.Id).IsEnabled.Should().BeTrue();
         await enforcer.Received(1).EnforceInstanceAsync(created.Id, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(created.Id, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(created.Id, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(created.Id, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(created.Id, Arg.Any<CancellationToken>());
     }
@@ -873,7 +873,7 @@ public sealed class PluginManagementServiceTests
         var request = new UpdatePluginInstanceRequest("Instance", true, new Dictionary<string, string> { ["host"] = "localhost" });
         await service.UpdateInstanceAsync(actorUserId, instanceId, request, CancellationToken.None);
 
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
@@ -914,7 +914,7 @@ public sealed class PluginManagementServiceTests
         var request = new UpdatePluginInstanceRequest("Instance", true, new Dictionary<string, string> { ["host"] = "localhost" });
         await service.UpdateInstanceAsync(actorUserId, instanceId, request, CancellationToken.None);
 
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
@@ -937,7 +937,7 @@ public sealed class PluginManagementServiceTests
         await service.UpdateInstanceAsync(actorUserId, instanceId, request, CancellationToken.None);
 
         await pluginInstanceManager.Received(1).StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -958,7 +958,7 @@ public sealed class PluginManagementServiceTests
             .Should().BeFalse("a null IsEnabled must preserve the existing disabled state");
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -979,7 +979,7 @@ public sealed class PluginManagementServiceTests
             .Should().BeFalse("an explicit false must still disable the instance");
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1261,7 +1261,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Single(i => i.Id == instanceId).IsEnabled.Should().BeTrue();
         await enforcer.Received(1).EnforceInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
     }
@@ -1285,7 +1285,7 @@ public sealed class PluginManagementServiceTests
                 entry.AggregateType == Reeve.Infrastructure.Plugins.Cluster.PluginInstanceConvergence.AggregateType
                 && entry.AggregateKey == instanceId.ToString())),
             Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
     }
 

@@ -14,13 +14,11 @@ using Reeve.Application.Repositories;
 using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
-using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Xunit;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
@@ -40,7 +38,6 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
 
     private readonly string dbName = Guid.NewGuid().ToString();
     private readonly Guid instanceId = Guid.NewGuid();
-    private readonly MutexRig rig = new();
     private readonly List<ReeveDbContext> contexts = [];
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IOciArtifactClient ociClient = Substitute.For<IOciArtifactClient>();
@@ -86,8 +83,6 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         {
             await context.DisposeAsync();
         }
-
-        await rig.DisposeAsync();
     }
 
     [Fact]
@@ -102,7 +97,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
                 return Task.CompletedTask;
             });
 
-        var response = await Service(rig.Provider, NewDb(), audit).InstallAsync(actorId, repoId, Request(OldVersion), cancellationToken: request.Token);
+        var response = await Service(NewDb(), audit).InstallAsync(actorId, repoId, Request(OldVersion), cancellationToken: request.Token);
 
         response.PluginTypeId.Should().Be(PluginTypeId, "a client that went away after the commit does not undo the install");
         await audit.Received(1).WriteAsync(
@@ -114,7 +109,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
     [Fact]
     public async Task An_auto_update_that_fails_after_its_grant_is_tracked_does_not_let_its_failure_audit_commit_the_grant()
     {
-        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
+        await Service(NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
         await using (var seed = NewDb())
         {
             seed.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
@@ -127,7 +122,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         var audit = Substitute.For<IAuditWriter>();
         audit.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(async _ => { await db.SaveChangesAsync(); });
 
-        await Service(rig.Provider, db, audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
+        await Service(db, audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
 
         db.Failed.Should().BeTrue("the record commit failed with the new grant tracked");
         (await InstalledVersionAsync()).Should().Be(OldVersion, "every audit write saves the context, so the failed step must have dropped its grant");
@@ -138,7 +133,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
     [Fact]
     public async Task An_auto_update_whose_install_reports_an_anomaly_the_prediction_missed_parks_the_subscription_once()
     {
-        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
+        await Service(NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
         using var signingKey = new MlDsaTestKey();
         var trustedKey = signingKey.PublicKeyBase64;
         await using (var seed = NewDb())
@@ -156,9 +151,9 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         }
 
         var audit = Substitute.For<IAuditWriter>();
-        await Service(rig.Provider, NewDb(), audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
+        await Service(NewDb(), audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
         var pullsAfterPark = pulls;
-        await Service(rig.Provider, NewDb(), audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
+        await Service(NewDb(), audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
 
         var sub = await ReadDb(d => d.PluginAutoUpdateSubscriptions.AsNoTracking().SingleAsync());
         sub.PendingApprovalVersion.Should().Be(NewVersion, "a signature that does not verify is a takeover signal the operator must approve");
@@ -174,7 +169,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
     [Fact]
     public async Task Installing_an_installed_type_from_another_repository_requires_acknowledging_the_source_change()
     {
-        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
+        await Service(NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
         var otherRepoId = Guid.NewGuid();
         await using (var seed = NewDb())
         {
@@ -187,7 +182,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             await seed.SaveChangesAsync();
         }
 
-        var act = () => Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, otherRepoId, Request(NewVersion));
+        var act = () => Service(NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, otherRepoId, Request(NewVersion));
 
         var anomaly = (await act.Should().ThrowAsync<PluginInstallRequiresConfirmationException>()).Which.Anomalies
             .Should().ContainSingle(a => a.Code == PluginAnomalyCodes.SourceRepositoryChanged).Which;
@@ -195,7 +190,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         anomaly.Previous.Should().Be($"{OciHost}/reeve-common-plugins/{PluginTypeId}");
         (await ReadDb(d => d.PluginInstallations.AsNoTracking().SingleAsync())).RepositoryId.Should().Be(repoId);
 
-        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, otherRepoId,
+        await Service(NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, otherRepoId,
             Request(NewVersion) with { AcknowledgedAnomalies = ["unsigned_install", PluginAnomalyCodes.SourceRepositoryChanged] });
 
         (await ReadDb(d => d.PluginInstallations.AsNoTracking().SingleAsync(i => i.RepositoryId == otherRepoId)))
@@ -224,7 +219,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         return await read(db);
     }
 
-    private PluginRepositoryService Service(IClusterMutexProvider mutexes, ReeveDbContext db, IAuditWriter audit)
+    private PluginRepositoryService Service(ReeveDbContext db, IAuditWriter audit)
     {
         var pluginsOptions = Microsoft.Extensions.Options.Options.Create(
             new PluginsOptions());
@@ -240,7 +235,6 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             Substitute.For<IInstanceConfigReader>(),
             Substitute.For<IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            mutexes,
             pluginsOptions,
             new FixedClock(Now),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -272,7 +266,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }
 

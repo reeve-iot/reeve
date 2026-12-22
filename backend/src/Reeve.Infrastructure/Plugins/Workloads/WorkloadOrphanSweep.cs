@@ -29,10 +29,12 @@ public sealed class WorkloadOrphanSweepState
     public HashSet<Guid> SeenLastPass { get; set; } = [];
 }
 
+public sealed record WorkloadOrphanFailure(Guid WorkloadInstanceId, Exception Cause);
+
 public sealed record WorkloadOrphanSweepResult(
     IReadOnlyList<Guid> Observed,
     IReadOnlyList<Guid> TornDown,
-    IReadOnlyList<Guid> Failed,
+    IReadOnlyList<WorkloadOrphanFailure> Failed,
     bool Refused)
 {
     public static readonly WorkloadOrphanSweepResult Nothing = new([], [], [], Refused: false);
@@ -91,35 +93,25 @@ public sealed class WorkloadOrphanSweep(
         state.SeenLastPass = [.. observed];
 
         var tornDown = new List<Guid>();
-        var failed = new List<Guid>();
+        var failed = new List<WorkloadOrphanFailure>();
         foreach (var orphan in confirmed)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
                 var (converged, started) = await RemoveOrphanAsync(orphan, ct).ConfigureAwait(false);
-                if (!converged || !started)
+                if (!converged)
                 {
-                    if (!converged)
-                    {
-                        failed.Add(orphan.WorkloadInstanceId);
-                        logger.LogError(
-                            "Orphaned-workload sweep could not tear down {WorkloadInstanceId} ({ModuleId}/{WorkloadId}); leaving it for the next pass.",
-                            orphan.WorkloadInstanceId, orphan.ModuleId, orphan.WorkloadId);
-                    }
-
-                    continue;
+                    failed.Add(Failure(orphan, "other writes kept changing it"));
                 }
-
-                await RecordTornDownAsync(orphan, tornDown, ct).ConfigureAwait(false);
+                else if (started)
+                {
+                    await RecordTornDownAsync(orphan, tornDown, ct).ConfigureAwait(false);
+                }
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                failed.Add(orphan.WorkloadInstanceId);
-                logger.LogError(exception,
-                    "Orphaned-workload sweep could not tear down {WorkloadInstanceId} ({ModuleId}/{WorkloadId}); "
-                    + "leaving it for the next pass.",
-                    orphan.WorkloadInstanceId, orphan.ModuleId, orphan.WorkloadId);
+                failed.Add(Failure(orphan, exception.Message, exception));
             }
         }
 
@@ -138,7 +130,9 @@ public sealed class WorkloadOrphanSweep(
             {
                 started = false;
                 if (await dbContext.PluginInstances.AsNoTracking()
-                        .AnyAsync(instance => instance.Id == orphan.ModuleInstanceId, ct).ConfigureAwait(false))
+                        .AnyAsync(instance => instance.Id == orphan.ModuleInstanceId, ct).ConfigureAwait(false)
+                    || await dbContext.WorkloadApplications.AsNoTracking()
+                        .AnyAsync(application => application.Id == orphan.ModuleInstanceId, ct).ConfigureAwait(false))
                 {
                     return true;
                 }
@@ -193,6 +187,10 @@ public sealed class WorkloadOrphanSweep(
             orphan.WorkloadInstanceId, orphan.ModuleId, orphan.WorkloadId, orphan.State,
             orphan.ModuleInstanceId);
     }
+
+    private static WorkloadOrphanFailure Failure(OrphanRow orphan, string reason, Exception? cause = null) =>
+        new(orphan.WorkloadInstanceId, new InvalidOperationException(
+            $"Workload {orphan.WorkloadId} of {orphan.ModuleId} ({orphan.WorkloadInstanceId}): {reason}", cause));
 
     private WorkloadOrphanSweepResult Refuse(IReadOnlyList<Guid>? observed = null)
     {

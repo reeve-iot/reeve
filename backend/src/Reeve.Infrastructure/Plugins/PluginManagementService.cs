@@ -56,7 +56,6 @@ public sealed partial class PluginManagementService(
     IActivePluginUpdates activeUpdates,
     Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? consentEnforcer,
     Reeve.Infrastructure.Cluster.IReplicaIdentity replicaIdentity,
-    IDeviceHistorySweepSignal historySweep,
     Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts deviceAlerts,
     Reeve.Workloads.Core.WorkloadParameterSecretCodec workloadParameterSecretCodec,
     Reeve.Cluster.IChangeLog changeLog,
@@ -868,7 +867,6 @@ public sealed partial class PluginManagementService(
         if (progress.RemovedAnyDevice)
         {
             await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, afterTeardown);
-            historySweep.Request();
         }
 
         await deviceAlerts.SyncDevicesAsync(progress.RemovedDeviceIds, afterTeardown);

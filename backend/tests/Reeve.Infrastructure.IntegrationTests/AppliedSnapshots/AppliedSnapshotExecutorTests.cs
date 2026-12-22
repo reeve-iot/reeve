@@ -12,7 +12,6 @@ using Reeve.Application.Configuration.Snapshots;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Configuration.Snapshots;
-using Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
 

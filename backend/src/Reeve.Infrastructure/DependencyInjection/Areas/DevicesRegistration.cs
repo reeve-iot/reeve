@@ -75,7 +75,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Application.Onboarding.IOnboardingSessionStore, Reeve.Infrastructure.Onboarding.OnboardingSessionStore>();
         services.AddScoped<Reeve.Application.Onboarding.IOnboardingCorrelationService, Reeve.Infrastructure.Onboarding.OnboardingCorrelationService>();
         services.AddScoped<Reeve.Application.Onboarding.IDeviceOnboardingService, Reeve.Infrastructure.Onboarding.DeviceOnboardingService>();
-        services.AddReeveJob<Reeve.Infrastructure.Onboarding.OnboardingSessionMaintenanceJob>(Reeve.Infrastructure.Onboarding.OnboardingSessionMaintenanceJob.Key);
     }
 
     private static void RegisterDeviceModels(IServiceCollection services, IConfiguration configuration)
@@ -127,7 +126,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelRedescribeHandler,
             Reeve.Infrastructure.Devices.ModelChanges.RedescribeJobHandler>();
         services.AddHostedService<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobWorker>();
-        services.AddReeveJob<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelRetentionJob>(Reeve.Infrastructure.Devices.ModelChanges.DeviceModelRetentionJob.Key);
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.RetiredDevicePurger>();
         services.TryAddScoped<IDeviceModelFindingDeltaNotifier, NoOpDeviceModelFindingDeltaNotifier>();
         services.AddScoped<IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
@@ -156,10 +154,7 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<ILogger<SourceRemovalNotifier>>()));
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddScoped<IPluginInstanceOutage, PluginInstanceOutage>();
-        services.AddReeveJob<CommandCleanupJob>(CommandCleanupJob.Key);
-        services.AddSingleton<IDeviceHistorySweepSignal>(sp => new DeviceHistorySweepSignal(TimeProvider.System, sp.GetRequiredService<IClusterBus>()));
         services.AddScoped<IDeviceHistoryStore, DeviceHistoryStore>();
-        services.AddReeveJob<DeviceHistoryOrphanSweepJob>(DeviceHistoryOrphanSweepJob.Key);
     }
 
     private static void RegisterRealtimeFallbacks(IServiceCollection services)

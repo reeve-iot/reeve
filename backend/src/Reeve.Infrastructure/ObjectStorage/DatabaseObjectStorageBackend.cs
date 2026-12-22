@@ -1,34 +1,44 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Infrastructure.ObjectStorage;
 
-internal sealed class DatabaseObjectStorageBackend : IDatabaseResidentObjectStorageBackend
+internal sealed class DatabaseObjectStorageBackend : IObjectStorageBackend
 {
-    private readonly ReeveDbContext _dbContext;
+    private readonly ReeveDbContext _callerContext;
+    private readonly IServiceScopeFactory? _scopes;
     private readonly ObjectStorageEncryptor _encryptor;
     private readonly BackendCapReader _capReader;
     private readonly TimeProvider _timeProvider;
 
     public DatabaseObjectStorageBackend(
-        ReeveDbContext dbContext,
+        ReeveDbContext callerContext,
+        IServiceScopeFactory scopes,
+        ObjectStorageEncryptor encryptor,
+        BackendCapReader capReader,
+        TimeProvider? timeProvider = null)
+        : this(callerContext, encryptor, capReader, timeProvider)
+    {
+        _scopes = scopes ?? throw new ArgumentNullException(nameof(scopes));
+    }
+
+    internal DatabaseObjectStorageBackend(
+        ReeveDbContext callerContext,
         ObjectStorageEncryptor encryptor,
         BackendCapReader capReader,
         TimeProvider? timeProvider = null)
     {
-        _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
+        _callerContext = callerContext ?? throw new ArgumentNullException(nameof(callerContext));
         _encryptor = encryptor ?? throw new ArgumentNullException(nameof(encryptor));
         _capReader = capReader ?? throw new ArgumentNullException(nameof(capReader));
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public string Name => "db";
-
-    public IObjectStorageBackend BindTo(ReeveDbContext db) =>
-        new DatabaseObjectStorageBackend(db, _encryptor, _capReader, _timeProvider);
 
     public long MaxObjectSizeBytes => _capReader.GetCap("db");
 
@@ -37,7 +47,8 @@ internal sealed class DatabaseObjectStorageBackend : IDatabaseResidentObjectStor
         ObjectStorageKeyValidator.ValidateNamespace(ns);
         ObjectStorageKeyValidator.ValidateKey(key);
 
-        var meta = await _dbContext.ObjectStorageObjects
+        await using var scope = OwnScope();
+        var meta = await ContextOf(scope).ObjectStorageObjects
             .AsNoTracking()
             .Where(e => e.Namespace == ns && e.Key == key)
             .Select(e => new { e.SizeBytes, e.CreatedUtc, e.UpdatedUtc })
@@ -54,7 +65,8 @@ internal sealed class DatabaseObjectStorageBackend : IDatabaseResidentObjectStor
         ObjectStorageKeyValidator.ValidateNamespace(ns);
         ObjectStorageKeyValidator.ValidateKey(key);
 
-        var row = await _dbContext.ObjectStorageObjects
+        await using var scope = OwnScope();
+        var row = await ContextOf(scope).ObjectStorageObjects
             .AsNoTracking()
             .Where(e => e.Namespace == ns && e.Key == key)
             .Select(e => new { e.Data, e.Sensitive })
@@ -87,13 +99,15 @@ internal sealed class DatabaseObjectStorageBackend : IDatabaseResidentObjectStor
         var payload = sensitive ? _encryptor.Encrypt(plaintext) : plaintext;
 
         var now = _timeProvider.GetUtcNow();
-        var existing = await _dbContext.ObjectStorageObjects
+        await using var scope = OwnScope();
+        var db = ContextOf(scope);
+        var existing = await db.ObjectStorageObjects
             .FirstOrDefaultAsync(e => e.Namespace == ns && e.Key == key, ct)
             .ConfigureAwait(false);
 
         if (existing is null)
         {
-            _dbContext.ObjectStorageObjects.Add(new ObjectStorageEntity
+            db.ObjectStorageObjects.Add(new ObjectStorageEntity
             {
                 Namespace = ns,
                 Key = key,
@@ -112,7 +126,7 @@ internal sealed class DatabaseObjectStorageBackend : IDatabaseResidentObjectStor
             existing.UpdatedUtc = now;
         }
 
-        await _dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<bool> DeleteAsync(string ns, string key, CancellationToken ct)
@@ -120,7 +134,9 @@ internal sealed class DatabaseObjectStorageBackend : IDatabaseResidentObjectStor
         ObjectStorageKeyValidator.ValidateNamespace(ns);
         ObjectStorageKeyValidator.ValidateKey(key);
 
-        var existing = await _dbContext.ObjectStorageObjects
+        await using var scope = OwnScope();
+        var db = ContextOf(scope);
+        var existing = await db.ObjectStorageObjects
             .FirstOrDefaultAsync(e => e.Namespace == ns && e.Key == key, ct)
             .ConfigureAwait(false);
 
@@ -129,8 +145,8 @@ internal sealed class DatabaseObjectStorageBackend : IDatabaseResidentObjectStor
             return false;
         }
 
-        _dbContext.ObjectStorageObjects.Remove(existing);
-        await _dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+        db.ObjectStorageObjects.Remove(existing);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return true;
     }
 
@@ -143,7 +159,8 @@ internal sealed class DatabaseObjectStorageBackend : IDatabaseResidentObjectStor
             ObjectStorageKeyValidator.ValidateNamespace(ns);
         }
 
-        IQueryable<ObjectStorageEntity> query = _dbContext.ObjectStorageObjects.AsNoTracking();
+        await using var scope = OwnScope();
+        IQueryable<ObjectStorageEntity> query = ContextOf(scope).ObjectStorageObjects.AsNoTracking();
         if (ns is not null)
         {
             query = query.Where(e => e.Namespace == ns);
@@ -159,6 +176,12 @@ internal sealed class DatabaseObjectStorageBackend : IDatabaseResidentObjectStor
             yield return (row.Namespace, row.Key, row.SizeBytes, row.Sensitive);
         }
     }
+
+    private AsyncServiceScope? OwnScope() =>
+        _callerContext.Database.CurrentTransaction is null ? _scopes?.CreateAsyncScope() : null;
+
+    private ReeveDbContext ContextOf(AsyncServiceScope? own) =>
+        own?.ServiceProvider.GetRequiredService<ReeveDbContext>() ?? _callerContext;
 
     private static async Task<byte[]> ReadCappedAsync(Stream source, long? sizeHint, long cap, CancellationToken ct)
     {

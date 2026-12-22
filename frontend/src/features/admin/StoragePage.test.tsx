@@ -58,6 +58,20 @@ function serveState(providers: unknown[], active = 'db') {
   )
 }
 
+function serveMigration(migration: Partial<Record<keyof typeof idleMigration, unknown>>) {
+  server.use(
+    http.get('/api/admin/storage/migration', () =>
+      HttpResponse.json({
+        ...idleMigration,
+        id: '44444444-4444-4444-8444-444444444444',
+        sourceBackend: 'db',
+        targetBackend: 'cold',
+        ...migration,
+      }),
+    ),
+  )
+}
+
 function signIn(permissions = ['home.manage']) {
   useAuthStore.setState({ user: buildUser(permissions), status: 'authenticated' })
 }
@@ -225,7 +239,7 @@ describe('StoragePage provider list', () => {
       totalObjects: 10,
       copiedObjects: 4,
     }
-    const aborted = { ...running, status: 'failed', error: 'Aborted by an operator.' }
+    const aborted = { ...running, status: 'failed', error: 'Stopped by a person.' }
     let current: typeof running | typeof aborted = running
     let abortCalls = 0
     server.use(
@@ -242,11 +256,64 @@ describe('StoragePage provider list', () => {
     expect(abortCalls).toBe(0)
     await user.click(await screen.findByTestId('confirm-abort-migration-button'))
 
-    expect(await screen.findByText('Aborted by an operator.')).toBeInTheDocument()
+    expect(await screen.findByText('Stopped by a person.')).toBeInTheDocument()
     expect(abortCalls).toBe(1)
     expect(screen.getByTestId('migration-status-chip')).toHaveTextContent('failed')
     expect(screen.queryByTestId('abort-migration-button')).not.toBeInTheDocument()
   }, 15000)
+
+  it('says before the start what does not work while files are copied, and what a local folder needs', async () => {
+    const user = setupUser()
+    signIn()
+    serveState([database, cold, { ...database, name: 'folder', kind: 'filesystem', origin: 'database', rootPath: '/data/files' }])
+    render(<StoragePage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Switch to cold' }))
+    const forBucket = await screen.findByRole('dialog')
+    expect(within(forBucket).getByText(/new files cannot be saved/i)).toBeInTheDocument()
+    expect(within(forBucket).queryByText(/every replica must see the same folder/i)).not.toBeInTheDocument()
+    await user.click(within(forBucket).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: 'Switch to folder' }))
+    expect(within(await screen.findByRole('dialog')).getByText(/every replica must see the same folder/i)).toBeInTheDocument()
+  }, 15000)
+
+  it('shows how far the copy is and offers no other switch while it runs', async () => {
+    signIn()
+    serveState([database, cold])
+    serveMigration({ status: 'copying', totalObjects: 10, copiedObjects: 4 })
+    render(<StoragePage />)
+
+    expect(await screen.findByText('4 / 10 objects')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Switch to cold' })).toBeDisabled()
+  })
+
+  it('shows why a migration failed and offers the switch again', async () => {
+    signIn()
+    serveState([database, cold])
+    serveMigration({ status: 'failed', error: "Replica 'attic' did not answer within 10 seconds." })
+    render(<StoragePage />)
+
+    expect(await screen.findByText(/replica 'attic' did not answer/i)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Switch to cold' })).toBeEnabled()
+    expect(screen.queryByTestId('abort-migration-button')).not.toBeInTheDocument()
+  })
+
+  it.each(['snapshotting', 'resnapshotting', 'verifying', 'cutover'])(
+    'shows a migration an earlier release left in %s as failed and offers the switch again',
+    async (status) => {
+      signIn()
+      serveState([database, cold])
+      serveMigration({ status })
+      render(<StoragePage />)
+
+      expect(await screen.findByTestId('migration-status-chip')).toHaveTextContent('failed')
+      expect(screen.getByText(/did not finish/i)).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Switch to cold' })).toBeEnabled()
+      expect(screen.queryByTestId('abort-migration-button')).not.toBeInTheDocument()
+    },
+  )
 
   it('shows the reason when aborting a migration is refused', async () => {
     const user = setupUser()
@@ -254,7 +321,7 @@ describe('StoragePage provider list', () => {
     serveState([database, cold])
     server.use(
       http.get('/api/admin/storage/migration', () =>
-        HttpResponse.json({ ...idleMigration, id: '33333333-3333-4333-8333-333333333333', status: 'verifying', sourceBackend: 'db', targetBackend: 'cold' }),
+        HttpResponse.json({ ...idleMigration, id: '33333333-3333-4333-8333-333333333333', status: 'copying', sourceBackend: 'db', targetBackend: 'cold' }),
       ),
       http.post('/api/admin/storage/migration/abort', () =>
         HttpResponse.json(

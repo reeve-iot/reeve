@@ -7,15 +7,13 @@ namespace Reeve.Application.Abstractions;
 
 public static class ClusterChannels
 {
-    public const string SecretRefreshRequested = "secret_refresh_requested";
-    public const string SecretRefreshCandidates = "secret_refresh_candidates";
     public const string WorkflowRestartCancel = "workflow_restart_cancel";
     public const string WorkflowDebugCommands = "workflow_debug_commands";
     public const string WorkflowDebugBreakpoints = "workflow_debug_breakpoints";
 
     public const string WorkflowDebugCommandAcks = "workflow_debug_command_acks";
 
-    public const string ObjectStorageMigrationTriggered = "object_storage_migration_triggered";
+    public const string ObjectStorageStateChanged = "object_storage_state_changed";
 
     public const string MatterBridgeLiveState = "matter_bridge_live_state";
 
@@ -32,19 +30,15 @@ public static class ClusterChannels
 
     public const string DeviceIngestViewChanged = "device_ingest_view_changed";
 
-    public const string DeviceHistorySweepRequested = "device_history_sweep_requested";
-
     public const string MatterBridgeButtonPress = "matter_bridge_button_press";
 
     public static readonly IReadOnlyList<string> All = new[]
     {
-        SecretRefreshRequested,
-        SecretRefreshCandidates,
         WorkflowRestartCancel,
         WorkflowDebugCommands,
         WorkflowDebugBreakpoints,
         WorkflowDebugCommandAcks,
-        ObjectStorageMigrationTriggered,
+        ObjectStorageStateChanged,
         MatterBridgeLiveState,
         GatewaySessionLists,
         GatewaySessionTerminate,
@@ -52,13 +46,11 @@ public static class ClusterChannels
         HubCredentialRevoked,
         HubRelay,
         DeviceIngestViewChanged,
-        DeviceHistorySweepRequested,
         MatterBridgeButtonPress,
     };
 }
 
 public sealed record ClusterSignal;
-public sealed record SecretRefreshCandidateMessage(IReadOnlyList<string> References, string OriginReplicaId);
 
 public interface IClusterBus
 {

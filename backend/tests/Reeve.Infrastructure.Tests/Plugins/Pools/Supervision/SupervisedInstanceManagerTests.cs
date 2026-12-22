@@ -176,15 +176,14 @@ public sealed class SupervisedInstanceManagerTests
     }
 
     [Fact]
-    public async Task A_reload_and_a_restart_of_a_supervised_instance_are_an_operate_reload_and_an_accepted_one_answers_ok()
+    public async Task A_reload_of_a_supervised_instance_is_an_operate_reload_and_an_accepted_one_answers_ok()
     {
         Answers(PoolOperationKind.Reload, new PoolOperation.Accepted());
 
         var reload = await manager.ReloadPluginInstanceWithResultAsync(owned, CancellationToken.None);
-        await manager.RestartInstanceAsync(owned, CancellationToken.None);
 
         reload.Should().BeOfType<CallResult.Ok>();
-        await pooled.Received(2).OperateAsync(owned, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
+        await pooled.Received(1).OperateAsync(owned, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
     }
 
     [Fact]

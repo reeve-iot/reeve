@@ -12,4 +12,4 @@ public sealed record DiscoveryCandidateResponse(
     DateTimeOffset? DismissedAtUtc,
     IReadOnlyDictionary<string, string>? PrefillConfig = null);
 
-public sealed record DiscoveryScanResponse(Guid ScanJobId, DateTimeOffset AcceptedAtUtc);
+public sealed record DiscoveryScanResponse(DateTimeOffset CompletedAtUtc, int CandidatesSeen);

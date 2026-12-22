@@ -30,7 +30,6 @@ using Reeve.Workloads.Abstractions.Update;
 using Xunit;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using HostDiff = Reeve.Contracts.Workloads.WorkloadUpdateDiffResponse;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -49,7 +48,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
     private readonly IWorkloadRequirementsService requirements = Substitute.For<IWorkloadRequirementsService>();
     private readonly IWorkloadUpdateReviewService review = Substitute.For<IWorkloadUpdateReviewService>();
     private readonly IWorkloadAutoUpdateParkStore park = Substitute.For<IWorkloadAutoUpdateParkStore>();
-    private readonly IClusterMutexProvider locks = Substitute.For<IClusterMutexProvider>();
     private readonly Guid actorId = Guid.NewGuid();
     private readonly PluginInstance instance = new(Guid.NewGuid(), PluginTypeId, "Z-Wave", isEnabled: true, At);
     private IDeploymentConsentStore? consentStore;
@@ -602,7 +600,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            locks,
             pluginsOptions,
             clock,
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -634,7 +631,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }
 }

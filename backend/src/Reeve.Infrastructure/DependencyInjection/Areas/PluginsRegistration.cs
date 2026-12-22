@@ -157,7 +157,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<PluginOAuthClientTokenStore>();
         services.AddSingleton<IPluginOAuthClientTokenStore>(sp => sp.GetRequiredService<PluginOAuthClientTokenStore>());
         services.AddSingleton<IPluginOAuthEgress, PluginOAuthEgress>();
-        services.AddHttpClient(Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner.RefreshClientName, c =>
+        services.AddHttpClient(PluginOAuthRefresh.ClientName, c =>
         {
             c.Timeout = TimeSpan.FromSeconds(10);
         })
@@ -172,9 +172,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.OAuth.IRemoteOAuthRefreshContexts>(sp =>
             ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.OAuth.RemoteOAuthRefreshContexts>(
                 sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner>();
-        services.AddReeveTenureUnit<Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit.Key);
+        services.AddScoped<PluginOAuthRefresh>();
     }
 
     internal static IServiceCollection AddPluginsOptions(this IServiceCollection services, IConfiguration configuration)

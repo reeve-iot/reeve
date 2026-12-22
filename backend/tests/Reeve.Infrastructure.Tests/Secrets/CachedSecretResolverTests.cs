@@ -21,7 +21,7 @@ public sealed class CachedSecretResolverTests
         var initial = await cached.ResolveAsync("vault:app/key#token");
         registry.Mask("before:first-secret-value:after").Should().Be("before:***:after");
         value = "second-secret-value";
-        var refreshed = await cached.RefreshAsync();
+        var refreshed = await cached.RefreshAsync(["vault:app/key#token"]);
 
         initial.Value.Should().Be("first-secret-value");
         refreshed.ChangedReferences.Should().Contain("vault:app/key#token");

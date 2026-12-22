@@ -24,7 +24,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
 using Xunit;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -298,28 +297,6 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
         await SyncAsync();
 
         await DescriptorPulls(2);
-    }
-
-    [Fact]
-    public async Task A_re_pushed_tag_whose_walk_was_discarded_is_pulled_again_on_the_next_walk()
-    {
-        RegistryServes(ValidManifest, DigestA);
-        await SyncAsync();
-
-        using var lockLost = new CancellationTokenSource();
-        ociClient.ResolveManifestDigestAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(DigestB);
-        ociClient.GetPluginDescriptorAsync($"{Slug}:{Tag}", Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                lockLost.Cancel();
-                return Descriptor(ValidManifest, DigestB);
-            });
-        await CreateService().SyncInternalAsync(repoId, actorId, CancellationToken.None, lockLost.Token);
-
-        RegistryServes(ValidManifest, DigestB);
-        await SyncAsync();
-
-        await DescriptorPulls(3);
     }
 
     [Fact]
@@ -707,7 +684,6 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            Substitute.For<IClusterMutexProvider>(),
             pluginsOptions,
             new FixedClock(Now),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -740,7 +716,7 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }
 

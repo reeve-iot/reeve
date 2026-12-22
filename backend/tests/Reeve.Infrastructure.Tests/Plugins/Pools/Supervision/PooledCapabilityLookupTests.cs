@@ -1,7 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -20,7 +19,6 @@ using Reeve.Infrastructure.Tests.Automations;
 using Reeve.Infrastructure.Tests.ObjectStorage;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
-using Reeve.Infrastructure.ObjectStorage;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.Tests.Shared;
@@ -63,15 +61,18 @@ public sealed class PooledCapabilityLookupTests
     {
         var instance = Guid.NewGuid();
         Runs(Running(instance, Type, InstanceContracts.Discovery));
-        await using var services = Services();
-        var discovery = new DiscoveryService(
-            services.GetRequiredService<IServiceScopeFactory>(), [], registry, manager, Options.Create(new DiscoveryOptions()),
-            TestDomainMetrics.Create(), services.GetRequiredService<ISystemClock>(), NullLogger<DiscoveryService>.Instance);
+        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase("pooled-discovery-" + Guid.NewGuid().ToString("N")).Options);
+        var audit = Substitute.For<IAuditWriter>();
+        var writer = new DiscoveryCandidateWriter(
+            db, TestObjectStorageHelpers.CreateProvider(new InMemoryObjectStorageBackend()).ForCore("discovery"), registry, audit,
+            Options.Create(new DiscoveryOptions()), TestDomainMetrics.Create(), Substitute.For<ISystemClock>(),
+            NullLogger<DiscoveryCandidateWriter>.Instance);
+        var scan = new DiscoveryScanStep([], manager, writer, audit, TestDomainMetrics.Create(), NullLogger<DiscoveryScanStep>.Instance);
 
-        await discovery.RunScanAsync(actorUserId: null, CancellationToken.None);
+        await scan.RunAsync(CancellationToken.None);
 
-        using var scope = services.CreateScope();
-        var found = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().DiscoveredCandidates.AsNoTracking().ToListAsync();
+        var found = await db.DiscoveredCandidates.AsNoTracking().ToListAsync();
         found.Should().ContainSingle().Which.Identifier.Should().Be("lamp-1");
         grains.Asked.Should().Equal(new PoolCallRoute.Instance(instance));
     }
@@ -98,19 +99,6 @@ public sealed class PooledCapabilityLookupTests
             JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts("fixture", null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
             7));
-
-    private static ServiceProvider Services()
-    {
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(new DateTimeOffset(2026, 7, 14, 12, 0, 0, TimeSpan.Zero));
-        var database = "pooled-discovery-" + Guid.NewGuid().ToString("N");
-        return new ServiceCollection()
-            .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database))
-            .AddSingleton(clock)
-            .AddSingleton(Substitute.For<IAuditWriter>())
-            .AddSingleton<IObjectStorageProvider>(TestObjectStorageHelpers.CreateProvider(new InMemoryObjectStorageBackend()))
-            .BuildServiceProvider();
-    }
 
     private sealed class DiscoveringGrains : IPoolGrains
     {

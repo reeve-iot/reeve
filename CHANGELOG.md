@@ -15,6 +15,11 @@ Added:
   `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
 - **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
+- **The Cluster tab of System status lists the background work**: each step with its last success, its next run and its
+  last error. A step that fails for more than an hour raises the alert `background.step_failing`
+  ([background steps](docs/operations/running-multiple-replicas.md#background-steps)).
+- **A discovery scan asks every running plugin that finds devices**, on whichever replica the scan runs.
+- **Webhook calls are deleted after 90 days.**
 - **The plugin pages show a running install, update or uninstall**, with its step, and why the last one failed
   ([one operation per install](docs/reference/plugin-installs.md#one-operation-per-install)).
 - **The web app and the phone stay signed in while Reeve restarts.** They reconnect by themselves and say since when the
@@ -178,6 +183,20 @@ Upgrading:
   `forwarded`.
 - **With the Docker workload provider, either every backend replica reaches the same Docker socket or only one replica
   runs.** Reeve does not check this.
+- **Periodic work runs once in the home, as background steps.** A daily step has no fixed hour any more. These settings
+  are no longer read: `Plugins:SyncIntervalHours`, `Blueprints:SyncIntervalHours`, `Widgets:SyncIntervalHours`,
+  `Repositories:IndexSyncIntervalHours`, `Blueprints:ValidationHourOfDay`, `Onboarding:Session:SweepIntervalSeconds`,
+  `Plugins:OAuth:MaxTransientRefreshFailures`, `Plugins:OAuth:MinSecondsBetweenRefreshAttempts` and
+  `Database:ObjectStoragePool:MaxSize`. Repositories are synced 6 hours after a success and sooner after a failure.
+- **`Workloads:OrphanSweep:Interval` must be longer than zero**, or the start is refused. To switch the sweep off, set
+  `Workloads:OrphanSweep:Enabled` to `false`.
+- **A plugin's sign-in is renewed when the plugin asks for its token**, and once a week when nobody does.
+- **`POST /api/discovery/scan` and `POST /api/secrets/references/refresh` answer when the work is done**, and name the
+  reason when it failed.
+- **A switch of the object storage copies only after every replica has confirmed that it refuses writes.** A replica that
+  does not answer fails the switch. An interrupted copy starts again from the beginning. A switch that is open during the
+  upgrade may end as failed; start it again. Wait a minute after a switch before you purge the old storage.
+- **The tables `telemetry.integration_events` and `core.object_storage_migration_objects` are dropped.**
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
   'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and

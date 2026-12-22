@@ -549,7 +549,7 @@ public sealed class StorageWriteEndpointsTests
                 new ObjectStorageEncryptor(new EphemeralDataProtectionProvider()),
                 BackendCapReader.CreateForTests(),
                 NullLogger<FilesystemObjectStorageBackend>.Instance);
-            var storage = new NamespacedObjectStorage(new TestObjectStorageHelpers.FixedBackendGate(backend), "pool-test");
+            var storage = TestObjectStorageHelpers.CreateProvider(backend).ForPluginType("pool-test");
             await using var rig = await StorageEndpointRig.StartAsync();
             var binding = rig.BindInstance(storage);
 

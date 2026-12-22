@@ -27,7 +27,6 @@ using Reeve.Workloads.Abstractions.Update;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.EntityFrameworkCore;
 using Reeve.Workloads.Testing;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.BackendCluster;
 using NSubstitute.ExceptionExtensions;
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -242,7 +241,6 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            Substitute.For<IClusterMutexProvider>(),
             pluginsOptions,
             new FixedClock(Now),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -276,7 +274,7 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }
 

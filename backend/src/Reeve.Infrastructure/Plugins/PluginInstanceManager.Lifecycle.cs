@@ -29,11 +29,6 @@ public sealed partial class PluginInstanceManager
     public Task<CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken) =>
         AnswerAsync(ReloadAsync, instanceId, cancellationToken);
 
-    public async Task RestartInstanceAsync(Guid instanceId, CancellationToken cancellationToken) =>
-        Deliver(pooledInstances.Owns(instanceId)
-            ? await ReloadAsync(instanceId, cancellationToken).ConfigureAwait(false)
-            : await StartAsync(instanceId, cancellationToken).ConfigureAwait(false));
-
     public async Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken) =>
         Deliver(await StopAsync(instanceId, cancellationToken).ConfigureAwait(false));
 

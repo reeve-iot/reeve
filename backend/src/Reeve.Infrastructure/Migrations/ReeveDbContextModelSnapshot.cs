@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222193647_AddSessionsAndOneTimeTokens";
+    public override string LastMigrationId => "20261222200555_BackgroundWork";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1782,49 +1782,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                         RadiusMeters = 100.0,
                         TimeZoneId = "Etc/UTC"
                     });
-            });
-
-        modelBuilder.Entity("Reeve.Domain.Entities.IntegrationEventLog", b =>
-            {
-                b.Property<DateTimeOffset>("OccurredAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<string>("EventCode")
-                    .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
-
-                b.Property<int?>("IntegrationKind")
-                    .HasColumnType("integer");
-
-                b.Property<string>("PayloadSummary")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
-
-                b.Property<Guid?>("PluginInstanceId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("plugin_instance_id");
-
-                b.Property<string>("Severity")
-                    .IsRequired()
-                    .HasMaxLength(32)
-                    .HasColumnType("character varying(32)");
-
-                b.HasKey("OccurredAtUtc", "Id");
-
-                b.HasIndex("IntegrationKind", "OccurredAtUtc");
-
-                b.HasIndex("PluginInstanceId", "OccurredAtUtc");
-
-                b.ToTable("integration_events", "telemetry");
-
-                b
-                    .HasAnnotation("TimescaleDB:IsHypertable", true)
-                    .HasAnnotation("TimescaleDB:MigrateData", true)
-                    .HasAnnotation("TimescaleDB:TimeColumnName", "OccurredAtUtc");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.IntegrationSetting", b =>
@@ -4823,8 +4780,10 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("webhook_invocations", "automations");
 
                 b
+                    .HasAnnotation("TimescaleDB:HasRetentionPolicy", true)
                     .HasAnnotation("TimescaleDB:IsHypertable", true)
                     .HasAnnotation("TimescaleDB:MigrateData", true)
+                    .HasAnnotation("TimescaleDB:RetentionPolicy:DropAfter", "90 days")
                     .HasAnnotation("TimescaleDB:TimeColumnName", "Timestamp");
             });
 
@@ -5738,6 +5697,10 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("error");
 
+                b.Property<Guid?>("RunId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("run_id");
+
                 var sequence = b.Property<long>("Sequence")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint")
@@ -5776,43 +5739,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("object_storage_migration", "core");
-            });
-
-        modelBuilder.Entity("Reeve.Infrastructure.ObjectStorage.Migration.ObjectStorageMigrationObjectEntity", b =>
-            {
-                b.Property<Guid>("MigrationId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("migration_id");
-
-                b.Property<string>("Namespace")
-                    .HasColumnType("text")
-                    .HasColumnName("namespace");
-
-                b.Property<string>("Key")
-                    .HasColumnType("text")
-                    .HasColumnName("key");
-
-                b.Property<bool>("Copied")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(false)
-                    .HasColumnName("copied");
-
-                b.Property<bool>("Sensitive")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(false)
-                    .HasColumnName("sensitive");
-
-                b.Property<long>("Size")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint")
-                    .HasDefaultValue(0L)
-                    .HasColumnName("size");
-
-                b.HasKey("MigrationId", "Namespace", "Key");
-
-                b.ToTable("object_storage_migration_objects", "core");
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.ObjectStorage.ObjectStorageEntity", b =>
@@ -6719,15 +6645,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Reeve.Domain.Entities.User", null)
                     .WithMany()
                     .HasForeignKey("UserId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Reeve.Infrastructure.ObjectStorage.Migration.ObjectStorageMigrationObjectEntity", b =>
-            {
-                b.HasOne("Reeve.Infrastructure.ObjectStorage.Migration.ObjectStorageMigrationEntity", null)
-                    .WithMany()
-                    .HasForeignKey("MigrationId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

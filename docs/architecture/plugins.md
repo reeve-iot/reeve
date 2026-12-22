@@ -1956,8 +1956,8 @@ call. The other members call the pool with the instance's owner:
 `Over` is `PooledDeadlines.Over`, as above, and the two bounds are `Onboarding:Service:ProviderContextTimeout` (5 s by
 default) and `Onboarding:Service:ProviderCommissionTimeout` (2 min by default), read through `PooledCallBudgets`, so an
 operator's longer commission timeout reaches the pool call and the service's own bound still answers first. A discovery
-scan and an HTTP request end at 30 s: the discovery service
-audits the failure of that provider and scans the next, as for any provider that throws.
+scan and an HTTP request end at 30 s: the scan
+audits the failure of that provider and keeps what the others found, as for any provider that throws.
 
 A candidate's metadata crosses through `PluginValues.ToElement` inside the plugin call, so a value that JSON cannot
 write fails the scan with `value_not_carried`, naming the key and the type. The backend reads a string, a boolean, a
@@ -2767,10 +2767,11 @@ A plugin registers its OAuth refresh context with `OAuthRefreshContextRegistry.R
 task it started there. In the pool the registration is kept in the instance itself: the pool holds the context its plugin registered, and
 `Remove` clears it. The backend keeps no copy. The context is answered only while the instance runs, so a stopped or
 disposed instance, and a pool that restarted, leave no context behind until the plugin registers it again. Registering
-for another instance is refused in the pool. The replica that owns the token refresh reads the context of a pooled
-instance with `plugin.oauth.refresh-context.read`, a call on the instance's grain (body: the instance; answer: an object
-that holds the refresh context, or none), whichever replica it runs on; any outcome but an answer that holds a context,
-the instance not running included, skips the instance for that pass without counting a refresh failure.
+for another instance is refused in the pool. The backend's sign-in grain of the instance
+([on demand](cluster.md#a-plugins-sign-in-is-refreshed-on-demand-by-one-grain)) reads the context with
+`plugin.oauth.refresh-context.read`, a call on the instance's grain in the pool (body: the instance; answer: an object
+that holds the refresh context, or none); any outcome but an answer that holds a context counts as an instance that is
+not running, never as a refused sign-in.
 
 ### A pooled plugin's HTTP egress
 
@@ -2840,16 +2841,16 @@ exist: a read of an object, an upload and a key listing, and a WebRTC session of
 own](#a-pooled-instances-webrtc-sessions). A binding holds at most 64 handles in all, of which at most 4 are uploads,
 and the one that would exceed a limit is refused `limit_reached`, naming the resource `handles` or `uploads`. At most 48
 WebRTC sessions of an instance are open at a replica, which the viewer seats of the instance count ([the
-sessions](#a-pooled-instances-webrtc-sessions)). An upload is capped on its own because it holds the storage gate's
-lease from its open until its end, and the lease is a database connection inside a transaction for every backend. A
-lease that is held delays the drain of a storage migration, so an upload is bounded twice more: the bindings of one pool
+sessions](#a-pooled-instances-webrtc-sessions)). An upload is capped on its own because the storage
+reads it from its open until its end, so it holds resources of the backend all that time, and one that runs into a
+[storage switch](data.md#switching-backend) can fail the switch or be missing in the new backend. An upload is
+therefore bounded twice more: the bindings of one pool
 replica hold at most 16 uploads together (`MaxUploadsPerReplica`), and the seventeenth is refused `limit_reached` for
 the resource `replica-uploads` until one ends by commit, close, idle timeout, lifetime or unbinding; and an upload lives
 at most 15 minutes from its open (`UploadLifetime`), however steadily it is fed. A second call on a handle that another
 call is using is refused `handle_busy`. The backend logs at Information the closing of a handle for idleness and, with a
 different message, its closing at the lifetime, naming the subject of the binding (an instance id, or the subject id of
-a scope), the handle and the limit. A replica's place of an upload returns when its disposal has ended, which is after
-its storage hold is released.
+a scope), the handle and the limit. A replica's place of an upload returns when its disposal has ended.
 
 A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
 `handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of

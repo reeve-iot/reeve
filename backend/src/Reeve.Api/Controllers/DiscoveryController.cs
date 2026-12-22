@@ -10,7 +10,9 @@ using Reeve.Application.Auditing;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Discovery;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions.ObjectStorage;
@@ -24,7 +26,7 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class DiscoveryController(
     ReeveDbContext dbContext,
-    DiscoveryService discoveryService,
+    IBackendCluster cluster,
     IAuditWriter auditWriter,
     ISystemClock systemClock,
     PluginRegistry pluginRegistry,
@@ -148,8 +150,8 @@ public sealed class DiscoveryController(
         return NoContent();
     }
 
-    /// <summary>Triggers a manual discovery scan, rate-limited to 5 per hour per user. Returns 202
-    /// with a scan-job id.</summary>
+    /// <summary>Runs a discovery scan and answers with its result, rate-limited to 5 per hour per user; 502 with the
+    /// reason when the scan failed.</summary>
     [HttpPost("scan")]
     [EnableRateLimiting("discovery-scan")]
     public async Task<ActionResult<DiscoveryScanResponse>> TriggerScan(CancellationToken cancellationToken)
@@ -165,28 +167,26 @@ public sealed class DiscoveryController(
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
 
-        var scanJobId = Guid.NewGuid();
+        var maintenance = cluster.Grains.GetGrain<IMaintenanceGrain>(0);
 
         await auditWriter.WriteAsync(new ApplicationAuditEntry(
             userId,
             "discovery.scan.triggered",
-            "discovery",
-            Metadata: new { scanJobId }),
+            "discovery"),
             cancellationToken);
 
-        _ = Task.Run(async () =>
+        return await maintenance.RunNowAsync(DiscoveryScanStep.Name) switch
         {
-            try
-            {
-                await discoveryService.RunScanAsync(userId, CancellationToken.None);
-            }
-            catch (Exception)
-            {
-            }
-        }, CancellationToken.None);
-
-        return Accepted(new DiscoveryScanResponse(scanJobId, systemClock.UtcNow));
+            StepRun.Completed completed => Ok(new DiscoveryScanResponse(
+                systemClock.UtcNow, DiscoveryScanSummary.Parse(completed.Detail).DevicesSeen)),
+            StepRun.Failed failed => ScanFailed(failed.Error),
+            _ => ScanFailed("The replica that runs the background work does not know the discovery scan. "
+                + "Try again when every replica runs the same version."),
+        };
     }
+
+    private ObjectResult ScanFailed(string error) =>
+        StatusCode(StatusCodes.Status502BadGateway, CreateProblem(StatusCodes.Status502BadGateway, error));
 
     private bool HasDiscoveryPermission()
     {

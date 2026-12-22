@@ -61,6 +61,7 @@
     <Compile Include="..\Shared\InMemoryPluginOperations.cs" Link="Shared\InMemoryPluginOperations.cs" />
     <Compile Include="..\Shared\StoredPluginOperations.cs" Link="Shared\StoredPluginOperations.cs" />
     <Compile Include="..\Shared\FakeReplicaRequests.cs" Link="Shared\FakeReplicaRequests.cs" />
+    <Compile Include="..\Shared\DirectRepositorySyncs.cs" Link="Shared\DirectRepositorySyncs.cs" />
     <Compile Include="..\Shared\SiloPorts.cs" Link="Shared\SiloPorts.cs" />
     <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
@@ -80,6 +81,7 @@
     <Compile Include="..\Shared\ReeveMachineProbeBlocks.cs" Link="Shared\ReeveMachineProbeBlocks.cs" />
     <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Spin.cs" Link="Shared\Spin.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\DemoContent\ScriptedSeeder.cs" Link="Shared\ScriptedSeeder.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestWakeSource.cs" Link="Shared\TestWakeSource.cs" />
     <Compile Include="..\Shared\TestMatchGate.cs" Link="Shared\TestMatchGate.cs" />

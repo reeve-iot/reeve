@@ -10,6 +10,8 @@ namespace Reeve.Infrastructure.Devices.ModelChanges;
 
 public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSignal signal, TimeProvider time) : IDeviceModelJobStore
 {
+    internal const int ExpiredBatchSize = 500;
+
     public async Task EnqueueRevalidateInTransactionAsync(Guid deviceId, Guid? modelEventId,
         IReadOnlySet<string>? changedKeys, CancellationToken cancellationToken)
     {
@@ -290,20 +292,19 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
 
     public async Task<int> DeleteExpiredAsync(TimeSpan retention, CancellationToken cancellationToken)
     {
-        const int batchSize = 500;
         var jobs = await db.DeviceModelJobs
             .Where(job => db.DeviceModelJobs
                 .Where(j => (j.State == DeviceModelJobStates.Done || j.State == DeviceModelJobStates.Applied
                         || j.State == DeviceModelJobStates.Unchanged || j.State == DeviceModelJobStates.Failed)
                     && j.UpdatedAtUtc < DateTimeOffset.UtcNow - retention)
-                .OrderBy(j => j.UpdatedAtUtc).Take(batchSize).Select(j => j.Id).Contains(job.Id))
+                .OrderBy(j => j.UpdatedAtUtc).Take(ExpiredBatchSize).Select(j => j.Id).Contains(job.Id))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         var events = await db.DeviceModelEvents
             .Where(ev => db.DeviceModelEvents
                 .Where(e => e.CreatedAtUtc < DateTimeOffset.UtcNow - retention
                     && !db.DeviceModelJobs.Any(j => j.ModelEventId == e.Id
                         && (j.State == DeviceModelJobStates.Queued || j.State == DeviceModelJobStates.Running)))
-                .OrderBy(e => e.CreatedAtUtc).Take(batchSize).Select(e => e.Id).Contains(ev.Id))
+                .OrderBy(e => e.CreatedAtUtc).Take(ExpiredBatchSize).Select(e => e.Id).Contains(ev.Id))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         return jobs + events;
     }

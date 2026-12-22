@@ -698,7 +698,7 @@ lock mode and single-statement atomicity, and `tools/sql-plan-compare` compares 
 The host takes an advisory lock through `Reeve.EntityFrameworkCore.AdvisoryLocks` (`AdvisoryXactLockAsync` on the
 context's transaction, `AdvisorySessionLock` in `BootLock`), never a hand-written `pg_advisory_*` statement. The
 package throws outside a transaction, so a call site that may run on the in-memory provider keeps its provider
-guard. `ObjectStorageGate` stays raw.
+guard. `ObjectStorageAuthority` stays raw.
 
 The host passes its own keys explicitly: a SHA-256 name hash (`BootLock.KeyOf`, the `*AdvisoryLock.Key` classes)
 through `FromRaw`, and a prefixed text name through `FromHashedText`. A key already in use is never moved to a
@@ -713,7 +713,7 @@ registers its namespace in the composition root.
 | 4 | `reeve.workloads` | the workloads library |
 | 21061 | `reeve.cluster.raw-keys` | the cluster library (its raw ASCII keys `REEVCLOG` and `REEVMIGR`) |
 
-No code takes a session advisory lock outside `BootLock` and the object-storage admission gate. A session lock
+No code takes a session advisory lock outside `BootLock`. A session lock
 outlives the work that took it and knows nothing of a fence or a drain, so a fenced replica would keep exclusive
 work while a peer takes it over. Owned work takes a cluster mutex (`IClusterMutexProvider`), and a short critical
 section takes the transaction-scoped form.
@@ -747,7 +747,7 @@ renewed after the candidate scan is kept. A destructive delete-and-swap is gated
 never on a row count, and an unresolvable upstream leaves the live data untouched.
 
 A gate in front of a user-visible or safety-relevant effect (state freshness) admits on any answer it cannot act on and logs once. A step that
-deletes or rewrites durable data (the blueprint catalogue swap, the object-storage migration, the media-plane
+deletes or rewrites durable data (the blueprint catalogue swap, the object-storage switch, the media-plane
 sweep, device-model rewrites) refuses on anything unconfirmed. Duplicates are preferred to silence, and inaction
 to loss.
 
@@ -843,7 +843,11 @@ sure the grain runs, at its start and whenever the set of active replicas change
 minute besides. A grain whose replica is stopping refuses that call, and the caller asks again after 5 s until the grain
 runs elsewhere. No feature adds a lease, an ownership row or an election of its own.
 
-A piece of work runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
+Periodic work of the home needs no singleton of its own. It is a
+[maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which the one maintenance grain runs. A new home
+singleton is for work that has to keep state or connections between its runs.
+
+A piece of work of `Every` runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
 `Report()` and runs again at its next period. It passes on the token it receives: the token is cancelled when the
 grain stops, and the stop waits for the work to end, so work that ignores it holds up the stop of the replica. What a
 grain needs around its work goes into `OnStartingAsync` and `OnStoppingAsync`; a start that throws fails the
@@ -852,6 +856,35 @@ activation, is not followed by a stop and is tried again.
 Two copies can run for a moment while a silo is dying, because the replica that is cut off does not know yet that it
 was replaced. Work whose effect must not happen twice therefore claims it with a conditional `UPDATE` in the database
 first. No secret goes into the state of a grain, which is stored in plain text.
+
+### Periodic work of the home is a maintenance step
+
+A new periodic job that must run once in the home is a class that implements `IMaintenanceStep` and one
+`AddMaintenanceStep<T>(name, period, timeLimit)` line ([how to add one](cluster.md#adding-a-step)). It brings no loop,
+timer, lease or retry of its own.
+
+- A step can be repeated at any time and can run twice for a moment. Its effects are idempotent or claimed with a
+  conditional `UPDATE`.
+- A step throws when it fails, so that the failure is shown and raises the alert. It never logs an error and reports
+  success.
+- A step passes on its token, which fires at the time limit and at the stop of the process.
+
+### A grain that syncs a repository is never called back
+
+Work that excludes a second run for the same thing, and that no other thing has to wait for, is a grain with that thing
+as its key. The repository sync grains (`IRepositorySyncGrain`) and the sign-in grains (`IPluginOAuthGrain`) are such
+grains. They are not reentrant. Sync calls go from an index to its repositories and from a repository to the
+installation of plugin updates, never the other way: code that installs or updates a plugin does not start a repository
+sync. A sign-in grain answers how the refresh ended, never with a token.
+
+### A storage switch copies only after every replica refuses writes
+
+Code reaches the object storage through `IObjectStorage`, which reads the active backend and the open switch from the
+replica's memory on every call. A caller does not remember the backend or the answer of an earlier call. A write or delete is refused with
+`ObjectStorageMigrationInProgressException` while a switch is open, and the caller passes that on as "try again later".
+The switch copies only after every active replica has confirmed that it knows the switch, and the last step is one
+conditional update of an unfinished switch ([switching backend](data.md#switching-backend)). A replica that does not
+answer fails the switch; it is never skipped.
 
 ### The silo lives as long as its process
 
@@ -882,7 +915,7 @@ What a user may see or do is decided from the `access` state of the generation t
 
 ### Exclusive work is placed by the cluster library
 
-Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Work that must run on one replica is a unit kind registered with the library, which places it on one serving replica. A periodic driver that must run once per cluster is a unit kind. Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
+Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Exclusive work that is bound to the tenure of a serving replica (the workflow journal reconcile, the pool follower) is a unit kind registered with the library, which places it on one serving replica. New periodic work is not a unit kind but a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step). Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
 
 The tenures, the leases and the wait set of a configuration write follow the library's members. What a person sees of the replicas, their builds included, comes from the membership of the backend cluster through [the fleet reader](cluster.md#replica-status-and-alerting). Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`, never on the library's epoch, which also changes on an in-process fence and rejoin.
 
@@ -912,8 +945,8 @@ A tenure is a unit kind's ownership with its fencing token, or a held mutex. A h
 
 How each kind of holder learns of the loss:
 
-- A unit with an external effect (the OAuth refresh, alert delivery, the secret fetch) calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
-- The applied snapshot executor and the object-storage migration use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect or reconcile repeats.
+- A unit with an external effect calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
+- The applied snapshot executor uses fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect or reconcile repeats.
 - Idempotent units rely on the stop token.
 - Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
@@ -926,7 +959,7 @@ The cluster library stops every unit kind at fence step 0, and every held mutex 
 
 The start of a run by a trigger does not read the flag. The lock or the slot that the run takes is refused while the replica is fenced, so the run does not start. No peer starts it instead, because only the replica that took the event knows it.
 
-A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
+A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
 
 A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a plugin holder call answers `not-holder`. A new handler of a member ask names its fenced answer.
 
@@ -1028,7 +1061,7 @@ A backend that cannot start writes one line, `[start] <type>: <message>`, and ex
 
 ### Readiness says that the replica started and serves
 
-`/health/live` answers as long as the process answers. `/health/ready` is healthy once the host has started, which includes an active silo, until it begins to stop, and while the cluster library's readiness check says that the replica serves. That check reports `loading.failed` or `activation.failing` when a full load or an activation keeps failing. PostgreSQL, Redis, discovery and the read replica are degraded-tagged: they appear in `/health/details` but never pull a replica out of rotation, because an outage of a shared dependency would take out all of them at once. Alert on the details endpoint, not on readiness. Code that must react to the replica serving or not reads `IReplicaPhase`, never the readiness status.
+`/health/live` answers as long as the process answers. `/health/ready` is healthy once the host has started, which includes an active silo, until it begins to stop, and while the cluster library's readiness check says that the replica serves. That check reports `loading.failed` or `activation.failing` when a full load or an activation keeps failing. PostgreSQL, Redis and the read replica are degraded-tagged: they appear in `/health/details` but never pull a replica out of rotation, because an outage of a shared dependency would take out all of them at once. Alert on the details endpoint, not on readiness. Code that must react to the replica serving or not reads `IReplicaPhase`, never the readiness status.
 
 ### Transport and proxies
 
