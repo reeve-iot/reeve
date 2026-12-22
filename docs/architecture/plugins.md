@@ -107,7 +107,7 @@ row. The comparison (resolve the row again, compare with what the facade holds) 
 the same on the writer and on a peer, so a no-op change reloads nothing. A plugin
 alert subscriber carries the grant its facade was built from and is compared the same way: the subscriber is rebuilt by the pass itself, and a rebuilt
 slot of a pooled type gets a new pooled subscriber on the new facade, whose scope opens at its first ensure. The
-convergence passes again at doubling intervals until one finds every facade, trigger and subscriber agreeing,
+convergence passes again at growing intervals until one finds every facade, trigger and subscriber agreeing,
 so a refused or failed reload is issued again; while the grant row cannot be read, no pass reloads anything.
 
 The change is in effect on a serving replica once the write is acknowledged, because a facade that disagrees
@@ -1921,8 +1921,8 @@ placed like any other: the assignment verifies its build in the pool, the list o
 instances, and its parts stop answering `plugin_type_unplaced` once the row is applied.
 
 A change of the assignment moves what runs in the old pool. The deferred work of the `plugin_pool_assignment`
-generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe mode applies nothing, it waits for the
-boot, and a walk repeats (`DeferredWorkRetry`: 15 s, doubling to 5 min) until it is settled or a newer generation
+generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: it waits for the
+boot, and a walk repeats (after 1, 5 and 15 s, then every 60 s) until it is settled or a newer configuration
 supersedes it. A walk catches its exceptions and counts itself unsettled. It runs in two halves.
 
 The first half runs under one pass lock. It asks the trigger host to sync, which stops every pooled trigger whose scope is in

@@ -214,7 +214,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         replica.GitHubHttpResponder = (request, _) => Task.FromResult(ArtifactResponse(request));
         replica.Settings["Workflow:Engine:ReplicaId"] = $"{name}-{Guid.NewGuid():N}";
         replica.Settings["Plugins:TypeCatchUpTimeout"] = "00:00:03";
-        replica.Settings["Plugins:TypeCatchUpRetryDelay"] = "00:00:01";
         replica.Settings["Plugins:PluginsDirectory"] = Directory.CreateDirectory(Path.Combine(pluginRoots, name, "bundled")).FullName;
         replica.Settings["Plugins:CustomPluginsDirectory"] = Directory.CreateDirectory(Path.Combine(pluginRoots, name, "installed")).FullName;
         return replica;

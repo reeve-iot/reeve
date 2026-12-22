@@ -15,7 +15,7 @@ public sealed class PluginGrantStateReconcilerTests
     private static (PluginGrantStateReconciler Reconciler, IPluginGrantConvergence Convergence) Reconciler(MatterBridgeStateSignal signal)
     {
         var convergence = Substitute.For<IPluginGrantConvergence>();
-        convergence.RunAsync(Arg.Any<PluginConfig>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        convergence.RunAsync(Arg.Any<PluginConfig>(), Arg.Any<CancellationToken>()).Returns(true);
         var services = new ServiceCollection().AddSingleton(signal).AddSingleton(convergence).BuildServiceProvider();
         var factory = new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>());
         return (new PluginGrantStateReconciler(factory, services), convergence);
@@ -61,7 +61,7 @@ public sealed class PluginGrantStateReconcilerTests
         var signal = new MatterBridgeStateSignal();
         using var subscription = signal.Subscribe(() => throw new InvalidOperationException("subscriber"));
         var (reconciler, convergence) = Reconciler(signal);
-        convergence.RunAsync(Arg.Any<PluginConfig>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new TimeoutException("convergence")));
+        convergence.RunAsync(Arg.Any<PluginConfig>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<bool>(new TimeoutException("convergence")));
 
         var work = async () => await reconciler.ResultOf(PluginGrantState.Build([], null)).Deferred!(Substitute.For<IGeneration>(), CancellationToken.None);
 
