@@ -40,6 +40,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Sentry.AspNetCore" ExcludeAssets="compile" />
+    <ProjectReference Include="..\..\src\Reeve.Api\Reeve.Api.csproj" />
     <ProjectReference Include="..\..\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />

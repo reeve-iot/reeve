@@ -845,7 +845,8 @@ from `HomeSingletonGrain`. A new one needs three things: a grain interface of it
 `IHomeSingletonGrain`, a class that names its work in `Configure()` with `Every(name, period, work)`, and one
 `AddHomeSingleton<TGrain>()` with that interface where the feature registers its services. Every replica then makes
 sure the grain runs, at its start and whenever the set of active replicas changes, and a reminder wakes it every
-minute besides. No feature adds a lease, an ownership row or an election of its own.
+minute besides. A grain whose replica is stopping refuses that call, and the caller asks again after 5 s until the grain
+runs elsewhere. No feature adds a lease, an ownership row or an election of its own.
 
 A piece of work runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
 `Report()` and runs again at its next period. It passes on the token it receives: the token is cancelled when the
