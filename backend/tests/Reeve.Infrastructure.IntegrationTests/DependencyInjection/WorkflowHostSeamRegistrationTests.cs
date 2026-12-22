@@ -14,6 +14,7 @@ using NSubstitute;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
+using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
@@ -52,6 +53,7 @@ public sealed class WorkflowHostSeamRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
+        services.AddPoolClusterStore();
         services.AddClusterCapture(configuration);
         services.AddClusterLibraryStandIns();
         return services;
@@ -72,8 +74,23 @@ public sealed class WorkflowHostSeamRegistrationTests
             .Select(forward => forward.ServiceType)
             .ToList();
 
-        forwards.Should().Contain([typeof(IMachineRunStore), typeof(Reeve.Infrastructure.Workflows.Grains.WorkflowAdmissionRecorder)]);
+        forwards.Should().Contain(
+        [
+            typeof(IMachineRunStore), typeof(Reeve.Infrastructure.Workflows.Grains.WorkflowAdmissionRecorder),
+            typeof(Reeve.Infrastructure.Workflows.Grains.IWorkflowRunKernels),
+        ]);
         forwards.Select(provider.GetRequiredService).Should().NotContainNulls();
+    }
+
+    [Fact]
+    public async Task The_run_grain_compiles_its_programs_from_the_stored_versions_of_the_production_composition()
+    {
+        await using var provider = Container();
+
+        provider.GetRequiredService<ReeveWorkflow.Machine.Kernel.IMachineProgramSource>()
+            .Should().BeOfType<Reeve.Infrastructure.Workflows.Grains.WorkflowRunProgramSource>();
+        provider.GetRequiredService<Reeve.Infrastructure.Workflows.Grains.WorkflowPrograms>().Should().NotBeNull();
+        provider.GetRequiredService<ReeveWorkflow.Machine.MachineLeafRunner>().Should().NotBeNull();
     }
 
     [Theory]

@@ -1,0 +1,62 @@
+#pragma warning disable RWMACHINE001
+using Microsoft.Extensions.DependencyInjection;
+using ReeveWorkflow.Machine;
+using ReeveWorkflow.Machine.Kernel;
+
+namespace Reeve.Infrastructure.Workflows.Grains;
+
+internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScopeFactory scopes, WorkflowRunScripting scripting, WorkflowRunExecutionCount execution)
+    : IMachineLeafHost, IAsyncDisposable
+{
+    private AsyncServiceScope? segment;
+
+    internal IServiceProvider Services => (segment ??= scopes.CreateAsyncScope()).ServiceProvider;
+
+    public Task<MachineInput> RunAsync(MachineProgram program, RunImage image, InvokeLeaf invoke, CancellationToken cancellationToken)
+    {
+        execution.Executing();
+        return runner.RunAsync(program, image, invoke, Services, cancellationToken);
+    }
+
+    public Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken) =>
+        ReleasingUnansweredAsync(async () =>
+        {
+            await scripting.RefuseWakeAsync(image, cancellationToken).ConfigureAwait(false);
+            return await runner.ResumeAsync(program, image, due, Services, cancellationToken).ConfigureAwait(false);
+        });
+
+    public Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken) =>
+        ReleasingUnansweredAsync(async () =>
+        {
+            await scripting.RefuseWakeAsync(image, cancellationToken).ConfigureAwait(false);
+            return await runner.DeliverAsync(program, image, delivery, Services, cancellationToken).ConfigureAwait(false);
+        });
+
+    public ValueTask ReleaseAsync(CancellationToken cancellationToken) => CloseSegmentAsync();
+
+    public ValueTask DisposeAsync() => CloseSegmentAsync();
+
+    private async Task<MachineInput?> ReleasingUnansweredAsync(Func<Task<MachineInput?>> wake)
+    {
+        MachineInput? answer = null;
+        try
+        {
+            answer = await wake().ConfigureAwait(false);
+            return answer;
+        }
+        finally
+        {
+            if (answer is null)
+            {
+                await CloseSegmentAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private ValueTask CloseSegmentAsync()
+    {
+        var closing = segment;
+        segment = null;
+        return closing?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+}

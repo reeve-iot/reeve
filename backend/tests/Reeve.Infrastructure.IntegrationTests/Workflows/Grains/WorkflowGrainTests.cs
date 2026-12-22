@@ -48,7 +48,7 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
 
         void AssertCountedOnce()
         {
-            world.Metrics.Received(1).RecordExecutionStarted();
+            world.Metrics.DidNotReceive().RecordExecutionStarted();
             world.Metrics.Received(1).RecordSupersession(workflowId, "Parallel", "started");
             world.Audit.Events.Should().BeEmpty();
         }
@@ -122,7 +122,6 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         await world.Signals.NextRunAsync(third);
         (await world.RowAsync(third))!.State.Should().Be(MachineRunState.Running);
         world.Metrics.Received(2).RecordSupersession(workflowId, "Queued", "queued");
-        world.Metrics.Received(3).RecordExecutionStarted();
         world.Metrics.Received(1).RecordSupersession(workflowId, "Queued", "started");
         var promoted = ("Queued", 1, "Drop", "queued", "queued_then_started");
         AuditOf(WorkflowAuditEventKinds.RunQueued).Should().Equal(promoted, promoted);
