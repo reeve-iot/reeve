@@ -24,7 +24,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
 {
     private const string PluginTypeId = "hello-world";
     private const string Version = "1.0.0";
-    private const string StubTypeId = "xreplica-stub-instances";
 
     private static readonly TimeSpan Convergence = TimeSpan.FromSeconds(10);
 
@@ -156,25 +155,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_deleted_instance_of_an_in_process_type_stops_on_its_peer()
-    {
-        CrossReplicaStubFactory.RegisterOn(origin.Services, StubTypeId);
-        CrossReplicaStubFactory.RegisterOn(peer.Services, StubTypeId);
-        var create = await origin.CreateClient().PostAsJsonAsync(
-            "/api/plugins/instances",
-            new CreatePluginInstanceRequest(StubTypeId, "Cross-replica stub instance", IsEnabled: true, new Dictionary<string, string>()));
-        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
-        var instanceId = (await create.Content.ReadFromJsonAsync<PluginInstanceResponse>())!.Id;
-        (await WaitUntilAsync(() => Instances(peer).GetPlugin(instanceId) is not null)).Should().BeTrue();
-
-        var delete = await origin.CreateClient().DeleteAsync($"/api/plugins/instances/{instanceId}");
-        delete.IsSuccessStatusCode.Should().BeTrue(await delete.Content.ReadAsStringAsync());
-
-        (await WaitUntilAsync(() => Instances(peer).GetPlugin(instanceId) is null))
-            .Should().BeTrue("a peer must not keep running an instance that no longer exists");
-    }
-
-    [Fact]
     public async Task An_uninstall_on_one_replica_removes_the_type_and_artifact_on_its_peer()
     {
         await InstallOnOriginAsync();
@@ -198,11 +178,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         {
             ConfigureReplicaServices = services =>
             {
-                var sweep = services.Where(d => d.ServiceType == typeof(IHostedService)
-                    && d.ImplementationType == typeof(PluginInstanceRecoveryHostedService)).ToList();
-                foreach (var descriptor in sweep)
-                    services.Remove(descriptor);
-
                 if (gate is not null)
                 {
                     services.RemoveAll<IPluginInstallActivator>();
@@ -264,9 +239,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
 
     private static PluginRegistry Registry(TotpReplicaApiFactory replica) =>
         replica.Services.GetRequiredService<PluginRegistry>();
-
-    private static IPluginInstanceManager Instances(TotpReplicaApiFactory replica) =>
-        replica.Services.GetRequiredService<IPluginInstanceManager>();
 
     private static async Task<bool> WaitUntilAsync(Func<bool> condition)
     {

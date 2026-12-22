@@ -484,9 +484,7 @@ and from the moment the client loses it.
   pool and the replicas that report the fault ([how the alert is
   filled](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)). An instance whose start met the absent pool raises no
   `plugin.load_fault` of its own, and an instance with another fault keeps its own alert. The check runs every 30 seconds
-  and clears at the first pass after the pool is back. After a type is moved, an instance whose fault names the pool it
-  left is in neither list until its next start attempt, which is up to one recovery sweep
-  (`Plugins:InstanceSweepInterval`, 60 seconds by default).
+  and clears at the first pass after the pool is back.
 - **Devices of a running instance.** The proxies of a pool one replica cannot reach read Unknown with "pool unreachable"
   on that replica, and the instance stays recorded as running. The alert alone does not change the devices: the devices
   of the pool's instances read Offline only while the alert is marked as lost everywhere, which is the case when every serving
@@ -503,13 +501,8 @@ and from the moment the client loses it.
   the pool on one replica, in memory, from the first time it saw the other build. They restart when the replica restarts
   and when the client is built again (a rotated pool token, a renewed backend certificate once a year, or a pool that is
   deleted and created again), and they restart whenever the pool shows no silo of another build.
-- **The start.** A start for a pool that is not connected does not wait: it fails at once with
-  `pool_not_running` and the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected
-  (pool_not_running).", and the instance starts when the pool connects or at the first sweep after. The backend
-  logs one Information line per stretch, "Plugin instance <id> (<type>) waits for the pool <pool>, which is not
-  connected.". Whatever pass met the absent pool (the start pass after a boot, the restart after a
-  lost pool or the sweep) writes that one line and no Warning for the start, and the repeats of the stretch are
-  Debug; the instance's fault list records one occurrence for the stretch and not one per sweep.
+- **The start.** The backend starts no instance of a pool that is not connected. When the pool connects, the replica sends
+  it the set of instances to run, and the pool's supervisor starts them.
 - **Triggers, blocks and alerts.** A trigger and a block of a type in a pool do not wait for it, because a pool is away
   until its container runs again. The triggers of the types of a pool that is not connected are not armed until it is
   back: the trigger sync logs one Information line per trigger for the stretch and no Error,
@@ -591,7 +584,7 @@ Every replica of the backend holds a client connection to every pool, and no rep
   enable, or an edit that enables it answers once the replica that took it sees the instance running or failed, or after
   20 seconds. Configuration, options, action and repair flows of pooled types run on any replica: the replica that receives
   a start or a step opens a scope of the flow in the pool, and a submit that arrives at another replica than the one that
-  started the flow takes the flow over. An in-process plugin starts on every replica.
+  started the flow takes the flow over.
 - **A block and an alert of a pool.** A workflow block of a pooled type runs in the pool for a workflow that any replica
   runs: the run opens a scope in the pool from the replica it runs on and calls it there, and its secret inputs are
   revealed by that replica. A replica that stops while its run is going closes the run's scope in the pool, which the pool
@@ -682,29 +675,43 @@ only. If fewer replicas are meant, lower the count on the Pools tab, and the ale
 
 A pool process that gets the stop signal stops its silo gracefully. The silo asks Orleans to migrate its running
 instances, its host registry and its supervisor to the other active replicas before it deactivates them, because Orleans
-by itself moves only activations with queued requests. A pool with one replica has nothing to move to. For the moved
-instances: a plugin instance that was running stops on the leaving replica, its drain state is saved, and it starts
-again on a surviving replica with the same build and generation and its drain restored. An instance that was not running
-is not moved, and the supervisor decides about it in its next sweep, the one that the departure of the silo starts or
-the backend's ensure, every 30 s. The host registry moves with its table, so host calls keep resolving their home during
-the move. A flow or workflow step that was running on the leaving replica fails once, and so do the triggers and alert
-slots of a type scope, which their owners arm again.
+by itself moves only activations with queued requests. It asks for the moves of the instances and the host registry at
+once, waits for them, and only then moves the supervisor, so that the supervisor does not start an instance that is
+still leaving. It does all of this while it is still an active member of the pool: a moving instance releases its spec
+through a backend replica, and the reply to a silo that has announced its stop can be lost on the way through another
+silo. A grain that Orleans selects no other replica for is deactivated there. A pool with one replica has nothing to
+move to. For the moved instances: a plugin instance that was running stops on the leaving replica, its drain state is
+saved, and it starts again on a surviving replica with the same build and generation and its drain restored. An instance
+that was not running is not moved, and the supervisor decides about it in its next sweep, the one that the departure of
+the silo starts or the backend's ensure, every 30 s. The host registry moves with its table, so host calls keep
+resolving their home during the move. A flow or workflow step that was running on the leaving replica fails once, and so
+do the triggers and alert slots of a type scope, which their owners arm again.
 
 The whole stop is bounded at 25 s: the silo stops first within 18 s, then what is left in the instance host is torn down
 within 5 s, and 2 s remain as a margin. The silo's 18 s hold the moves, and each moved instance is stopped with its drain
-capture, the release of its spec and the write of its drain before it leaves. A workload's termination grace period has to
+capture, the release of its spec and the write of its drain before it leaves. The silo waits at most 13 s for the moves,
+so that 5 s remain for announcing the stop and deactivating the other grains. A workload's termination grace period has to
 be longer than 25 s. Kubernetes gives a pod 30 s unless the Deployment sets another value, which fits. A Docker pool runs
 one replica, so nothing moves: Docker sends the stop signal and kills the container after its stop timeout, 10 s unless
 the container sets another, so the silo's stop is cut there. The Manual provider renders no grace period; the supervisor
 that runs the process has to wait at least 25 s after the stop signal.
 
-When the 18 s run out, the pool stops waiting: a hand-over still in flight is lost, the instance ends as after the death
-of its replica, and the supervisor starts it again in the sweep that the departure of the silo starts. A stop that fails
-on the leaving silo can also leave an instance running briefly on both silos, which is the double activation of a
-membership change ([accepted gaps](../architecture/security/known-limitations.md#pool-replicas)). Several replicas that
-stop at once, as in a scale-down, can pick one another as the target of a move, so an instance can arrive on a replica
-that is stopping too and stay stopped only until that replica leaves too: its departure starts a sweep, and the
-supervisor starts the instance on a replica that remains. These cases are accepted and have no mechanism of their own.
+When the 13 s run out, the silo asks the supervisor to move without waiting for it, logs how many grains have not moved
+and goes on with its stop. A hand-over still in flight then may not finish, and when the 18 s run out the pool stops
+waiting: the hand-over is lost, the instance ends as after the death of its replica, and the supervisor starts it again
+in the sweep that the departure of the silo starts. An instance that is still starting on the leaving replica when the
+last move ends is not moved either. A type scope is not moved and closes after the silo has announced its stop, so any
+host call that still runs in it then, from a running flow step or from plugin code while the scope is disposed, can lose
+its reply, and the silo's stop then lasts until its 18 s run out; the instances have moved by then. A start call can
+still reach the leaving replica just after the instance has left and break when that replica is gone: one that a
+backend's ensure causes during the moves, or, in a pool of three or more replicas, one that the supervisor sends on
+arrival from a replica that still has the instance's old address cached. The supervisor then stops the instance and
+starts it again at once, with its drain kept. A stop that fails on the leaving silo can also leave an instance running
+briefly on both silos, which is the double activation of a membership change ([accepted
+gaps](../architecture/security/known-limitations.md#pool-replicas)). Several replicas that stop at once, as in a
+scale-down, can pick one another as the target of a move, so an instance can arrive on a replica that is stopping too
+and stay stopped only until that replica leaves too: its departure starts a sweep, and the supervisor starts the
+instance on a replica that remains. These cases are accepted and have no mechanism of their own.
 
 An unplanned death of a replica moves nothing: its instances start again on a surviving silo and lose their in-memory
 state and drain. The supervisor follows the pool's membership. When a silo of the pool is declared Dead, it sends a

@@ -150,8 +150,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Workloads.Gateway.IWorkloadLocalSessionEvacuator>(sp =>
             sp.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Cluster.RedisWorkloadSessionRegistry>());
 
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginReloadGuard,
-            Reeve.Infrastructure.Workloads.Gateway.WorkloadSessionReloadGuard>();
+        services.AddSingleton<Reeve.Infrastructure.Workloads.Gateway.WorkloadSessionReloadGuard>();
         services.AddSingleton<Reeve.Infrastructure.Workloads.Gateway.Cluster.IWorkloadCommandResponseHandler>(sp =>
             sp.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Cluster.RedisWorkloadSessionRegistry>());
 

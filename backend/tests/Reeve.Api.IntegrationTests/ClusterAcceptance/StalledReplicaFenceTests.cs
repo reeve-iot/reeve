@@ -39,8 +39,7 @@ public sealed class StalledReplicaFenceTests(ClusterAcceptanceFactory factory) :
         var (_, c) = await factory.PeersAsync();
         await AcceptanceSupport.AdministratorAsync(factory, "fence");
         var instance = await factory.CreatePluginInstanceAsync("virtual-devices", "Fence instance");
-        await factory.PublishPluginInstanceAsync(instance);
-        await Waits.UntilAsync(() => IsRunning(factory.Services, instance), "A starts the created instance");
+        await factory.RunPluginInstanceAsync(instance);
         FencedReplica? stalled = null;
         HubConnection? hub = null;
         Exception? failure = null;
@@ -53,6 +52,7 @@ public sealed class StalledReplicaFenceTests(ClusterAcceptanceFactory factory) :
             await hub.StartAsync();
             var connections = stalled.Services.GetRequiredService<ClusterConnections>();
             await Waits.UntilAsync(() => connections.Count > 0, "the replica tracks the open hub connection");
+            await factory.RunPluginInstanceAsync(instance, stalled.Services);
             await AssertServingInitialWorkAsync(stalled, instance);
 
             var options = stalled.Services.GetRequiredService<IOptions<ClusterOptions>>().Value;
@@ -129,7 +129,6 @@ public sealed class StalledReplicaFenceTests(ClusterAcceptanceFactory factory) :
         ReplicaPhases.PhaseOf(replica.Services).Should().Be(ReplicaPhase.Serving);
         await Waits.UntilAsync(
             () => replica.Services.GetRequiredService<ReplicaEligibility>().IsEligible, "the replica is eligible");
-        await Waits.UntilAsync(() => IsRunning(replica.Services, instance), "the replica starts the created instance");
         Dispatchable(replica.Services, instance).Should().BeTrue("a serving replica dispatches to its running instance");
     }
 

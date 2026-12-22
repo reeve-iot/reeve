@@ -77,7 +77,7 @@ internal static partial class PluginHotActivation
         bool stopping = false)
     {
         var load = await LoadNativeInstanceAsync(
-            pluginInstanceManager, instanceId, isEnabled, targetVersion, registration, logger, cancellationToken);
+            pluginInstanceManager, instanceId, isEnabled, targetVersion, cancellationToken);
         return ClassifyNativeInstance(
             pluginInstanceManager, instanceId, targetVersion, load,
             new NativeActivationTail(registration), logger, stopping);
@@ -88,8 +88,6 @@ internal static partial class PluginHotActivation
         Guid? instanceId,
         bool isEnabled,
         string targetVersion,
-        Runtime.ActivationCall? registration,
-        ILogger logger,
         CancellationToken cancellationToken)
     {
         if (!isEnabled || instanceId is not { } id)
@@ -100,8 +98,7 @@ internal static partial class PluginHotActivation
         if (running)
             return new Runtime.ActivationCall(
                 Runtime.CallKind.Reload, subject, await pluginInstanceManager.ReloadPluginInstanceWithResultAsync(id, cancellationToken));
-        return (await Runtime.ActivationStart.StartAtTargetAsync(
-            pluginInstanceManager, id, RegisteredTypeOf(registration), targetVersion, Runtime.ActivationStart.TargetOwnedByCaller, logger, cancellationToken)).Call;
+        return await Runtime.ActivationStart.StartAtTargetAsync(pluginInstanceManager, id, targetVersion, cancellationToken);
     }
 
     private static NativeHotLoadResult ClassifyNativeInstance(
@@ -206,9 +203,6 @@ internal static partial class PluginHotActivation
         };
     }
 
-    private static string RegisteredTypeOf(Runtime.ActivationCall? registration) =>
-        registration?.Subject is Runtime.FaultSubject.Registration { PluginTypeId: var pluginTypeId } ? pluginTypeId : "(unregistered type)";
-
     internal static async Task<NativeHotLoadResult> HotLoadNativeInstancesAsync(
         IPluginInstanceManager pluginInstanceManager,
         IEnumerable<Guid> typeInstanceIds,
@@ -229,8 +223,8 @@ internal static partial class PluginHotActivation
         foreach (var id in instances)
         {
             loads.Add((id, await LoadNativeInstanceAsync(
-                pluginInstanceManager, id, enabled.Contains(id) || running.Contains(id), targetVersion, registration,
-                logger, cancellationToken)));
+                pluginInstanceManager, id, enabled.Contains(id) || running.Contains(id), targetVersion,
+                cancellationToken)));
         }
 
         var tail = afterLoads is null
