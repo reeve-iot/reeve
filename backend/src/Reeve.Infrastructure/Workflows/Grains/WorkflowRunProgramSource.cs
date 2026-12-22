@@ -1,13 +1,16 @@
 #pragma warning disable RWMACHINE001
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed class WorkflowRunProgramSource(
-    WorkflowLinkRoots roots,
+    IWorkflowRunScopeFactory scopes,
+    WorkflowPrograms programs,
     WorkflowRunScripting scripting,
     TimeProvider clock,
     TimeSpan giveUp) : IMachineProgramSource
@@ -24,18 +27,43 @@ internal sealed class WorkflowRunProgramSource(
 
         var pins = image.PinnedVersions.ToDictionary(pin => pin.WorkflowId, pin => pin.VersionId);
         var versionId = pins[image.WorkflowId];
-        var root = await roots.BuildAsync(image.WorkflowId, pins, Refusal, cancellationToken).ConfigureAwait(false)
+        var root = await LoadAsync(image.WorkflowId, versionId, pins, cancellationToken).ConfigureAwait(false)
             ?? throw new RunImageException(
                 RunImageRules.ProgramMismatch,
                 $"Version {versionId} of workflow {image.WorkflowId}, which run {image.ExecutionId} started on, is no longer stored. Start the workflow again.");
-        ForgetRefusal(versionId);
-        return root with { Callees = new ForgettingCallees(this, root.Callees) };
+        return WorkflowPrograms.RootOf(image.WorkflowId, root, pins, new PinnedCallees(this, pins));
     }
 
-    private Exception Refusal(WorkflowVersionRefusal refusal)
+    private async Task<MachineCallee?> LoadAsync(
+        Guid workflowId, Guid versionId, IReadOnlyDictionary<Guid, Guid> pins, CancellationToken cancellationToken)
     {
-        var (workflowId, versionId, verdict) = refusal;
-        var diagnostics = verdict.Diagnostics;
+        var (workflow, version) = await ReadAsync(workflowId, versionId, cancellationToken).ConfigureAwait(false);
+        if (workflow is null || version is null || version.WorkflowId != workflowId)
+        {
+            return null;
+        }
+
+        var compiled = await programs.CompileAsync(version, pins, cancellationToken).ConfigureAwait(false);
+        if (compiled.Program is null)
+        {
+            throw Refusal(workflowId, versionId, compiled.Verdict.Diagnostics);
+        }
+
+        ForgetRefusal(versionId);
+        return WorkflowPrograms.CalleeOf(workflow, compiled);
+    }
+
+    private async Task<(Workflow? Workflow, WorkflowVersion? Version)> ReadAsync(
+        Guid workflowId, Guid versionId, CancellationToken cancellationToken)
+    {
+        using var scope = scopes.CreateScope();
+        var workflow = await scope.Store.LoadAsync(workflowId, cancellationToken).ConfigureAwait(false);
+        var version = await scope.Store.LoadVersionAsync(versionId, cancellationToken).ConfigureAwait(false);
+        return (workflow, version);
+    }
+
+    private Exception Refusal(Guid workflowId, Guid versionId, IReadOnlyList<CompilationDiagnostic> diagnostics)
+    {
         if (diagnostics.FirstOrDefault(diagnostic => diagnostic.RuleId == CompilationRules.BlockTypeUnknown) is not { } unknown)
         {
             return new RunImageException(
@@ -68,17 +96,9 @@ internal sealed class WorkflowRunProgramSource(
         }
     }
 
-    private sealed class ForgettingCallees(WorkflowRunProgramSource source, IMachineCalleeSource inner) : IMachineCalleeSource
+    private sealed class PinnedCallees(WorkflowRunProgramSource source, IReadOnlyDictionary<Guid, Guid> pins) : IMachineCalleeSource
     {
-        public async ValueTask<MachineCallee?> LoadAsync(Guid workflowId, Guid versionId, CancellationToken cancellationToken)
-        {
-            var callee = await inner.LoadAsync(workflowId, versionId, cancellationToken).ConfigureAwait(false);
-            if (callee is not null)
-            {
-                source.ForgetRefusal(versionId);
-            }
-
-            return callee;
-        }
+        public async ValueTask<MachineCallee?> LoadAsync(Guid workflowId, Guid versionId, CancellationToken cancellationToken) =>
+            await source.LoadAsync(workflowId, versionId, pins, cancellationToken).ConfigureAwait(false);
     }
 }

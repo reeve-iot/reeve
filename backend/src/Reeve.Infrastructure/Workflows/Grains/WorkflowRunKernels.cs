@@ -3,9 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Configuration;
-using ReeveWorkflow.Core.Compilation;
-using ReeveWorkflow.Core.Execution;
-using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
@@ -51,12 +48,8 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
 
     public WorkflowRunKernels(
         IMachineRunStore store,
-        IWorkflowBlocks blocks,
+        MachineLeafRunner runner,
         ILoggerFactory loggers,
-        IHelperResolver helpers,
-        WorkflowGraphExecutorOptions walk,
-        IWorkflowBlockSandbox sandbox,
-        CompilationOptions compilation,
         TimeProvider clock,
         IOptions<WorkflowOptions> options,
         IServiceScopeFactory scopes,
@@ -75,14 +68,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         observerLogger = loggers.CreateLogger<WorkflowRunObserver>();
         giveUp = TimeSpan.FromSeconds(options.Value.Engine.RefusedReplayGiveUpAfterSeconds);
         imageWarningBytes = options.Value.Engine.RunImageWarningBytes;
-        runner = new MachineLeafRunner(
-            blocks,
-            loggers,
-            helpers,
-            walk,
-            TimeSpan.FromSeconds(options.Value.WaitPollIntervalSeconds),
-            sandbox,
-            compilation);
+        this.runner = runner;
     }
 
     public bool HostEligible => eligibility.HostEligible;

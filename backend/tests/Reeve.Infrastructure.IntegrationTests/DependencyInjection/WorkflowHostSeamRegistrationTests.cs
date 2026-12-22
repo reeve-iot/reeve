@@ -89,6 +89,8 @@ public sealed class WorkflowHostSeamRegistrationTests
 
         provider.GetRequiredService<ReeveWorkflow.Machine.Kernel.IMachineProgramSource>()
             .Should().BeOfType<Reeve.Infrastructure.Workflows.Grains.WorkflowRunProgramSource>();
+        provider.GetRequiredService<Reeve.Infrastructure.Workflows.Grains.WorkflowPrograms>().Should().NotBeNull();
+        provider.GetRequiredService<ReeveWorkflow.Machine.MachineLeafRunner>().Should().NotBeNull();
     }
 
     [Theory]
