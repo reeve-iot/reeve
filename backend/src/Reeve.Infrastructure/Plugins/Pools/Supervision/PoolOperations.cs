@@ -166,8 +166,14 @@ internal sealed class PoolOperations(
             observed = await ObserveAsync(pool, cancellationToken).ConfigureAwait(false);
         }
 
+        while (StateIn(observed, instanceId) is InstanceState.Stopping)
+        {
+            await Task.Delay(PoolInstanceReconciler.SettleInterval, clock, cancellationToken).ConfigureAwait(false);
+            observed = await ObserveAsync(pool, cancellationToken).ConfigureAwait(false);
+        }
+
         var stopped = observed.Generation >= head
-            && observed.Instances.FirstOrDefault(instance => instance.InstanceId == instanceId)?.State switch
+            && StateIn(observed, instanceId) switch
             {
                 null or InstanceState.Stopped => true,
                 InstanceState.Failed failed => !InstanceFaults.IsUnknownOutcome(failed.Fault.Code),
@@ -177,6 +183,9 @@ internal sealed class PoolOperations(
             ? new PoolOperation.Accepted()
             : new PoolOperation.Unconfirmed($"The instance {instanceId} is not known to have stopped in its pool; the supervisor carries on.");
     }
+
+    private static InstanceState? StateIn(PoolObserved observed, Guid instanceId) =>
+        observed.Instances.FirstOrDefault(instance => instance.InstanceId == instanceId)?.State;
 
     private async Task<PoolOperation> ObservedAfterAsync(ConnectedPool pool, PoolOperation answered, CancellationToken cancellationToken)
     {

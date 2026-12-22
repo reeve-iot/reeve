@@ -257,6 +257,20 @@ public sealed class PoolOperationsTests
     }
 
     [Fact]
+    public async Task A_stop_that_finds_the_instance_already_stopping_at_a_newer_generation_is_answered_once_it_has_stopped()
+    {
+        supervisors.Answer = _ => new OperatorAnswer.Stale(11);
+        supervisors.Observed = new PoolObserved(11, "b", [new ObservedInstance(instance, 3, new InstanceState.Stopping())], ObservationStamps.Fixed);
+
+        var operation = Operations().OperateAsync(instance, PoolOperationKind.Stop, CancellationToken.None);
+        operation.IsCompleted.Should().BeFalse();
+        supervisors.Observed = new PoolObserved(11, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.Fixed);
+        clock.Advance(PoolInstanceReconciler.SettleInterval);
+
+        (await operation.WaitAsync(Guard)).Should().BeOfType<PoolOperation.Accepted>();
+    }
+
+    [Fact]
     public async Task A_confirmed_stop_applies_the_fresh_observation_to_the_proxies_and_the_records()
     {
         supervisors.Observed = new PoolObserved(10, "b", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.Fixed);
