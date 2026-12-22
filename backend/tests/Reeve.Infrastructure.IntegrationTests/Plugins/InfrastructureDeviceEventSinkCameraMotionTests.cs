@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
-using Reeve.Infrastructure.Tests.Cluster;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
@@ -499,7 +498,6 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
             services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
             services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
-            services.AddSingleton<IDeviceHistorySweepSignal>(new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()));
             services.AddSingleton(Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
             services.AddScoped<IPluginDeviceRuntimeService>(sp =>
                 new CountingRuntime(ActivatorUtilities.CreateInstance<PluginDeviceRuntimeService>(sp), lookups, lookedUp, lookupArrived, () => Interlocked.Exchange(ref beforeHealthWrite, null)));

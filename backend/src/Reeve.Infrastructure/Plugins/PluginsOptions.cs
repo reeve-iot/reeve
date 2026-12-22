@@ -10,8 +10,6 @@ public sealed class PluginsOptions
 
     public int CacheMaxEntries { get; set; } = PluginMemoryCache.DefaultMaxEntries;
 
-    public int SyncIntervalHours { get; set; } = 6;
-
     public string? GitHubToken { get; set; }
 
     public int MaxReleasesPerRepo { get; set; } = 50;

@@ -5,7 +5,7 @@ using Reeve.Application.Secrets;
 namespace Reeve.Infrastructure.Secrets;
 
 public sealed partial class SecretReferenceStartupDiagnosticsService(
-    ISecretRefreshHost host,
+    ISecretReferenceReader references,
     ISecretResolver resolver,
     SecretDiagnosticsSnapshot snapshot,
     ILogger<SecretReferenceStartupDiagnosticsService> logger,
@@ -40,7 +40,7 @@ public sealed partial class SecretReferenceStartupDiagnosticsService(
 
     private async Task ReportAsync(CancellationToken cancellationToken)
     {
-        var occurrences = await host.GetSecretReferenceOccurrencesAsync(cancellationToken).ConfigureAwait(false);
+        var occurrences = await references.GetSecretReferenceOccurrencesAsync(cancellationToken).ConfigureAwait(false);
         var failures = new System.Collections.Concurrent.ConcurrentDictionary<string, SecretProviderFailureKind>(StringComparer.Ordinal);
         using var concurrency = new SemaphoreSlim(8);
         await Task.WhenAll(occurrences.Select(item => item.Reference).Distinct(StringComparer.Ordinal).Select(async reference =>

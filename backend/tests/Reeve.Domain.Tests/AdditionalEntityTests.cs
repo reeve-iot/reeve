@@ -63,7 +63,6 @@ public sealed class AdditionalEntityTests
     {
         var telemetry = new TelemetrySample(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow, " temperature ", 21.5d, " warm ", true, " c ", " good ");
         var stateEvent = new DeviceStateEvent(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow, " state ", " off ", " on ", " mqtt ");
-        var integrationEvent = new IntegrationEventLog(Guid.NewGuid(), IntegrationKind.Oidc, DateTimeOffset.UtcNow, " warning ", " bridge.offline ", " payload ");
         var auditEntry = new AuditEntry(Guid.NewGuid(), Guid.NewGuid(), " auth.login ", " auth ", " ok ", " { } ", DateTimeOffset.UtcNow);
         var externalIdentity = new ExternalIdentityLink(Guid.NewGuid(), Guid.NewGuid(), " https://issuer ", " subject ", " provider ", DateTimeOffset.UtcNow);
 
@@ -75,9 +74,6 @@ public sealed class AdditionalEntityTests
         stateEvent.PreviousValue.Should().Be("off");
         stateEvent.NewValue.Should().Be("on");
         stateEvent.EventSource.Should().Be("mqtt");
-        integrationEvent.Severity.Should().Be("warning");
-        integrationEvent.EventCode.Should().Be("bridge.offline");
-        integrationEvent.PayloadSummary.Should().Be("payload");
         auditEntry.EventType.Should().Be("auth.login");
         auditEntry.Scope.Should().Be("auth");
         auditEntry.Description.Should().Be("ok");

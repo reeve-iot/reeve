@@ -14,7 +14,6 @@ public interface IPluginInstanceManager
     Task StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
     Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
     Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
-    Task RestartInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
     Task ReloadPluginInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
     Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
 

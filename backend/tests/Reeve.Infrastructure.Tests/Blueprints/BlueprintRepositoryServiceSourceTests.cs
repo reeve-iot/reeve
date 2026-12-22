@@ -9,6 +9,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Configuration;
+using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Blueprints;
 using Reeve.Infrastructure.Configuration.Managed;
@@ -63,10 +64,10 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
             bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,
             authorizationService: null!, hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
             blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-            scopeFactory: BlueprintUnitOfWorkScopes.Serving(() => CreateService(NewContext())),
-            indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
+            scopeFactory: null!,
+                        indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
             capabilities: DeploymentCapabilities.All, blockRegistry: null!,
-            syncLocks: Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            repositorySyncs: new DirectRepositorySyncs(() => CreateService(NewContext())),
             marketplaceOptions: Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BlueprintRepositoryService>.Instance);
     }
@@ -201,7 +202,7 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
         var actor = Guid.NewGuid();
 
         var failure = (await FluentActions.Awaiting(() => CreateService(db).SyncRepositoryAsync(actor, repo.Id))
-            .Should().ThrowAsync<HttpRequestException>()).Which;
+            .Should().ThrowAsync<RepositorySyncFailedException>()).Which;
 
         var stored = await db.BlueprintRepositories.AsNoTracking().SingleAsync(r => r.Id == repo.Id);
         stored.LastSyncStatus.Should().Be(BlueprintSyncStatus.Error);

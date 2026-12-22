@@ -9,6 +9,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Blueprints;
 using Reeve.Application.Configuration;
+using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Blueprints;
 using Reeve.Infrastructure.Configuration.Managed;
@@ -39,7 +40,6 @@ public sealed class BlueprintRepositoryServiceSyncTests : IDisposable
         Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
     private readonly ManifestHandler handler = new();
-    private readonly Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider syncLocks = Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>();
 
     public BlueprintRepositoryServiceSyncTests()
     {
@@ -79,9 +79,8 @@ public sealed class BlueprintRepositoryServiceSyncTests : IDisposable
             bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,
             authorizationService: null!, hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
             blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-            scopeFactory: BlueprintUnitOfWorkScopes.Serving(() => CreateService(NewContext())),
-            indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
-            capabilities: DeploymentCapabilities.All, blockRegistry: null!, syncLocks: syncLocks, marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            scopeFactory: null!,             indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
+            capabilities: DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: new DirectRepositorySyncs(() => CreateService(NewContext())), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
     }
 
     private void SeedLiveEntry(string blueprintId)
@@ -132,7 +131,7 @@ public sealed class BlueprintRepositoryServiceSyncTests : IDisposable
 
         var act = () => CreateService().SyncRepositoryAsync(Guid.NewGuid(), repo.Id);
 
-        await act.Should().ThrowAsync<HttpRequestException>();
+        await act.Should().ThrowAsync<RepositorySyncFailedException>();
         (await LiveBlueprintIdsAsync()).Should().Equal("gone");
         (await storage.ForCore("blueprint-cache").ExistsAsync($"{repo.Id}/kept/content")).Should().BeFalse();
         (await db.BlueprintRepositories.AsNoTracking().SingleAsync(r => r.Id == repo.Id)).LastSyncError.Should().NotBeNull();
@@ -166,7 +165,7 @@ public sealed class BlueprintRepositoryServiceSyncTests : IDisposable
 
         var act = () => CreateService().SyncRepositoryAsync(Guid.NewGuid(), repo.Id);
 
-        await act.Should().ThrowAsync<InvalidBlueprintManifestException>();
+        await act.Should().ThrowAsync<RepositorySyncFailedException>();
         (await LiveBlueprintIdsAsync()).Should().Equal("kept");
         (await storage.ForCore("blueprint-cache").ExistsAsync($"{repo.Id}/kept/content")).Should().BeTrue();
     }
@@ -179,44 +178,8 @@ public sealed class BlueprintRepositoryServiceSyncTests : IDisposable
 
         var act = () => CreateService().SyncRepositoryAsync(Guid.NewGuid(), repo.Id);
 
-        await act.Should().ThrowAsync<InvalidBlueprintManifestException>();
+        await act.Should().ThrowAsync<RepositorySyncFailedException>();
         (await LiveBlueprintIdsAsync()).Should().Equal("gone");
-    }
-
-    [Fact]
-    public async Task A_manual_sync_while_another_sync_of_the_repository_runs_is_refused_and_changes_nothing()
-    {
-        SeedLiveEntry("gone");
-        handler.Manifest = $$"""{"schemaVersion":1,"blueprints":[{{ValidEntry}}]}""";
-        syncLocks.TryAcquireAsync(BlueprintRepositorySynchronizer.SyncLockKey(repo.Id), Arg.Any<CancellationToken>())
-            .Returns((Reeve.Infrastructure.Cluster.Mutex.IClusterMutex?)null);
-
-        var act = () => CreateService().SyncRepositoryAsync(Guid.NewGuid(), repo.Id);
-
-        await act.Should().ThrowAsync<BlueprintRepositorySyncInProgressException>();
-        (await LiveBlueprintIdsAsync()).Should().Equal("gone");
-        (await db.BlueprintRepositories.AsNoTracking().SingleAsync(r => r.Id == repo.Id)).LastSyncError.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_sync_that_loses_its_lock_records_nothing_and_leaves_nothing_for_a_later_save()
-    {
-        SeedLiveEntry("gone");
-        handler.Manifest = $$"""{"schemaVersion":1,"blueprints":[{{ValidEntry}}]}""";
-        using var lease = new CancellationTokenSource();
-        var heldLock = Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutex>();
-        heldLock.Lost.Returns(lease.Token);
-        syncLocks.TryAcquireAsync(BlueprintRepositorySynchronizer.SyncLockKey(repo.Id), Arg.Any<CancellationToken>())
-            .Returns(heldLock);
-        handler.OnBlueprintFile = lease.Cancel;
-
-        var act = () => CreateService().SyncRepositoryAsync(Guid.NewGuid(), repo.Id);
-
-        await act.Should().ThrowAsync<BlueprintRepositorySyncInProgressException>();
-        await db.SaveChangesAsync();
-        (await LiveBlueprintIdsAsync()).Should().Equal("gone");
-        (await db.BlueprintRepositoryReleasesStagings.AsNoTracking().AnyAsync()).Should().BeFalse();
-        (await db.BlueprintRepositories.AsNoTracking().SingleAsync(r => r.Id == repo.Id)).LastSyncError.Should().BeNull();
     }
 
     private sealed class ManifestHandler : HttpMessageHandler

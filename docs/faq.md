@@ -21,7 +21,7 @@ No. It exports metrics, traces and logs and delegates backup, identity and TLS t
 
 ### Why does readiness stay green while something is broken?
 
-Readiness says only that the replica has started, is not stopping and serves (a fenced or not yet admitted replica fails it). PostgreSQL, Redis and everything else that all replicas share are deliberately left out of it. Alert on
+Readiness says only that the replica has started and is not stopping. A fenced replica stays ready. PostgreSQL, Redis and everything else that all replicas share are deliberately left out of it. Alert on
 `/health/details` instead; it answers in full only to an administrator's session or token. See
 [Observability](operations/observability.md).
 
@@ -37,12 +37,6 @@ Cause: the restart succeeded. Stopping the host would close the socket that carr
 the host acknowledges first and stops a moment later; the page then loses its connection.
 
 Fix: nothing. Wait for the replica to come back and reload.
-
-### Why does a discovery scan report success but miss a device whose plugin runs on another replica?
-
-A scan covers the providers and plugin instances running on the replica that executes it. A plugin loaded only on a
-peer contributes nothing to that scan, which still reports success. Results are stored and every replica runs its own
-scans, so the inventory converges within one scan interval.
 
 ### A plugin is installed but not offered
 

@@ -5,6 +5,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Blueprints;
 using Reeve.Application.Configuration;
+using Reeve.Application.Repositories;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Blueprints;
@@ -53,10 +54,9 @@ public sealed class BlueprintRepositoryServiceCustomRepositoriesTests : IDisposa
         hostPolicy: null!, credentialStore: null!,
         ssrfGuard: TestEgressAllowlistProvider.GuardWith(new TestAllowlist { AllowedHosts = ["allowed.example.com"] }),
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-        scopeFactory: BlueprintUnitOfWorkScopes.Serving(() => CreateService(capabilities)),
-        indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
+        scopeFactory: null!,         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
         capabilities: capabilities,
-        blockRegistry: null!, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+        blockRegistry: null!, repositorySyncs: new DirectRepositorySyncs(() => CreateService(capabilities)), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
 
     private static async Task AssertSwitchedOffAsync(Func<Task> act) =>
         (await act.Should().ThrowAsync<CapabilitySwitchedOffException>())
@@ -140,7 +140,7 @@ public sealed class BlueprintRepositoryServiceCustomRepositoriesTests : IDisposa
     {
         var act = () => CreateService(DeploymentCapabilities.All).SyncRepositoryAsync(actorId, customRepoId);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Be("sync reached");
+        (await act.Should().ThrowAsync<RepositorySyncFailedException>()).Which.Message.Should().Be("sync reached");
     }
 
     [Theory]
@@ -154,7 +154,7 @@ public sealed class BlueprintRepositoryServiceCustomRepositoriesTests : IDisposa
             ? service.SyncRepositoryAsync(null, indexRepoId, caller: CapabilityCaller.System)
             : service.SyncRepositoryAsync(actorId, indexRepoId);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Be("sync reached");
+        (await act.Should().ThrowAsync<RepositorySyncFailedException>()).Which.Message.Should().Be("sync reached");
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class BlueprintRepositoryServiceCustomRepositoriesTests : IDisposa
     {
         var act = () => CreateService(Off).SyncRepositoryAsync(null, customRepoId, caller: CapabilityCaller.System);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Be("sync reached");
+        (await act.Should().ThrowAsync<RepositorySyncFailedException>()).Which.Message.Should().Be("sync reached");
     }
 
     [Fact]

@@ -14,7 +14,6 @@ using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Devices.ModelChanges;
-using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
@@ -43,7 +42,7 @@ public sealed class LogicalDeviceMergeReferenceTests
     {
         var clock = new TestClock(Now);
         return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), clock,
-            new NoOpLogicalDeviceRealtimeNotifier(), logger ?? NullLogger<LogicalDeviceService>.Instance, currentUser, authorization, new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()),
+            new NoOpLogicalDeviceRealtimeNotifier(), logger ?? NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
             Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), GateTestKit.Drafts(db));
     }
 

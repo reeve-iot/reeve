@@ -7,7 +7,6 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Secrets;
@@ -74,7 +73,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
         Reeve.Infrastructure.Integrations.IInstanceConfigReader rawSettingsReader,
         Reeve.Infrastructure.Integrations.IInstanceConfigWriter rawSettingsWriter,
         Reeve.Application.Secrets.ISecretProviderRegistry secretProviderRegistry,
-        IClusterMutexProvider lockProvider,
         IOptions<PluginsOptions> pluginsOptions,
         ISystemClock clock,
         GitHubPluginProvider gitHubProvider,
@@ -105,7 +103,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
         Operations.IPluginOperations operations,
         PluginPoolCheck poolCheck,
         Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
-        Reeve.Cluster.IReplicaPhase replicaPhase,
+        Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs repositorySyncs,
         IFeatureConfig<IndexesConfig> indexesConfig,
         Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
         IDeploymentCapabilities capabilities,
@@ -145,9 +143,9 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
         autoUpdates = new PluginAutoUpdateProcessor(
             db, auditWriter, clock, logger, activeUpdates, hostRuntime, options, installer, snapshots, stager);
         synchronizer = new PluginRepositorySynchronizer(
-            db, auditWriter, lockProvider, clock, ociClient, credentialStore, logger, rejectedOciTags, replicaPhase, options, time, downloader, autoUpdates);
+            db, auditWriter, clock, ociClient, credentialStore, logger, rejectedOciTags, options, downloader, autoUpdates);
         repositories = new PluginRepositoryAdministration(
-            db, trustedKeysSource, authorizationService, auditWriter, clock, hostPolicy, activeUpdates, indexesConfig, capabilities, signatureRevalidation, synchronizer);
+            db, trustedKeysSource, authorizationService, auditWriter, clock, hostPolicy, activeUpdates, indexesConfig, capabilities, signatureRevalidation, repositorySyncs);
         trustedKeys = new TrustedSigningKeyAdministration(
             db, trustedKeysSource, trustedKeysConfig, authorizationService, auditWriter, clock, logger);
     }
@@ -192,16 +190,11 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
     public Task<TrustedSigningKeyDto> RevokeTrustedSigningKeyAsync(Guid actorUserId, Guid trustedKeyId, CancellationToken cancellationToken = default)
         => trustedKeys.RevokeTrustedSigningKeyAsync(actorUserId, trustedKeyId, cancellationToken);
 
-    public Task SyncWithLockAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken, bool waitForLock = false)
-        => synchronizer.SyncWithLockAsync(repositoryId, actorUserId, cancellationToken, waitForLock);
+    internal Task SyncInternalAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken)
+        => synchronizer.SyncAsync(repositoryId, actorUserId, cancellationToken);
 
-    public Task SyncInternalAsync(
-        Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken, CancellationToken syncLockLost = default)
-        => synchronizer.SyncInternalAsync(repositoryId, actorUserId, cancellationToken, syncLockLost);
-
-    public Task ProcessAutoUpdateSubscriptionsAsync(
-        Guid repositoryId, CancellationToken cancellationToken, CancellationToken syncLockLost = default)
-        => autoUpdates.ProcessAutoUpdateSubscriptionsAsync(repositoryId, cancellationToken, syncLockLost);
+    public Task ProcessAutoUpdateSubscriptionsAsync(Guid repositoryId, CancellationToken cancellationToken)
+        => autoUpdates.ProcessAutoUpdateSubscriptionsAsync(repositoryId, cancellationToken);
 
     internal Task<PluginSnapshot?> BuildCandidateSnapshotForVersionAsync(
         Guid repositoryId, string version, CancellationToken cancellationToken, string? previousVerifyingKey = null)

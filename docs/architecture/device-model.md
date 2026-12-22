@@ -468,10 +468,12 @@ create the instance in one action. Nothing is auto-instantiated.
 - **Freshness.** Candidates are deduplicated by type and identifier. Hardware inventory is idempotent on node name and
   device path. Freshness is stamped from the backend clock, never the publisher's observed-at, because a node running ahead
   would keep dead devices fresh. A wizard is not offered a vanished path.
-- **Replicas and cleanup.** Workload-session candidates wait in memory until the next scan, at most 1,000. Past that a new
-  candidate is refused and counted in a warning at the next scan. The daily cleanup removes expired candidates after a grace
+- **Replicas and cleanup.** Workload-session candidates wait in the memory of the replica that holds the session, at most
+  1,000, and that replica writes them every 30 s. Past the limit a new candidate is refused and counted in a warning at the
+  next write. The daily step `discovery-clean-up` removes expired candidates after a grace
   period, so a rediscovered one does not flap.
-- **Scans are operator actions.** Manual scans are rate-limited per user. A scan is not a polling mechanism.
+- **Scans.** The step `discovery-scan` scans every `Discovery:IntervalSeconds`, once in the home. A manual scan runs the same
+  step at once and is rate-limited per user.
 
 ## Device onboarding sessions
 
@@ -571,7 +573,7 @@ transaction it was handed. A new writer of several workflow or automation rows m
 - A job that applied a model event reads pending until its paired revalidation is done. A source whose device link was
   cleared has nothing to re-describe against.
 - Model events and terminal model jobs are kept for `DeviceModel:EventRetention`, thirty days by default (1 to 3650 days),
-  and purged each minute in bounded amounts by the owner of the `device-model-retention` kind. Removing a device or source
+  and purged hourly in bounded amounts by the `device-model-retention` maintenance step. Removing a device or source
   leaves its model history readable until the period ends. Once purged, the diff behind an older finding is gone and a
   rediscover job reads `404`. An operator who needs longer history raises the option.
 

@@ -413,7 +413,6 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             consentEnforcer: enforcer,
             workloadLifecycle: lifecycle,
             replicaIdentity: Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
-            historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()),
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(instanceManager),
             workloadDeploymentContextSource: source,

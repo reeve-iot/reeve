@@ -22,11 +22,11 @@ internal sealed class UnsavedWork
         return mark;
     }
 
-    internal void DiscardSince(ReeveDbContext db, params object[] keep)
+    internal void DiscardSince(ReeveDbContext db)
     {
         foreach (var entry in db.ChangeTracker.Entries().Where(HasPendingChange).ToList())
         {
-            if (!carried.Contains(entry.Entity) && !keep.Any(kept => ReferenceEquals(kept, entry.Entity)))
+            if (!carried.Contains(entry.Entity))
             {
                 entry.State = EntityState.Detached;
             }

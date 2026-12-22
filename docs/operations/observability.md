@@ -67,7 +67,6 @@ id, not a health response.
 | `self` | `live` | None | Liveness only |
 | `postgresql-replica` | `degraded` | Open a connection to `ReplicaDatabase` and check `pg_is_in_recovery()`; healthy when none is configured | Replica-safe reads fall back to the primary |
 | `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the features that use it degrade meanwhile |
-| `discovery` | `degraded` | The last discovery scan completed within twice its `IntervalSeconds` | A stuck scan only delays new devices |
 | `secret-provider-<id>` | `degraded` | Authenticated provider health request | A provider outage affects references, not the whole instance |
 
 Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked separately: the host does not start until

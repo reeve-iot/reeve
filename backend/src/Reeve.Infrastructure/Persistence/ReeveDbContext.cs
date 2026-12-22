@@ -168,8 +168,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<MediaPlaneViewerNegotiation> MediaPlaneViewerNegotiations => Set<MediaPlaneViewerNegotiation>();
 
-    public DbSet<IntegrationEventLog> IntegrationEventLogs => Set<IntegrationEventLog>();
-
     public DbSet<IntegrationSetting> IntegrationSettings => Set<IntegrationSetting>();
 
     public DbSet<UserDashboard> UserDashboards => Set<UserDashboard>();
@@ -249,8 +247,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     internal DbSet<RuntimeSettingsEntity> RuntimeSettings => Set<RuntimeSettingsEntity>();
 
     internal DbSet<ObjectStorageMigrationEntity> ObjectStorageMigrations => Set<ObjectStorageMigrationEntity>();
-
-    internal DbSet<ObjectStorageMigrationObjectEntity> ObjectStorageMigrationObjects => Set<ObjectStorageMigrationObjectEntity>();
 
     internal DbSet<Reeve.Infrastructure.ObjectStorage.Providers.ObjectStorageProviderEntity> ObjectStorageProviders =>
         Set<Reeve.Infrastructure.ObjectStorage.Providers.ObjectStorageProviderEntity>();
@@ -1641,7 +1637,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.StatusCode).IsRequired();
             builder.HasIndex(entity => new { entity.WebhookId, entity.Timestamp }).IsDescending(false, true);
             builder.IsHypertable(entity => entity.Timestamp)
-                .WithMigrateData(true);
+                .WithMigrateData(true)
+                .WithRetentionPolicy(dropAfter: "90 days");
         });
     }
 
@@ -1810,22 +1807,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.IsHypertable(entity => entity.StartedAt)
                 .WithMigrateData(true)
                 .WithRetentionPolicy(dropAfter: "62 days");
-        });
-
-        modelBuilder.Entity<IntegrationEventLog>(builder =>
-        {
-            builder.ToTable("integration_events", TelemetrySchema);
-            builder.HasKey(entity => new { entity.OccurredAtUtc, entity.Id });
-            builder.Property(entity => entity.OccurredAtUtc).IsRequired();
-            builder.Property(entity => entity.Severity).HasMaxLength(32).IsRequired();
-            builder.Property(entity => entity.EventCode).HasMaxLength(100).IsRequired();
-            builder.Property(entity => entity.PayloadSummary).HasMaxLength(500);
-            builder.Property(entity => entity.IntegrationKind).IsRequired(false);
-            builder.Property(entity => entity.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
-            builder.HasIndex(entity => new { entity.IntegrationKind, entity.OccurredAtUtc });
-            builder.HasIndex(entity => new { entity.PluginInstanceId, entity.OccurredAtUtc });
-            builder.IsHypertable(entity => entity.OccurredAtUtc)
-                .WithMigrateData(true);
         });
 
         ConfigureTelemetryAggregates(modelBuilder);
@@ -2253,6 +2234,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasColumnType(JsonbColumnType)
                 .IsRequired();
             builder.Property(entity => entity.Status).HasColumnName("status").IsRequired();
+            builder.Property(entity => entity.RunId).HasColumnName("run_id").IsRequired(false);
             builder.Property(entity => entity.TotalObjects).HasColumnName("total_objects").IsRequired(false);
             builder.Property(entity => entity.CopiedObjects)
                 .HasColumnName("copied_objects")
@@ -2261,33 +2243,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Error).HasColumnName("error").IsRequired(false);
             builder.Property(entity => entity.StartedUtc).HasColumnName("started_utc").IsRequired();
             builder.Property(entity => entity.CompletedUtc).HasColumnName("completed_utc").IsRequired(false);
-        });
-
-        modelBuilder.Entity<ObjectStorageMigrationObjectEntity>(builder =>
-        {
-            builder.ToTable("object_storage_migration_objects", "core");
-            builder.HasKey(entity => new { entity.MigrationId, entity.Namespace, entity.Key });
-
-            builder.Property(entity => entity.MigrationId).HasColumnName("migration_id");
-            builder.Property(entity => entity.Namespace).HasColumnName("namespace").IsRequired();
-            builder.Property(entity => entity.Key).HasColumnName("key").IsRequired();
-            builder.Property(entity => entity.Sensitive)
-                .HasColumnName("sensitive")
-                .HasDefaultValue(false)
-                .IsRequired();
-            builder.Property(entity => entity.Size)
-                .HasColumnName("size")
-                .HasDefaultValue(0L)
-                .IsRequired();
-            builder.Property(entity => entity.Copied)
-                .HasColumnName("copied")
-                .HasDefaultValue(false)
-                .IsRequired();
-
-            builder.HasOne<ObjectStorageMigrationEntity>()
-                .WithMany()
-                .HasForeignKey(entity => entity.MigrationId)
-                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 

@@ -131,21 +131,6 @@ public sealed class OnboardingCancelTests
     }
 
     [Fact]
-    public async Task Store_purge_retires_cancelled_sessions_like_the_other_terminal_states()
-    {
-        var clock = new MutableClock();
-        await using var db = NewDb();
-        var store = NewStore(db, clock);
-        var session = await SeedAsync(store, clock, OnboardingSessionStatus.Cancelled);
-
-        clock.UtcNow = T0.AddMinutes(120);
-        var purged = await store.PurgeTerminalAsync();
-
-        purged.Should().Be(1);
-        (await store.GetForSystemAsync(session.Id)).Should().BeNull();
-    }
-
-    [Fact]
     public async Task Store_cancel_removes_the_row_from_the_pending_idle_ttl_sweep()
     {
         var clock = new MutableClock();

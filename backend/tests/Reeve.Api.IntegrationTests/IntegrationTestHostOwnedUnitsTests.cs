@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Workloads.Abstractions;
 
@@ -34,11 +35,11 @@ public sealed class IntegrationTestHostOwnedUnitsTests
 
     [Fact]
     public void No_host_this_suite_builds_runs_the_orphaned_workload_sweep() =>
-        AdvertisedKinds().Should().NotContain(WorkloadOrphanSweepOwnedUnit.Key);
+        factory.Services.GetServices<MaintenanceStepDefinition>().Should().NotContain(step => step.Step == typeof(WorkloadOrphansStep));
 
     [Fact]
     public void The_hosts_this_suite_builds_still_register_the_other_idempotent_units() =>
-        AdvertisedKinds().Should().Contain([OAuthTokenRefreshOwnedUnit.Key, WorkflowJournalReconcileOwnedUnit.Key]);
+        AdvertisedKinds().Should().Contain(WorkflowJournalReconcileOwnedUnit.Key);
 
     private IReadOnlyList<string> AdvertisedKinds() =>
         factory.Services.GetRequiredService<IClusterCapabilities>().Current

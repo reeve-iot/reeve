@@ -39,7 +39,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         ILogger<LogicalDeviceService> logger,
         ICurrentUserAccessor currentUserAccessor,
         IAuthorizationService authorizationService,
-        IDeviceHistorySweepSignal historySweep,
         IDeviceModelAlerts deviceAlerts,
         ISourceRemovalNotifier sourceRemovals,
         IWorkflowDraftRewriter drafts,
@@ -53,7 +52,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.logger = logger;
         this.currentUserAccessor = currentUserAccessor;
         this.authorizationService = authorizationService;
-        this.historySweep = historySweep;
         this.freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
         this.deviceAlerts = deviceAlerts;
         this.sourceRemovals = sourceRemovals;
@@ -68,7 +66,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly ILogger<LogicalDeviceService> logger;
     private readonly ICurrentUserAccessor currentUserAccessor;
     private readonly IAuthorizationService authorizationService;
-    private readonly IDeviceHistorySweepSignal historySweep;
     private readonly AutomationFreshnessOptions freshness;
     private readonly IDeviceModelAlerts deviceAlerts;
     private readonly ISourceRemovalNotifier sourceRemovals;
@@ -655,7 +652,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         sourceRemovals.Notify(removedSources, currentUserAccessor.UserId);
 
-        historySweep.Request();
         await NotifyRemovedAsync(logicalDeviceId, cancellationToken);
 
         await deviceAlerts.SyncDevicesAsync([logicalDeviceId], cancellationToken);
@@ -735,7 +731,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         if (logicalDeviceRemoved)
         {
-            historySweep.Request();
             await NotifyRemovedAsync(logicalDeviceId, cancellationToken);
             await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: true, cancellationToken);
             await deviceAlerts.SyncDevicesAsync([logicalDeviceId], cancellationToken);

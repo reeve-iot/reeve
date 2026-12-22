@@ -12,7 +12,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.DependencyInjection;
-using Reeve.Infrastructure.HealthChecks;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.OrleansStore;
 using Reeve.Infrastructure.Plugins;
@@ -79,7 +78,6 @@ builder.Services.AddSingleton(sp => new Reeve.Api.Controllers.SystemStatusWorklo
     sp.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System,
     sp.GetRequiredService<ILogger<Reeve.Api.Controllers.SystemStatusWorkloadVolumes>>()));
 
-builder.Services.AddSingleton<DiscoveryHealthCheck>();
 builder.Services.AddReeveRealtimeNotifiers();
 builder.Services.Configure<SecurityHeadersOptions>(builder.Configuration.GetSection(SecurityHeadersOptions.SectionName));
 

@@ -75,7 +75,7 @@ public sealed class S3CrossBackendMigrationTests : IAsyncLifetime
             });
             await db.SaveChangesAsync();
 
-            await engine.RunAsync(id, new TestOwnedContext(), CancellationToken.None);
+            await engine.RunAsync(id, CancellationToken.None);
 
             using var verify = await TestDbContextFactory.CreateAsync(
                 nameof(DB_to_S3_migration_preserves_sensitive_flag_round_trip_decrypts), ensureFresh: false);
@@ -86,15 +86,7 @@ public sealed class S3CrossBackendMigrationTests : IAsyncLifetime
             final.CopiedObjects.Should().Be(2);
             final.Error.Should().BeNull();
 
-            var snapshotRows = await verify.ObjectStorageMigrationObjects
-                .AsNoTracking()
-                .Where(o => o.MigrationId == id)
-                .ToListAsync();
-            snapshotRows.Should().HaveCount(2);
-            snapshotRows.Single(r => r.Key == "config").Sensitive.Should().BeFalse();
-            snapshotRows.Single(r => r.Key == "fabric/abc").Sensitive.Should().BeTrue();
-
-            cache.ActiveBackend.Should().Be("s3");
+            cache.Get().ActiveBackend.Should().Be("s3");
 
             await using var plainRead = await s3.OpenReadAsync("matter-plugin", "config", CancellationToken.None);
             plainRead.Should().NotBeNull();
@@ -127,7 +119,7 @@ public sealed class S3CrossBackendMigrationTests : IAsyncLifetime
         }
     }
 
-    private (ServiceProvider Sp, ObjectStorageMigrationEngine Engine, MigrationStatusCache Cache, S3ObjectStorageBackend S3)
+    private (ServiceProvider Sp, ObjectStorageMigrationEngine Engine, ObjectStorageStateCache Cache, S3ObjectStorageBackend S3)
         BuildHarness(ReeveDbContext db)
     {
         var services = new ServiceCollection();
@@ -157,19 +149,16 @@ public sealed class S3CrossBackendMigrationTests : IAsyncLifetime
         services.AddSingleton<S3ObjectStorageBackend>();
         services.AddKeyedSingleton<IObjectStorageBackend>("s3", (sp, _) => sp.GetRequiredService<S3ObjectStorageBackend>());
 
-        services.AddSingleton<MigrationStatusCache>();
-        services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(
-            sp, sp.GetRequiredService<MigrationStatusCache>(), new[] { "db", "s3" }));
+        services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(sp));
         services.AddSingleton<IObjectStorageBackendCapProvider>(sp =>
             new RegisteredBackendCapProvider(sp.GetRequiredService<BackendCapReader>(), new[] { "db", "s3" }));
 
         services.AddLogging();
-        services.AddSingleton<IMigrationFence, PlainMigrationFence>();
-        services.AddSingleton<ObjectStorageMigrationEngine>();
+        services.AddStorageSwitch();
 
         var sp2 = services.BuildServiceProvider();
         var engine = sp2.GetRequiredService<ObjectStorageMigrationEngine>();
-        var cache = sp2.GetRequiredService<MigrationStatusCache>();
+        var cache = sp2.GetRequiredService<ObjectStorageStateCache>();
         var s3 = sp2.GetRequiredService<S3ObjectStorageBackend>();
         return (sp2, engine, cache, s3);
     }

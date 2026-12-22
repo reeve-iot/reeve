@@ -9,7 +9,8 @@ namespace Reeve.Api.E2E.Tests;
 
 public sealed class E2ESurfaceModuleTests
 {
-    private const string ReleaseAsset = "https://github.com/acme/widget/releases/download/v1.2.3/Widget.dll";
+    private static readonly E2EStubPlugin Stub = new("acme-widget", "1.2.3", "Acme & Widget?", "Widget #1 – opis");
+    private static readonly string ReleaseAsset = Stub.AssetUrl("acme/widget");
 
     [Fact]
     public void Setting_the_test_clock_moves_the_clock_the_host_reads()
@@ -24,7 +25,7 @@ public sealed class E2ESurfaceModuleTests
     }
 
     [Fact]
-    public async Task The_github_client_serves_the_stub_binary_for_a_release_asset_before_any_production_handler()
+    public async Task The_github_client_serves_the_stub_plugin_of_a_release_asset_before_any_production_handler()
     {
         using var provider = Compose(E2ESurface.EnvironmentName);
         var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("github");
@@ -32,7 +33,18 @@ public sealed class E2ESurfaceModuleTests
         var response = await client.GetAsync(ReleaseAsset);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await response.Content.ReadAsByteArrayAsync()).Should().Equal(E2EPluginFixture.StubBinary);
+        (await response.Content.ReadAsByteArrayAsync()).Should().Equal(Stub.Build());
+    }
+
+    [Fact]
+    public async Task A_release_asset_that_names_no_stub_plugin_reaches_the_production_handlers()
+    {
+        using var provider = Compose(E2ESurface.EnvironmentName);
+        var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("github");
+
+        var send = () => client.GetAsync("https://github.com/acme/widget/releases/download/v1.2.3/Widget.dll");
+
+        await send.Should().ThrowAsync<ProductionHandlerReached>();
     }
 
     [Fact]

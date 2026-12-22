@@ -14,7 +14,6 @@ public sealed class UserPresenceDeviceRemoval(
     ReeveDbContext dbContext,
     IDeviceModelGate modelGate,
     ILogicalDeviceRealtimeNotifier notifier,
-    IDeviceHistorySweepSignal historySweep,
     IDeviceModelAlerts deviceAlerts) : IUserPresenceDeviceRemoval
 {
     public async Task<IReadOnlyList<Guid>> RemoveInTransactionAsync(Guid userId, CancellationToken cancellationToken)
@@ -56,7 +55,6 @@ public sealed class UserPresenceDeviceRemoval(
             return;
         }
 
-        historySweep.Request();
         foreach (var id in logicalDeviceIds)
         {
             await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(id), cancellationToken);

@@ -12,7 +12,7 @@ public sealed class WorkloadPasswordReferenceDiscoveryTests
     {
         const string manifest = """{"deployment":{"workloads":[{"id":"bridge","parameters":[{"name":"networkKey","type":"password"},{"name":"serialPort","type":"devicePath"},{"name":"endpoint","type":"string"}]}]}}""";
 
-        var discoveredNames = ScopedSecretRefreshHost.ReadWorkloadPasswordNames(manifest);
+        var discoveredNames = SecretReferenceReader.ReadWorkloadPasswordNames(manifest);
 
         discoveredNames.Should().BeEquivalentTo("networkKey");
     }
@@ -23,26 +23,26 @@ public sealed class WorkloadPasswordReferenceDiscoveryTests
     [InlineData("{\"deployment\":{\"workloads\":[{\"parameters\":[{\"type\":4,\"name\":\"x\"}]}]}}")]
     public void Malformed_manifest_is_reported_as_unknown_without_throwing(string manifest)
     {
-        ScopedSecretRefreshHost.ReadWorkloadPasswordNames(manifest).Should().BeNull();
+        SecretReferenceReader.ReadWorkloadPasswordNames(manifest).Should().BeNull();
     }
 
     [Fact]
     public void Missing_manifest_allows_reference_fallback_for_the_instance()
     {
-        ScopedSecretRefreshHost.ShouldRefreshWorkloadParameter("unlisted", manifestKnown: false, null).Should().BeTrue();
-        ScopedSecretRefreshHost.ShouldRefreshWorkloadParameter("unlisted", manifestKnown: true,
+        SecretReferenceReader.ShouldRefreshWorkloadParameter("unlisted", manifestKnown: false, null).Should().BeTrue();
+        SecretReferenceReader.ShouldRefreshWorkloadParameter("unlisted", manifestKnown: true,
             new HashSet<string>(StringComparer.Ordinal) { "password" }).Should().BeFalse();
-        ScopedSecretRefreshHost.ShouldRefreshWorkloadParameter("password", manifestKnown: true,
+        SecretReferenceReader.ShouldRefreshWorkloadParameter("password", manifestKnown: true,
             new HashSet<string>(StringComparer.Ordinal) { "password" }).Should().BeTrue();
     }
 
     [Fact]
     public void Malformed_manifest_uses_the_unknown_manifest_fallback_for_all_reference_names()
     {
-        var passwordNames = ScopedSecretRefreshHost.ReadWorkloadPasswordNames("not-json");
+        var passwordNames = SecretReferenceReader.ReadWorkloadPasswordNames("not-json");
 
         passwordNames.Should().BeNull();
-        ScopedSecretRefreshHost.ShouldRefreshWorkloadParameter("unlisted", manifestKnown: false, passwordNames).Should().BeTrue();
+        SecretReferenceReader.ShouldRefreshWorkloadParameter("unlisted", manifestKnown: false, passwordNames).Should().BeTrue();
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed class WorkloadPasswordReferenceDiscoveryTests
             ["Empty_REF"] = " "
         }).Build();
 
-        var references = ScopedSecretRefreshHost.CollectSettingReferences(configuration);
+        var references = SecretReferenceReader.CollectSettingReferences(configuration);
 
         references.Should().ContainSingle().Which.Should().Be(new SecretReferenceOccurrence(
             "home:apps/reeve#token", "setting", "deployment", "DataProtection:Kek"));
@@ -65,7 +65,7 @@ public sealed class WorkloadPasswordReferenceDiscoveryTests
     [Fact]
     public void Refresh_reference_set_excludes_deployment_settings()
     {
-        var references = ScopedSecretRefreshHost.CollectRefreshReferences(
+        var references = SecretReferenceReader.CollectRefreshReferences(
         [
             new SecretReferenceOccurrence("home:apps/plugin#token", "plugin-instance", "instance-1", "token"),
             new SecretReferenceOccurrence("home:apps/startup#password", "setting", "deployment", "Database:Password")

@@ -79,7 +79,7 @@ internal static class ProviderLocationLedger
     {
         var raw = await db.RuntimeSettings
             .AsNoTracking()
-            .Where(r => r.Category == MigrationStatusCache.RuntimeSettingsCategory && r.Key == Key)
+            .Where(r => r.Category == ObjectStorageStateCache.RuntimeSettingsCategory && r.Key == Key)
             .Select(r => r.Value)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -117,7 +117,7 @@ internal static class ProviderLocationLedger
         await db.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO core.runtime_settings (category, key, value, sensitive, updated_utc, updated_by)
-            VALUES ({MigrationStatusCache.RuntimeSettingsCategory}, {key}, {jsonValue}::jsonb, false, {now}, NULL)
+            VALUES ({ObjectStorageStateCache.RuntimeSettingsCategory}, {key}, {jsonValue}::jsonb, false, {now}, NULL)
             ON CONFLICT (category, key) DO UPDATE
             SET value       = EXCLUDED.value,
                 sensitive   = EXCLUDED.sensitive,

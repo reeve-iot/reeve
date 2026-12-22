@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -20,6 +19,7 @@ using Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Repositories;
+using Reeve.Infrastructure.Repositories.Sync;
 using Reeve.Infrastructure.Security;
 using Xunit;
 using Reeve.Tests.Shared;
@@ -46,8 +46,7 @@ public sealed class BlueprintSyncRejectionAuditTests
         var repo = await SeedRepositoryAsync(db);
         var handler = HandlerServing("sha-bad-schema", "broken-lights", ContentWithUnlabelledInput());
 
-        var runner = BuildRunner(db, storageDb, auditDb, handler, new BlueprintsOptions());
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(BuildService(db, auditDb, ProviderOver(storageDb), handler, new BlueprintsOptions()), repo.Id);
 
         using var observer = OpenContext(connectionString);
         var synced = await observer.BlueprintRepositories.AsNoTracking().SingleAsync(r => r.Id == repo.Id);
@@ -60,7 +59,7 @@ public sealed class BlueprintSyncRejectionAuditTests
 
         rejections.Should().ContainSingle(
             "the rejection audit row names WHICH blueprint was refused and why — the repository row only " +
-            "carries the last error string, so a row discarded with the runner's rollback leaves no trail");
+            "carries the last error string, so a row discarded with the rollback of the sync leaves no trail");
         rejections[0].MetadataJson.Should().Contain("broken-lights",
             "the surviving row must still identify the rejected blueprint");
     }
@@ -80,8 +79,7 @@ public sealed class BlueprintSyncRejectionAuditTests
 
         var options = new BlueprintsOptions { MaxManifestSizeBytes = 32 };
 
-        var runner = BuildRunner(db, storageDb, auditDb, handler, options);
-        await runner.RunCycleAsync(CancellationToken.None);
+        await SyncAsScheduledAsync(BuildService(db, auditDb, ProviderOver(storageDb), handler, options), repo.Id);
 
         using var observer = OpenContext(connectionString);
         var synced = await observer.BlueprintRepositories.AsNoTracking().SingleAsync(r => r.Id == repo.Id);
@@ -94,7 +92,7 @@ public sealed class BlueprintSyncRejectionAuditTests
 
         rejections.Should().ContainSingle(
             "an oversized blueprint is refused the same way as a schema-invalid one, and its audit row must " +
-            "survive the runner's rollback too");
+            "survive the rollback of the sync too");
         rejections[0].MetadataJson.Should().Contain("huge-lights",
             "the surviving row must still identify the rejected blueprint");
     }
@@ -116,7 +114,7 @@ public sealed class BlueprintSyncRejectionAuditTests
 
         var sync = await Record.ExceptionAsync(
             () => service.SyncRepositoryAsync(OwnerUserId, repo.Id, cancellationToken: CancellationToken.None));
-        sync.Should().BeOfType<InvalidBlueprintManifestException>(
+        sync.Should().BeOfType<RepositorySyncFailedException>(
             "the manual sync surfaces the rejection to the caller rather than swallowing it");
 
         using var observer = OpenContext(connectionString);
@@ -194,27 +192,9 @@ public sealed class BlueprintSyncRejectionAuditTests
             new DatabaseObjectStorageBackend(storageDb, encryptor, BackendCapReader.CreateForTests()));
     }
 
-    private static BlueprintRepositorySyncRunner BuildRunner(
-        ReeveDbContext db, ReeveDbContext storageDb, ReeveDbContext auditDb,
-        FakeUpstreamHandler handler, BlueprintsOptions options)
-    {
-        var provider = ProviderOver(storageDb);
-        var service = BuildService(db, auditDb, provider, handler, options);
-
-        var serviceProvider = Substitute.For<IServiceProvider>();
-        WorkflowContextForTests.ServedBy(serviceProvider, db);
-        serviceProvider.GetService(typeof(BlueprintRepositoryService)).Returns(service);
-        serviceProvider.GetService(typeof(IObjectStorageProvider)).Returns(provider);
-
-        var scope = Substitute.For<IServiceScope>();
-        scope.ServiceProvider.Returns(serviceProvider);
-        var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        scopeFactory.CreateScope().Returns(scope);
-
-
-        return new BlueprintRepositorySyncRunner(
-            scopeFactory, NullLogger<BlueprintRepositorySyncRunner>.Instance);
-    }
+    private static Task<RepositorySyncResult> SyncAsScheduledAsync(BlueprintRepositoryService service, Guid repositoryId) =>
+        new DirectRepositorySyncs(() => service).SyncAsync(
+            RepositorySyncKind.Blueprint, repositoryId, actorUserId: null, RepositorySyncTrigger.Scheduled, CancellationToken.None);
 
     private static BlueprintRepositoryService BuildService(
         ReeveDbContext db, ReeveDbContext auditDb, IObjectStorageProvider provider,
@@ -240,7 +220,7 @@ public sealed class BlueprintSyncRejectionAuditTests
             Substitute.For<IRepositoryCredentialStore>(),
             new SsrfGuard(Options.Create(new SsrfGuardOptions()), NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None),
             Substitute.For<IBlockedEgressRecorder>(),
-            BlueprintAuditScopeFactory.ServingWriter(scopedWriter, () => service), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            BlueprintAuditScopeFactory.ServingWriter(scopedWriter), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), repositorySyncs: new DirectRepositorySyncs(() => service), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
         return service;
     }
 

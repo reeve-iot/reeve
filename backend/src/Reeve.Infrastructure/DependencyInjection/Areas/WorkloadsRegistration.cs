@@ -163,15 +163,11 @@ public static partial class ServiceCollectionExtensions
     {
         services.Configure<Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedOptions>(
             configuration.GetSection(Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedOptions.SectionName));
-        services.AddReeveJob<Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedJob>(
-            Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedJob.Key);
 
         services.Configure<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOptions>(
             configuration.GetSection(Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOptions.SectionName));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepState>();
         services.AddScoped<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweep>();
-        services.AddReeveUnit<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit>(
-            Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key);
     }
 
     private static void RegisterWorkloadUpdates(IServiceCollection services)

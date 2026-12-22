@@ -520,13 +520,13 @@ rendered quarantined and attributed to the plugin author, never as product copy.
 
 ## Secret references
 
-The Secrets → Secret providers tab can request a cluster refresh with `secrets.bind`; it confirms when the request is accepted.
+The Secrets → Secret providers tab can request a cluster refresh with `secrets.bind`; it confirms when the refresh is done.
 
-After start-up, each replica checks stored plugin configuration references, workload password references and configured secret `_REF` settings once. Unresolved occurrences are logged with provider and path plus owner metadata, without logging secret values. Startup continues if a reference cannot resolve. `/health/details` reports that replica's last successful unresolved count and scan time, or a null count if the scan failed, to a `home.manage` caller only. Periodic and requested refresh passes read plugin and workload references only. The page reports refresh acceptance or an HTTP error.
+After start-up, each replica checks stored plugin configuration references, workload password references and configured secret `_REF` settings once. Unresolved occurrences are logged with provider and path plus owner metadata, without logging secret values. Startup continues if a reference cannot resolve. `/health/details` reports that replica's last successful unresolved count and scan time, or a null count if the scan failed, to a `home.manage` caller only. Periodic and requested refresh passes read plugin and workload references only. The page reports that the refresh is done, or its error.
 
 Plugin configuration keeps provider references in the stored field as `ref:<provider-id>:<path>#<key>[@<version>]`. The host resolves references for secret-bearing fields before it creates a plugin instance. A failed resolution puts that instance in a waiting state, and its pool's supervisor retries the start with back-off. Management responses show the reference, while config-flow answers remain redacted. Binding and unbinding require `secrets.bind` and are audited. Workload deploy resolution, the start-up scan and refresh provider calls write `secrets.resolve_failed` with the reference and failure kind, never the resolved value, once per reference and replica until a provider call succeeds. Management updates retain the stored value when the submitted field is `***`.
 
-The default refresh interval is 15 minutes and is set with `SecretReferences:RefreshIntervalSeconds`. `POST /api/secrets/references/refresh` requests a pass by the owner of the `secret-reference-refresh` kind. A call that lands on the owner waits for the pass and answers `503` if the kind is lost first. On any other replica it answers `202` once the request is published. Changed-reference candidates go to peers, which refresh their own caches and restart their local instances without changing the shared config revision.
+The default refresh interval is 15 minutes and is set with `SecretReferences:RefreshIntervalSeconds`. `POST /api/secrets/references/refresh` runs a pass at once and answers `202` when it is done, or `503` with the reason when it failed. A pass runs once in the home as the background step `secret-references`. Every replica reads the referenced secrets again and reports only the names whose value changed in its memory. Then each enabled plugin instance that uses a changed name is restarted once. A replica that does not answer is named in the log and left out. A provider that is down changes nothing: the last value stays in use.
 
 ### Secret references in plugin configuration
 
@@ -554,10 +554,9 @@ browse allowed paths at `GET /api/secrets/providers/{id}/browse`, list pinned ve
 character length, and an error kind; they never contain the resolved value or provider error body. The
 provider list also returns the deployment-wide `requireReferences` policy with the provider collection.
 
-The host caches successfully resolved values. Normal reads use that cache; a lease leader refreshes the
-database-referenced set and sends candidate references to peers, which refresh only references already
-cached locally. A changed local value restarts local instances without changing the stored config revision.
-A rotation whose restart did not complete is restarted by the next pass; two passes running at once on
-one replica restart a rotation once. Peers drop cached references no
-instance uses. Failed refreshes retain the last good value for running instances. A fresh process with no cached value waits
+The host caches successfully resolved values. Normal reads use that cache. The step `secret-references` runs once in the
+home and asks every replica to read the referenced secrets again and to name those whose value changed. Values never
+leave a replica. It then restarts each affected instance once, without changing the stored config revision. A replica
+drops cached references that no instance uses. An instance that could not be restarted fails the pass, whose error names
+it; restart it on its page. Failed refreshes retain the last good value for running instances. A fresh process with no cached value waits
 for the reference and retries with backoff rather than starting with an empty setting.

@@ -69,7 +69,6 @@ public sealed class ObjectStorageProviderRulesTests
     [InlineData("s3", "s3", null, ProviderRefusal.Active)]
     [InlineData("s3", "db", ObjectStorageMigrationStatus.Copying, ProviderRefusal.InMigration)]
     [InlineData("s3", "db", ObjectStorageMigrationStatus.Pending, ProviderRefusal.InMigration)]
-    [InlineData("s3", "db", ObjectStorageMigrationStatus.Cutover, ProviderRefusal.InMigration)]
     [InlineData("s3", "db", ObjectStorageMigrationStatus.Done, null)]
     [InlineData("s3", "db", ObjectStorageMigrationStatus.Failed, null)]
     [InlineData("s3", "db", null, null)]

@@ -36,7 +36,7 @@ public sealed class EgressBoundaryAttributionServiceTests
             clock: null!, httpClientFactory: null!,
             bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
             hostPolicy: null!, credentialStore: null!, ssrfGuard: GuardRejectingHost(), blockedEgressRecorder: recorder,
-            scopeFactory: null!, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            scopeFactory: null!, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
 
         var act = () => service.AddRepositoryAsync(
             actor,
@@ -63,7 +63,7 @@ public sealed class EgressBoundaryAttributionServiceTests
             clock: null!, httpClientFactory: null!,
             bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
             hostPolicy: null!, credentialStore: null!, ssrfGuard: GuardRejectingHost(), blockedEgressRecorder: recorder,
-            scopeFactory: null!, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            scopeFactory: null!, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
         const string template = "https://evil.example.com/raw/{branch}/{path}";
 
         var act = () => service.AddRepositoryAsync(
@@ -88,7 +88,7 @@ public sealed class EgressBoundaryAttributionServiceTests
         var service = new WidgetRepositoryService(
             db: null!, auditWriter: null!, clock: null!, httpClientFactory: null!, objectStorageProvider: null!,
             hostPolicy: null!, credentialStore: null!, ociClient: null!, ssrfGuard: GuardRejectingHost(),
-            blockedEgressRecorder: recorder, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All);
+            blockedEgressRecorder: recorder, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: null!);
 
         var act = () => service.AddRepositoryAsync(
             actor,
@@ -109,7 +109,7 @@ public sealed class EgressBoundaryAttributionServiceTests
     {
         var recorder = new FakeRecorder();
         var service = new ResourceIndexService(
-            db: null!, hostPolicy: null!, syncService: null!, materialization: null!, auditWriter: null!,
+            db: null!, hostPolicy: null!, repositorySyncs: null!, materialization: null!, auditWriter: null!,
             ssrfGuard: GuardRejectingHost(), blockedEgressRecorder: recorder, clock: null!, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             managedRows: null!);
 

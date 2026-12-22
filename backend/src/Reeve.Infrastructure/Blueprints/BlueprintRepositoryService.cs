@@ -10,11 +10,11 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Repositories;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Repositories;
+using Reeve.Infrastructure.Repositories.Sync;
 using Reeve.Infrastructure.Security;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Hosting;
@@ -60,7 +60,7 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
         IFeatureConfig<IndexesConfig> indexesConfig,
         IDeploymentCapabilities capabilities,
         WorkflowBlockRegistry blockRegistry,
-        IClusterMutexProvider syncLocks,
+        IRepositorySyncs repositorySyncs,
         IOptions<BlueprintMarketplaceOptions> marketplaceOptions,
         ILogger<BlueprintRepositoryService> logger)
     {
@@ -77,7 +77,7 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
         repositories = new BlueprintRepositoryAdministration(
             db, auditWriter, clock, capabilities, indexesConfig,
             new BlueprintRepositoryUrlAdmission(hostPolicy, ssrfGuard, blockedEgressRecorder));
-        synchronizer = new BlueprintRepositorySynchronizer(db, capabilities, auditWriter, syncLocks, scopeFactory);
+        synchronizer = new BlueprintRepositorySynchronizer(db, capabilities, auditWriter, repositorySyncs);
         syncUnit = new BlueprintRepositorySyncUnit(
             db, blobs,
             new BlueprintRepositoryStaging(httpClientFactory, credentialStore, clock, options, blobs, scopeFactory, hostPolicy));
@@ -110,17 +110,8 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
     public Task SyncRepositoryAsync(Guid? userId, Guid repoId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default) =>
         synchronizer.SyncRepositoryAsync(userId, repoId, caller, cancellationToken);
 
-    internal Task SyncRepositoryStagedAsync(Guid repositoryId, bool fetchWhenRevisionUnknown, CancellationToken cancellationToken) =>
-        synchronizer.SyncRepositoryStagedAsync(repositoryId, fetchWhenRevisionUnknown, cancellationToken);
-
-    internal Task<bool> RecordSyncFailureAsync(Guid repositoryId, Exception failure, CancellationToken cancellationToken) =>
-        synchronizer.RecordSyncFailureAsync(repositoryId, failure, cancellationToken);
-
-    internal Task SyncRepositoryUnderLockAsync(Guid repositoryId, bool fetchWhenRevisionUnknown, CancellationToken cancellationToken) =>
-        syncUnit.SyncUnderLockAsync(repositoryId, fetchWhenRevisionUnknown, cancellationToken);
-
-    internal Task<bool> RecordSyncFailureInUnitAsync(Guid repositoryId, string error, CancellationToken cancellationToken) =>
-        syncUnit.RecordSyncFailureAsync(repositoryId, error, cancellationToken);
+    internal Task SyncRepositoryInternalAsync(Guid repositoryId, bool fetchWhenRevisionUnknown, CancellationToken cancellationToken) =>
+        syncUnit.SyncAsync(repositoryId, fetchWhenRevisionUnknown, cancellationToken);
 
     public Task<IReadOnlyCollection<BlueprintSummaryDto>> ListBlueprintsAsync(
         string? tag, Guid? repoId, string? trust, string? search,

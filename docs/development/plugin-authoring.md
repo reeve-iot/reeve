@@ -971,7 +971,7 @@ The tokens reach your submit of the OAuth step in `ConfigFlowContext.OAuth` and 
 
 A token response without a positive `expires_in` counts as valid for 3600 seconds.
 
-A background service refreshes tokens ahead of expiry and honours refresh-token rotation. When the provider rejects the refresh grant, or after repeated transient failures, it marks the instance as requiring re-authentication, audits `plugin.oauth.reauth_required` and raises the `oauth.reauth_required` issue on the instance. That is an Error alert that tells the operator to sign in again through Edit configuration. A successful refresh, or an options flow that saves new tokens, clears the flag and the alert.
+The host refreshes the token when the plugin asks for it and it is about to expire, and honours refresh-token rotation, so ask for the token before each use instead of keeping it. While the provider cannot be reached or refuses, the plugin gets the stored token until it expires, and then an `InvalidOperationException` that names the cause. When the provider answers `invalid_grant`, or the stored sign-in cannot be decrypted, the host marks the instance as requiring re-authentication, audits `plugin.oauth.reauth_required` and raises the `oauth.reauth_required` issue on the instance. That is an Error alert that tells the operator to sign in again through Edit configuration. A successful refresh, or an options flow that saves new tokens, clears the flag and the alert.
 
 ## Discovery matchers
 

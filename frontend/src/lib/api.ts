@@ -43,7 +43,6 @@ import {
   adminRevokeAllTokensResponseSchema,
   type CreatePersonalAccessTokenRequest,
   objectStorageBackendStateSchema,
-  objectStorageMigrationStateSchema,
   objectStorageProviderSchema,
   switchBackendResultSchema,
   purgeResultSchema,
@@ -321,6 +320,7 @@ import {
   onboardingStatusResponseSchema,
   repairFlowStartResponseSchema,
   repairFlowSubmitResponseSchema,
+  systemBackgroundWorkResponseSchema,
   systemReplicaLogsResponseSchema,
   systemReplicaRestartResponseSchema,
 } from '../contracts/generated/ops'
@@ -353,6 +353,7 @@ import type {
   UpsertTariffVariableRequest,
 } from '../contracts/utilityContracts'
 import {
+  objectStorageMigrationStateSchema,
   saveObjectStorageProviderRequestSchema,
   type SaveObjectStorageProviderRequest,
 } from '../contracts/storageContracts'
@@ -479,6 +480,8 @@ export const apiClient = {
   },
   system: {
     getStatus: (signal?: AbortSignal) => apiRequest({ method: 'GET', url: '/api/system/status' }, systemStatusResponseSchema, signal),
+    getBackgroundWork: (signal?: AbortSignal) =>
+      apiRequest({ method: 'GET', url: '/api/system/background-work' }, systemBackgroundWorkResponseSchema, signal),
     restartReplica: (replicaId: string) =>
       apiRequest(
         {

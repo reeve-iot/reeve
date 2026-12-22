@@ -28,8 +28,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
 
     private const string AutoUpdateBlockedAction = "plugin.autoupdate.blocked";
 
-    public async Task ProcessAutoUpdateSubscriptionsAsync(
-        Guid repositoryId, CancellationToken cancellationToken, CancellationToken syncLockLost = default)
+    public async Task ProcessAutoUpdateSubscriptionsAsync(Guid repositoryId, CancellationToken cancellationToken)
     {
         var subscriptions = await db.PluginAutoUpdateSubscriptions
             .Where(s => s.RepositoryId == repositoryId && s.Mode != PluginAutoUpdateMode.None)
@@ -50,12 +49,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
 
         foreach (var sub in subscriptions)
         {
-            if (syncLockLost.IsCancellationRequested)
-            {
-                logger.LogInformation("Plugin auto-update: the sync lock was lost; the remaining subscriptions wait for the next pass.");
-                break;
-            }
-
             await ProcessSubscriptionAsync(pass, sub, cancellationToken);
         }
 

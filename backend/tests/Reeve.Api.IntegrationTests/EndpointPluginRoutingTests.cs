@@ -139,7 +139,6 @@ public sealed class EndpointPluginRoutingTests : IDisposable
         public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public Task StopInstanceAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
-        public Task RestartInstanceAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public Task ReloadPluginInstanceAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public bool IsInstanceRunning(Guid instanceId) => false;
         public IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId) => [];

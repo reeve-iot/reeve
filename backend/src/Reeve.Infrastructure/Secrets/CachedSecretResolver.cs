@@ -28,13 +28,7 @@ public sealed class CachedSecretResolver(
             if (!references.Contains(reference)) cache.TryRemove(reference, out _);
     }
 
-    public async Task<SecretRefreshResult> RefreshAsync(CancellationToken cancellationToken = default)
-        => await RefreshAsync(cache.Keys.ToArray(), cancellationToken).ConfigureAwait(false);
-
-    public Task<SecretRefreshResult> RefreshAsync(IEnumerable<string> references, CancellationToken cancellationToken = default)
-        => RefreshAsync(references, beforeFetch: null, cancellationToken);
-
-    public async Task<SecretRefreshResult> RefreshAsync(IEnumerable<string> references, Action? beforeFetch, CancellationToken cancellationToken = default)
+    public async Task<SecretRefreshResult> RefreshAsync(IEnumerable<string> references, CancellationToken cancellationToken = default)
     {
         var changed = new List<string>();
         var unverified = new List<string>();
@@ -48,7 +42,6 @@ public sealed class CachedSecretResolver(
             SecretResolutionFailureAudit? audit = null;
             try
             {
-                beforeFetch?.Invoke();
                 attempt = failureAuditor.BeginProviderAttempt(reference);
                 var hadPrior = cache.TryGetValue(reference, out var prior);
                 var next = await inner.ResolveAsync(reference, cancellationToken).ConfigureAwait(false);

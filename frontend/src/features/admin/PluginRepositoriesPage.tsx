@@ -278,7 +278,7 @@ export function PluginRepositoriesPage() {
         <PageHeader
           title="Plugin repositories"
           subtitle="GitHub-backed sources for community plugins."
-          help="Sync runs every 6 hours by default."
+          help="Sync runs every 6 hours. A failed sync is tried again after 5 minutes."
           primaryAction={
             <Button
               variant="contained"

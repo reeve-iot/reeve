@@ -261,19 +261,18 @@ around that check.
 | `Database:Pool:MaxSize` | `20` | Connection pool size per replica |
 | `Database:Pool:ConnectionTimeoutSeconds` | `15` | How long a caller waits for a pool slot before Npgsql throws. The [concurrency limiter](#redis-rate-limiting-and-shedding) should shed load before this triggers |
 | `Database:ReplicaPool:MaxSize` | `Database:Pool:MaxSize` | Pool of the read-replica context, its own pool against the replica host. Used only when `ConnectionStrings:ReplicaDatabase` is set |
-| `Database:ObjectStoragePool:MaxSize` | `8` | Connections reserved for object-storage calls, which hold one for the length of a transfer |
 | `Database:Provider`, `Database:TimeseriesSchema` | `postgresql`, `telemetry` | Fixed; do not change |
 | `Max Auto Prepare` (in the connection string) | `0` | Npgsql's automatic statement preparation, off unless set in `ConnectionStrings__PrimaryDatabase` (with `Auto Prepare Min Usages`, default 5, if wanted; on Helm through `backend.extraEnv`). |
 | `REEVE_PRIMARY_DB_CONNECTION` | unset | Design-time only: the connection string the EF tooling's context factory uses. The running host never reads it |
 
 **Budget the connections.** Every pool counts against the server's `max_connections` on every replica: the
-primary pool, the object-storage pool, the optional replica pool, a pool of 4 that only loads the configuration,
+primary pool, the optional replica pool, a pool of 4 that only loads the configuration,
 and the cluster library's own pools (four
 bounded by `Database:Pool:MaxSize` for membership, member writes and the owned store, a
 renewal pool of 8, a read-index pool of 16, and a few unpooled connections; real use is a handful, but
 budget for the caps). Keep each pool's maximum at most 80 percent of `max_connections`, less superuser slots,
 health probes and backup tooling. The Compose stack runs Postgres with `max_connections=100`; raise it
-together with both pools.
+together with the pools.
 
 Every start applies the pending migrations and seeds the reference data under a lock, so one replica initialises while
 the others wait. A build that has to migrate starts only when no other replica runs, and a database that is newer than
@@ -595,7 +594,6 @@ declares, and containing that is network policy's job.
 |---|---|---|
 | `Repositories:AllowedHosts__<n>` | `github.com`, `gitlab.com`, `raw.githubusercontent.com`, `ghcr.io` | Hosts a plugin, widget or blueprint repository may be added from. The built-in hosts are always kept; entries add to them, so a self-hosted registry or Git server is listed here. An OCI slug's `host:port` must match an entry whole |
 | `Repositories:PlainHttpRegistries__<n>` | empty | OCI registries reached over plain HTTP, such as a registry on your LAN (`192.0.2.10:5000`, also listed in `Repositories:AllowedHosts`), written `host:port`. The registry credential never crosses plain HTTP. It goes only to an HTTPS token realm, and the registry sees only the short-lived token the realm mints. For a plain-HTTP registry, the realm's host must be the registry's own host or be on `Repositories:AllowedHosts`. Any other realm gets no credential, a Warning names its host, and the registry's 401 stands |
-| `Repositories:IndexSyncIntervalHours` | `6` | How often repository indexes are synced in the background |
 | `Repositories:CompatibilityEnforcement` | `Enforce` | Refuses to install or load a plugin, widget or blueprint declaring a host range this backend is outside, checked at install before any bytes are fetched. `Warn` installs and loads it anyway, audited, for an operator's own install; an update that then cannot hot-reload reports a required backend upgrade, never a restart. Auto-update never takes such a version in either mode and holds the subscription instead |
 
 ## TLS trust
@@ -624,7 +622,6 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:RequireSignature` | `false` | On, an unverified install is refused, the partial artifact removed and no instance row created. Off, the install proceeds and the status is recorded and badged. Plugins from the official index are signed with the official publisher key, which the host trusts by default, so they install verified |
 | `Plugins:VerifiedPublicKeys__<n>` | empty | Publisher keys you trust, globally, each an ML-DSA-65 public key (2604 base64 characters); an Ed25519 entry never matches. Read fresh per query, so rotation needs no restart. The badge also counts the built-in official publisher key, so a first-party plugin that verified against it earns the badge with nothing configured; once that key is revoked the plugin is no longer verified and the badge goes. See [plugin trust](../architecture/security/plugin-trust.md) |
 | `Plugins:CacheMaxEntries` | `10000` | Entries each in-memory cache of a plugin may hold: one cache per plugin instance and, for a plugin that runs in a pool, one per open scope of a type, each with the full limit. A pooled plugin receives the value with its grant. An entry past the limit is not stored and the cache compacts in the background; the plugin sees a miss, never an error. Refused at start-up below 1 |
-| `Plugins:SyncIntervalHours` | `6` | Background repository sync, run by the one replica that owns `plugin-repository-sync`, under a per-repository distributed lock shared with the manual sync. It starts 20 s into the tenure |
 | `Plugins:MaxReleasesPerRepo` | `50` | Releases kept per repository from one sync |
 | `Plugins:MaxAssetSizeBytes` | `52428800` | Artifact size cap, enforced while streaming |
 | `Plugins:PluginsDirectory` | empty | Directory of development builds. Each plugin directory below it with a `reeve-plugin.json` is offered without an installation record and wins over the installed plugin of the same type. Leave it empty outside development |
@@ -733,22 +730,17 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 | `ConfigFlow:EndHookTimeoutMs` | `5000` | Bound on the plugin's end-of-flow hook. Range 100-60000. |
 | `Plugins:OAuth:PublicBaseUrl` | unset | The external URL OAuth-based flows build their redirect address from. Behind a proxy it must be the external URL. Set up an OAuth plugin from the web app opened on this same origin: the callback page announces completion only to its own origin |
 | `Plugins:OAuth:StateTtlSeconds` | `900` | Lifetime of an OAuth hand-off, which is stored encrypted in PostgreSQL |
-| `Plugins:OAuth:RefreshAheadSeconds` | `300` | How long before expiry a plugin's OAuth token is refreshed |
-| `Plugins:OAuth:MaxTransientRefreshFailures` | `3` | Transient refresh failures tolerated before the connection is marked broken |
-| `Plugins:OAuth:MinSecondsBetweenRefreshAttempts` | `60` | Minimum gap between refresh attempts |
+| `Plugins:OAuth:RefreshAheadSeconds` | `300` | How long before expiry a plugin's OAuth token is refreshed when the plugin asks for it |
 | `Plugins:OAuth:AllowNonPkcePluginTypes__<n>` | empty | Plugin types allowed to run an OAuth flow without PKCE |
 
 ### Blueprints and widgets
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Blueprints:SyncIntervalHours` | `6` | Background blueprint repository sync |
 | `Blueprints:MaxManifestSizeBytes` | `2097152` | Largest blueprint manifest accepted |
-| `Blueprints:ValidationHourOfDay` | `3` | Hour of the daily re-validation of installed blueprints |
 | `Blueprints:Marketplace:KeepLastVersions` | `5` | Versions kept per marketplace blueprint |
 | `Blueprints:Marketplace:MarketplacePageSize` | `30` | Page size of the marketplace listing |
 | `Blueprints:Marketplace:RecentUpdatesDays` | `30` | Window of the recent-updates view |
-| `Widgets:SyncIntervalHours` | `6` | Background widget repository sync |
 | `Widgets:GalleryPageSize` | `30` | Page size of the widget gallery. Range 1-200. |
 | `Widgets:PreviewSessionTtlMinutes` | `15` | Lifetime of a widget preview session (stored in PostgreSQL). Range 1-120. |
 
@@ -756,15 +748,15 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Bootstrap:DemoMode:Enabled` | `false` | Seeds demo content on start: exactly one replica seeds, under a boot lock, retrying with backoff so a slow simulator does not leave the home empty. Demo workflows are owned by the built-in administrator |
+| `Bootstrap:DemoMode:Enabled` | `false` | Starts one demo-content run for the installation when a replica starts and the last run did not succeed. A run that fails is started again by the next start of a replica or in the Home settings. Demo workflows are owned by the built-in administrator |
 | `VIRTUAL_DEVICES_BASE_URL` | unset | Address of the virtual-devices simulator. Unset, the seeder uses the installed workload's Service name, else reports the simulator unavailable |
 | `VIRTUAL_DEVICES_API_KEY` | unset | Key the seeder sends to the simulator |
 
 First-run onboarding can install the virtual-devices plugin and seed demo content. The seeder runs as the built-in
 administrator, installs the latest non-yanked release, and runs the provider's workload preflight first, so a
 workload that cannot come up (a missing StorageClass whose volume would never bind, for example) is refused with a
-reason instead of being left Pending. Every step can be resumed: demo runs are durable cluster commands that
-survive the request and a change of owner. A simulator call is bounded, so a network policy that drops traffic
+reason instead of being left Pending. The run goes on after the request that started it. The stop of its replica
+fails it, and a new run reuses what the last one left. A simulator call is bounded, so a network policy that drops traffic
 fails the step instead of holding it, and a failure returns a reason and never crashes start-up.
 
 ## Workloads
@@ -776,7 +768,7 @@ The settings of the workload gateway and the orchestrator are on the
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Discovery:IntervalSeconds` | `300` | Sweep cadence |
+| `Discovery:IntervalSeconds` | `300` | How often the step `discovery-scan` scans |
 | `Discovery:CandidateTtlMinutes` | `60` | How long an unclaimed candidate survives |
 | `Discovery:MaxCandidates` | `1000` | Candidates kept at once |
 | `Discovery:InventoryTtlMinutes` | `10080` | How long a hardware-inventory row counts as present. Only a manual scan stamps rows, so a device unplugged right after a scan is still offered for a week |
@@ -791,8 +783,8 @@ a remote forwarder.
 
 ## Onboarding
 
-Device onboarding sessions are stored in the database and shared by every replica; one replica runs their
-maintenance sweeps.
+Device onboarding sessions are stored in the database and shared by every replica. The step `onboarding-sessions` ends
+expired ones, once in the home.
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -801,7 +793,6 @@ maintenance sweeps.
 | `Onboarding:Session:CommissioningHardDeadlineMinutes` | `30` | Hard ceiling of a commissioning, after which it fails for good |
 | `Onboarding:Session:CorrelationWaitMinutes` | `15` | How long, once a node is commissioned, the service waits to match it to a device before failing the session for good |
 | `Onboarding:Session:TerminalRetentionMinutes` | `10080` | How long finished sessions are kept |
-| `Onboarding:Session:SweepIntervalSeconds` | `60` | Cadence of the maintenance sweeps |
 | `Onboarding:Service:ProviderContextTimeout` | `00:00:05` | Bound on a provider's context call |
 | `Onboarding:Service:ProviderCommissionTimeout` | `00:02:00` | Bound on a provider's commission call, independent of the provider's own cancellation |
 
@@ -858,13 +849,13 @@ alert catalogue.
 | `DeviceIngest:RealtimeProcessQueueByteBudget` | 64 MiB | Bytes queued in the whole process by realtime pushes, separate from the state budget so slow sends can only evict pushes |
 | `DeviceIngest:QueueItemOverheadBytes` | `1024` | Bytes counted for each queued item on top of its payload |
 | `TelemetryIngest:SourceTimeWindow` | `00:02:00` | Above zero, at most a day. A reading is stored under the device's own timestamp only when that lies this close to the moment it was received, in either direction, and is no further than this behind the series' latest stored reading. Otherwise it is stored under the receive time. The same window bounds how current device state is ordered and how far ahead of receipt a device time can keep state fresh. A wider window keeps more readings at their true time but lets a skewed bridge clock move rows into another billing period |
-| `Audit:RetentionDays` | `365` | 1-3650. Enforced by a daily bulk delete, starting at boot |
+| `Audit:RetentionDays` | `365` | 1-3650. Enforced by the daily step `audit-retention`, which also runs after every start |
 | `Alerts:Retention` | `30.00:00:00` | How long an alert whose condition has ended is kept after it was last seen; between `1.00:00:00` and `3650.00:00:00`, and a value outside that range stops start-up. An alert whose condition is still active is never purged, and silences and snoozes outlive the alert row |
 | `DeviceModel:EventRetention` | `30.00:00:00` | Retention for model events and finished jobs; between `1.00:00:00` and `3650.00:00:00` |
 | `DeviceModel:RedescribeCallTimeout` | `00:02:00` | Longest one plugin redescribe call may take |
 | `DeviceModel:LeaseDuration` | `00:02:00` | Lease of a claimed model job. Must be at least `RedescribeCallTimeout`, or start-up refuses the configuration |
 | `DeviceModel:LeaseRenewalInterval` | `00:00:30` | Lease renewal cadence; shorter than the lease |
-| `DeviceModel:ErrorBackoff` | `00:00:05` | Delay before retrying a failed worker or retention iteration; the worker doubles it on each consecutive failure up to 30 s and keeps retrying |
+| `DeviceModel:ErrorBackoff` | `00:00:05` | Delay before retrying a failed worker iteration; the worker doubles it on each consecutive failure up to 30 s and keeps retrying |
 | `Workflow:Retention:MaxVersionsPerWorkflow` | `50` | 1-10000. Superseded versions kept per workflow, newest first |
 | `Workflow:Retention:RetentionDays` | `365` | 1-36500. How long an older superseded version stays restorable |
 | `Workflow:ExecutionHistory:RetentionDays` | `90` | 1-3650. How long a finished automation run stays readable |
@@ -878,8 +869,7 @@ alert catalogue.
 
 **The analytics retention settings are descriptive only.** Nothing at runtime reads them; the database job enforces
 retention. Change the policy in the database *and* the setting, or the configuration file misleads the next
-operator. Several history tables ship with no retention policy at all (integration events, user locations, webhook
-invocations) and grow until you add one.
+operator. Every history table and its policy is listed in [time-series storage](../architecture/data.md#time-series-storage).
 
 ### Workflow version history
 

@@ -9,6 +9,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories.Sync;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -24,7 +25,7 @@ internal sealed partial class PluginRepositoryAdministration(
     IFeatureConfig<IndexesConfig> indexesConfig,
     IDeploymentCapabilities capabilities,
     IInstalledSignatureRevalidator? signatureRevalidation,
-    PluginRepositorySynchronizer synchronizer)
+    IRepositorySyncs repositorySyncs)
 {
     [GeneratedRegex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")]
     private static partial Regex SlugRegex { get; }
@@ -121,21 +122,40 @@ internal sealed partial class PluginRepositoryAdministration(
             .Where(r => r.Id == repositoryId)
             .Select(r => new { r.OwnerIndexId })
             .FirstOrDefaultAsync(cancellationToken)
-            ?? throw new PluginInstallFailedException(PluginRepositoryService.RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
+            ?? throw RepositoryNotFound(repositoryId);
         if (ownerIndexId.OwnerIndexId is null)
             capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Syncing a plugin repository is refused.");
 
-        await synchronizer.SyncWithLockAsync(repositoryId, actorUserId, cancellationToken, waitForLock: true);
+        await RunSyncAsync(repositoryId, actorUserId, cancellationToken);
     }
 
     public async Task SyncRepositorySystemAsync(Guid repositoryId, CancellationToken cancellationToken = default)
     {
         var exists = await db.PluginRepositories.AnyAsync(r => r.Id == repositoryId, cancellationToken);
         if (!exists)
-            throw new PluginInstallFailedException(PluginRepositoryService.RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
+            throw RepositoryNotFound(repositoryId);
 
-        await synchronizer.SyncWithLockAsync(repositoryId, null, cancellationToken);
+        await RunSyncAsync(repositoryId, null, cancellationToken);
     }
+
+    private async Task RunSyncAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken)
+    {
+        var result = await repositorySyncs.SyncAsync(
+            RepositorySyncKind.Plugin, repositoryId, actorUserId, RepositorySyncTrigger.Requested, cancellationToken);
+        switch (result)
+        {
+            case RepositorySyncResult.Refused { Code: not RepositorySyncFailure.DatabaseFaultCode } refused:
+                throw new PluginInstallFailedException(refused.Code, refused.Message);
+            case RepositorySyncResult.Failed failed:
+                throw new PluginInstallFailedException(PluginRepositorySynchronizer.SyncErrorCode, failed.Message);
+            default:
+                result.ThrowIfNotSynced(() => RepositoryNotFound(repositoryId));
+                break;
+        }
+    }
+
+    private static PluginInstallFailedException RepositoryNotFound(Guid repositoryId) =>
+        new(PluginRepositoryService.RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
 
     public async Task<IReadOnlyCollection<PluginRepositoryReleaseDto>> ListReleasesAsync(Guid actorUserId, Guid repositoryId, CancellationToken cancellationToken = default)
     {

@@ -105,11 +105,11 @@ public static partial class ServiceCollectionExtensions
         services.AddClusterBus();
         RegisterPluginInstall(services);
         RegisterPoolPlacements(services);
-        RegisterPluginRepositorySync(services);
 
         RegisterAutomationPlugins(services);
         RegisterDiscovery(services, configuration);
         RegisterHelpers(services, configuration);
+        RegisterMaintenanceSteps(services, configuration);
 
         return services;
     }

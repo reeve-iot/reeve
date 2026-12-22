@@ -499,23 +499,20 @@ they are not read as that administrator's own action; the sweep's own rows carry
 
 ## Sync, rate limits and removal
 
-The periodic sync is the `plugin-repository-sync` unit kind, which one replica owns: it walks every enabled repository,
-index-owned ones included, every `Plugins:SyncIntervalHours`, and runs the auto-update sweep after each walk. An OCI tag
-whose manifest digest is the one the owner's previous walk recorded is checked with one manifest `HEAD` and keeps its
-release row; only a new or re-pushed tag is fetched again. The memory of walked digests lives in that replica's
-process, so a new owner, a restart or a manual sync on another replica walks every tag once.
-Background sync takes a per-repository cluster mutex (`plugin-repo-sync:{id}`) and auto-update runs inside it, so replicas
-never double-sync or double-install one repository while different repositories proceed in parallel.
-A background trigger (the periodic job, a resource index fanning out) skips a repository whose mutex is held. An operator's
-manual sync never skips: it polls for the mutex until the holder finishes, runs its own pass, and answers only after that pass
-completes, bounded by the request's ten-minute timeout, so the releases read that follows is current. A replica that is
-draining or fenced refuses it at once (`503 replica_not_serving`), and a sync walk whose mutex is lost before it saves answers `409 install_in_progress`; a loss during the auto-update walk after the save
-leaves the rest to the next tick and the sync answers success.
-The locks of a sync and of the broadcaster's apply are cluster mutexes, which a
-replica that is not serving, draining or fenced does not hold: a pass checks the mutex's `Lost` token between its steps and
-stops at the next one, and drops the changes it had tracked but not saved. A walk that stops before its single save leaves
-nothing and is redone by the next trigger, and a rolling deploy abandons the passes of the draining replica this way. An
-install takes no cluster lock: its open [operation](plugin-installs.md#one-operation-per-install) refuses a second one of
+The periodic sync is the maintenance step `catalogue`. Once a minute it looks for enabled repositories and indexes that
+are due and syncs them one after the other, indexes first. A repository is due when it was never synced, six hours after
+a success, and 5, 10, 20 minutes and so on, up to six hours, after failures in a row. A restart starts the retries at
+5 minutes again. Every plugin repository sync ends with the auto-update sweep of that repository. An OCI tag
+whose manifest digest is the one the previous walk recorded is checked with one manifest `HEAD` and keeps its
+release row; only a new or re-pushed tag is fetched again. The memory of walked digests lives in the process of the
+replica that runs the repository's sync, so a restart or a sync that runs on another replica walks every tag once.
+One grain per repository runs every sync of it, the periodic one, a manual one and one a resource index starts, and
+auto-update runs inside it, so replicas never double-sync or double-install one repository while different repositories
+proceed in parallel ([cluster](../architecture/cluster.md#one-grain-syncs-a-repository)). A sync asked for while another
+one of the repository runs waits, runs its own pass and answers after it, so the releases read that follows is current.
+A sync that takes longer than ten minutes ends and is recorded as failed. A manual sync whose call lasts that long
+answers `202`; the repository row shows how it ended.
+An install takes no cluster lock: its open [operation](plugin-installs.md#one-operation-per-install) refuses a second one of
 the type with `409 install_in_progress`.
 A release that fails manifest validation is skipped and logged — one poisoned release must never abort a whole sync or a
 whole index materialization. A release signed before the SDK split
@@ -555,7 +552,7 @@ existing releases, is silent. `plugin.signature.verified` / `unsigned` / `reject
 verification found a different status than the one stored, in either direction. A successful peer call and a routine OAuth token
 refresh are not audited; a refused, failed or cancelled peer call is. A token refresh writes a row only when
 it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or clears that flag
-(`plugin.oauth.reauth_cleared`); failures inside the retry budget write nothing. Browsing the marketplace is not audited either.
+(`plugin.oauth.reauth_cleared`); any other failure writes nothing. Browsing the marketplace is not audited either.
 
 ## Install failure reasons
 

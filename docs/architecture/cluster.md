@@ -197,6 +197,15 @@ release ships an empty migration
 ([constraint](constraints.md#a-message-between-replicas-stays-additive)). Every grain interface, method and
 serializable type carries an `[Alias]`.
 
+### One grain syncs a repository
+
+Every plugin, blueprint and widget repository and every resource index has one sync grain, keyed by kind and id. The
+grain is not reentrant, so a second sync of a repository waits for the first. A sync ends after ten minutes or when the
+replica that runs it stops, and its row records that it did not finish.
+
+Calls go one way: an index sync calls the sync grains of the repositories the index names, and a plugin repository's sync
+installs plugin updates. The install side never calls a sync grain ([why](#work-for-one-thing-at-a-time)).
+
 ### A stopping replica leaves the others' grains alone
 
 The backend silo runs Orleans' distributed grain directory (`AddDistributedGrainDirectory`), not the default local one.
@@ -256,15 +265,14 @@ nothing.
 The unit host retries a start that threw, with a backoff growing from 1 s to 30 s. A single node starts its unit kinds one
 placement pass after it serves.
 
-Singleton work placed this way includes the repository syncs, the OAuth token
-refresh, the workflow journal reconcile, the workload orphan sweep and the demo content runs.
+Singleton work placed this way is the workflow journal reconcile. The operator's list is in
+[placed unit kinds](../operations/running-multiple-replicas.md#placed-unit-kinds). Periodic clean-up and refresh work is
+not a unit kind but a maintenance step ([background work](#background-work)).
 
-### Each single-runner job is a unit kind of its own
+### Each placed job is a unit kind of its own
 
-Every job that needs a single runner (alert maintenance and delivery, command cleanup, device-model retention, discovery
-cleanup, resource-index sync, object-storage migration, the device-history orphan sweep and similar) is its own unit kind,
-run only while its replica owns the kind. One kind per job lets the placer spread jobs over the fleet and hand each over on
-its own.
+A placed job is its own unit kind, run only while its replica owns the kind. One kind per job lets the placer spread jobs
+over the fleet and hand each over on its own.
 
 A job checks its tenure before each effect outside the cluster. A job that finishes is not rerun in that tenure. One that
 throws is rerun after a backoff. A job whose first pass must not wait for its interval runs one at the start of its tenure
@@ -273,26 +281,21 @@ throws is rerun after a backoff. A job whose first pass must not wait for its in
 ### A per-key mutex is a held slot with a limit of one
 
 `ClusterMutex` is a held slot with a limit of one: a 30 s time to live renewed every 10 s, and a final `Lost` token. A
-drain does not end it. It stays held until its holder releases it. The plugin connection leases, the workflow
-run lock and the plugin operation locks are mutexes.
+drain does not end it. It stays held until its holder releases it. The plugin connection leases and the workflow
+run lock are mutexes.
 
 No mutex is granted before the replica serves or while it is fenced, at any replica count. A crashed holder's key is free
 after 30 s ([constraint](constraints.md#a-per-key-mutex-is-a-held-slot-that-its-holder-checks)).
 
-### Plugin operations hold mutexes; the boot steps keep a session lock
+### Plugin operations hold no mutex; the initialiser keeps a session lock
 
-The plugin sync, artifact-repair and broadcaster-apply locks are `ClusterMutex` keys. These operations check the mutex's
-`Lost` token between steps and stop at the next one, so a draining or fenced replica stops while a peer takes over.
+Instance create, instance delete and the install, update and uninstall of a type take no mutex. Create and delete are
+refused with `409` while an operation of the type or an update cohort is open; an install, update or uninstall is an
+operation itself, and a type has at most one open.
 
-- A sync walk saves once, so an abandoned one leaves nothing and the next trigger redoes it.
-- A sync that fails after losing its lock records no error, because a peer may hold the key.
-- Instance create, instance delete and the install, update and uninstall of a type take no mutex. Create and delete are
-  refused with `409` while an operation of the type or an update cohort is open; an install, update or uninstall is an
-  operation itself, and a type has at most one open.
-
-The database initialiser and the demo seed run before the replica serves, when every cluster primitive refuses an acquire.
-They take `BootLock`, a PostgreSQL session lock on its own connection, and wait for it as long as it is held
-([advisory locks](#advisory-locks)).
+The start of a process (the check, the migrations, the seeds and the cluster store) runs before the replica serves, when
+every cluster primitive refuses an acquire. It takes `BootLock`, a PostgreSQL session lock on its own connection, and
+waits for it as long as it is held ([advisory locks](#advisory-locks)).
 
 ### Each at-most-once use names its store and its outage policy
 
@@ -307,19 +310,103 @@ can tell. Only a serving replica takes a slot.
 
 A single node behaves the same: it takes a PostgreSQL slot for each `Parallel` or `Queued` run.
 
-### A tenure is checked before an effect outside the cluster
+### A plugin's sign-in is refreshed on demand by one grain
 
-The OAuth token refresh shows the pattern and its one exception. The `oauth-token-refresh` unit calls `EnsureOwner()`
-immediately before each refresh request. From the send on, the request, the read of the answer and the save of the rotated
-token run to the end even if the stop begins meanwhile, because the identity provider consumes the old refresh token at the
-send. A pause longer than the member lease between the check and the send can still send one stale request.
+`IPluginOAuthGrain`, one activation per plugin instance, refreshes the instance's OAuth tokens. Nothing scans for tokens that
+run out: a plugin that asks for its token gets the stored one while more than `Plugins:OAuth:RefreshAheadSeconds` are left,
+and otherwise the replica that serves the call asks the grain and reads the row again. The grain runs one refresh at a
+time, so replicas that ask together spend the refresh token once. A daily maintenance step asks the grain to renew the
+sign-in of every enabled instance whose tokens were not renewed for 7 days, so a sign-in nobody uses does not lapse.
 
-The client secret an instance's plugin set lives in the instance, in its pool. For a pooled instance the unit's owner reads
-the refresh context with `plugin.oauth.refresh-context.read`, a call on the instance's grain, before the `EnsureOwner()`
-check, with the call deadline (`PoolDeadlines.Call`), and continues as it does for a context it holds. Anything but an
-answer that carries a context ends that pass for that instance with the warning "No OAuth refresh context known", never in
-a refresh failure, so the count that flags an instance for re-authorisation does not move: the instance is not running,
-the pool is not reachable, the call ended unconfirmed, or the instance holds no context.
+The client secret an instance's plugin set lives in the instance, in its pool. The grain reads the refresh context with
+`plugin.oauth.refresh-context.read` (5 s limit) and then asks the provider (10 s limit). A stop of the process before the
+request ends the refresh. Once the request is sent, the request, the read of the answer and the save run to their end,
+because the provider consumes the old refresh token at the send. Every save is one conditional update on the encrypted
+tokens the grain read, so a sign-in a person completed meanwhile always wins.
+
+Only the provider's `invalid_grant`, or a stored sign-in that cannot be decrypted, flags the instance for a new sign-in. The
+grain's answer names the outcome and never holds a token:
+
+| Outcome | What the plugin gets |
+|---|---|
+| Fresh | The token |
+| The provider is unreachable (transport error, timeout, 429, 5xx), refused with any other error, or the instance is not running | The stored token while it is valid, then an error that names the case |
+| Sign-in required | An error that asks for a new sign-in in the plugin's settings |
+
+## Background work
+
+Periodic work that has to run once in the home (clean-ups, refreshes, the network scan, the repository sync, the storage
+switch) is a list of small steps. One grain, `MaintenanceGrain`, runs them all. It is a
+[home singleton](constraints.md#exactly-one-in-the-home-is-a-home-singleton), so it is active on one replica at a time.
+The steps, their periods and what a person notices are in
+[running multiple replicas](../operations/running-multiple-replicas.md#background-steps).
+
+### What a step is
+
+A step is a class that implements `IMaintenanceStep`. It has one method, `RunAsync(CancellationToken stop)`, that does
+the work once and returns how it ended:
+
+| Result | Meaning | Next run |
+|---|---|---|
+| `Done(detail)` | Finished. The detail is a short text for the caller of "run now", or null | After one period |
+| `MoreToDo` | This run did its share and there is more | After one minute, or one period if that is shorter |
+| An exception | The run failed. Its message is what a person reads | After five minutes, or one period if that is shorter |
+
+### Adding a step
+
+1. Write the class in the folder of its feature. It takes its services from the constructor. Every run gets a fresh
+   scope of the main container, so a `DbContext` is new each time.
+2. Add one line to the file of its group in `backend/src/Reeve.Infrastructure/Maintenance/Registration/`:
+   `AddMaintenanceStep<MyStep>("my-step", period, timeLimit)`. The name is unique and is also the name in the alert. The
+   time limit is two minutes when none is given.
+3. Add a readable name to `frontend/src/features/system/backgroundWorkNames.ts` and a row to the operator's
+   [table of steps](../operations/running-multiple-replicas.md#background-steps).
+
+Rules for the class:
+
+- **It can run again at any time.** A run may be cut off in the middle, may start again on another replica and, for a
+  moment while a replica is dying, may run twice. An effect that must not happen twice claims it with a conditional
+  `UPDATE` first.
+- **It throws on failure.** It does not catch an error to log it. A step that works through a list finishes the other
+  items first and then throws one error that names the ones that failed.
+- **It passes `stop` on.** The token fires at the time limit and when the replica stops.
+- **It limits one run.** A long backlog is worked off in parts with `MoreToDo`.
+- **It keeps nothing on its own.** Its instance ends with the run. What has to survive goes into the database. What may
+  be lost with the replica can stay in a singleton, as the retry times of `catalogue` do.
+
+### How the grain runs the steps
+
+- Each step has its own timer, so a slow step delays no other one. A step never overlaps with itself.
+- After the grain has started, the first runs of all steps are spread over one minute.
+- "Run now" is a call to `IMaintenanceGrain`. `RunNowAsync(name)` waits for the run and answers `Completed`, `Failed` with
+  the error, or `UnknownStep`. `StartNowAsync(name)` does not wait. A call that comes while the step runs waits for that
+  run and then for one more, which all such calls share. The network scan, the refresh of secrets and the storage switch
+  are started this way.
+- A step that has failed for one hour without a success raises the alert `background.step_failing`. The next success
+  clears it.
+- `GET /api/system/background-work` (`home.manage`) answers the last success, the last error, since when the step fails
+  and the next run. The box "Background work" on the Cluster tab shows it.
+
+### What is lost in a crash
+
+The times and errors live only in the memory of the grain. When its replica stops, another active replica starts the
+grain, and every step runs again within the first minute. The box is empty until then, the hour before an alert starts
+again, and a daily step runs once more. A step that was cut off starts from the beginning. No step runs while no replica
+has started.
+
+### Work for one thing at a time
+
+A step runs once in the home. Work that has to exclude only a second run for the same thing is a grain per thing:
+[one per repository](#one-grain-syncs-a-repository) and
+[one per plugin sign-in](#a-plugins-sign-in-is-refreshed-on-demand-by-one-grain). A step may call such a grain. The step
+`catalogue` calls the sync grain of every repository and index that is due.
+
+The sync grains are not reentrant, so their calls go one way only: from an index to its repositories, and from a
+repository to the installation of plugin updates. Nothing calls back. A call back would wait for the sync that made it,
+until its time runs out.
+
+The demo content is a grain too (`DemoContentGrain`). It keeps the last run in grain storage, so a run that its replica
+did not finish reads as interrupted, and a person or the demo mode starts it again.
 
 ## The hint bus
 
@@ -347,10 +434,10 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Configuration group changed | The reload of every group once a minute and whenever a replica appears |
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Device ingest view changed | The view's absolute time to live |
+| Storage state changed | Each replica's reload every 60 s |
 | Live update of a hub (`hub_relay`) | The client's refetch after a reconnect, and the next push |
 | Adapter session list of a replica | The same list, sent again every 30 s |
 | Adapter session terminate | The session's own check of its token |
-| Device-history sweep requested | The owner's own timer |
 
 Channel names are wire names. They are append-only and never renamed outside a
 release with a migration ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)), or
@@ -805,8 +892,8 @@ the status page counts the builds of the active replicas. The [plugin pools' upd
 
 ## Advisory locks
 
-The start (the check, the migrations, the seeds and the cluster store) and the demo seed take a Postgres session advisory lock
-on their own unpooled connection, held for that step only ([constraint](constraints.md#advisory-locks)). Closing the connection
+The start (the check, the migrations, the seeds and the cluster store) takes a Postgres session advisory lock
+on its own unpooled connection, held for that step only ([constraint](constraints.md#advisory-locks)). Closing the connection
 frees the lock, while a pooled connector would return to the pool still holding it. The advisory key of a lock name is derived
 with a stable scheme shared by every build, so builds exclude each other.
 
