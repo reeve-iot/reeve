@@ -16,6 +16,9 @@ public abstract record SpreadAnswer
     public sealed record Refused(
         [property: Id(0)] string Code,
         [property: Id(1)] string Message) : SpreadAnswer;
+
+    [GenerateSerializer, Immutable, Alias("reeve.pool.SpreadAnswer.Unanswered")]
+    public sealed record Unanswered : SpreadAnswer;
 }
 
 public static class SpreadRefusals

@@ -70,10 +70,9 @@ internal sealed class PoolSpread(
             activations.Where(activation => running.ContainsKey(activation.GrainId)).Select(activation => (running[activation.GrainId].InstanceId, activation.SiloAddress)),
             ByAddress);
         var incarnations = running.Values.ToDictionary(instance => instance.InstanceId, instance => instance.Incarnation);
-        var moved = await core.MoveAsync(
+        return await core.MoveAsync(
             [.. moves.Select(move => new Migration(move.InstanceId, incarnations[move.InstanceId], () => AskAsync(move)))],
             limit.Token).ConfigureAwait(true);
-        return new SpreadAnswer.Moving(moved);
     }
 
     private Task AskAsync(SpreadMove<SiloAddress> move)

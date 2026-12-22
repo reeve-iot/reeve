@@ -855,6 +855,18 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_spread_no_replica_answered_in_time_is_refused_as_unconfirmed_and_audited_with_an_unknown_outcome()
+    {
+        PublishPool("edge");
+        SpreadAnswers(new SpreadAnswer.Unanswered());
+
+        var refused = (await ((Func<Task>)(() => Sut().SpreadAsync(actor, "edge").WaitAsync(HangGuard))).Should().ThrowAsync<PluginPoolRefusedException>()).Which;
+
+        refused.Code.Should().Be(PoolRequestRefusals.SpreadUnansweredCode);
+        (await db.AuditEntries.AsNoTracking().SingleAsync()).MetadataJson.Should().Contain("edge").And.Contain("unknown");
+    }
+
+    [Fact]
     public async Task A_spread_whose_request_is_abandoned_is_audited_with_an_unknown_outcome()
     {
         PublishPool("edge");

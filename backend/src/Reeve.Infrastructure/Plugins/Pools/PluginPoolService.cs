@@ -268,8 +268,7 @@ public sealed partial class PluginPoolService(
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            db.AuditEntries.Add(AuditEntryOf(actorUserId, SpreadAuditEvent, new { poolId = row.Id, outcome = "unknown" }));
-            await db.SaveChangesAsync(CancellationToken.None);
+            await AuditUnknownSpreadAsync(actorUserId, row.Id);
             if (cancellationToken.IsCancellationRequested)
             {
                 throw;
@@ -292,9 +291,19 @@ public sealed partial class PluginPoolService(
                 return moving.Instances;
             case SpreadAnswer.Refused refused:
                 throw new PluginPoolRefusedException(refused.Code, refused.Message);
+            case SpreadAnswer.Unanswered:
+                await AuditUnknownSpreadAsync(actorUserId, row.Id);
+                LogSpreadUnanswered(logger, null, row.Id);
+                throw PoolRequestRefusals.SpreadUnanswered(row.Id);
             default:
                 throw new InvalidOperationException($"The spread answer {answer.GetType().Name} is not a known case.");
         }
+    }
+
+    private async Task AuditUnknownSpreadAsync(Guid actorUserId, string poolId)
+    {
+        db.AuditEntries.Add(AuditEntryOf(actorUserId, SpreadAuditEvent, new { poolId, outcome = "unknown" }));
+        await db.SaveChangesAsync(CancellationToken.None);
     }
 
     public async Task RotateTokenAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
@@ -665,7 +674,7 @@ public sealed partial class PluginPoolService(
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool '{PoolId}' did not answer the request to spread its plugins.")]
-    private static partial void LogSpreadUnanswered(ILogger logger, Exception exception, string poolId);
+    private static partial void LogSpreadUnanswered(ILogger logger, Exception? exception, string poolId);
 
     [LoggerMessage(Message = "The silo membership of the pool '{PoolId}' cannot be read, so its active replica count is not shown.")]
     private static partial void LogMembershipUnreadable(ILogger logger, LogLevel level, string poolId, Exception exception);

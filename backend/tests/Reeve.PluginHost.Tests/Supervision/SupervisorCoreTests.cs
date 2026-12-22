@@ -57,7 +57,7 @@ public sealed class SupervisorCoreTests
             [new Migration(moving, 7, () => Task.CompletedTask), new Migration(failing, 7, () => throw new TimeoutException())],
             CancellationToken.None).WaitAsync(Guard);
 
-        moved.Should().Be(1);
+        moved.Should().Be(new SpreadAnswer.Moving(1));
         await Settled(core, moving);
         IncarnationOf(core, moving).Should().Be(8);
         IncarnationOf(core, failing).Should().Be(7);
@@ -66,19 +66,19 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
-    public async Task A_migrate_call_that_outlives_the_bound_is_not_counted_and_is_still_followed_when_it_is_answered()
+    public async Task A_spread_with_no_answer_within_the_budget_is_unanswered_and_a_late_move_is_still_followed()
     {
         var id = Guid.NewGuid();
         var core = await RunningAsync(id);
         var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         control.Answer(id, () => Running(1, incarnation: 8));
-        using var bound = new CancellationTokenSource();
+        using var bound = new CancellationTokenSource(SupervisorTimings.SpreadBudget, clock);
 
         var moving = core.MoveAsync([new Migration(id, 7, () => answer.Task)], bound.Token);
-        await bound.CancelAsync();
+        clock.Advance(SupervisorTimings.SpreadBudget);
         var moved = await moving.WaitAsync(Guard);
 
-        moved.Should().Be(0);
+        moved.Should().Be(new SpreadAnswer.Unanswered());
         core.MovesUnderWay.Should().BeTrue();
         IncarnationOf(core, id).Should().Be(7);
 
@@ -107,7 +107,7 @@ public sealed class SupervisorCoreTests
 
         var moved = await core.MoveAsync([new Migration(id, 7, () => Task.CompletedTask)], CancellationToken.None).WaitAsync(Guard);
 
-        moved.Should().Be(1);
+        moved.Should().Be(new SpreadAnswer.Moving(1));
         core.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Starting>();
         var again = control.Calls(control.Log.Count + 1);
         control.Let(id, "start");

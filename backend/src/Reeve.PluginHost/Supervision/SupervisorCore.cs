@@ -149,7 +149,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         return await waiter.Completion.Task.ConfigureAwait(true);
     }
 
-    public async Task<int> MoveAsync(IReadOnlyList<Migration> migrations, CancellationToken bound)
+    public async Task<SpreadAnswer> MoveAsync(IReadOnlyList<Migration> migrations, CancellationToken bound)
     {
         var asked = migrations.Select(AskAsync).ToList();
         lock (gate)
@@ -164,7 +164,8 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
             LogMovesUnanswered(logger, unanswered);
         }
 
-        return asked.Count(task => task.IsCompletedSuccessfully && task.Result);
+        var moved = asked.Count(task => task.IsCompletedSuccessfully && task.Result);
+        return moved == 0 && unanswered > 0 ? new SpreadAnswer.Unanswered() : new SpreadAnswer.Moving(moved);
     }
 
     public PoolObserved Observed()
@@ -391,7 +392,7 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
     [LoggerMessage(Level = LogLevel.Warning, Message = "The supervisor state could not be stored; the next change stores it again.")]
     private static partial void LogNotPersisted(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin instance {InstanceId} could not be asked to move to another replica; it stays where it is.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin instance {InstanceId} could not be asked to move to another replica; it may stay where it is.")]
     private static partial void LogNotMoved(ILogger logger, Exception exception, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} requests to move a plugin instance were not answered in time; they are not counted, and a move that is answered later is still followed.")]
