@@ -181,37 +181,26 @@ public sealed partial class PluginRepositoriesApiTests
         await RemovePlacementAsync(FactoryDeclaredPluginTypeId);
         await factory.AwaitAppliedAsync();
 
-        using var onlyTheAssignmentStarts = factory.WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services =>
-            {
-                foreach (var sweep in services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                    && descriptor.ImplementationType == typeof(PluginInstanceRecoveryHostedService)).ToList())
-                {
-                    services.Remove(sweep);
-                }
-            }));
-        using var slowClient = onlyTheAssignmentStarts.CreateClient();
-        await factory.AwaitAppliedAsync(onlyTheAssignmentStarts.Services);
-        await using var defaultPool = await HostedDefaultSilo.StartAsync(factory, onlyTheAssignmentStarts);
+        await using var defaultPool = await HostedDefaultSilo.StartAsync(factory, factory);
 
-        var create = await slowClient.PostAsJsonAsync(
+        var create = await client.PostAsJsonAsync(
             "/api/plugins/instances",
             new CreatePluginInstanceRequest(FactoryDeclaredPluginTypeId, "Unplaced", IsEnabled: true, new Dictionary<string, string>()));
         create.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = (await create.Content.ReadFromJsonAsync<PluginInstanceResponse>())!;
 
-        (await WaitUntilAsync(async () => (await InstanceAsync(slowClient, created.Id)).HealthStatus == "Faulted")).Should().BeTrue();
-        var faulted = await InstanceAsync(slowClient, created.Id);
+        (await WaitUntilAsync(async () => (await InstanceAsync(client, created.Id)).HealthStatus == "Faulted")).Should().BeTrue();
+        var faulted = await InstanceAsync(client, created.Id);
         faulted.HealthMessage.Should().Be(
             $"The plugin type '{FactoryDeclaredPluginTypeId}' is not assigned to a pool, so it does not run. Assign it to a pool in Settings > Plugins > Pools (plugin_type_unplaced).");
-        var pluginManager = onlyTheAssignmentStarts.Services.GetRequiredService<IPluginInstanceManager>();
-        pluginManager.GetPlugin(created.Id).Should().BeNull("the type is unplaced and this host runs no sweep that could start it");
+        var pluginManager = factory.Services.GetRequiredService<IPluginInstanceManager>();
+        pluginManager.GetPlugin(created.Id).Should().BeNull("the type is unplaced");
 
-        var assign = await slowClient.PutAsync($"/api/plugins/pools/{PoolSeeding.DefaultPoolId}/types/{FactoryDeclaredPluginTypeId}", null);
+        var assign = await client.PutAsync($"/api/plugins/pools/{PoolSeeding.DefaultPoolId}/types/{FactoryDeclaredPluginTypeId}", null);
         assign.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         (await WaitUntilAsync(() => Task.FromResult(pluginManager.GetPlugin(created.Id) is not null))).Should().BeTrue(
-            "this host runs no sweep, so only the start after the assignment can have started the instance");
+            "the assignment starts the instance");
     }
 
     [Fact]

@@ -477,13 +477,13 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
     private const string NativeBlock = "com.example.sink.block";
 
     [Fact]
-    public async Task A_roll_turn_swaps_equal_native_blocks_after_its_reloads_and_names_the_swap_in_its_release()
+    public async Task A_roll_turn_swaps_equal_native_blocks_after_its_starts_and_names_the_swap_in_its_release()
     {
         var turn = NativeSwapTurn(new CallResult.Ok(Target));
 
         await Build(_records, activator: turn.Installer).ProcessMessageAsync(TurnFor(Me), default);
 
-        turn.AtReload.Should().BeSameAs(turn.Booted, "the blocks are written after the reloads");
+        turn.AtStart.Should().BeSameAs(turn.Booted, "the blocks are written after the starts");
         turn.Blocks.Find(NativeBlock).Should().BeSameAs(turn.Incoming);
         var row = await _db.ReadAsync(Type, default);
         row!.Outcome.Should().Be("succeeded");
@@ -491,9 +491,9 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
     }
 
     [Fact]
-    public async Task A_roll_turn_whose_reload_failed_keeps_the_blocks_without_promising_a_restart()
+    public async Task A_roll_turn_whose_start_failed_keeps_the_blocks_without_promising_a_restart()
     {
-        var turn = NativeSwapTurn(new CallResult.Failed("the reload threw", Target));
+        var turn = NativeSwapTurn(new CallResult.Failed("the start failed", Target));
 
         await Build(_records, activator: turn.Installer).ProcessMessageAsync(TurnFor(Me), default);
 
@@ -502,7 +502,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
         _records.Read(Type).Blocks!.Describe().Should().StartWith("blocks not swapped:").And.NotContain("restart");
     }
 
-    private NativeSwapFixture NativeSwapTurn(CallResult reload)
+    private NativeSwapFixture NativeSwapTurn(CallResult start)
     {
         var dir = Path.Combine(Path.GetTempPath(), "reeve-roll-native-swap-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -529,21 +529,22 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
                 };
             });
 
-        var running = Guid.NewGuid();
+        var instance = Guid.NewGuid();
         var instances = Substitute.For<IPluginInstanceManager>();
-        instances.GetRunningInstanceIds(Type).Returns(new[] { running });
+        var enabled = new Reeve.Tests.Shared.Fakes.FakeEnabledPluginInstanceIds();
+        enabled.Enable(Type, instance);
         var fixture = new NativeSwapFixture(blocks, booted, incoming);
-        instances.ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>())
+        instances.StartInstanceWithResultAsync(instance, Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
-                fixture.AtReload = blocks.Find(NativeBlock);
-                return reload;
+                fixture.AtStart = blocks.Find(NativeBlock);
+                return start;
             });
         _state.Read(Type).Returns(_ => _records.Read(Type));
 
         fixture.Installer = new PluginInstallActivator(
             instances,
-            new Reeve.Tests.Shared.Fakes.FakeEnabledPluginInstanceIds(), rePull, native,
+            enabled, rePull, native,
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             Substitute.For<IServiceScopeFactory>(),
             NullLogger<PluginInstallActivator>.Instance, _records);
@@ -558,7 +559,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
         public Reeve.Infrastructure.Automations.WorkflowBlockRegistry Blocks { get; } = blocks;
         public ReeveWorkflow.Abstractions.IWorkflowBlockFactory Booted { get; } = booted;
         public ReeveWorkflow.Abstractions.IWorkflowBlockFactory Incoming { get; } = incoming;
-        public ReeveWorkflow.Abstractions.IWorkflowBlockFactory? AtReload { get; set; }
+        public ReeveWorkflow.Abstractions.IWorkflowBlockFactory? AtStart { get; set; }
         public PluginInstallActivator Installer { get; set; } = null!;
     }
 

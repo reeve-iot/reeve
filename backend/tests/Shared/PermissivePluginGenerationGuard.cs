@@ -17,23 +17,6 @@ internal sealed class PermissivePluginGenerationGuard : IPluginGenerationGuard
     public bool TryRegister(Guid instanceId, Reeve.Cluster.IGeneration? builtOn, Func<bool> publish) => publish();
 
     public bool TryArm(string pluginTypeId, Reeve.Cluster.IGeneration? builtOn, Func<bool> publish) => publish();
-
-    public IPluginDispatchView OpenDispatch() => AdmitAll.Instance;
-
-    private sealed class AdmitAll : IPluginDispatchView
-    {
-        public static readonly AdmitAll Instance = new();
-
-        public bool Admits(Guid instanceId, string pluginTypeId, long? runningConfigRevision) => true;
-
-        public bool GrantIsCurrent<TState>(
-            Guid repositoryId, string pluginTypeId, TState held,
-            Func<TState, (IReadOnlyCollection<string> Codes, IReadOnlyCollection<string> DeviceTypes, IReadOnlyCollection<string> Hosts)?, bool> matches) => true;
-
-        public void Dispose()
-        {
-        }
-    }
 }
 
 internal static class PermissivePluginGenerationGuardServices
@@ -76,11 +59,4 @@ internal sealed class TablePluginInstanceRowStore(IServiceScopeFactory scopeFact
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
     }
-}
-
-internal static class PluginGrantReconcilerTestExtensions
-{
-    public static async Task<int> ReconcileAsync(
-        this PluginGrantReconciler reconciler, IPluginGrantStore store, CancellationToken cancellationToken) =>
-        (await reconciler.PassAsync(store, cancellationToken).ConfigureAwait(false)).Reloaded;
 }

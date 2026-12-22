@@ -147,7 +147,7 @@ public sealed class PoolOperationsTests
     private Task CommitInstanceChangeAsync()
     {
         var state = new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, false, 1) }.ToFrozenDictionary());
-        return new PluginInstanceStateReconciler(null!, Committed()).ResultOf(state, 1, false).Deferred!(generations.Current!, CancellationToken.None);
+        return new PluginInstanceStateReconciler(null!, Committed()).ResultOf(state, false).Deferred!(generations.Current!, CancellationToken.None);
     }
 
     private IServiceProvider Committed()

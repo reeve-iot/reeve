@@ -17,7 +17,7 @@ public sealed class SupervisedOwnershipTests
     private const string Type = "fixture.plugin";
 
     [Fact]
-    public async Task A_start_of_a_row_the_supervisor_does_not_know_yet_never_falls_back_to_the_session_or_the_process()
+    public async Task A_start_of_a_row_the_supervisor_does_not_know_yet_asks_the_pool_and_records_no_fault()
     {
         var factory = PooledFactories.FactoriesOver(new PooledBindings(), TimeProvider.System)
             .Create(Type, "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration);
@@ -30,7 +30,7 @@ public sealed class SupervisedOwnershipTests
             .Returns(Task.FromResult<PluginInstanceRow?>(new PluginInstanceRow(Type, true, 1)));
         var pooled = Substitute.For<IPooledInstances>();
         pooled.Owns(Arg.Any<Guid>()).Returns(false);
-        var manager = SupervisionManagers.Build(TestPluginRuntimeRecords.Create(), pooled, registry: registry, rows: rows);
+        var manager = TestPluginInstanceManagers.Build(TestPluginRuntimeRecords.Create(), pooled, registry: registry, rows: rows);
         var instance = Guid.NewGuid();
 
         var started = await manager.StartInstanceWithResultAsync(instance, CancellationToken.None);

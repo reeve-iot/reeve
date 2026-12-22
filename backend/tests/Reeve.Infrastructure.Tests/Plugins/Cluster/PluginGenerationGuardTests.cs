@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using NSubstitute;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -14,12 +13,9 @@ public sealed class PluginGenerationGuardTests
     private static readonly Guid Instance = Guid.NewGuid();
 
     private readonly FakeGenerationStore _store = new();
-    private readonly IClusterScopeAccessor _scopes = Substitute.For<IClusterScopeAccessor>();
     private int _published;
 
-    public PluginGenerationGuardTests() => _scopes.Current.Returns((IClusterScope?)null);
-
-    private PluginGenerationGuard Guard() => new(_store, _scopes);
+    private PluginGenerationGuard Guard() => new(_store);
 
     private bool Register(IGeneration? builtOn, bool publishResult = true) =>
         Guard().TryRegister(Instance, builtOn, () => { _published++; return publishResult; });
@@ -216,150 +212,5 @@ public sealed class PluginGenerationGuardTests
 
         PublishGrants(null, Granting(Type, "devices.read"));
         Arm(builtOn: null).Should().BeFalse("nothing was read from a generation, and the next build begins on one");
-    }
-
-    [Fact]
-    public void A_dispatch_with_no_pin_is_refused()
-    {
-        using var view = Guard().OpenDispatch();
-
-        view.Admits(Instance, Type, runningConfigRevision: 1).Should().BeFalse("a replica that is not serving answers not running");
-    }
-
-    [Fact]
-    public void A_running_instance_on_the_rows_revision_is_admitted()
-    {
-        PublishRow(Type, enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
-
-        view.Admits(Instance, Type, runningConfigRevision: 2).Should().BeTrue();
-    }
-
-    [Fact]
-    public void An_instance_ahead_of_the_pinned_row_is_admitted_because_the_pin_is_older_than_its_start()
-    {
-        PublishRow(Type, enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
-
-        view.Admits(Instance, Type, runningConfigRevision: 3).Should().BeTrue();
-    }
-
-    [Fact]
-    public void An_instance_behind_the_rows_revision_is_refused()
-    {
-        PublishRow(Type, enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
-
-        view.Admits(Instance, Type, runningConfigRevision: 1).Should().BeFalse();
-    }
-
-    [Fact]
-    public void An_instance_with_no_recorded_revision_is_refused()
-    {
-        PublishRow(Type, enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
-
-        view.Admits(Instance, Type, runningConfigRevision: null).Should().BeFalse();
-    }
-
-    [Fact]
-    public void A_disabled_row_refuses_the_dispatch_before_the_stop_completes()
-    {
-        PublishRow(Type, enabled: false, revision: 2);
-        using var view = Guard().OpenDispatch();
-
-        view.Admits(Instance, Type, runningConfigRevision: 2).Should().BeFalse();
-    }
-
-    [Fact]
-    public void An_absent_row_refuses_the_dispatch()
-    {
-        _store.Publish(("plugin_instance", Rows()), ("plugin_grant", PluginGrantState.Build([], null)));
-        using var view = Guard().OpenDispatch();
-
-        view.Admits(Instance, Type, runningConfigRevision: 2).Should().BeFalse();
-    }
-
-    [Fact]
-    public void A_row_of_another_plugin_type_refuses_the_dispatch()
-    {
-        PublishRow("acme.other", enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
-
-        view.Admits(Instance, Type, runningConfigRevision: 2).Should().BeFalse();
-    }
-
-    [Fact]
-    public void A_dispatch_judges_the_generation_it_pinned_not_the_one_published_after()
-    {
-        PublishRow(Type, enabled: true, revision: 2);
-        using var view = Guard().OpenDispatch();
-
-        PublishRow(Type, enabled: false, revision: 2);
-
-        view.Admits(Instance, Type, runningConfigRevision: 2).Should().BeTrue("one call site answers from one generation");
-    }
-
-    [Fact]
-    public void The_grant_judgement_is_given_the_pinned_row_for_the_source_and_type()
-    {
-        var repository = Guid.NewGuid();
-        _store.Publish(
-            ("plugin_instance", Rows()),
-            ("plugin_grant", PluginGrantState.Build([new PluginGrant(repository, Type, ["devices.read"], [], [], DateTimeOffset.UtcNow)], null)));
-        using var view = Guard().OpenDispatch();
-
-        string[]? seen = null;
-        var agreed = view.GrantIsCurrent(repository, Type, "held", (held, stored) =>
-        {
-            held.Should().Be("held");
-            seen = stored?.Codes.ToArray();
-            return false;
-        });
-
-        agreed.Should().BeFalse("the answer is the caller's judgement of the pinned row");
-        seen.Should().Equal("devices.read");
-    }
-
-    [Fact]
-    public void A_grant_with_no_row_in_the_pinned_state_is_judged_against_no_row()
-    {
-        _store.Publish(("plugin_instance", Rows()), ("plugin_grant", PluginGrantState.Build([], null)));
-        using var view = Guard().OpenDispatch();
-
-        var judged = false;
-        view.GrantIsCurrent(Guid.NewGuid(), Type, 0, (_, stored) =>
-        {
-            judged = stored is null;
-            return true;
-        });
-
-        judged.Should().BeTrue();
-    }
-
-    [Fact]
-    public void A_dispatch_outside_any_scope_begins_a_background_scope_and_ends_it_with_the_view()
-    {
-        var handle = Substitute.For<IClusterScopeHandle>();
-        _scopes.BeginBackground().Returns(handle);
-        PublishRow(Type, enabled: true, revision: 1);
-
-        var view = Guard().OpenDispatch();
-        handle.DidNotReceive().Dispose();
-        view.Dispose();
-
-        _scopes.Received(1).BeginBackground();
-        handle.Received(1).Dispose();
-    }
-
-    [Fact]
-    public void A_dispatch_inside_a_scope_begins_no_scope_of_its_own()
-    {
-        _scopes.Current.Returns(Substitute.For<IClusterScope>());
-        PublishRow(Type, enabled: true, revision: 1);
-
-        using var view = Guard().OpenDispatch();
-
-        _scopes.DidNotReceive().BeginBackground();
     }
 }

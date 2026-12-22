@@ -191,6 +191,12 @@ public sealed partial class PluginInstanceManager
         if (PluginReleaseManifest.IsReservedPluginTypeId(pluginTypeId))
             return RefuseReservedType(instanceId, pluginTypeId);
 
+        if (pluginRegistry.FindRegistered(pluginTypeId)?.Factory is PooledPluginFactory)
+        {
+            pooledInstances.Ensure();
+            return new CallExit(new CallResult.NotApplicable());
+        }
+
         return ResolveAssemblyPathAndPin(pluginTypeId) switch
         {
             PluginAssemblyPathSelection.Refused refused => await RefuseEntryAsync(instanceId, pluginTypeId, refused, cancellationToken).ConfigureAwait(false),
@@ -256,6 +262,9 @@ public sealed partial class PluginInstanceManager
 
     private bool RecordRefusal(Guid instanceId, string pluginTypeId, string? version, string reason, string occurrence)
     {
+        if (pooledInstances.Owns(instanceId))
+            return false;
+
         if (!refusedInstances.TryAdd(instanceId, 0)
             && faultedPlugins.TryGetValue(instanceId, out var standing) && standing.ErrorMessage == reason)
         {

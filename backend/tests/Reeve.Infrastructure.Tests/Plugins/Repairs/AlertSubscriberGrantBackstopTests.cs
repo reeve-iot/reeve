@@ -65,9 +65,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         var systemUsers = Substitute.For<IPluginSystemUserResolver>();
         systemUsers.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
         services.AddSingleton(systemUsers);
-        var scopes = Substitute.For<IClusterScopeAccessor>();
-        scopes.Current.Returns((IClusterScope?)null);
-        services.AddSingleton<IPluginGenerationGuard>(new PluginGenerationGuard(_generations, scopes));
+        services.AddSingleton<IPluginGenerationGuard>(new PluginGenerationGuard(_generations));
         _provider = services.BuildServiceProvider();
 
         _db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
@@ -77,8 +75,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
 
         _alertBus = new SystemAlertBus([], _logs, _provider, null, new InProcessAlertSubscribers(_provider));
 
-        _reconciler = new PluginGrantReconciler(
-            NoRunningInstances.Instance, _alertBus, _logs);
+        _reconciler = new PluginGrantReconciler(_alertBus, _logs);
         return ValueTask.CompletedTask;
     }
 
@@ -165,7 +162,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         RaisedAtUtc: DateTimeOffset.UtcNow));
     }
 
-    private Task<int> PassAsync() => _reconciler.ReconcileAsync(_store, CancellationToken.None);
+    private async Task<int> PassAsync() => (await _reconciler.PassAsync(_store, CancellationToken.None)).Rebuilt;
 
     private void FullRow() =>
         _store.Codes = [PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound];
@@ -498,7 +495,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         _factory.HoldNextCreate(held);
         _store.Codes = [];
         using var shutdown = new CancellationTokenSource();
-        var pass = Task.Run(() => _reconciler.ReconcileAsync(_store, shutdown.Token));
+        var pass = Task.Run(() => _reconciler.PassAsync(_store, shutdown.Token));
         await _factory.Held.WaitAsync(TimeSpan.FromSeconds(5));
 
         await shutdown.CancelAsync();
@@ -526,21 +523,6 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
             Substitute.For<IHostApplicationLifetime>());
         records.MarkBootFinished();
         return records;
-    }
-
-    private sealed class NoRunningInstances : IRunningPluginGrants
-    {
-        public static readonly NoRunningInstances Instance = new();
-
-        public IReadOnlyList<RunningPluginGrant> RunningGrants() => [];
-
-        public bool TryRequestReloadForGrant(Guid instanceId, PluginEffectiveGrant current,
-            out Task<PluginInstanceManager.LaneAnswer> completion)
-        {
-            completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(new CallResult.NotApplicable(),
-                PluginInstanceManager.AnswerThrow.None, null));
-            return false;
-        }
     }
 
     private sealed class HoldableHostFactory(IPluginHostServicesFactory inner) : IPluginHostServicesFactory

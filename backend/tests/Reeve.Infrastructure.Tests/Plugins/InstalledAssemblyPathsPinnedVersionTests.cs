@@ -14,30 +14,9 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginInstanceManagerPinnedVersionLookupTests
+public sealed class InstalledAssemblyPathsPinnedVersionTests
 {
     private const string TypeId = "acme";
-
-    private static PluginInstanceManager BuildManager(
-        IServiceScopeFactory scopeFactory, ILogger<InstalledAssemblyPaths>? assemblyPathsLogger = null) => new(
-        new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
-        Options.Create(new PluginsOptions()),
-        new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-        new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-        new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-        Substitute.For<IPluginDeviceOwnershipIndex>(),
-        scopeFactory,
-        NullLoggerFactory.Instance,
-        Substitute.For<IPluginHostServicesFactory>(),
-        Substitute.For<IPluginSystemUserResolver>(),
-        Substitute.For<ISystemClock>(),
-        NullLogger<PluginInstanceManager>.Instance,
-        TestDomainMetrics.Create(),
-        Substitute.For<IPluginInstanceRowStore>(),
-        TimeProvider.System,
-        new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
-        Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-        poolHostRule: FixedPooledCopyRule.Never(), assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, (assemblyPathsLogger ?? NullLogger<InstalledAssemblyPaths>.Instance)), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance), remotePlugins: Reeve.Tests.Shared.NoRemotePlugins.Lookup);
 
     [Fact]
     public void Fails_safe_to_null_and_logs_a_warning_when_the_db_scope_throws()
@@ -48,11 +27,13 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
         scopeFactory.CreateScope().Returns(scope);
 
         var logger = Substitute.For<ILogger<InstalledAssemblyPaths>>();
-        var manager = BuildManager(scopeFactory, logger);
+        var paths = new InstalledAssemblyPaths(
+            Options.Create(new PluginsOptions()), scopeFactory, HostRuntimeVersion.Current, logger);
 
-        var result = manager.ResolvePinnedInstalledVersion(TypeId);
+        var (pin, readFailed) = paths.ReadPinnedInstalledVersion(TypeId);
 
-        result.Should().BeNull("a resolution hiccup must never block a start/reload — fail safe to null");
+        readFailed.Should().BeTrue();
+        pin.Should().BeNull("a resolution hiccup must never block a start/reload — fail safe to null");
         logger.ReceivedCalls()
             .Any(c => c.GetMethodInfo().Name == nameof(ILogger.Log)
                 && c.GetArguments()[0] is LogLevel.Warning)
