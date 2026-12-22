@@ -38,8 +38,9 @@ public sealed class DeviceExposureMetadataStoreTests
 
         private PluginDeviceOwnershipIndex Ownership()
         {
-            var index = new PluginDeviceOwnershipIndex();
-            index.Upsert("ext-1", new OwnedDevice(InstanceId, DeviceId, "Light"));
+            var owned = new FakeDeviceView();
+            var index = owned.Index;
+            owned.Own("ext-1", new OwnedDevice(InstanceId, DeviceId, "Light"));
             return index;
         }
 

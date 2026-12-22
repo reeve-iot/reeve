@@ -143,6 +143,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />
     <Compile Include="..\Shared\Fakes\AccessViews.cs" Link="Shared\Fakes\AccessViews.cs" />
+    <Compile Include="..\Shared\Fakes\FakeDeviceView.cs" Link="Shared\Fakes\FakeDeviceView.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryTotpChallengeStore.cs" Link="Shared\Fakes\InMemoryTotpChallengeStore.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryWebAuthnChallengeStore.cs" Link="Shared\Fakes\InMemoryWebAuthnChallengeStore.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryStepUpTokenStore.cs" Link="Shared\Fakes\InMemoryStepUpTokenStore.cs" />

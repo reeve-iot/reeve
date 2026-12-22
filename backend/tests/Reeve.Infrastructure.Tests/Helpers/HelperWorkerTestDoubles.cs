@@ -33,7 +33,7 @@ internal static class HelperWorkerTestGraphs
         var store = new FakeGenerationStore();
         store.Publish(
             (HelperReconciler.Type, HelperState.Load([], [])),
-            (DeviceReconciler.Type, DeviceState.Load([], 1, 0)));
+            (DeviceReconciler.Type, DeviceState.Load([])));
         return View(store, clock, queue);
     }
 
@@ -54,6 +54,6 @@ internal static class HelperWorkerTestGraphs
         var keys = helpers.SelectMany(helper => helper.Keys.Select(key => (helper.Id, key))).ToArray();
         store.Publish(
             (HelperReconciler.Type, HelperState.Load(rows, keys)),
-            (DeviceReconciler.Type, DeviceState.Load([], 1, 0)));
+            (DeviceReconciler.Type, DeviceState.Load([])));
     }
 }

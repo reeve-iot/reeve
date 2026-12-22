@@ -41,7 +41,7 @@ public sealed class DeviceServiceTests
             feed,
             typedFeed,
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             scopeFactory,
             NullLoggerFactory.Instance,
             Substitute.For<IPluginHostServicesFactory>(),

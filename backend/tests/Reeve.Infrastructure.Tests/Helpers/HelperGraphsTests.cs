@@ -17,7 +17,7 @@ public sealed class HelperGraphsTests
     public void Memo_reuses_a_graph_for_the_same_state_pair()
     {
         var helperState = HelperState.Load([], []);
-        var deviceState = DeviceState.Load([], 1, 0);
+        var deviceState = DeviceState.Load([]);
         var store = new FakeGenerationStore();
         var generation = store.Publish((HelperReconciler.Type, helperState), (DeviceReconciler.Type, deviceState));
         var graphs = new HelperGraphs(Substitute.For<IHelperEvaluationQueue>(), Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance);
@@ -29,7 +29,7 @@ public sealed class HelperGraphsTests
     public void Reading_the_same_generation_again_allocates_nothing()
     {
         var store = new FakeGenerationStore();
-        var generation = store.Publish((HelperReconciler.Type, HelperState.Load([], [])), (DeviceReconciler.Type, DeviceState.Load([], 1, 0)));
+        var generation = store.Publish((HelperReconciler.Type, HelperState.Load([], [])), (DeviceReconciler.Type, DeviceState.Load([])));
         var graphs = new HelperGraphs(Substitute.For<IHelperEvaluationQueue>(), Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance);
         for (var i = 0; i < 1_000; i++) graphs.Of(generation);
 
@@ -43,10 +43,10 @@ public sealed class HelperGraphsTests
         var queue = Substitute.For<IHelperEvaluationQueue>();
         var graphs = new HelperGraphs(queue, Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance);
         var helperState = HelperState.Load([], []);
-        var deviceState = DeviceState.Load([], 1, 0);
+        var deviceState = DeviceState.Load([]);
         var first = store.Publish((HelperReconciler.Type, helperState), (DeviceReconciler.Type, deviceState));
         var original = graphs.Of(first);
-        var next = store.Publish((DeviceReconciler.Type, DeviceState.Load([], 2, 0)));
+        var next = store.Publish((DeviceReconciler.Type, DeviceState.Load([])));
 
         graphs.Of(next).Should().NotBeSameAs(original);
     }
@@ -62,7 +62,7 @@ public sealed class HelperGraphsTests
         var current = HelperState.Load(
             [new HelperRow(first, "first", null), new HelperRow(second, "second", null)],
             [(first, $"helper:{second}")]);
-        var devices = DeviceState.Load([], 1, 0);
+        var devices = DeviceState.Load([]);
         var store = new FakeGenerationStore();
         var queue = Substitute.For<IHelperEvaluationQueue>();
         var graphs = new HelperGraphs(queue, Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance);
@@ -83,13 +83,13 @@ public sealed class HelperGraphsTests
             [new HelperRow(first, "first", null), new HelperRow(second, "second", null)],
             [(first, $"helper:{second}"), (second, $"helper:{first}")]);
         var store = new FakeGenerationStore();
-        var generation = store.Publish((HelperReconciler.Type, cyclic), (DeviceReconciler.Type, DeviceState.Load([], 1, 0)));
+        var generation = store.Publish((HelperReconciler.Type, cyclic), (DeviceReconciler.Type, DeviceState.Load([])));
         var logger = Substitute.For<ILogger<HelperGraphs>>();
         var graphs = new HelperGraphs(Substitute.For<IHelperEvaluationQueue>(), Substitute.For<ISystemClock>(), logger);
 
         graphs.Of(generation);
         graphs.Of(generation);
-        graphs.Of(store.Publish((DeviceReconciler.Type, DeviceState.Load([], 2, 0))));
+        graphs.Of(store.Publish((DeviceReconciler.Type, DeviceState.Load([]))));
 
         logger.ReceivedCalls().Count(call => call.GetMethodInfo().Name == "Log" && (LogLevel)call.GetArguments()[0]! == LogLevel.Warning)
             .Should().Be(1);
@@ -104,7 +104,7 @@ public sealed class HelperGraphsTests
             [new HelperRow(first, "first", null), new HelperRow(second, "second", null)],
             [(first, $"helper:{second}"), (second, $"helper:{first}")]);
         var store = new FakeGenerationStore();
-        var generation = store.Publish((HelperReconciler.Type, cyclic), (DeviceReconciler.Type, DeviceState.Load([], 1, 0)));
+        var generation = store.Publish((HelperReconciler.Type, cyclic), (DeviceReconciler.Type, DeviceState.Load([])));
         var queue = Substitute.For<IHelperEvaluationQueue>();
         var logger = Substitute.For<ILogger<HelperGraphs>>();
         var graphs = new HelperGraphs(queue, Substitute.For<ISystemClock>(), logger);

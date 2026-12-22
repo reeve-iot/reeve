@@ -1,17 +1,16 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Devices.Reconciling;
 
 public sealed class DeviceState
 {
-    private DeviceState(FrozenDictionary<Guid, DeviceRecord> devices, long build, long threshold)
+    private DeviceState(IEnumerable<DeviceRecord> devices)
     {
-        Devices = devices;
-        Build = build;
-        OverlayThreshold = threshold;
-        Ownership = OwnershipBase.From(devices.Values);
+        Devices = devices.ToFrozenDictionary(record => record.Id);
+        Ownership = OwnershipBase.From(Devices.Values);
     }
 
     public string? NameOf(Guid logicalDeviceId) =>
@@ -25,35 +24,54 @@ public sealed class DeviceState
 
     internal OwnershipBase Ownership { get; }
 
-    internal long Build { get; }
+    internal bool HasSameDevicesAs(DeviceState other) =>
+        Devices.Count == other.Devices.Count && other.Devices.Keys.All(Devices.ContainsKey);
 
-    internal long OverlayThreshold { get; }
+    internal static DeviceState Load(IReadOnlyList<DeviceRow> rows, DeviceState? previous = null) =>
+        new(rows.Select(row => ToRecord(row, previous)));
 
-    internal long VersionOf(Guid logicalDeviceId) =>
-        Devices.TryGetValue(logicalDeviceId, out var record) ? record.Version : 0;
+    internal DeviceState WithReloaded(IReadOnlySet<Guid> hinted, IReadOnlyList<DeviceRow> rows) =>
+        new(Devices.Values.Where(record => !hinted.Contains(record.Id)).Concat(rows.Select(row => ToRecord(row, this))));
 
-    internal static DeviceState Load(IReadOnlyList<DeviceRow> rows, long build, long threshold) =>
-        new(Index(rows.Select(row => ToRecord(row, build))), build, threshold);
-
-    internal DeviceState WithReloaded(IReadOnlySet<Guid> hinted, IReadOnlyList<DeviceRow> rows, long build, long threshold) =>
-        new(Index(Devices.Values.Where(record => !hinted.Contains(record.Id)).Concat(rows.Select(row => ToRecord(row, build)))), build, threshold);
-
-    private static DeviceRecord ToRecord(DeviceRow row, long build) => new(
-        row.Id,
-        row.FriendlyName,
-        row.DeviceType,
-        row.RetiredAtUtc,
-        build,
-        [.. row.Sources.Select(source => new SourceRecord(source.PluginInstanceId, source.ExternalId, source.Priority, source.DeviceType))]);
-
-    private static FrozenDictionary<Guid, DeviceRecord> Index(IEnumerable<DeviceRecord> records) =>
-        records.ToFrozenDictionary(record => record.Id);
+    private static DeviceRecord ToRecord(DeviceRow row, DeviceState? previous)
+    {
+        var loaded = new DeviceRecord(
+            row.Id,
+            row.FriendlyName,
+            row.DeviceType,
+            row.RetiredAtUtc,
+            row.FailoverPolicy,
+            row.CriticalCapabilityKeysJson,
+            row.FreshnessTtlSecondsOverride,
+            [.. row.Sources.Select(source => new SourceRecord(source.Id, source.PluginInstanceId, source.ExternalId, source.Priority, source.DeviceType))]);
+        return previous is not null && previous.TryGetRecord(row.Id, out var known) && known.HasContentOf(loaded) ? known : loaded;
+    }
 }
 
-internal sealed record DeviceRecord(Guid Id, string FriendlyName, string DeviceType, DateTimeOffset? RetiredAtUtc, long Version, ImmutableArray<SourceRecord> Sources);
+internal sealed record DeviceRecord(
+    Guid Id,
+    string FriendlyName,
+    string DeviceType,
+    DateTimeOffset? RetiredAtUtc,
+    FailoverPolicy FailoverPolicy,
+    string? CriticalCapabilityKeysJson,
+    int? FreshnessTtlSecondsOverride,
+    ImmutableArray<SourceRecord> Sources)
+{
+    internal bool HasContentOf(DeviceRecord other) =>
+        this with { Sources = other.Sources } == other && Sources.AsSpan().SequenceEqual(other.Sources.AsSpan());
+}
 
-internal readonly record struct SourceRecord(Guid PluginInstanceId, string ExternalId, int Priority, string DeviceType);
+internal readonly record struct SourceRecord(Guid Id, Guid PluginInstanceId, string ExternalId, int Priority, string DeviceType);
 
-internal sealed record DeviceRow(Guid Id, string FriendlyName, string DeviceType, DateTimeOffset? RetiredAtUtc, List<SourceRow> Sources);
+internal sealed record DeviceRow(
+    Guid Id,
+    string FriendlyName,
+    string DeviceType,
+    DateTimeOffset? RetiredAtUtc,
+    List<SourceRow> Sources,
+    FailoverPolicy FailoverPolicy = default,
+    string? CriticalCapabilityKeysJson = null,
+    int? FreshnessTtlSecondsOverride = null);
 
-internal sealed record SourceRow(Guid PluginInstanceId, string ExternalId, int Priority, string DeviceType);
+internal sealed record SourceRow(Guid Id, Guid PluginInstanceId, string ExternalId, int Priority, string DeviceType);

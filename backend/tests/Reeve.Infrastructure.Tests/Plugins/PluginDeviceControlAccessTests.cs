@@ -22,10 +22,11 @@ public sealed class PluginDeviceControlAccessTests
 
     private static (PluginDeviceControlAccess Wrapper, IDeviceService Svc) Build(PluginDeviceTypeScope scope)
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xownedlock", new OwnedDevice(Me, OwnedLockId, "lock"));
-        index.Upsert("0xotherclimate", new OwnedDevice(Other, OtherClimateId, "climate"));
-        index.Upsert("0xotherlock", new OwnedDevice(Other, OtherLockId, "lock"));
+        var owned = new FakeDeviceView();
+        var index = owned.Index;
+        owned.Own("0xownedlock", new OwnedDevice(Me, OwnedLockId, "lock"));
+        owned.Own("0xotherclimate", new OwnedDevice(Other, OtherClimateId, "climate"));
+        owned.Own("0xotherlock", new OwnedDevice(Other, OtherLockId, "lock"));
         var svc = Substitute.For<IDeviceService>();
         var wrapper = new PluginDeviceControlAccess(Me, SystemUser, scope, index, svc);
         return (wrapper, svc);

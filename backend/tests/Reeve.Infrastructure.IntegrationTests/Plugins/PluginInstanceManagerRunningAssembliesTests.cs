@@ -126,7 +126,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             serviceScopeFactory,
             NullLoggerFactory.Instance,
             Substitute.For<IPluginHostServicesFactory>(),

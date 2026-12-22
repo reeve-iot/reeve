@@ -790,7 +790,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         services.AddSingleton(new RealtimePushQueueBudget());
         services.AddSingleton(new DeviceIngestViewCache(
             (_, _) => Task.FromResult<DeviceIngestView?>(null),
-            clock, new FakeClusterBus(), new DeviceIngestViewPending(), new InstalledDeviceState()));
+            clock, new FakeClusterBus(), new DeviceIngestViewPending(), new FakeDeviceView()));
         var provider = services.BuildServiceProvider();
         return CreateSinkFixture(provider, ownsProvider: true);
     }

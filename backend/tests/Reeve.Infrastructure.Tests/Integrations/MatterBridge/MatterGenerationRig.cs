@@ -53,10 +53,10 @@ internal static class MatterGenerationRig
             (scenes ?? []).ToFrozenDictionary(scene => scene.Id, scene => new MatterSceneExposure(scene.Name, scene.Enabled)));
 
     public static DeviceState DeviceStateOf(params TypedDeviceSummaryResponse[] devices) =>
-        DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))], 1, 0);
+        DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))]);
 
     public static DeviceState DeviceStateOf(IEnumerable<Reeve.Contracts.Devices.DeviceSummary> devices) =>
-        DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))], 1, 0);
+        DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))]);
 
 }
 

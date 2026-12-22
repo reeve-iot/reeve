@@ -43,6 +43,31 @@ public sealed class DeviceStateLoaderTests
     }
 
     [Fact]
+    public async Task Loads_what_an_ingest_view_is_built_from_in_a_fixed_order()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Loads_what_an_ingest_view_is_built_from_in_a_fixed_order)}-{Guid.NewGuid():N}");
+        var device = AddDevice(db, "Hallway", "Light", ("a-1", 0), ("a-2", 1), ("a-3", 2));
+        device.SetFreshnessTtlSecondsOverride(30, Now);
+        device.SetFailoverPolicy(FailoverPolicy.Sticky, Now);
+        device.SetCriticalCapabilityKeys(["light.state"]);
+        var others = Enumerable.Range(0, 5).Select(number => AddDevice(db, $"Other {number}", "Light", ($"o-{number}", 0)).Id).ToList();
+        await db.SaveChangesAsync();
+
+        await using var pass = await SnapshotPass.BeginAsync(db);
+        await using var read = pass.CreateReadContext();
+        var rows = await DeviceStateLoader.LoadAsync(read, null, CancellationToken.None);
+
+        var hallway = rows.Single(row => row.Id == device.Id);
+        hallway.FreshnessTtlSecondsOverride.Should().Be(30);
+        hallway.FailoverPolicy.Should().Be(FailoverPolicy.Sticky);
+        hallway.CriticalCapabilityKeysJson.Should().Be(device.CriticalCapabilityKeysJson);
+        hallway.Sources.Select(source => source.Id).Should().Equal(
+            device.Sources.Select(source => source.Id).OrderBy(id => id.ToString("N"), StringComparer.Ordinal));
+        rows.Select(row => row.Id).Should().Contain(others)
+            .And.BeInAscendingOrder(Comparer<Guid>.Create((left, right) => string.CompareOrdinal(left.ToString("N"), right.ToString("N"))));
+    }
+
+    [Fact]
     public async Task Loads_only_the_hinted_devices()
     {
         await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Loads_only_the_hinted_devices)}-{Guid.NewGuid():N}");
@@ -87,7 +112,7 @@ public sealed class DeviceStateLoaderTests
         await using var pass = await SnapshotPass.BeginAsync(db);
         await using var read = pass.CreateReadContext();
         var rows = await DeviceStateLoader.LoadAsync(read, null, CancellationToken.None);
-        var state = DeviceState.Load(rows, build: 1, threshold: 0);
+        var state = DeviceState.Load(rows);
 
         var createdIds = new[] { first.Id, second.Id };
         var createdRows = rows.Where(row => createdIds.Contains(row.Id)).ToList();

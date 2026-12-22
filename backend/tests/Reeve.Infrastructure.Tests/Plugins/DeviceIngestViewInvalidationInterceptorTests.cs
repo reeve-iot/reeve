@@ -37,7 +37,7 @@ public sealed class DeviceIngestViewInvalidationInterceptorTests : IDisposable
             new TestClock(Now),
             _bus,
             _pending,
-new InstalledDeviceState());
+new FakeDeviceView());
         _interceptor = new DeviceIngestViewInvalidationInterceptor(_pending, () => _cache);
     }
 

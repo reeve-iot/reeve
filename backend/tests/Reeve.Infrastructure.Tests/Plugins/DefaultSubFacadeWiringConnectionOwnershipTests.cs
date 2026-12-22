@@ -37,7 +37,7 @@ public sealed class DefaultSubFacadeWiringConnectionOwnershipTests
             Substitute.For<IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             ssrfGuard,
             ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance,

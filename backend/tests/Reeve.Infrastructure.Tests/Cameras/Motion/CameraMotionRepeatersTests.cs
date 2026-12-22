@@ -128,7 +128,7 @@ public sealed class CameraMotionRepeatersTests
                 new TestClock(Start),
                 new FakeClusterBus(),
                 new DeviceIngestViewPending(),
-                new InstalledDeviceState());
+                new FakeDeviceView());
 
             Repeaters = new CameraMotionRepeaters(InstanceId, scopes, _views, Time, Log);
         }

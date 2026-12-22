@@ -1,5 +1,7 @@
-using System.Collections.Concurrent;
 using AwesomeAssertions;
+using Microsoft.Extensions.Time.Testing;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
@@ -13,89 +15,48 @@ public sealed class PluginDeviceOwnershipIndexTests
     private static readonly Guid LogicalA = Guid.Parse("00000000-0000-0000-0000-0000000000b1");
     private static readonly Guid LogicalB = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
 
-    private static SourceRecord Source(Guid instance, string externalId, int priority = 0, string type = "lock") =>
-        new(instance, externalId, priority, type);
+    private readonly FakeDeviceView view = new();
+    private readonly FakeTimeProvider time = new();
+    private readonly CountedReloads devices = new(ConfigGroup.Devices);
+    private readonly CountedReloads plugins = new(ConfigGroup.Plugins);
+    private readonly PluginDeviceOwnershipIndex index;
 
-    private static DeviceRecord Device(Guid id, params SourceRecord[] sources) =>
-        new(id, "device", "Light", null, 1, [.. sources]);
+    public PluginDeviceOwnershipIndexTests() => index = new PluginDeviceOwnershipIndex(view, [plugins, devices], time);
 
-    private static OwnershipBase BaseOf(params DeviceRecord[] devices) => OwnershipBase.From(devices);
+    private static SourceRow Source(Guid instance, string externalId, int priority = 0, string type = "lock") =>
+        new(Guid.NewGuid(), instance, externalId, priority, type);
 
-    private static PluginDeviceOwnershipIndex IndexWith(params DeviceRecord[] devices)
-    {
-        var index = new PluginDeviceOwnershipIndex();
-        index.ReplaceAll(BaseOf(devices), index.Stamp);
-        return index;
-    }
+    private static DeviceRow Device(Guid id, params SourceRow[] sources) => new(id, "device", "Light", null, [.. sources]);
 
-    [Fact]
-    public void Lookup_returns_false_for_an_unknown_external_id()
-    {
-        var index = new PluginDeviceOwnershipIndex();
-        index.TryGet(InstanceA, "0xdoesnotexist", out _).Should().BeFalse();
-    }
+    private void Hold(params DeviceRow[] rows) => view.Set(DeviceState.Load(rows));
 
     [Fact]
-    public void Upsert_then_lookup_returns_owner_logical_and_type()
+    public void A_source_answers_its_owner_device_and_type()
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xlock01", new OwnedDevice(InstanceA, LogicalA, "lock"));
+        Hold(Device(LogicalA, Source(InstanceA, "0xlock01")));
 
-        index.TryGet(InstanceA, "0xlock01", out var owned).Should().BeTrue();
+        index.TryGet(InstanceA, " 0xlock01 ", out var owned).Should().BeTrue();
         owned.Should().Be(new OwnedDevice(InstanceA, LogicalA, "lock"));
-    }
-
-    [Fact]
-    public void Upsert_trims_the_external_id_and_ignores_an_empty_one()
-    {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("  0xlock01 ", new OwnedDevice(InstanceA, LogicalA, "lock"));
-        index.Upsert("   ", new OwnedDevice(InstanceA, LogicalA, "lock"));
-
-        index.TryGet(InstanceA, "0xlock01", out _).Should().BeTrue();
+        index.TryGet(InstanceA, "0xdoesnotexist", out _).Should().BeFalse();
         index.TryGet(InstanceA, "", out _).Should().BeFalse();
-        index.Stamp.Should().Be(1, "the empty id wrote nothing");
     }
 
     [Fact]
-    public void Upsert_replaces_an_existing_entry_for_the_same_key()
+    public void The_index_answers_from_the_newest_state()
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xlock01", new OwnedDevice(InstanceA, LogicalA, "lock"));
-        index.Upsert("0xlock01", new OwnedDevice(InstanceA, LogicalA, "climate"));
+        Hold(Device(LogicalA, Source(InstanceA, "0xold")));
 
-        index.TryGet(InstanceA, "0xlock01", out var owned).Should().BeTrue();
-        owned.DeviceType.Should().Be("climate");
-    }
+        Hold(Device(LogicalB, Source(InstanceA, "0xnew")));
 
-    [Fact]
-    public void Remove_drops_the_entry()
-    {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xlock01", new OwnedDevice(InstanceA, LogicalA, "lock"));
-        index.Remove(InstanceA, "0xlock01");
-        index.TryGet(InstanceA, "0xlock01", out _).Should().BeFalse();
-    }
-
-    [Fact]
-    public void Multi_source_device_stays_reachable_by_id_until_its_last_source_detaches()
-    {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xsource-a", new OwnedDevice(InstanceA, LogicalA, "lock"));
-        index.Upsert("0xsource-b", new OwnedDevice(InstanceA, LogicalA, "lock"));
-
-        index.Remove(InstanceA, "0xsource-a");
-        index.TryGetByLogicalId(LogicalA, out _).Should().BeTrue("0xsource-b still feeds the device");
-        index.TryGet(InstanceA, "0xsource-b", out _).Should().BeTrue();
-
-        index.Remove(InstanceA, "0xsource-b");
+        index.TryGet(InstanceA, "0xold", out _).Should().BeFalse();
         index.TryGetByLogicalId(LogicalA, out _).Should().BeFalse();
+        index.TryGet(InstanceA, "0xnew", out _).Should().BeTrue();
     }
 
     [Fact]
     public void Two_instances_reporting_one_external_id_resolve_to_their_own_owners()
     {
-        var index = IndexWith(
+        Hold(
             Device(LogicalA, Source(InstanceA, "0xshared")),
             Device(LogicalB, Source(InstanceB, "0xshared", type: "light")));
 
@@ -107,26 +68,19 @@ public sealed class PluginDeviceOwnershipIndexTests
     }
 
     [Fact]
-    public void Two_local_upserts_of_one_external_id_from_two_instances_do_not_collide()
+    public void Multi_source_device_stays_reachable_by_id_until_its_last_source_detaches()
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xshared", new OwnedDevice(InstanceA, LogicalA, "lock"));
-        index.Upsert("0xshared", new OwnedDevice(InstanceB, LogicalB, "light"));
+        Hold(Device(LogicalA, Source(InstanceA, "0xsource-b")));
+        index.TryGetByLogicalId(LogicalA, out _).Should().BeTrue("0xsource-b still feeds the device");
 
-        index.TryGet(InstanceA, "0xshared", out var a).Should().BeTrue();
-        index.TryGet(InstanceB, "0xshared", out var b).Should().BeTrue();
-        a.LogicalDeviceId.Should().Be(LogicalA);
-        b.LogicalDeviceId.Should().Be(LogicalB);
-
-        index.Remove(InstanceA, "0xshared");
-        index.TryGet(InstanceA, "0xshared", out _).Should().BeFalse();
-        index.TryGet(InstanceB, "0xshared", out _).Should().BeTrue("removing one instance's source leaves the other's");
+        Hold(Device(LogicalA));
+        index.TryGetByLogicalId(LogicalA, out _).Should().BeFalse();
     }
 
     [Fact]
     public void TryGetByLogicalId_answers_the_highest_priority_source()
     {
-        var index = IndexWith(Device(LogicalA,
+        Hold(Device(LogicalA,
             Source(InstanceB, "0xsecondary", priority: 1, type: "light"),
             Source(InstanceA, "0xprimary", priority: 0, type: "lock"),
             Source(InstanceA, "0xthird", priority: 2, type: "switch")));
@@ -136,9 +90,9 @@ public sealed class PluginDeviceOwnershipIndexTests
     }
 
     [Fact]
-    public void Reverse_lookups_do_not_allocate_when_the_overlay_is_empty()
+    public void Reverse_lookups_do_not_allocate()
     {
-        var index = IndexWith(Device(LogicalA, Source(InstanceA, "0xprimary")));
+        Hold(Device(LogicalA, Source(InstanceA, "0xprimary")));
         for (var i = 0; i < 100; i++)
         {
             index.TryGetByLogicalId(LogicalA, out _).Should().BeTrue();
@@ -157,60 +111,23 @@ public sealed class PluginDeviceOwnershipIndexTests
     [Fact]
     public void TryGetByLogicalId_breaks_a_priority_tie_by_instance_then_external_id()
     {
-        var byInstance = IndexWith(Device(LogicalA,
+        Hold(Device(LogicalA,
             Source(InstanceB, "0xa", type: "light"),
             Source(InstanceA, "0xz", type: "lock")));
-        byInstance.TryGetByLogicalId(LogicalA, out var first).Should().BeTrue();
+        index.TryGetByLogicalId(LogicalA, out var first).Should().BeTrue();
         first.PluginInstanceId.Should().Be(InstanceA);
 
-        var byExternalId = IndexWith(Device(LogicalA,
+        Hold(Device(LogicalA,
             Source(InstanceA, "0xb", type: "light"),
             Source(InstanceA, "0xa", type: "lock")));
-        byExternalId.TryGetByLogicalId(LogicalA, out var second).Should().BeTrue();
+        index.TryGetByLogicalId(LogicalA, out var second).Should().BeTrue();
         second.DeviceType.Should().Be("lock");
-    }
-
-    [Fact]
-    public void A_local_attach_ranks_below_the_base_sources_of_its_device()
-    {
-        var index = IndexWith(Device(LogicalA, Source(InstanceB, "0xbase", priority: 5, type: "light")));
-        index.Upsert("0xattached", new OwnedDevice(InstanceA, LogicalA, "lock"));
-
-        index.TryGetByLogicalId(LogicalA, out var owned).Should().BeTrue();
-        owned.DeviceType.Should().Be("light", "an attached source is appended last, whatever its instance id sorts to");
-    }
-
-    [Fact]
-    public void A_local_update_of_a_source_keeps_its_priority()
-    {
-        var index = IndexWith(Device(LogicalA,
-            Source(InstanceA, "0xprimary", priority: 0, type: "lock"),
-            Source(InstanceB, "0xsecondary", priority: 1, type: "light")));
-        index.Upsert("0xprimary", new OwnedDevice(InstanceA, LogicalA, "climate"));
-
-        index.TryGetByLogicalId(LogicalA, out var owned).Should().BeTrue();
-        owned.Should().Be(new OwnedDevice(InstanceA, LogicalA, "climate"));
-    }
-
-    [Fact]
-    public void A_rehomed_source_stops_feeding_its_old_device_and_ranks_last_on_the_new_one()
-    {
-        var index = IndexWith(
-            Device(LogicalA, Source(InstanceA, "0xmoved")),
-            Device(LogicalB, Source(InstanceB, "0xhome", priority: 3, type: "light")));
-        index.Upsert("0xmoved", new OwnedDevice(InstanceA, LogicalB, "lock"));
-
-        index.TryGetByLogicalId(LogicalA, out _).Should().BeFalse();
-        index.TryGetByLogicalId(LogicalB, out var owned).Should().BeTrue();
-        owned.DeviceType.Should().Be("light");
-        index.TryGetSource(LogicalB, "0xmoved", out var moved).Should().BeTrue();
-        moved.LogicalDeviceId.Should().Be(LogicalB);
     }
 
     [Fact]
     public void TryGetSource_answers_that_devices_source_with_that_external_id()
     {
-        var index = IndexWith(
+        Hold(
             Device(LogicalA, Source(InstanceA, "0xone", type: "lock"), Source(InstanceB, "0xtwo", priority: 1, type: "light")),
             Device(LogicalB, Source(InstanceB, "0xone", type: "climate")));
 
@@ -226,7 +143,7 @@ public sealed class PluginDeviceOwnershipIndexTests
     [Fact]
     public void TryGetSource_with_two_instances_on_one_external_id_picks_by_the_priority_order()
     {
-        var index = IndexWith(Device(LogicalA,
+        Hold(Device(LogicalA,
             Source(InstanceB, "0xboth", priority: 0, type: "light"),
             Source(InstanceA, "0xboth", priority: 0, type: "lock")));
 
@@ -235,121 +152,9 @@ public sealed class PluginDeviceOwnershipIndexTests
     }
 
     [Fact]
-    public void ReplaceAll_replaces_the_whole_base()
+    public void One_source_under_two_devices_is_refused()
     {
-        var index = IndexWith(Device(LogicalA, Source(InstanceA, "0xold")));
-        index.ReplaceAll(BaseOf(Device(LogicalB, Source(InstanceA, "0xnew"))), index.Stamp);
-
-        index.TryGet(InstanceA, "0xold", out _).Should().BeFalse();
-        index.TryGetByLogicalId(LogicalA, out _).Should().BeFalse();
-        index.TryGet(InstanceA, "0xnew", out _).Should().BeTrue();
-    }
-
-    [Fact]
-    public void A_device_discovered_after_the_threshold_survives_ReplaceAll()
-    {
-        var index = new PluginDeviceOwnershipIndex();
-        var threshold = index.Stamp;
-        index.Upsert("0xnew", new OwnedDevice(InstanceA, LogicalA, "lock"));
-
-        index.ReplaceAll(BaseOf(Device(LogicalB, Source(InstanceB, "0xother"))), threshold);
-
-        index.TryGet(InstanceA, "0xnew", out _).Should().BeTrue();
-        index.TryGetByLogicalId(LogicalA, out _).Should().BeTrue();
-        index.TryGet(InstanceB, "0xother", out _).Should().BeTrue();
-    }
-
-    [Fact]
-    public void A_local_write_stamped_at_the_threshold_is_pruned()
-    {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xnew", new OwnedDevice(InstanceA, LogicalA, "lock"));
-        var stamped = index.Stamp;
-
-        index.ReplaceAll(OwnershipBase.Empty, stamped - 1);
-        index.TryGet(InstanceA, "0xnew", out _).Should().BeTrue("a write after the threshold is kept");
-
-        index.ReplaceAll(OwnershipBase.Empty, stamped);
-        index.TryGet(InstanceA, "0xnew", out _).Should().BeFalse("a write at the threshold is part of what the base was built after");
-    }
-
-    [Fact]
-    public void A_local_remove_after_the_threshold_hides_a_source_the_new_base_still_has()
-    {
-        var index = IndexWith(Device(LogicalA, Source(InstanceA, "0xgone")));
-        var threshold = index.Stamp;
-        index.Remove(InstanceA, "0xgone");
-
-        index.ReplaceAll(BaseOf(Device(LogicalA, Source(InstanceA, "0xgone"))), threshold);
-
-        index.TryGet(InstanceA, "0xgone", out _).Should().BeFalse();
-        index.TryGetByLogicalId(LogicalA, out _).Should().BeFalse();
-        index.TryGetSource(LogicalA, "0xgone", out _).Should().BeFalse();
-
-        index.ReplaceAll(BaseOf(Device(LogicalA, Source(InstanceA, "0xgone"))), index.Stamp);
-        index.TryGet(InstanceA, "0xgone", out _).Should().BeTrue("a later install that began after the remove sees the database's value");
-    }
-
-    [Fact]
-    public void A_rehome_after_the_threshold_wins_over_the_new_base()
-    {
-        var index = IndexWith(Device(LogicalA, Source(InstanceA, "0xmoved")), Device(LogicalB, Source(InstanceB, "0xhome")));
-        var threshold = index.Stamp;
-        index.Upsert("0xmoved", new OwnedDevice(InstanceA, LogicalB, "lock"));
-
-        index.ReplaceAll(BaseOf(Device(LogicalA, Source(InstanceA, "0xmoved")), Device(LogicalB, Source(InstanceB, "0xhome"))), threshold);
-
-        index.TryGet(InstanceA, "0xmoved", out var owned).Should().BeTrue();
-        owned.LogicalDeviceId.Should().Be(LogicalB);
-        index.TryGetByLogicalId(LogicalA, out _).Should().BeFalse();
-        index.TryGetSource(LogicalB, "0xmoved", out _).Should().BeTrue();
-    }
-
-    [Fact]
-    public void An_upsert_equal_to_the_effective_owner_does_not_outlive_a_newer_base()
-    {
-        var index = IndexWith(Device(LogicalA, Source(InstanceA, "0xsame", type: "lock")));
-        var stampBefore = index.Stamp;
-        index.Upsert("0xsame", new OwnedDevice(InstanceA, LogicalA, "lock"));
-        index.Stamp.Should().Be(stampBefore, "a re-discovery that changes nothing writes nothing");
-
-        index.ReplaceAll(BaseOf(Device(LogicalA, Source(InstanceA, "0xsame", type: "climate"))), stampBefore);
-
-        index.TryGet(InstanceA, "0xsame", out var owned).Should().BeTrue();
-        owned.DeviceType.Should().Be("climate");
-    }
-
-    [Fact]
-    public void A_remove_of_an_unknown_source_does_not_hide_it_from_a_newer_base()
-    {
-        var index = new PluginDeviceOwnershipIndex();
-        var threshold = index.Stamp;
-        index.Remove(InstanceA, "0xlater");
-        index.Stamp.Should().Be(threshold, "an absent key writes no tombstone");
-
-        index.ReplaceAll(BaseOf(Device(LogicalA, Source(InstanceA, "0xlater"))), threshold);
-
-        index.TryGet(InstanceA, "0xlater", out _).Should().BeTrue();
-    }
-
-    [Fact]
-    public void A_local_type_change_is_visible_before_and_replaced_after_the_next_install()
-    {
-        var index = IndexWith(Device(LogicalA, Source(InstanceA, "0xsrc", type: "lock")));
-        index.Upsert("0xsrc", new OwnedDevice(InstanceA, LogicalA, "climate"));
-        index.TryGet(InstanceA, "0xsrc", out var before).Should().BeTrue();
-        before.DeviceType.Should().Be("climate");
-
-        index.ReplaceAll(BaseOf(Device(LogicalA, Source(InstanceA, "0xsrc", type: "light"))), index.Stamp);
-
-        index.TryGet(InstanceA, "0xsrc", out var after).Should().BeTrue();
-        after.DeviceType.Should().Be("light");
-    }
-
-    [Fact]
-    public void Building_a_base_with_one_source_under_two_devices_is_refused()
-    {
-        var act = () => BaseOf(
+        var act = () => Hold(
             Device(LogicalA, Source(InstanceA, "0xdup")),
             Device(LogicalB, Source(InstanceA, "0xdup")));
 
@@ -358,87 +163,76 @@ public sealed class PluginDeviceOwnershipIndexTests
     }
 
     [Fact]
-    public async Task Writes_after_the_threshold_survive_installs_that_race_with_them()
+    public void An_unknown_source_asks_for_one_reload_of_the_devices_and_not_for_one_per_report()
     {
-        const int Rounds = 500;
-        const int Writers = 4;
-        const int PerWriter = 8;
-
-        for (var round = 0; round < Rounds; round++)
+        for (var report = 0; report < 10; report++)
         {
-            var index = new PluginDeviceOwnershipIndex();
-            var removable = new List<(Guid Instance, string Id)>();
-            var preDevices = new List<DeviceRecord>();
-            for (var w = 0; w < Writers; w++)
-            {
-                var logical = Guid.NewGuid();
-                var instance = Guid.NewGuid();
-                var sources = Enumerable.Range(0, PerWriter).Select(i => Source(instance, $"r{w}-{i}")).ToArray();
-                preDevices.Add(Device(logical, sources));
-                removable.AddRange(sources.Select(s => (s.PluginInstanceId, s.ExternalId)));
-            }
-            var preBase = BaseOf([.. preDevices]);
-            index.ReplaceAll(preBase, index.Stamp);
+            index.TryGetSource(LogicalA, $"0xnew-{report}", out _).Should().BeFalse();
+        }
 
-            var threshold = index.Stamp;
-            var removed = new bool[removable.Count];
-            var upserted = new ConcurrentBag<(string Id, OwnedDevice Owned)>();
-            var start = new ManualResetEventSlim();
-            var writing = 0;
-            var writers = Enumerable.Range(0, Writers).Select(w => Task.Run(() =>
-            {
-                start.Wait();
-                for (var i = 0; i < PerWriter; i++)
-                {
-                    var slot = w * PerWriter + i;
-                    var (instance, id) = removable[slot];
-                    index.Remove(instance, id);
-                    Volatile.Write(ref removed[slot], true);
-                    var fresh = new OwnedDevice(Guid.NewGuid(), Guid.NewGuid(), "lock");
-                    index.Upsert($"u{w}-{i}", fresh);
-                    upserted.Add(($"u{w}-{i}", fresh));
-                }
-                Interlocked.Increment(ref writing);
-            })).ToArray();
+        devices.Asked.Should().Be(1);
+        plugins.Asked.Should().Be(0);
+    }
 
-            var installers = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
-            {
-                start.Wait();
-                while (Volatile.Read(ref writing) < Writers)
-                {
-                    index.ReplaceAll(preBase, threshold);
-                }
-                index.ReplaceAll(preBase, threshold);
-            })).ToArray();
+    [Fact]
+    public void An_unknown_source_asks_again_five_seconds_after_the_last_reload()
+    {
+        index.TryGetSource(LogicalA, "0xnew", out _);
 
-            var reader = Task.Run(() =>
-            {
-                start.Wait();
-                while (Volatile.Read(ref writing) < Writers)
-                {
-                    for (var slot = 0; slot < removable.Count; slot++)
-                    {
-                        var wasRemoved = Volatile.Read(ref removed[slot]);
-                        var found = index.TryGet(removable[slot].Instance, removable[slot].Id, out _);
-                        if (wasRemoved && found) return slot;
-                    }
-                }
-                return -1;
-            });
+        time.Advance(TimeSpan.FromSeconds(4.9));
+        index.TryGetSource(LogicalA, "0xnew", out _);
+        devices.Asked.Should().Be(1);
 
-            start.Set();
-            await Task.WhenAll(writers.Concat(installers));
-            (await reader).Should().Be(-1, "a removed source never reappears under a base older than the removal");
+        time.Advance(TimeSpan.FromSeconds(0.1));
+        index.TryGetSource(LogicalA, "0xnew", out _);
+        devices.Asked.Should().Be(2);
+    }
 
-            for (var slot = 0; slot < removable.Count; slot++)
-            {
-                index.TryGet(removable[slot].Instance, removable[slot].Id, out _).Should().BeFalse();
-            }
-            foreach (var (id, owned) in upserted)
-            {
-                index.TryGet(owned.PluginInstanceId, id, out var seen).Should().BeTrue();
-                seen.Should().Be(owned);
-            }
+    [Fact]
+    public void A_device_no_state_has_asks_for_a_reload_but_a_known_device_without_a_source_does_not()
+    {
+        Hold(Device(LogicalA));
+
+        index.TryGetByLogicalId(LogicalA, out _).Should().BeFalse();
+        devices.Asked.Should().Be(0);
+
+        index.TryGetByLogicalId(LogicalB, out _).Should().BeFalse();
+        devices.Asked.Should().Be(1);
+    }
+
+    [Fact]
+    public void A_source_of_another_instance_asks_for_nothing()
+    {
+        Hold(Device(LogicalA, Source(InstanceB, "0xother")));
+
+        index.TryGet(InstanceA, "0xother", out _).Should().BeFalse();
+        index.TryGetSource(LogicalA, "0xother", out _).Should().BeTrue();
+
+        devices.Asked.Should().Be(0);
+    }
+
+    [Fact]
+    public void A_replica_without_a_device_state_knows_no_source()
+    {
+        view.Set(null);
+
+        index.TryGet(InstanceA, "0xany", out _).Should().BeFalse();
+        index.TryGetSource(LogicalA, "0xany", out _).Should().BeFalse();
+        index.TryGetByLogicalId(LogicalA, out _).Should().BeFalse();
+    }
+
+    private sealed class CountedReloads(ConfigGroup group) : IConfigSnapshot
+    {
+        public int Asked { get; private set; }
+
+        public ConfigGroup Group => group;
+
+        public ConfigSnapshotStatus Status { get; } = new(true, 0, null, null);
+
+        public Task ReloadAsync(CancellationToken cancellationToken)
+        {
+            Asked++;
+            return Task.CompletedTask;
         }
     }
 }

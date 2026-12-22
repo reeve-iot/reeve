@@ -33,8 +33,6 @@ public sealed class PluginTypeStateReconcilerConstructionTests
         var services = new ServiceCollection();
         services.AddSingleton(Options.Create(new ClusterOptions()));
         services.AddSingleton<ReconcileDbContextFactory>();
-        services.AddSingleton<PluginDeviceOwnershipIndex>();
-        services.AddSingleton<InstalledDeviceState>();
         services.AddSingleton<DeltaUsageMeterIndex>();
         services.AddLogging();
         services.AddSingleton(Options.Create(new SsrfGuardOptions()));

@@ -7,7 +7,6 @@ using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge;
-using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Xunit;
 
@@ -15,7 +14,6 @@ namespace Reeve.Infrastructure.Tests.Devices.Reconciling;
 
 public sealed class DeviceReconcilerTests
 {
-    private static readonly Guid Instance = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
     private static readonly Guid DeviceA = Guid.Parse("00000000-0000-0000-0000-0000000000b1");
     private static readonly Guid DeviceB = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
 
@@ -23,18 +21,15 @@ public sealed class DeviceReconcilerTests
         new(DeviceReconciler.Type, head: 1, passNumber: 1, attempt: 1, fullLoad, hints, previous,
             Substitute.For<DbTransaction>(), _ => throw new InvalidOperationException("no snapshot session"));
 
-    private static DeviceState Previous() => DeviceState.Load([], build: 1, threshold: 0);
+    private static DeviceState Previous() => DeviceState.Load([]);
 
     private static DeviceReconciler Reconciler(
-        PluginDeviceOwnershipIndex index, InstalledDeviceState installed, DeviceAccessChangeSource? changes = null, MatterBridgeStateSignal? matter = null) =>
-        new(new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>()), index, installed,
+        DeviceAccessChangeSource? changes = null, MatterBridgeStateSignal? matter = null) =>
+        new(new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>()),
             changes ?? new DeviceAccessChangeSource(), matter ?? new MatterBridgeStateSignal());
 
     private static DeviceState StateOf(params Guid[] devices) =>
-        DeviceState.Load([.. devices.Select(id => new DeviceRow(id, "Device", "Light", null, []))], build: 1, threshold: 0);
-
-    private static DeviceState StateOf(Guid device, string externalId, long threshold) =>
-        DeviceState.Load([new DeviceRow(device, "Device", "Light", null, [new SourceRow(Instance, externalId, 0, "lock")])], build: 1, threshold);
+        DeviceState.Load([.. devices.Select(id => new DeviceRow(id, "Device", "Light", null, []))]);
 
     [Fact]
     public void The_empty_hint_of_a_removed_source_is_skipped()
@@ -70,78 +65,12 @@ public sealed class DeviceReconcilerTests
     }
 
     [Fact]
-    public void An_install_refused_by_TryActivate_leaves_the_index_and_the_installed_state_alone()
-    {
-        var index = new PluginDeviceOwnershipIndex();
-        var installed = new InstalledDeviceState();
-        installed.Install(DeviceState.Load([new DeviceRow(DeviceB, "Newer", "Light", null, [])], build: 7, threshold: 0));
-        var reconciler = Reconciler(index, installed);
-        var store = new FakeGenerationStore();
-        var older = store.Publish((DeviceReconciler.Type, StateOf(DeviceA, "old", index.Stamp)));
-        store.Publish((DeviceReconciler.Type, StateOf(DeviceB, "new", index.Stamp)));
-        var result = reconciler.ResultOf((DeviceState)older.Get(DeviceReconciler.Type), previous: null);
-
-        result.Deferred!(older, CancellationToken.None).IsCompletedSuccessfully.Should().BeTrue();
-
-        index.TryGet(Instance, "old", out _).Should().BeFalse("an older generation must not overwrite a newer state");
-        installed.Build.Should().Be(7, "a lower build must not replace the installed one");
-        store.Activations.Should().Be(0);
-    }
-
-    [Fact]
-    public void An_accepted_install_replaces_the_base_and_prunes_through_its_threshold()
-    {
-        var names = new InstalledDeviceState();
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("before-attempt", new OwnedDevice(Instance, DeviceB, "lock"));
-        var threshold = index.Stamp;
-        index.Upsert("after-attempt", new OwnedDevice(Instance, DeviceB, "lock"));
-        var reconciler = Reconciler(index, names);
-        var store = new FakeGenerationStore();
-        var state = StateOf(DeviceA, "from-db", threshold);
-        var generation = store.Publish((DeviceReconciler.Type, state));
-
-        reconciler.ResultOf(state, previous: null).Deferred!(generation, CancellationToken.None).IsCompletedSuccessfully.Should().BeTrue();
-
-        index.TryGet(Instance, "from-db", out var installed).Should().BeTrue();
-        installed.LogicalDeviceId.Should().Be(DeviceA);
-        index.TryGet(Instance, "before-attempt", out _).Should().BeFalse("it was written before the attempt began, so the base covers it");
-        index.TryGet(Instance, "after-attempt", out _).Should().BeTrue("a write after the attempt began survives");
-        names.VersionOf(DeviceA).Should().Be(1);
-        store.Activations.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_write_during_the_load_survives_the_install()
-    {
-        var index = new PluginDeviceOwnershipIndex();
-        var reconciler = Reconciler(index, new InstalledDeviceState());
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource<List<DeviceRow>>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        var loading = reconciler.LoadStateAsync(null, null, build: 1, async () =>
-        {
-            entered.SetResult();
-            return await release.Task;
-        });
-        await entered.Task;
-        index.Upsert("arrived-during-load", new OwnedDevice(Instance, DeviceB, "lock"));
-        release.SetResult([new DeviceRow(DeviceA, "Loaded", "Light", null, [])]);
-        var state = await loading;
-
-        reconciler.Install(state);
-
-        index.TryGet(Instance, "arrived-during-load", out var owned).Should().BeTrue();
-        owned.LogicalDeviceId.Should().Be(DeviceB);
-    }
-
-    [Fact]
     public void A_pass_that_adds_or_removes_a_device_tells_access_subscribers()
     {
         var changes = new DeviceAccessChangeSource();
         var told = 0;
         using var subscription = changes.Subscribe(() => told++);
-        var reconciler = Reconciler(new PluginDeviceOwnershipIndex(), new InstalledDeviceState(), changes);
+        var reconciler = Reconciler(changes);
         var store = new FakeGenerationStore();
 
         var added = StateOf(DeviceA, DeviceB);
@@ -158,12 +87,12 @@ public sealed class DeviceReconcilerTests
     }
 
     [Fact]
-    public void Every_generation_requests_a_matter_rebuild_even_when_nothing_was_installed_or_no_id_changed()
+    public void Every_generation_requests_a_matter_rebuild_even_when_it_was_superseded_or_no_id_changed()
     {
         var matter = new MatterBridgeStateSignal();
         var raised = 0;
         using var subscription = matter.Subscribe(() => raised++);
-        var reconciler = Reconciler(new PluginDeviceOwnershipIndex(), new InstalledDeviceState(), matter: matter);
+        var reconciler = Reconciler(matter: matter);
         var store = new FakeGenerationStore();
         var older = StateOf(DeviceA);
         var olderGeneration = store.Publish((DeviceReconciler.Type, older));
@@ -184,7 +113,7 @@ public sealed class DeviceReconcilerTests
         var matter = new MatterBridgeStateSignal();
         var raised = 0;
         using var subscription = matter.Subscribe(() => raised++);
-        var reconciler = Reconciler(new PluginDeviceOwnershipIndex(), new InstalledDeviceState(), changes, matter);
+        var reconciler = Reconciler(changes, matter);
         var current = StateOf(DeviceB);
         var generation = new FakeGenerationStore().Publish((DeviceReconciler.Type, current));
 
@@ -201,7 +130,7 @@ public sealed class DeviceReconcilerTests
         using var failing = changes.Subscribe(() => throw new InvalidOperationException("access"));
         var matter = new MatterBridgeStateSignal();
         using var matterFailing = matter.Subscribe(() => throw new TimeoutException("matter"));
-        var reconciler = Reconciler(new PluginDeviceOwnershipIndex(), new InstalledDeviceState(), changes, matter);
+        var reconciler = Reconciler(changes, matter);
         var current = StateOf(DeviceB);
         var generation = new FakeGenerationStore().Publish((DeviceReconciler.Type, current));
 
@@ -217,7 +146,7 @@ public sealed class DeviceReconcilerTests
         var changes = new DeviceAccessChangeSource();
         var told = 0;
         using var subscription = changes.Subscribe(() => told++);
-        var reconciler = Reconciler(new PluginDeviceOwnershipIndex(), new InstalledDeviceState(), changes);
+        var reconciler = Reconciler(changes);
         var previous = StateOf(DeviceA);
         var current = StateOf(DeviceB);
         var generation = new FakeGenerationStore().Publish((DeviceReconciler.Type, current));
@@ -233,8 +162,8 @@ public sealed class DeviceReconcilerTests
         var changes = new DeviceAccessChangeSource();
         var told = 0;
         using var subscription = changes.Subscribe(() => told++);
-        var reconciler = Reconciler(new PluginDeviceOwnershipIndex(), new InstalledDeviceState(), changes);
-        var renamed = DeviceState.Load([new DeviceRow(DeviceA, "Renamed", "Light", null, [])], build: 2, threshold: 0);
+        var reconciler = Reconciler(changes);
+        var renamed = DeviceState.Load([new DeviceRow(DeviceA, "Renamed", "Light", null, [])]);
         var generation = new FakeGenerationStore().Publish((DeviceReconciler.Type, renamed));
 
         reconciler.ResultOf(renamed, StateOf(DeviceA)).Deferred!(generation, CancellationToken.None);
@@ -243,12 +172,12 @@ public sealed class DeviceReconcilerTests
     }
 
     [Fact]
-    public void An_id_change_is_told_even_when_the_install_is_refused()
+    public void An_id_change_is_told_even_when_a_newer_generation_replaced_it()
     {
         var changes = new DeviceAccessChangeSource();
         var told = 0;
         using var subscription = changes.Subscribe(() => told++);
-        var reconciler = Reconciler(new PluginDeviceOwnershipIndex(), new InstalledDeviceState(), changes);
+        var reconciler = Reconciler(changes);
         var store = new FakeGenerationStore();
         var older = StateOf(DeviceA, DeviceB);
         var generation = store.Publish((DeviceReconciler.Type, older));
@@ -256,7 +185,6 @@ public sealed class DeviceReconcilerTests
 
         reconciler.ResultOf(older, StateOf(DeviceA)).Deferred!(generation, CancellationToken.None);
 
-        store.Activations.Should().Be(0, "a newer generation replaced the type");
-        told.Should().Be(1, "only the state that introduced the id change tells, so a refusal must not swallow it");
+        told.Should().Be(1, "only the state that introduced the id change tells");
     }
 }

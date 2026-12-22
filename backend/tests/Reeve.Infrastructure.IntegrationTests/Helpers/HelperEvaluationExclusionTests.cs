@@ -147,7 +147,7 @@ public sealed class HelperEvaluationExclusionTests
         var clock = new TestClock(Now);
         var generations = new FakeGenerationStore();
         generations.Publish((HelperReconciler.Type, HelperState.Load([], [])),
-            (DeviceReconciler.Type, DeviceState.Load([], 1, 0)));
+            (DeviceReconciler.Type, DeviceState.Load([])));
         var view = new HelperGraphView(generations,
             new HelperGraphs(queue, clock, NullLogger<HelperGraphs>.Instance));
         return new HelperEvaluationWorker(
