@@ -260,6 +260,8 @@ internal sealed class CountingBlocks(IWorkflowBlocks inner, ConcurrentDictionary
 
     public bool ContainsPrivilegedBlock(string? definitionJson) => inner.ContainsPrivilegedBlock(definitionJson);
 
+    public bool ContainsPrivilegedBlock(IReadOnlySet<string> blockTypeIds) => inner.ContainsPrivilegedBlock(blockTypeIds);
+
     public string Generation => inner.Generation;
 }
 

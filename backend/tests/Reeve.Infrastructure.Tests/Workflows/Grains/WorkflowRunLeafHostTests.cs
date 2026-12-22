@@ -112,6 +112,27 @@ public sealed class WorkflowRunLeafHostTests
         scopes.Open.Should().Be(0);
     }
 
+    [Fact]
+    public async Task Rechecks_read_the_pinned_version_once_and_still_see_a_permission_lost_between_them()
+    {
+        var (runner, program, image) = await ParkedOnAFalseCheckAsync();
+        await using var provider = Provider();
+        var (scripting, scope) = Scripted(image, permitted: true);
+        await using var host = new WorkflowRunLeafHost(
+            runner, provider.GetRequiredService<IServiceScopeFactory>(), scripting, Uncounted());
+        var delivery = new MachineWakeDelivery("k", null, null);
+        await host.DeliverAsync(program, image, delivery, CancellationToken.None);
+        await host.DeliverAsync(program, image, delivery, CancellationToken.None);
+        await scope.Store.Received(1).LoadVersionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await scope.Store.Received(1).LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+
+        scope.Authorization.HasCapabilityAsync(Arg.Any<Guid>(), WorkflowCapabilities.Scripting, Arg.Any<CancellationToken>())
+            .Returns(false);
+        Func<Task> wake = () => host.DeliverAsync(program, image, delivery, CancellationToken.None);
+
+        (await wake.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(WorkflowAbandonmentReasons.ScriptingDenied);
+    }
+
     private static async Task<(MachineLeafRunner Runner, MachineProgram Program, RunImage Image)> ParkedOnAFalseCheckAsync()
     {
         var clock = TimeProvider.System;
@@ -177,7 +198,9 @@ public sealed class WorkflowRunLeafHostTests
     private static WorkflowRunScripting Permitting() => new(
         Substitute.For<IWorkflowRunScopeFactory>(), Substitute.For<IWorkflowBlocks>(), NullLogger<WorkflowRunScripting>.Instance);
 
-    private static WorkflowRunScripting Denying(RunImage image)
+    private static WorkflowRunScripting Denying(RunImage image) => Scripted(image, permitted: false).Scripting;
+
+    private static (WorkflowRunScripting Scripting, IWorkflowRunScope Scope) Scripted(RunImage image, bool permitted)
     {
         var pin = image.PinnedVersions.Single();
         var owner = Guid.NewGuid();
@@ -187,12 +210,12 @@ public sealed class WorkflowRunLeafHostTests
         var scope = Substitute.For<IWorkflowRunScope>();
         scope.Store.LoadAsync(pin.WorkflowId, Arg.Any<CancellationToken>()).Returns(workflow);
         scope.Store.LoadVersionAsync(pin.VersionId, Arg.Any<CancellationToken>()).Returns(version);
-        scope.Authorization.HasCapabilityAsync(owner, WorkflowCapabilities.Scripting, Arg.Any<CancellationToken>()).Returns(false);
+        scope.Authorization.HasCapabilityAsync(owner, WorkflowCapabilities.Scripting, Arg.Any<CancellationToken>()).Returns(permitted);
         var scopes = Substitute.For<IWorkflowRunScopeFactory>();
         scopes.CreateScope().Returns(scope);
         var blocks = Substitute.For<IWorkflowBlocks>();
         blocks.ContainsPrivilegedBlock(Arg.Any<IReadOnlySet<string>>()).Returns(true);
-        return new WorkflowRunScripting(scopes, blocks, NullLogger<WorkflowRunScripting>.Instance);
+        return (new WorkflowRunScripting(scopes, blocks, NullLogger<WorkflowRunScripting>.Instance), scope);
     }
 
     private sealed class Opened

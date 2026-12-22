@@ -9,6 +9,7 @@ internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScop
     : IMachineLeafHost, IAsyncDisposable
 {
     private AsyncServiceScope? segment;
+    private IReadOnlyList<WorkflowRunPinnedVersion>? pinned;
 
     internal IServiceProvider Services => (segment ??= scopes.CreateAsyncScope()).ServiceProvider;
 
@@ -21,20 +22,26 @@ internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScop
     public Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken) =>
         ReleasingUnansweredAsync(async () =>
         {
-            await scripting.RefuseWakeAsync(image, cancellationToken).ConfigureAwait(false);
+            await RefuseWakeAsync(image, cancellationToken).ConfigureAwait(false);
             return await runner.ResumeAsync(program, image, due, Services, cancellationToken).ConfigureAwait(false);
         });
 
     public Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken) =>
         ReleasingUnansweredAsync(async () =>
         {
-            await scripting.RefuseWakeAsync(image, cancellationToken).ConfigureAwait(false);
+            await RefuseWakeAsync(image, cancellationToken).ConfigureAwait(false);
             return await runner.DeliverAsync(program, image, delivery, Services, cancellationToken).ConfigureAwait(false);
         });
 
     public ValueTask ReleaseAsync(CancellationToken cancellationToken) => CloseSegmentAsync();
 
     public ValueTask DisposeAsync() => CloseSegmentAsync();
+
+    private async Task RefuseWakeAsync(RunImage image, CancellationToken cancellationToken)
+    {
+        pinned ??= await scripting.PinnedAsync(image, cancellationToken).ConfigureAwait(false);
+        await scripting.RefuseWakeAsync(pinned, image.ExecutionId, cancellationToken).ConfigureAwait(false);
+    }
 
     private async Task<MachineInput?> ReleasingUnansweredAsync(Func<Task<MachineInput?>> wake)
     {

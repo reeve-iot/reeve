@@ -49,11 +49,21 @@ internal sealed record WorkflowRunWorldSettings
 
 internal sealed class OffsetClock : TimeProvider
 {
-    private long offsetTicks;
+    private long wallTicks;
+    private long monotonicTicks;
 
-    public void Advance(TimeSpan by) => Interlocked.Add(ref offsetTicks, by.Ticks);
+    public void Advance(TimeSpan by)
+    {
+        Interlocked.Add(ref monotonicTicks, by.Ticks);
+        StepWallClock(by);
+    }
 
-    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + TimeSpan.FromTicks(Interlocked.Read(ref offsetTicks));
+    public void StepWallClock(TimeSpan by) => Interlocked.Add(ref wallTicks, by.Ticks);
+
+    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + TimeSpan.FromTicks(Interlocked.Read(ref wallTicks));
+
+    public override long GetTimestamp() =>
+        base.GetTimestamp() + (long)(TimeSpan.FromTicks(Interlocked.Read(ref monotonicTicks)).TotalSeconds * TimestampFrequency);
 }
 
 internal sealed class WorkflowRunWorld : IAsyncDisposable

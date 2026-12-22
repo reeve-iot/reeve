@@ -32,6 +32,7 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
             provider.GetRequiredService<IWorkflowRunScopeFactory>(),
             provider.GetRequiredService<WorkflowPrograms>(),
             provider.GetRequiredService<WorkflowRunScripting>(),
+            provider.GetRequiredService<IWorkflowBlocks>(),
             provider.GetRequiredService<TimeProvider>(),
             TimeSpan.FromSeconds(
                 provider.GetRequiredService<IOptions<WorkflowOptions>>().Value.Engine.RefusedReplayGiveUpAfterSeconds)));
