@@ -6,7 +6,6 @@ using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Metrics;
 
@@ -24,7 +23,6 @@ internal sealed partial class PooledPluginMeters : IPoolHostEndpoints, IDisposab
     private readonly Task sweeping;
     private int disposed;
 
-    [SingleNodeState("The mirrors of the meters of the pool processes that report to this backend replica, one set per backend replica and pool and one mirror per pool process in it, dropped when the process leaves the pool's membership. A peer replica mirrors the meters of its own pool, and a restarted process starts with none.")]
     private readonly ConcurrentDictionary<PoolReplicaId, ProcessMirrors> replicas = new();
 
     public PooledPluginMeters(Func<PoolReplicaId, string?> poolOf, Func<IPoolMembership> membership, TimeProvider clock, ILogger<PooledPluginMeters> logger)

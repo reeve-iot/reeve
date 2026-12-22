@@ -138,7 +138,7 @@ internal sealed partial class PluginRollTurnRunner(
         try
         {
             var state = runtimeState.Read(type);
-            return RollStates.Of(state.State, state.Version, state.SafeMode, target).TurnSkips;
+            return RollStates.Of(state.State, state.Version, target).TurnSkips;
         }
         catch (Exception ex)
         {

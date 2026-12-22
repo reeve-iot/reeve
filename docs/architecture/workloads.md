@@ -560,7 +560,7 @@ replicas](../operations/running-multiple-replicas.md).
 
 Replication exists so that several copies of a plugin see one session. A pooled plugin has one copy when the
 installation's type is placed in a pool
-([plugins](plugins.md#a-pooled-instances-adapter-observation-and-checkpoints)). For such an owner the opt-in
+([plugins](plugins.md#a-pooled-instances-view-of-its-adapter-session)). For such an owner the opt-in
 resolves Off on every backend: no session appends a frame and builds no checkpointer and no
 dispatch gate, no replica follows its workloads, and the plugin gets no observation, gap notice or checkpoint call. No
 frames are replicated. An in-process plugin keeps the setting's answer.
@@ -907,12 +907,8 @@ it.
 ## The chart and plugin artifact storage
 
 The chart is restricted by default (non-root, read-only root filesystem, default seccomp, no capabilities).
-Built-in plugins ship inside the image. Marketplace installs need a writable directory, offered two ways:
-
-| Shape | Behaviour |
-|---|---|
-| per-replica scratch directory (`ephemeral`) | self-healed at boot by re-pulling the recorded installed set |
-| per-replica persistent volume (`perReplica`) | through a stateful workload kind |
+Built-in plugins ship inside the image. Marketplace installs need a writable directory: the chart gives every backend pod
+an empty one, which heals itself at boot by pulling the recorded installed set again.
 
 ## The container provider
 

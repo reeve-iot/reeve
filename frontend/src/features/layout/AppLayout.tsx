@@ -36,13 +36,13 @@ import { useAttention } from '../alerts/useAttention'
 import { AlertBubble } from '../alerts/AlertBubble'
 import { canSeeSystemPage } from '../system/systemTabs'
 import { BasicBottomNav } from './BasicBottomNav'
+import { ConnectionLine } from './ConnectionLine'
 import { BOTTOM_NAV_SPACE } from './bottomNavSpace'
 import { CriticalBanner } from './CriticalBanner'
 import { useDeepLinkConsumesCriticalLanding } from '../home/criticalLanding'
 import { POST_AUTH_LANDING_PATH } from '../auth/postAuthLanding'
 import { OnboardingMount } from '../onboarding/OnboardingMount'
 import Snackbar from '@mui/material/Snackbar'
-import Alert from '@mui/material/Alert'
 import { PageHeaderRegistryContext } from '../../components/pageHeaderRegistry'
 import { ReeveMark } from '../../components/ReeveMark'
 import { ThemeModeToggle } from '../../components/ThemeModeToggle'
@@ -51,7 +51,9 @@ import { useViewMode } from '../viewMode/useViewMode'
 import { SEVERITY_TONE } from '../alerts/severity'
 import type { ViewMode } from '../viewMode/viewMode'
 import { BasicEnergyOverview } from '../energy/BasicEnergyOverview'
-import { CameraEventMedia } from '../devices/camera/CameraEventMedia'
+import { MissedNotifications } from '../notifications/MissedNotifications'
+import { NotificationAlert } from '../notifications/NotificationAlert'
+import { clearNotificationCursor } from '../notifications/notificationCursor'
 
 const DRAWER_WIDTH = 280
 const SYSTEM_STATUS_PATH = '/app/system'
@@ -280,27 +282,6 @@ function renderNavGroup(
   )
 }
 
-function automationAlertSeverity(level: AutomationNotification['level']): 'success' | 'warning' | 'error' | 'info' {
-  if (level === 'success') return 'success'
-  if (level === 'warning') return 'warning'
-  if (level === 'error') return 'error'
-  return 'info'
-}
-
-function automationAlert(notification: AutomationNotification, onClose: () => void) {
-  return (
-    <Alert severity={automationAlertSeverity(notification.level)} onClose={onClose}>
-      {notification.title ? (
-        <strong>{notification.title}: </strong>
-      ) : null}
-      {notification.message}
-      {notification.cameraMedia ? (
-        <CameraEventMedia media={notification.cameraMedia} />
-      ) : null}
-    </Alert>
-  )
-}
-
 export function AppLayout() {
   const user = useAuthStore((state) => state.user)
   const navigate = useNavigate()
@@ -411,6 +392,7 @@ export function AppLayout() {
       await apiClient.auth.logout().catch(() => undefined)
     } finally {
       endSession()
+      if (user) clearNotificationCursor(user.id)
       void navigate('/login', { replace: true })
       setIsLoggingOut(false)
     }
@@ -695,6 +677,7 @@ export function AppLayout() {
         }}
       >
         <Toolbar sx={{ display: { lg: 'none' } }} />
+        <ConnectionLine />
         {pageTitle !== null && (
           <Typography component="h1" sx={visuallyHiddenSx}>
             {pageTitle}
@@ -726,8 +709,11 @@ export function AppLayout() {
       anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       sx={BELOW_OVERLAYS_TOAST_SX}
     >
-      {automationNotification ? automationAlert(automationNotification, () => setAutomationNotification(null)) : undefined}
+      {automationNotification ? (
+        <NotificationAlert notification={automationNotification} onClose={() => setAutomationNotification(null)} />
+      ) : undefined}
     </Snackbar>
+    <MissedNotifications liveToastShown={automationNotification !== null} />
     </>
   )
 }

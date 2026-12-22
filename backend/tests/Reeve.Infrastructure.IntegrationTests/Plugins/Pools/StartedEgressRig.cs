@@ -35,7 +35,7 @@ internal static class StartedEgressRig
         var proxy = new PoolEgressProxy(
             grants, guard, options,
             Options.Create(new PluginPoolsOptions { EgressProxy = new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "127.0.0.1" } }),
-            new Reeve.Application.Bootstrap.SafeModeState(false, null), TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
+            TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
         proxy.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
         return (new PoolEgressAccess(grants, proxy, options, Substitute.For<IPluginGrantStore>(), scopes), proxy);
     }
