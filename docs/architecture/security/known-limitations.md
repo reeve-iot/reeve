@@ -632,7 +632,7 @@ What comes with replicas of two builds, as during a rolling update:
 - **A call between two builds may fail.** There is no version negotiation. The caller or the next ensure repeats the
   call ([builds that meet in a pool](../plugins.md#builds-that-meet-in-a-pool)).
 - **A verdict of the other build can be kept.** The backend knows the builds of a pool from a view of the membership that
-  is up to 10 s old. A describe of a plugin type that a replica of the new build answers just as the rollout begins, or
+  is up to 2 s old. A describe of a plugin type that a replica of the new build answers just as the rollout begins, or
   one of the old build just as it ends, is judged as the answer of a pool of one build, and a refusal in it is kept. It
   does harm only when the two builds judge the plugin differently: the instance then stays Refused ("does not match its
   manifest") after the upgrade, until its next configuration write or a restart. Mitigation: restart the instance. Do

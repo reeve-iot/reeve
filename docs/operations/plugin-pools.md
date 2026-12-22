@@ -795,7 +795,7 @@ to declare the death plus one start. An instance that already runs is only confi
 budget is not repeated at once, because the plugin may still hang.
 
 A supervisor that died with the replica comes back when a backend replica asks for it. Each backend replica reads the
-pool's membership every 10 s, and when a replica of the pool has died it registers with the pool again and asks it to
+pool's membership every 2 s, and when a replica of the pool has died it registers with the pool again and asks it to
 start what is missing at once. The ensure every 30 s remains as the backstop ([the supervisor follows the
 membership](../architecture/plugins.md#the-supervisor-follows-the-membership)).
 

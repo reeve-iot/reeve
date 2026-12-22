@@ -711,7 +711,7 @@ backend learns the spread from its own client of the pool (`PoolClientResult.Con
 reading of the membership. The pool side needs no such rule: an instance grain describes its type on its own silo with
 the host code that silo runs, and the files come from the backend, so no judging code of another silo's build reaches it;
 what crosses builds is the description it reports, which the backend judges under the rule above. The rule rests on the
-client's view of the membership, which is refreshed every 10 seconds, so a describe answered by a silo of another build
+client's view of the membership, which is refreshed every 2 seconds, so a describe answered by a silo of another build
 can still be judged as from a uniform pool, at the start of a rollout and at its end; the kept verdict is an accepted gap
 ([pool replicas](security/known-limitations.md#pool-replicas)).
 
@@ -842,7 +842,7 @@ failing does not loop. An entry whose start or confirm is still in flight during
 and when Orleans breaks the call at the silo's death it settles the same way and is stopped and started again.
 
 A backend replica is an Orleans client of each pool. It reads the pool's membership rows through its own
-`PoolGatewayListProvider`, which Orleans calls every `PoolClientSettings.GatewayRefresh` (10 s) and which hands each
+`PoolGatewayListProvider`, which Orleans calls every `PoolClientSettings.GatewayRefresh` (2 s) and which hands each
 successful read to `IPoolMembershipWatch`. `GatewayLoss.Between` compares the silo statuses of the previous read with
 the current one and reports a loss for a silo that was not Dead and is now Dead or absent, the rule of `SiloDepartures`; a
 first read, a gain, or a silo that is only shutting down or stopping is none. A closed connection is not a loss: it happens while the silo is still Active, before its
@@ -3670,9 +3670,9 @@ the endpoints serve, scoped by `PoolScope`, so the rows are those of `Deployment
 the bare pool id. Active rows with a gateway port are the gateways. The client presents the backend certificate
 (`IssueBackendClientAsync`, valid for a year and renewed by the plan) and validates the silo with
 `PoolCertificateValidator.ForBackendClient` for the pool and the row's fingerprint. It retries a failed connect with a
-delay of 5 seconds that doubles up to 60 seconds, and refreshes the gateways every 10 seconds: the client never gives
-up on a pool. An Orleans client opens a gateway connection only to send a message, and the backend sends nothing to a
-pool that does not read as connected, so the client also asks a gateway for the cluster's grain manifest every 10
+delay of 5 seconds that doubles up to 60 seconds, and refreshes the gateways every 2 seconds: the client never gives
+up on a pool, and it stops calling through a silo that fell silent within 2 seconds of the vote that declares it dead. An Orleans client opens a gateway connection only to send a message, and the backend sends nothing to a
+pool that does not read as connected, so the client also asks a gateway for the cluster's grain manifest every 2
 seconds (`TypeManagementOptions.TypeMapRefreshInterval`, a minute in Orleans' default). That request dials again once
 the connection is lost: a silo that replaces the pool's only silo, on the same address and ports as well, is connected
 within about 10 seconds of becoming active. An Orleans client does not fail a request that is in flight to a gateway
@@ -3693,7 +3693,7 @@ once the first sighting is more than 10 minutes old. Rows that show the builds a
 rows with no active silo end a mismatch, and the next one starts a new 10 minutes; a membership that could not be read
 tells nothing about builds, so the state is kept and keeps aging. The first sighting lives in memory in the pool's
 client view, so a restart of the replica and a rebuild of the client (a rotated pool token, the yearly renewal of the backend's certificate, a pool created again) restart the 10 minutes, which no routine event does within 10 minutes; it is judged when the gateway list is refreshed
-(every 10 seconds) or the link changes. A lasting mismatch does not stop the client: it stays `Connected`, carries the
+(every 2 seconds) or the link changes. A lasting mismatch does not stop the client: it stays `Connected`, carries the
 spread, and reports the fault `BuildMismatch` from the first sighting, with both builds.
 
 **One state machine.** `PoolClientState.Of(rows, link, refusal, builds)` derives the state from what the rows say, what the
