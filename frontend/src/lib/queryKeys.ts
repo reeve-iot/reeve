@@ -79,10 +79,6 @@ export const queryKeys = {
     viewerStats: (window: string) => ['admin', 'media-plane', 'viewer-stats', window] as const,
     hardware: ['admin', 'media-plane', 'hardware'] as const,
   },
-  recovery: {
-    status: ['admin', 'recovery', 'status'] as const,
-    plugins: ['admin', 'recovery', 'plugins'] as const,
-  },
   storage: {
     backend: ['admin', 'storage', 'backend'] as const,
     migration: ['admin', 'storage', 'migration'] as const,

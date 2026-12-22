@@ -43,7 +43,9 @@ public sealed class SendNotificationBlockFactory : IWorkflowBlockFactory
 
     public string BlockTypeId => "SendNotification";
     public string DisplayName => "Send Notification";
-    public string Description => "Sends a real-time notification to the automation owner.";
+    public string Description =>
+        "Stores a notification for the automation's owner and hands it to every notification channel. The step succeeds " +
+        "once the notification is accepted for delivery; a channel that fails is named in the log and retried for 24 hours.";
     public string Category => "Communication";
     public bool IsIdempotent => false;
 

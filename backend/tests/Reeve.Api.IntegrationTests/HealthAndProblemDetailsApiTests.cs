@@ -36,8 +36,6 @@ public sealed class HealthAndProblemDetailsApiTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("status").GetString().Should().NotBeNullOrWhiteSpace();
-        body.GetProperty("safeMode").ValueKind.Should().BeOneOf(JsonValueKind.True, JsonValueKind.False);
-        body.TryGetProperty("safeModeReason", out _).Should().BeFalse();
         body.TryGetProperty("unresolvedSecretReferenceCount", out _).Should().BeFalse();
         body.TryGetProperty("unresolvedSecretReferencesAsOf", out _).Should().BeFalse();
         var checks = body.GetProperty("checks").EnumerateArray().ToList();
@@ -141,7 +139,6 @@ public sealed class HealthAndProblemDetailsApiTests : IDisposable
         var response = await GetDetailsWithBearerAsync();
 
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.TryGetProperty("safeModeReason", out _).Should().BeTrue();
         foreach (var check in body.GetProperty("checks").EnumerateArray())
         {
             check.TryGetProperty("description", out _).Should().BeTrue();

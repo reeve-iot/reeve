@@ -124,7 +124,7 @@ network policy that drops the traffic) fails the run with that reason instead of
 The simulator is addressed by `VIRTUAL_DEVICES_BASE_URL` when that environment variable is set, otherwise by the
 resource name its provider gave the workload, on port 5179. That name resolves for the Docker provider on a single
 backend and for the Kubernetes provider in the backend's own namespace; under the Manual provider the operator sets the
-variable ([configuration](../operations/configuration.md#bootstrap-and-safe-mode)).
+variable ([configuration](../operations/configuration.md#first-start-start-and-stop)).
 
 ## Gateway diagnostics
 
@@ -144,5 +144,5 @@ Those dials are checked against a snapshot of the known ids that is kept for 60 
 at most every 5 seconds per replica, whether or not the read succeeded. A second caller does not wait for a read
 already in flight, and a read gives up after 3 seconds. A failing lookup is logged at most once a minute.
 
-The `replica-status-alert` job deletes, once an hour, rows of other ids that were last touched more than five
+The [health pass](alerts.md#the-health-pass) deletes, once an hour, rows of other ids that were last touched more than five
 minutes ago. The box shows the bridge as "Matter bridge".

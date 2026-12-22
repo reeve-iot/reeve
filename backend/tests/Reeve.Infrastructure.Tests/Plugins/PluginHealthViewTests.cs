@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
@@ -35,8 +34,7 @@ public sealed class PluginHealthViewTests
     private readonly IWorkloadInstanceRepository workloads = Substitute.For<IWorkloadInstanceRepository>();
     private readonly IAdapterSessionPresence sessions = Substitute.For<IAdapterSessionPresence>();
     private readonly IWorkloadSessionRegistry registry = Substitute.For<IWorkloadSessionRegistry>();
-    private readonly IReplicaRosterReader roster = Substitute.For<IReplicaRosterReader>();
-    private readonly Dictionary<string, ReplicaStatusReport> published = new(StringComparer.Ordinal);
+    private readonly FixedFleetReports fleet = new();
     private readonly FakeTimeProvider time = new(Now);
     private readonly FixedPoolAssignments assignments = new();
     private readonly Dictionary<string, IPluginFactory> factories = new(StringComparer.Ordinal);
@@ -115,8 +113,8 @@ public sealed class PluginHealthViewTests
     public async Task The_time_a_peer_published_its_report_travels_with_the_composed_health()
     {
         Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-1", AdapterSessionReading.Present);
-        published["backend-1"] = new ReplicaStatusReport("backend-1", "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now.AddSeconds(-20), [],
-            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, PluginHealthStatus.Healthy.ToString(), "Ready.")]);
+        fleet.Set(new ReplicaStatusReport("backend-1", "8.2.3", Now, true, [], [], true, [], null, null, Now.AddSeconds(-20),
+            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, PluginHealthStatus.Healthy.ToString(), "Ready.")]));
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Degraded, "Connecting.");
 
@@ -124,7 +122,7 @@ public sealed class PluginHealthViewTests
     }
 
     [Fact]
-    public async Task A_roster_that_cannot_be_read_answers_with_this_replicas_own_report_and_no_report_time()
+    public async Task A_fleet_that_cannot_be_read_answers_with_this_replicas_own_report_and_no_report_time()
     {
         Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Present);
 
@@ -307,7 +305,7 @@ public sealed class PluginHealthViewTests
         health.Should().ContainKeys(Instance.Id, second.Id);
         await workloads.Received(1).ListAllAsync(Arg.Any<CancellationToken>());
         await workloads.DidNotReceiveWithAnyArgs().ListByPluginInstanceAsync(default, default);
-        await roster.Received(1).ReadAsync(Arg.Any<CancellationToken>());
+        fleet.Reads.Should().Be(1);
     }
 
     [Theory]
@@ -471,9 +469,9 @@ public sealed class PluginHealthViewTests
     }
 
     private void PublishWithPoolFault(string replicaId, string poolId, PoolClientFaultKind kind = PoolClientFaultKind.NoGateway, PluginHealthStatus health = PluginHealthStatus.Faulted, string message = "pool unreachable") =>
-        published[replicaId] = new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
+        fleet.Set(new ReplicaStatusReport(replicaId, "8.2.3", Now, true, [], [], true, [], null, null, Now,
             PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, health.ToString(), message)],
-            PoolClientFaults: [new PoolClientFaultStatus(poolId, kind, Now.AddMinutes(-5), [])]);
+            PoolClientFaults: [new PoolClientFaultStatus(poolId, kind, Now.AddMinutes(-5), [])]));
 
     private void RegisterPooledType()
     {
@@ -497,7 +495,7 @@ public sealed class PluginHealthViewTests
     }
 
     private async Task<ComposedPluginHealth> ReadLiveAsync(PluginHealthStatus own, string ownMessage) =>
-        (await View("reeve-0", own, ownMessage, rosterReadable: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
+        (await View("reeve-0", own, ownMessage, fleetReadable: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
 
 
     private static WorkloadInstance Workload(WorkloadInstanceState state, string? message = null, string workloadId = "simulator")
@@ -537,13 +535,13 @@ public sealed class PluginHealthViewTests
     }
 
     private void Publish(string replicaId, PluginHealthStatus status, string message) =>
-        published[replicaId] = new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
-            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, status.ToString(), message)]);
+        fleet.Set(new ReplicaStatusReport(replicaId, "8.2.3", Now, true, [], [], true, [], null, null, Now,
+            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, status.ToString(), message)]));
 
     private async Task<ComposedPluginHealth> ReadAsync(string replicaId, PluginHealthStatus own, string ownMessage) =>
         (await View(replicaId, own, ownMessage).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
 
-    private PluginHealthView View(string replicaId, PluginHealthStatus own, string ownMessage, bool rosterReadable = true)
+    private PluginHealthView View(string replicaId, PluginHealthStatus own, string ownMessage, bool fleetReadable = true)
     {
         var plugins = Substitute.For<IPluginFaultSnapshot>();
         plugins.StandingFaults().Returns(_ => standingFaults.ToArray());
@@ -551,18 +549,8 @@ public sealed class PluginHealthViewTests
             own == PluginHealthStatus.Unknown
                 ? []
                 : call.Arg<IReadOnlyCollection<Guid>>().Select(id => new PluginInstanceHealthStatus(id, own.ToString(), ownMessage)).ToArray());
-        if (rosterReadable)
-        {
-            roster.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => ReplicaRoster.Compose(replicaId, [],
-                published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
-                new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
-        }
-        else
-        {
-            roster.ReadAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("the cluster status is unreadable"));
-        }
-
-        return new PluginHealthView(plugins, new ReplicaIdentity(replicaId), roster, workloads, sessions, registry, time,
+        fleet.Failure = fleetReadable ? null : new InvalidOperationException("the fleet is unreadable");
+        return new PluginHealthView(plugins, new ReplicaIdentity(replicaId), fleet, workloads, sessions, registry, time,
             new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, () => new Reeve.Tests.Shared.NoPoolClients()), new PoolFailures(), NullLogger<PluginHealthView>.Instance);
     }
 }

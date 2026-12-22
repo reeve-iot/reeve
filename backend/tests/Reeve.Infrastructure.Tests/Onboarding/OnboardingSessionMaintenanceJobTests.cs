@@ -68,7 +68,7 @@ public sealed class OnboardingSessionMaintenanceJobTests
     public async Task While_owned_the_job_sweeps_each_interval_and_no_pass_starts_after_the_tenure_ended()
     {
         var host = new JobUnit<OnboardingSessionMaintenanceJob>(
-            Job(), new HeldUnitKinds(), time, NullLogger<JobUnit<OnboardingSessionMaintenanceJob>>.Instance);
+            Job(), time, NullLogger<JobUnit<OnboardingSessionMaintenanceJob>>.Instance);
         var context = new TestOwnedContext(OnboardingSessionMaintenanceJob.Key);
         using var stop = new CancellationTokenSource();
 
@@ -100,7 +100,7 @@ public sealed class OnboardingSessionMaintenanceJobTests
             return Task.FromResult(0);
         });
         var host = new JobUnit<OnboardingSessionMaintenanceJob>(
-            Job(), new HeldUnitKinds(), time, NullLogger<JobUnit<OnboardingSessionMaintenanceJob>>.Instance);
+            Job(), time, NullLogger<JobUnit<OnboardingSessionMaintenanceJob>>.Instance);
         var context = new TestOwnedContext(OnboardingSessionMaintenanceJob.Key);
         using var stop = new CancellationTokenSource();
 

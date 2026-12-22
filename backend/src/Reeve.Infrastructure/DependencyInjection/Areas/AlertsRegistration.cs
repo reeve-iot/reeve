@@ -2,8 +2,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Notifications;
 using Reeve.Application.Users;
-using Reeve.Infrastructure.Cluster.Units;
+using Reeve.Infrastructure.HealthAlerts;
+using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.Users;
 
 namespace Reeve.Infrastructure.DependencyInjection;
@@ -18,24 +20,25 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IValidateOptions<Reeve.Infrastructure.Alerts.AlertRetentionOptions>, Reeve.Infrastructure.Alerts.AlertRetentionOptionsValidator>();
         Reeve.Infrastructure.Alerts.AlertStoreRegistration.AddAlertStore(services);
         services.AddHostedService<Reeve.Infrastructure.Alerts.AlertRaiseFlushHostedService>();
-        services.AddReeveJob<Reeve.Infrastructure.Alerts.AlertMaintenanceJob>(Reeve.Infrastructure.Alerts.AlertMaintenanceJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
         services.AddScoped<Reeve.Infrastructure.Alerts.Delivery.IAlertDeliveryOutbox, Reeve.Infrastructure.Alerts.Delivery.EfAlertDeliveryOutbox>();
         services.AddScoped<Reeve.Infrastructure.Alerts.Delivery.IAlertDeliveryRecheck, Reeve.Infrastructure.Alerts.Delivery.EfAlertDeliveryRecheck>();
         services.AddSingleton<Reeve.Infrastructure.Alerts.Delivery.IAlertNotificationSinkResolver, Reeve.Infrastructure.Alerts.Delivery.PluginAlertNotificationSinkResolver>();
         services.AddScoped<Reeve.Infrastructure.Alerts.Delivery.AlertDeliveryDispatcher>();
-        services.AddReeveJob<Reeve.Infrastructure.Alerts.AlertDeliveryJob>(Reeve.Infrastructure.Alerts.AlertDeliveryJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        services.AddSingleton<OutboxKick>();
+        services.AddSingleton<IOutboxKick>(sp => sp.GetRequiredService<OutboxKick>());
+        services.AddSingleton<NotificationSinkCatalog>();
+        services.AddSingleton<INotificationSinkCatalog>(sp => sp.GetRequiredService<NotificationSinkCatalog>());
+        services.AddSingleton<IUserNotificationStore, EfUserNotificationStore>();
+        services.AddHostedService<OutboxSender>();
         services.AddSingleton<Reeve.Application.Alerts.IOpenAlertReader, Reeve.Infrastructure.Alerts.EfOpenAlertReader>();
         services.AddScoped<Reeve.Application.Alerts.ClusterWorkloadAlertReconciler>();
         services.AddScoped<Reeve.Application.Alerts.FailedWorkloadAlerts>();
-        services.AddReeveJob<Reeve.Infrastructure.Cluster.ClusterWorkloadAlertJob>(Reeve.Infrastructure.Cluster.ClusterWorkloadAlertJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPluginInstanceNames, Reeve.Infrastructure.Plugins.EfPluginInstanceNames>();
     }
 
     private static void RegisterAlertSources(IServiceCollection services)
     {
-        services.AddClusterStatusSection<Reeve.Infrastructure.Cluster.ReplicaStatus.ReeveStatusSection>();
-        services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaStatusAlertReconciler>();
-        services.AddReeveJob<Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaStatusAlertJob>(Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaStatusAlertJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
+        services.AddHealthAlerts();
         services.AddSingleton<Reeve.Infrastructure.Security.ITlsRejectionSink, Reeve.Infrastructure.Security.AlertTlsRejectionSink>();
         services.TryAddSingleton<Reeve.Infrastructure.Security.OpenTlsRejections>();
         services.AddHostedService<Reeve.Infrastructure.Security.TlsRejectionClearService>();

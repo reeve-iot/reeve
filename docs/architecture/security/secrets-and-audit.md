@@ -230,7 +230,8 @@ changed the role set. `Audit:RetentionDays` sets the retention: 365 days by defa
 passes that found nothing, and the workflow engine's run lifecycle (started, completed, cancelled, skipped,
 queued, suspended, resumed) write no row; a failed run (`workflow.execution.failed`) does. A login attempt
 is recorded by the authentication service; a refusal because local sign-in is disabled is recorded by the
-login controller instead (in safe mode, in addition to the service's `auth.login.safe_mode_refused`). A
+login controller instead (while `Authentication:Oidc:AdministratorPasswordSignIn` is on, in addition to the service's
+`auth.login.administrator_password_refused`). A
 failed attempt for an unknown name records the name that was tried, never the password. Workload-token
 entries are written only on an actual transition. The Audit Log page offers its filters from what the log
 contains (`GET /api/admin/audit/facets`) and shows the acting user's name.

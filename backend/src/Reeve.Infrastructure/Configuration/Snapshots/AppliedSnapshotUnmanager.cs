@@ -4,12 +4,12 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration.Snapshots;
 using Reeve.Application.Secrets;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Configuration.Snapshots;
@@ -140,7 +140,7 @@ internal sealed class AppliedSnapshotUnmanageTarget<TConfig>(
 
 public sealed partial class AppliedSnapshotUnmanageService(
     IServiceScopeFactory scopes,
-    IRecoveryReplicaIdentity identity,
+    IReplicaIdentity identity,
     IReplicaPhase phase,
     AppliedSnapshotUnmanageProgress progress,
     AppliedSnapshotIssues issues,

@@ -9,6 +9,12 @@ checked against.
 
 Added:
 
+- **One replica can be restarted by itself.** `POST /api/system/replicas/{id}/restart` with `{"confirm": true}`.
+- **Administrators can keep password sign-in while single sign-on is in use.**
+  `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start.
+- **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
+- **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
+
 - **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
   ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
 
@@ -19,6 +25,49 @@ Fixed:
   or a 403.
 
 Upgrading:
+
+- **Stop every replica before this upgrade.** From this release a migration needs every replica stopped; a release
+  without one may replace the replicas one at a time. A build that has to migrate waits up to 2 minutes for the others to
+  stop, then exits and names them. An older build does not start on a newer database: going back is a restore.
+- **Safe mode, the start-up watchdog and the build window are gone**, with:
+  - the flags `--safe-mode`, `--cluster-floor`, `--roll-from-for-testing` and `--migrate-only`, and the Docker build
+    argument `REEVE_ROLL_FROM`;
+  - the settings `Bootstrap:MaxStartupSeconds`, `Bootstrap:AutoEngageThreshold`, `Bootstrap:WatchdogEnabled`,
+    `Database:Startup:RunMigrationsOnStartup` and the whole section `Coordination`;
+  - the routes `/api/admin/recovery/*` and `DELETE /api/system/replicas/{id}`, and `safeMode` and `safeModeReason` in
+    `/health/details`;
+  - the alerts `cluster.safe_mode`, `cluster.replica_id_conflict`, `cluster.boot_failing` and `cluster.start_refused`;
+  - the refusals `host_builds_mixed`, `host_membership_unconfirmed` and `storage_mixed_fleet`.
+- **A failed start exits with code 75** and gives its reason in the last `[start]` line of the log. Code 76 is gone; 78
+  stays for a refused managed configuration. `/health/ready` stays 200 while PostgreSQL or Redis is down, and
+  `Hosting:ShutdownTimeoutSeconds` defaults to 45.
+- **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
+  stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
+- **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that
+  nobody listens, and phones ring once for it after 5 minutes. For fast sound alarms set Frigate's `max_not_heard` to 3
+  to 5 seconds.
+- **A baby-monitor alarm that is open during the upgrade is lost.** A camera whose plugin is disabled now shows as
+  offline in the baby monitor.
+- **The jobs `alert-delivery`, `alert-maintenance`, `cluster-workload-alert` and `replica-status-alert` are gone** from
+  the Cluster tab, and `BabyMonitor:EvaluatorTickMilliseconds` and `BabyMonitor:ProfileRefreshSeconds` are no longer read.
+- **A command to an adapter is sent once and stored nowhere.** It fails at once when the replica that holds the adapter's
+  session stops, and the adapter may still have carried it out. A migration drops `integration.workload_commands`, and
+  the settings `CommandPollIntervalMilliseconds`, `PresenceSweepSeconds`, `CompletedCommandRetentionHours` and
+  `InstallEvacuationTimeoutSeconds` under `Workloads:Gateway` are no longer read.
+- **Adapter frames are no longer replicated between replicas.** Gone are the settings `Workloads:ObservationReplication:*`,
+  the health check `observation-replication`, the metrics `reeve_workload_observation*` and the Replication badge on the
+  device page. A plugin that implements `IAdapterObservationConsumer` or `IAdapterObservationCheckpointSource` still
+  loads, and the host never calls those members.
+- **A plugin's devices go offline after 90 s without an adapter session**, where it took 180 s. The time is not
+  configurable.
+- **A plugin reload no longer closes or refuses adapter sessions.** The adapters reconnect once after the instance has
+  started. A revoked adapter token closes its session within about 50 s, or later while the database is away.
+- **The Matter bridge is served by the replica it is connected to.** The job `matter-bridge-link` is gone. A pairing
+  action answers 400 when the bridge is not connected, 503 while it is not known where it is connected and 504 without a
+  confirmation. `reeve_matter_bridge_button_presses_total` reports only `delivered`, `deduplicated`, `send_failed` and
+  `forwarded`.
+- **With the Docker workload provider, either every backend replica reaches the same Docker socket or only one replica
+  runs.** Reeve does not check this.
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
   'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and

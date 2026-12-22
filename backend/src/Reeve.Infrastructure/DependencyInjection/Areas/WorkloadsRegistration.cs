@@ -34,7 +34,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Applications.IWorkloadApplicationService, Reeve.Infrastructure.Applications.WorkloadApplicationService>();
         services.AddSingleton<Reeve.Infrastructure.Applications.PluginPoolFollower>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+            Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key);
         services.AddScoped<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>();
     }
 
@@ -162,8 +162,7 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Workloads.Update.WorkloadUpdateReviewService>();
         services.AddScoped<Reeve.Infrastructure.Workloads.Update.IWorkloadAutoUpdateParkStore,
             Reeve.Infrastructure.Workloads.Update.WorkloadAutoUpdateParkStore>();
-        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollCensus>(sp =>
-            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollCensus>(sp, TimeProvider.System));
+        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollCensus, Reeve.Infrastructure.Workloads.PluginRoll.PluginRollCensus>();
         services.AddScoped<Reeve.Application.Workloads.IWorkloadSessionResyncRequester, Reeve.Infrastructure.Workloads.Gateway.WorkloadSessionResyncRequester>();
 
         services.AddScoped<Reeve.Application.Workloads.IWorkloadSelfConfigService, Reeve.Infrastructure.Workloads.WorkloadSelfConfigService>();
@@ -177,14 +176,14 @@ public static partial class ServiceCollectionExtensions
         services.Configure<Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedOptions>(
             configuration.GetSection(Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedOptions.SectionName));
         services.AddReeveJob<Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedJob>(
-            Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+            Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedJob.Key);
 
         services.Configure<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOptions>(
             configuration.GetSection(Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOptions.SectionName));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepState>();
         services.AddScoped<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweep>();
         services.AddReeveUnit<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit>(
-            Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
+            Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key);
     }
 
     private static void RegisterModuleSwap(IServiceCollection services)

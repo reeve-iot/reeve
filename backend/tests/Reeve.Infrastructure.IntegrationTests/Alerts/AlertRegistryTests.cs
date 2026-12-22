@@ -99,12 +99,12 @@ public sealed class AlertRegistryTests
     }
 
     [Fact]
-    public async Task Repeated_replica_conflict_publishes_leave_one_open_fingerprint()
+    public async Task Repeated_raises_of_a_condition_leave_one_open_fingerprint()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         await using var services = Services(db.Database.GetConnectionString()!);
         var registry = new CoalescingAlertRegistry(services.GetRequiredService<IServiceScopeFactory>(), NewBuffer());
-        var request = ReplicaConflict("reeve-0", T0);
+        var request = Condition("volume-a", T0);
 
         await registry.RaiseAsync(request);
         await registry.RaiseAsync(request with { RaisedAtUtc = T0.AddSeconds(5) });
@@ -753,9 +753,6 @@ public sealed class AlertRegistryTests
     private static AlertRaiseRequest Event(string host, DateTimeOffset at) =>
         Request("tls.certificate_rejected", new Dictionary<string, string?> { ["subsystem"] = "mqtt", ["host"] = host, ["issuer"] = "ca" },
             IssueSeverity.Error, at);
-
-    private static AlertRaiseRequest ReplicaConflict(string replicaId, DateTimeOffset at) =>
-        Request("cluster.replica_id_conflict", new Dictionary<string, string?> { ["replicaId"] = replicaId }, IssueSeverity.Error, at);
 
     private static AlertRaiseRequest Roll(Guid instance, string workload, string? metadata) =>
         new(PluginIssueAlerts.FingerprintOf(instance, $"workload.{workload}.module_swap_incomplete"), IssueSeverity.Warning,

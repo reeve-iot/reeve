@@ -103,7 +103,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Automations.ITriggerSyncSource, Reeve.Infrastructure.Automations.GenerationTriggerSyncSource>();
         services.AddSingleton<Reeve.Infrastructure.Automations.TriggerSyncRunner>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.TriggerHostOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.TriggerHostOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+            Reeve.Infrastructure.Cluster.OwnedUnits.TriggerHostOwnedUnit.Key);
         services.AddHostedService<Reeve.Infrastructure.Automations.FeedDrivenTriggerHostedService>();
 
         services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore>();
@@ -115,7 +115,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowJournalReconciler>();
         services.AddSingleton<Reeve.Infrastructure.Workflows.WorkflowRunCanceller>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.WorkflowJournalReconcileOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.WorkflowJournalReconcileOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
+            Reeve.Infrastructure.Cluster.OwnedUnits.WorkflowJournalReconcileOwnedUnit.Key);
     }
 
     private static void RegisterAutomationPlugins(IServiceCollection services)

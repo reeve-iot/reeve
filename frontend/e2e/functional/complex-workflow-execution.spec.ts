@@ -65,8 +65,10 @@ test.describe('Suite 2: Complex Workflow Execution', () => {
       return items[0]?.status
     }, { timeout: 10_000 }).toBe('Succeeded')
 
-    const messages = await getMailhogMessages(virtual)
-    expect(messages.some((message) => message.Content.Body.includes('Late motion'))).toBeTruthy()
+    await expect.poll(async () => {
+      const messages = await getMailhogMessages(virtual)
+      return messages.some((message) => message.Content.Body.includes('Late motion'))
+    }, { timeout: 10_000 }).toBe(true)
 
     await virtual.dispose()
     await api.dispose()

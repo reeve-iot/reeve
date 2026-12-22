@@ -1,16 +1,19 @@
-using System.Runtime.ExceptionServices;
 using Microsoft.AspNetCore.SignalR;
 using Reeve.Api.Hubs;
 using Reeve.Application.Automations;
+using Reeve.Application.Notifications;
 using Reeve.Contracts.Automations;
-using Reeve.Infrastructure.Plugins;
-using Reeve.PluginAbstractions;
 
 namespace Reeve.Api.Realtime;
 
-public sealed class AutomationNotificationService(
+public sealed class NotificationNotStoredException(Exception innerException)
+    : Exception("The notification was not sent, because it could not be stored in the database.", innerException);
+
+public sealed partial class AutomationNotificationService(
     IHubContext<DeviceUpdatesHub> hubContext,
-    IPluginInstanceManager pluginInstanceManager) : IAutomationNotificationService
+    IUserNotificationStore notifications,
+    IOutboxKick outbox,
+    ILogger<AutomationNotificationService> logger) : IAutomationNotificationService
 {
     public async Task SendNotificationAsync(
         Guid userId,
@@ -20,44 +23,39 @@ public sealed class AutomationNotificationService(
         CameraNotificationMedia? cameraMedia,
         CancellationToken cancellationToken = default)
     {
-        var frame = new AutomationNotificationEvent(title, message, level ?? "info", DateTimeOffset.UtcNow)
+        var shownLevel = level ?? "info";
+        var id = await StoreAsync(userId, title, message, shownLevel, cameraMedia, cancellationToken);
+        outbox.Kick();
+
+        var frame = new AutomationNotificationEvent(title, message, shownLevel, DateTimeOffset.UtcNow)
         {
             CameraMedia = cameraMedia,
+            Id = id,
         };
-
-        var targets = new List<(string Name, Func<Task> Send)>
+        try
         {
-            ("the connected clients", () => hubContext.Clients.User(userId.ToString()).SendAsync("notification", frame, cancellationToken)),
-        };
-        targets.AddRange(pluginInstanceManager.GetOutputPlugins()
-            .Select(p => (p.InstanceId, Sink: PluginCapabilities.Of<INotificationSink>(p.Plugin)))
-            .Where(p => p.Sink is not null)
-            .Select(p => ($"notification sink {p.InstanceId}", (Func<Task>)(() =>
-                p.Sink!.SendNotificationAsync(title, message, level, userId, cancellationToken)))));
-
-        var outcomes = await Task.WhenAll(targets.Select(async target =>
+            await hubContext.Clients.User(userId.ToString()).SendAsync("notification", frame, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            try
-            {
-                await target.Send();
-                return null;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception exception)
-            {
-                return new TargetFailure(target.Name, exception);
-            }
-        }));
-
-        var failures = outcomes.OfType<TargetFailure>().ToList();
-        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0].Exception).Throw();
-        if (failures.Count > 1)
-        {
-            throw new AggregateException(
-                $"The notification did not reach {string.Join(", ", failures.Select(f => f.Target))}.",
-                failures.Select(f => f.Exception));
+            LogNotShownLive(exception, id);
         }
     }
 
-    private sealed record TargetFailure(string Target, Exception Exception);
+    private async Task<long> StoreAsync(Guid userId, string title, string message, string level,
+        CameraNotificationMedia? cameraMedia, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await notifications.AddAsync(userId, title, message, level, cameraMedia, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            throw new NotificationNotStoredException(exception);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Notification {NotificationId} did not reach the connected clients; they fetch it when they connect again.")]
+    private partial void LogNotShownLive(Exception exception, long notificationId);
 }

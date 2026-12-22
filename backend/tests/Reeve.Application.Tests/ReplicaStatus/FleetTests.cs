@@ -8,7 +8,7 @@ public sealed class FleetTests
     private static readonly DateTimeOffset Now = new(2026, 10, 12, 10, 0, 0, TimeSpan.Zero);
 
     private static ReplicaStatusReport ReportOf(string id) =>
-        new(id, "1.6.0", Now, false, null, true, [], [], true, [], 0, Now, Now, []);
+        new(id, "1.6.0", Now, true, [], [], true, [], 0, Now, Now);
 
     private static FleetReplica Replica(string id, bool answered) =>
         new(id, "1.6.0", "192.0.2.1:11111", Now, false, answered ? ReportOf(id) : null);

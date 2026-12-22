@@ -5,9 +5,8 @@ namespace Reeve.Infrastructure.Cluster.Units;
 
 public sealed class JobUnit<TJob>(
     TJob job,
-    HeldUnitKinds held,
     TimeProvider time,
-    ILogger<JobUnit<TJob>> logger) : OwnedUnitHost(held, time, logger)
+    ILogger<JobUnit<TJob>> logger) : OwnedUnitHost(time, logger)
     where TJob : class, IOwnedJob
 {
     private Task? running;

@@ -29,8 +29,6 @@ internal sealed class FakeAssemblyPaths : IPluginAssemblyPaths
 
     public PluginAssemblyPathSelection Resolve(string pluginTypeId) =>
         selections.TryGetValue(pluginTypeId, out var selection) ? selection : new PluginAssemblyPathSelection.Missing(false);
-
-    public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
 }
 
 internal sealed class RecordingLog<T> : ILogger<T>

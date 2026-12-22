@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Devices.Reconciling;
@@ -91,26 +92,30 @@ public sealed class PluginDeviceEventContributionTests
             Arg.Any<Guid>(), Arg.Any<DeviceEventOccurredEvent>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Accepts_a_motion_heartbeat_onto_a_camera()
+    [Theory]
+    [InlineData(DeviceEventTypeTokens.CameraMotionDetected)]
+    [InlineData(BabyMonitorSoundIngest.ListeningEventType)]
+    public async Task Accepts_a_camera_heartbeat_onto_a_camera(string heartbeat)
     {
         var (facade, sink, _) = Build(PluginDeviceTypeScope.FromNames(["Camera"]));
 
         var accepted = await facade.ContributeEventAsync(
-            OtherCameraId, Detection(DeviceEventTypeTokens.CameraMotionDetected), null, CancellationToken.None);
+            OtherCameraId, Detection(heartbeat), null, CancellationToken.None);
 
         accepted.Should().BeTrue();
         await sink.Received(1).ContributeEventOntoDeviceAsync(
             OtherCameraId, Arg.Any<DeviceEventOccurredEvent>(), null, Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Refuses_a_motion_heartbeat_onto_a_device_that_is_not_a_camera()
+    [Theory]
+    [InlineData(DeviceEventTypeTokens.CameraMotionDetected)]
+    [InlineData(BabyMonitorSoundIngest.ListeningEventType)]
+    public async Task Refuses_a_camera_heartbeat_onto_a_device_that_is_not_a_camera(string heartbeat)
     {
         var (facade, sink, _) = Build(PluginDeviceTypeScope.FromNames(["Camera", "Lock"]));
 
         var accepted = await facade.ContributeEventAsync(
-            OtherLockId, Detection(DeviceEventTypeTokens.CameraMotionDetected), null, CancellationToken.None);
+            OtherLockId, Detection(heartbeat), null, CancellationToken.None);
 
         accepted.Should().BeFalse();
         await sink.DidNotReceive().ContributeEventOntoDeviceAsync(

@@ -4,7 +4,7 @@ public sealed class HostingOptions
 {
     public const string SectionName = "Hosting";
 
-    public int ShutdownTimeoutSeconds { get; set; } = 204;
+    public int ShutdownTimeoutSeconds { get; set; } = 45;
 
     public const string RangeMessage =
         "Hosting:ShutdownTimeoutSeconds must be between 5 and 600; it has to leave room inside the orchestrator's "

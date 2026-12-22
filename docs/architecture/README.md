@@ -150,8 +150,8 @@ affinity is needed. Replicas are
 interchangeable: nothing correctness-critical lives in one replica's memory, PostgreSQL arbitrates ownership
 and liveness, the cluster library places work that must run once, and Redis carries only lossy hints. Configuration-derived state is
 rebuilt from the cluster change log into generations, and a configuration write is answered once every
-serving replica has applied it. Builds overlap during a rolling upgrade inside a window; anything else is a
-full stop. Detail: [cluster](cluster.md).
+serving replica has applied it. A release with a migration needs every replica stopped; builds overlap only while a
+release without one replaces the replicas. Detail: [cluster](cluster.md).
 
 ## Principles
 
@@ -195,7 +195,7 @@ Each produces a system that looks healthy and is wrong, with no error to follow:
 
 | Page | Covers |
 |---|---|
-| [constraints.md](constraints.md) | the rule catalogue: layering, plugins, devices, data, concurrency, rolling upgrades, host composition, testing |
+| [constraints.md](constraints.md) | the rule catalogue: layering, plugins, devices, data, concurrency, upgrades, host composition, testing |
 | [device-model.md](device-model.md) | the canonical vocabulary, physical and logical layers, sources and merging, availability, state, model changes |
 | [device-drivers.md](device-drivers.md) | the driver contract: what a plugin must do to expose a device |
 | [plugins.md](plugins.md) | the plugin host: pools, install convergence, grants, distribution, flows, health |
@@ -207,7 +207,7 @@ Each produces a system that looks healthy and is wrong, with no error to follow:
 | [baby-monitor.md](baby-monitor.md) | the baby monitor: alarms, sessions, delivery |
 | [automation.md](automation.md) | workflows, triggers, runs, helpers, scenes, utility metering, blueprints |
 | [data.md](data.md) | persistence, time series, retention, object storage, alerts and system status |
-| [cluster.md](cluster.md) | active-active replicas: ownership, the hint bus, fencing, safe mode, the plugin roll |
+| [cluster.md](cluster.md) | active-active replicas: ownership, the hint bus, fencing, start and stop, the plugin roll |
 | [applied-snapshots.md](applied-snapshots.md) | declared configuration stored as immutable versions, served by a reconciler, with secrets protected per field |
 | [clients.md](clients.md) | the web application and the Android companion |
 | [security/](security/authentication.md) | [authentication](security/authentication.md), [authorization](security/authorization.md), [network egress](security/network-egress.md), [plugin trust](security/plugin-trust.md), [secrets and audit](security/secrets-and-audit.md), [known limitations](security/known-limitations.md) |
