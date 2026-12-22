@@ -817,7 +817,8 @@ through the proxy cannot reach it there.
 ## Plugin storage across replicas
 
 Built-in plugins ship in the image. Only installed (marketplace) plugins need a writable volume, and each replica owns
-its plugin root. With `persistence.plugins.enabled: true`, choose a mode:
+its plugin root. The volume is off by default, and without it every install and update of a plugin from a repository is
+refused with `plugin_directory_not_writable`. With `persistence.plugins.enabled: true`, choose a mode:
 
 - `persistence.plugins.mode: perReplica` renders the backend as a StatefulSet in which every replica gets its own
   `ReadWriteOnce` PVC (`size`, `storageClassName`). Installed plugins survive a restart. More than one replica needs

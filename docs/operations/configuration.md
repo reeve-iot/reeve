@@ -1583,7 +1583,7 @@ see [the full stop](upgrading.md#full-stop-per-deployment).
 
 | Key | Default | Effect |
 |---|---|---|
-| `persistence.plugins.enabled` | `false` | Storage for installed (marketplace) plugins only; built-in plugins ship in the image at `/app/plugins`. Each replica owns its plugin root, so with `true` set `mode`. |
+| `persistence.plugins.enabled` | `false` | Storage for installed (marketplace) plugins only; built-in plugins ship in the image at `/app/plugins`. Each replica owns its plugin root, so with `true` set `mode`. With `false` and the default read-only root filesystem, installing or updating a plugin from a repository is refused (`plugin_directory_not_writable`). |
 | `persistence.plugins.mode` | `""` | `perReplica`: a StatefulSet gives each replica its own ReadWriteOnce PVC and installed plugins survive a restart (more than one replica needs `coordination.clustered`). `ephemeral`: each replica gets an `emptyDir` and the backend restores the installed plugin set on boot from the cluster's copy in object storage, and from each plugin's source for anything that copy cannot supply; a source that is unreachable at start never blocks the boot, the plugin returns on the next install broadcast or restart. |
 | `persistence.plugins.{size,storageClassName}` | `1Gi`, `""` | Size and class of each per-replica PVC. |
 | `persistence.plugins.mountPath` | `/var/lib/reeve/plugins` | `Plugins__CustomPluginsDirectory`: the install and write root, and a load root beside `/app/plugins`. |

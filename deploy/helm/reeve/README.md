@@ -112,6 +112,11 @@ redis:
   builtin:
     enabled: true
 
+persistence:
+  plugins:
+    enabled: true
+    mode: ephemeral
+
 secrets:
   jwtSigningKey:
     existingSecret: { name: reeve-app-secrets, key: jwt-signing-key }
@@ -149,6 +154,10 @@ ingress:
 Without `/hubs`, the real-time connections go through the frontend and are cut at the ordinary 120-second Ingress
 timeout. The frontend does not proxy `/ws/workloads`, so without that path workloads
 cannot connect.
+`persistence.plugins` gives the backend a writable folder for the plugins you install. The chart leaves it off, and its
+root filesystem is read-only, so without it every install and update of a plugin from a repository is refused with
+`plugin_directory_not_writable`. `ephemeral` restores the installed plugins at each start and `perReplica` keeps them on a
+volume per replica (see [Plugin storage](../../../docs/operations/helm-values.md#plugin-storage-across-replicas)).
 `values.example.yaml` next to the chart is a larger starting point.
 
 The values file sets no image tags. The chart runs the images of its own `appVersion`, so installing a newer chart
@@ -189,7 +198,7 @@ values most installs set:
 | `redis.builtin.enabled`, `redis.external.*` | The built-in Redis or your own |
 | `secrets.*`, `database.password.*` | Where the signing keys and the passwords come from |
 | `replicaCount`, `coordination.clustered` | More than one backend replica |
-| `persistence.plugins.mode` | Where installed plugins are stored |
+| `persistence.plugins.enabled`, `persistence.plugins.mode` | Storage for installed plugins, off by default; needed to install or update a plugin from a repository |
 | `backend.poolEgressProxy.port` | The port of the proxy the plugin pools reach the network through |
 | `backend.environment` | The ASP.NET Core environment of the backend pods, `Production` by default |
 
