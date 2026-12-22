@@ -1,7 +1,6 @@
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Grains;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
@@ -22,15 +21,12 @@ internal sealed class PoolBindingReaper(Func<IInstanceSpecSource> specs, Func<Po
 {
     public static readonly TimeSpan Grace = TimeSpan.FromMinutes(2);
 
-    [SingleNodeState("When this process first found each pool without a client, and which pools it already released the bindings of. A peer replica keeps its own, and a restarted process holds no binding to release.")]
     private readonly Dictionary<string, (DateTimeOffset Since, bool Reaped)> lost = new(StringComparer.Ordinal);
 
     private readonly Lock gate = new();
 
-    [SingleNodeState("The instances whose bindings this process released for each pool, until the pool is connected again and they are handed back to be reloaded. A peer replica keeps its own, and a restarted process holds no binding to release.")]
     private readonly Dictionary<string, List<ReapedInstance>> released = new(StringComparer.Ordinal);
 
-    [SingleNodeState("The incarnation of each instance that this process found running with a binding home that is lost, and asked to reload. A peer replica keeps its own, and a restarted process asks again for what its former run issued.")]
     private readonly Dictionary<Guid, long> reissued = [];
 
     public async Task<IReadOnlyList<ReapedInstance>> PassAsync(IReadOnlySet<string> known, IReadOnlySet<string> connected, CancellationToken cancellationToken)

@@ -21,7 +21,7 @@ public static class BabyMonitorRoomStates
         {
             MonitorPhase.Alarming => RoomState.Alarm,
             _ when session.HasAlarm => RoomState.Alarm,
-            MonitorPhase.ConnectionLost => session.Loss == LossKind.CameraHealth ? RoomState.CameraLost : RoomState.Offline,
+            MonitorPhase.ConnectionLost => session.Loss is LossKind.CameraOffline or LossKind.NotListening or LossKind.NoPicture or LossKind.CameraHealth ? RoomState.CameraLost : RoomState.Offline,
             MonitorPhase.Starting => pictureLost ? RoomState.CameraLost : RoomState.Starting,
             MonitorPhase.Active => pictureLost ? RoomState.CameraLost : RoomState.Watching,
             _ => RoomState.Offline,
