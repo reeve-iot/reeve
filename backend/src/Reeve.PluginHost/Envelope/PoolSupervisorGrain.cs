@@ -20,13 +20,13 @@ internal sealed class PoolSupervisorGrain(
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        migrants.Add(this.GetGrainId());
         core = new SupervisorCore(new GrainInstanceControl(GrainFactory, runtime.Clock), new PersistedSupervisor(persisted), runtime.Clock, runtime.Lifecycle.Build, runtime.Logger);
         release = new TypeReleaseFanOut(new ClusterSilos(membership), new GrainSiloReleases(GrainFactory, runtime.Clock), runtime.Logger);
         var initial = membership.CurrentSnapshot;
         await core.ResumeAsync(persisted.State).ConfigureAwait(true);
         sweeping = new CancellationTokenSource();
         sweepRun = new MembershipSweeper(membership.MembershipUpdates, initial, core.SweepAsync, runtime.Logger).RunAsync(sweeping.Token);
+        migrants.Add(((IGrainBase)this).GrainContext);
     }
 
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)

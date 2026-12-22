@@ -84,6 +84,28 @@ public sealed class ConfigViewChangeServiceTests : IDisposable
     }
 
     [Fact]
+    public void A_state_that_arrives_before_the_replica_serves_is_raised_once_it_can_be_read()
+    {
+        var generation = Substitute.For<IGeneration>();
+        var state = new First();
+        generation.Get("first").Returns(state);
+        generation.Get<First>("first").Returns(state);
+        var generations = Substitute.For<IClusterGenerations>();
+        generations.TryPin().Returns(null, generation);
+        var scopes = Substitute.For<IClusterScopeAccessor>();
+        scopes.Current.Returns(Substitute.For<IClusterScope>());
+        var view = new ConfigView<First>(scopes, generations, "first");
+        var read = new List<First?>();
+        view.Changed += () => read.Add(view.TryGet());
+
+        ((IGenerationView)view).Observe(generation);
+        read.Should().BeEmpty();
+        ((IGenerationView)view).Observe(generation);
+
+        read.Should().Equal(state);
+    }
+
+    [Fact]
     public void A_failing_subscriber_does_not_keep_another_view_from_raising()
     {
         var raised = 0;

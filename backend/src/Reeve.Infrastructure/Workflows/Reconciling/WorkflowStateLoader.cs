@@ -10,6 +10,7 @@ internal static class WorkflowStateLoader
     {
         var rows = await workflows.Workflows.AsNoTracking()
             .Select(row => row.Id)
+            .Order()
             .ToListAsync(cancellationToken);
         return rows;
     }

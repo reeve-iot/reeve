@@ -48,6 +48,7 @@ public sealed class PluginBootLedgerRegistrationTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddEmptyDatabaseConfigViews();
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
 

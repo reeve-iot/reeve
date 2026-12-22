@@ -1,9 +1,0 @@
-{
-  "pluginTypeId": "__PLUGIN_TYPE_ID__",
-  "displayName": "Roll harness placement probe",
-  "version": "1.0.0",
-  "dllAssetName": "__DLL__",
-  "minSdkVersion": "__SDK__",
-  "sha256": "__SHA256__",
-  "permissions": []
-}

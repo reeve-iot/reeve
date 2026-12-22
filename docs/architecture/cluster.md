@@ -144,8 +144,8 @@ answers as `503` with `errorCode` `workflow_host_starting` and `Retry-After: 1`.
 `IGrainFactory` nor `IClusterClient`: the pool clients are separate hosts too, and the gate leaves no ambiguity about which
 cluster a caller reaches.
 
-The degraded-tagged health check `backend-silo` is healthy when the grain factory can be read and degraded otherwise, which
-a replica that serves shows only in safe mode. It appears in `/health/details` and never in `/health/ready`.
+No health check reads the silo: a replica that answers HTTP outside safe mode has an active silo, because the silo starts
+before the web server and the process ends with it.
 
 ### The bridge to application services
 
@@ -409,7 +409,8 @@ starting replica catches up before it serves.
 A write waits for the slowest serving replica. A crashed replica holds it at most `AckTimeout` (51 s). A stalled one
 fences after `ReconcileTimeout` plus `ApplyStallLimit` (45 s). The web application and the companion show a notice and
 re-read on both answers. Some components converge after the answer (plugin instance starts, the pool a plugin type runs
-in, trigger arms, the Matter exposure gate, the egress allowlist). The dispatch checks refuse a stale instance key
+in, trigger arms, the Matter exposure gate, the object storage provider list, the time zone and location of the home
+that triggers use). The dispatch checks refuse a stale instance key
 and a moved grant meanwhile; none reads the pool of a type, so an instance keeps serving in the pool it runs in until
 its reload, and for as long as the assigned pool refuses the type
 ([moving a type](plugins.md#moving-a-type)).
@@ -912,10 +913,6 @@ The migration job and a replica that migrates nothing run the same steps.
 A refusal exits with code 76 and writes its reason into the replica's boot-state row. It is not a boot failure. Two builds
 that both pass before either has joined, and an old replica that rejoins after its lease expired, are not caught by the
 exact window. The `ReeveRollFrom` floor closes both. Rolling back after a gate has raised the floor is a full stop.
-
-**The host roll harness.** Run by hand, it builds the candidate image from the commit under test with `REEVE_ROLL_FROM` set
-for the pair, pulls the old release image, and rolls a three-replica stack from one to the other under checks. A window with
-nothing released inside it starts no stack and exits 0. See [end-to-end testing](../development/e2e-testing.md).
 
 ## Advisory locks
 

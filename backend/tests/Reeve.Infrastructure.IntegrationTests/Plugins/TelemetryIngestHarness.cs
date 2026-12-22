@@ -57,8 +57,8 @@ internal static class TelemetryIngestHarness
     public static async Task InstallDeltaUsageMetersAsync(ServiceProvider services, ReeveDbContext db)
     {
         var rows = await UtilityMeterStateLoader.LoadAsync(db, CancellationToken.None);
-        services.GetRequiredService<DeltaUsageMeterIndex>()
-            .Install(new UtilityMeterState(rows.ToFrozenSet()));
+        services.GetRequiredService<SettableConfigView<UtilityMeterState>>()
+            .Set(new UtilityMeterState(rows.ToFrozenSet()));
     }
 
     public static InfrastructureDeviceEventSink CreateSink(ServiceProvider provider, Guid instanceId, TestClock clock) =>

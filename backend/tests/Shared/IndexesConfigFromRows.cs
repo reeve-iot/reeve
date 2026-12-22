@@ -11,7 +11,7 @@ internal sealed class IndexesConfigFromRows(ReeveDbContext db) : IFeatureConfig<
 
     public bool IsManaged => false;
 
-    public IndexesConfig? TryGet() => IndexesReconciler.Build(db.ResourceIndexes.AsNoTracking().ToList());
+    public IndexesConfig? TryGet() => IndexesConfigGroup.Build(db.ResourceIndexes.AsNoTracking().ToList());
 
     public void EnsureWritable()
     {
