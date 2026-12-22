@@ -85,13 +85,12 @@ public sealed class ActivationVerdictFunctionTests
     }
 
     [Fact]
-    public void Stop_results_gone_not_applicable_and_skipped_count_for_nothing() =>
+    public void Stop_results_gone_and_not_applicable_count_for_nothing() =>
         Decide(RegOk(),
                 new ActivationCall(CallKind.Stop, Inst(), new CallResult.FailedToStop("dispose threw", "1.9.0")),
                 new ActivationCall(CallKind.Stop, Inst(), new CallResult.Stopped()),
                 Start(new CallResult.Gone()),
-                Start(new CallResult.NotApplicable()),
-                Start(new CallResult.SkippedSafeMode()))
+                Start(new CallResult.NotApplicable()))
             .Verdict.Should().Be(ActivationVerdict.Succeeded);
 
     [Fact]

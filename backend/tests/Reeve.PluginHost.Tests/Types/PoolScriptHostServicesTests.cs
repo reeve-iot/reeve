@@ -231,7 +231,7 @@ public sealed class PoolScriptHostServicesTests
     {
         var bindingId = Guid.NewGuid();
         var logs = new RecordingLoggerFactory();
-        var services = new PoolHostServices(new HostCallIdentity(subjectId, bindingId, PoolOwners.Type(TypeId), ForInstance: false), grant, caller, local, logs);
+        var services = new PoolHostServices(new HostCallIdentity(subjectId, bindingId, PoolOwners.Type(TypeId), ForInstance: false), grant, caller, NoHostReplicas.Instance, local, logs);
         return new PoolTypeScope(bindingId, subjectId, Fixture.Value, services, grant, logs.CreateLogger("script-test"));
     }
 

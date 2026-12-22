@@ -4,7 +4,7 @@ The settings of the Reeve Helm chart that need an explanation beyond the value's
 [chart README](../../deploy/helm/reeve/README.md), and every value with its default is in the
 [Helm chart values](configuration.md#helm-chart-values) reference.
 
-The chart sets `REPLICA_ID` from each pod name at every replica count, and the migration Job uses `reeve-migrate`. The
+The chart sets `REPLICA_ID` from each pod name at every replica count. The
 backend refuses to start without one. Entries you add under `backend.extraEnv` must not assign duplicate ids, because
 membership records and exclusive ownership use the id of each live replica.
 
@@ -30,13 +30,12 @@ image:
 
 An empty tag runs the release the chart belongs to (the chart's `appVersion`). Do not run `latest`: it is the newest
 release, which can move past the chart. `image.backend.digest` and `image.frontend.digest`
-(`sha256:<64 hex>`) name an image by digest instead of by tag. The pod image, and
-the migration Job's, is then `repository@digest`, and a digest wins over a tag that is also set. A malformed digest
+(`sha256:<64 hex>`) name an image by digest instead of by tag. The pod image
+is then `repository@digest`, and a digest wins over a tag that is also set. A malformed digest
 fails the render.
 
 Installing or upgrading the chart does not roll anything you did not ask for. You move to a release by moving your
-pin to its chart version (`helm upgrade --version`, or the chart version in your GitOps application). With
-`cluster.fullStopUpgrade` off, the new release then rolls replica by replica.
+pin to its chart version (`helm upgrade --version`, or the chart version in your GitOps application).
 
 ## Database
 
@@ -83,7 +82,7 @@ database, installs the store into it and needs no setting from the chart. The `p
 and with CloudNativePG nothing is added beside the `Cluster` resource.
 
 Set `postgresql.clusterStore.database` to keep the store in another database on the server of `postgresql.external`. The
-schema is still `cluster`. The backend and the migration Job then get `ConnectionStrings__ClusterStore`, which the chart
+schema is still `cluster`. The backend then gets `ConnectionStrings__ClusterStore`, which the chart
 builds without a password from that server, `postgresql.clusterStore.database` and `postgresql.clusterStore.username`, and the
 chart hands the backend the role's password the way it hands it the application's: mounted as a file and set as
 `ClusterStore__Password_FILE`, or as `ClusterStore__Password_REF`, so it never travels in an environment variable and the backend
@@ -91,8 +90,7 @@ merges it into the string whatever characters it holds. The role needs `CREATE` 
 database (the owner of the database has it); the database needs no extension and no particular template.
 
 `postgresql.clusterStore.password` takes the same sources as `database.password`, exactly one of `value`, `existingSecret`,
-`externalSecret`, `file` or `ref` (a `value` or an `externalSecret` also creates the copy the migration Job reads
-before the release's own Secrets exist). With none of them set, the password comes from the Secret
+`externalSecret`, `file` or `ref`. With none of them set, the password comes from the Secret
 `postgresql.clusterStore.existingSecret` under `postgresql.clusterStore.existingSecretPasswordKey`, which is the basic-auth Secret
 of the CloudNativePG managed role below, the counterpart of `reeve-db-app` for the application role:
 
@@ -152,8 +150,7 @@ CREATE ROLE reeve_cluster_store LOGIN PASSWORD '<password>';
 CREATE DATABASE reeve_cluster_store OWNER reeve_cluster_store TEMPLATE template0;
 ```
 
-The migration Job installs the store. With `databaseMigration.runMigrationsOnStartup: false`, which is the default,
-the serving pods only check it, so a backend that the Job did not prepare refuses to start. Everything in the schema is
+The backend installs the store when it starts. Everything in the schema is
 disposable, so it needs no backup. When the Microsoft.Orleans package or the Reeve store revision changes, the release is
 a full stop: the backend refuses to change the store while other replicas are running, and the first start after the
 stop drops the schema `cluster` and installs it again; whatever was made to depend on the schema (views, foreign keys) goes with it, and nothing else in the database is touched. After a restore of the
@@ -265,7 +262,7 @@ relies on the `abortConnect=false` that the chart adds to the connection string.
 
 PostgreSQL is waited for in the same way: by `wait-for-postgres` when the pod is created, and by the backend on every
 start before anything else touches the database. The wait is `backend.postgresStartupWaitSeconds` (90 s by default,
-0 to 600), rendered as `Database__StartupWaitSeconds` on the backend and the migration Job. `backend.extraEnv` cannot
+0 to 600), rendered as `Database__StartupWaitSeconds` on the backend. `backend.extraEnv` cannot
 override it. A start that runs out of the wait exits with code 75 and does not count toward safe mode.
 
 ## Starting and stopping the backend
@@ -274,10 +271,9 @@ The backend bounds its own start with `Hosting__StartupTimeoutSeconds` (300; it 
 process exits with code 75. The Redis wait and the cluster join both run inside that bound. The Kubernetes probe counts
 from the container's start and the timeout from the host's, so the probe must also cover what runs before the host
 starts: the PostgreSQL wait (up to `backend.postgresStartupWaitSeconds` plus one connect timeout, about 107 s by
-default), and with the migration Job a few seconds more. The enabled `startupProbe` (10 s plus 41 x 10 s, about 420 s)
-covers that and the 300 s together, so the kubelet and the process agree on when a start has failed. A backend that
-migrates on start can wait up to 2 minutes for the migration lock as well, so raise the probe for it. Raising only one
-of the two leaves the lower in force. Set the timeout with `backend.extraEnv`.
+default) and the migrations. The `startupProbe` allows about 30 minutes (10 s plus 180 x 10 s), so the pod that migrates
+is not killed in the middle of a long migration. Raise `startupProbe.failureThreshold` when a migration of a very large
+database needs longer. Set the timeout with `backend.extraEnv`.
 
 `backend.shutdown` holds the two deadlines that bound a stopping replica:
 
@@ -320,7 +316,7 @@ parking support admits fires blind to parked runs. To turn parking off, set the 
 sends an empty value). To do that safely, first set `86400`, wait until no parked sleep is left, then set `null`; see
 [automation and workflows](../reference/automation-and-workflows.md).
 
-## Cluster timings and upgrades
+## Cluster timings
 
 The `cluster` block carries the cluster library's timings as `Cluster__*` variables on every replica (seconds in the
 values, `hh:mm:ss` on the wire). The defaults are sized for a Raspberry Pi 4 and work unchanged on faster nodes.
@@ -333,54 +329,19 @@ The check never changes readiness and needs no extra database role.
 library and rendered as the `/api` Ingress `proxy-read-timeout`. The render fails above 120, the fixed read timeout of
 the frontend nginx and the Compose balancer, and when `ingress.annotations` sets a `proxy-read-timeout` below it.
 
-`cluster.fullStopUpgrade` (default `false`) controls how a release rolls. Off, the backend Deployment uses `strategy:
-RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1` (at every replica count), and the backend StatefulSet (`persistence.plugins.mode: perReplica`) uses `updateStrategy: RollingUpdate`.
-A release inside the running build's window then rolls replica by replica with no full stop, see
-[Upgrading](upgrading.md#upgrading-a-release-rolls-replica-by-replica). The controller replaces the next StatefulSet pod
-only after the new one is ready, and readiness is the cluster library's serving state. `cluster.rollingUpdate.partition` (default `0`) becomes the
-StatefulSet's `rollingUpdate.partition`, so only pods with an ordinal at or above it take the new template. It is
-ignored under the full stop. `podDisruptionBudget` renders by default above one replica.
+## Updates of the backend
 
-Set `cluster.fullStopUpgrade: true` for a release that needs the full stop, or a jump from a build below the new
-build's window. The Deployment then renders `Recreate` and the StatefulSet `OnDelete`. Under `OnDelete`, a new chart or
-image changes no pod, and neither does `kubectl rollout restart`: a pod takes the new template whenever it is
-re-created. The full stop scales the StatefulSet to 0, waits until every backend pod has terminated, applies the chart,
-then scales back ([Upgrading](upgrading.md#the-full-stop)):
+The backend is one Deployment, and `backend.strategy` says how a new chart, image or setting replaces its pods:
 
-```bash
-kubectl scale statefulset/<fullname>-backend --replicas=0
-kubectl wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=backend --timeout=240s
-# upgrade the chart or sync, then restore the replica count
-kubectl scale statefulset/<fullname>-backend --replicas=<replicaCount>
-```
+| Value | What happens | Use it for |
+|---|---|---|
+| `Recreate` (default) | Every backend pod stops, then the new ones start. Reeve is away for one stop and one start, at any replica count | Every release |
+| `RollingUpdate` | One extra pod starts, and an old one stops when it is ready (`maxSurge: 1`, `maxUnavailable: 0`), so Reeve stays reachable | A release without a migration, or a settings change |
 
-With the migration Job on (`databaseMigration.enabled`, the default), the Job is a hook that runs before any pod is
-replaced. It meets the old pods and is refused (exit 76) unless they are already gone or inside its window. Wait
-`LeaseTtl` (30 s) after they are gone, and repeat the upgrade if a lease still refused the Job. With the Job off
-(`databaseMigration.enabled: false`, `databaseMigration.runMigrationsOnStartup: true`), apply the chart first and then
-delete every backend pod at once: a new pod refuses to start while an old one still drains, and is restarted until it
-has gone.
+Two builds run side by side during a `RollingUpdate`. A build refuses to start beside one outside its window, and
+[Upgrading](upgrading.md) says which releases that is. The extra pod needs room on a node.
 
-Flipping `cluster.fullStopUpgrade` needs no manual patch, under a client-side apply (Helm 3) or a server-side apply
-(Argo CD with `ServerSideApply=true`, Helm 4). A GitOps controller has to compare the chart with the live StatefulSet
-on the API server, because the API server may drop a field the chart renders. In Argo CD that is server-side diff: the
-annotation `argocd.argoproj.io/compare-options: ServerSideDiff=true` on the Application (Argo CD 2.10 and later), or
-`ServerSideApply=true` on Argo CD 3.6 and later. Below 3.6, `ServerSideApply=true` alone compares locally, and the
-StatefulSet stays OutOfSync on an API server that drops `maxUnavailable`.
-
-One server-side apply is refused with `only allowed for updateStrategy 'RollingUpdate'`: the first one that turns the
-full stop on over a StatefulSet whose `rollingUpdate` fields no server-side apply of this chart owns yet. Sync once
-server-side with the full stop off, then turn it on in a later sync. Where the release itself needs the full stop,
-pause automated sync first, as
-[Upgrading](upgrading.md#full-stop-per-deployment) shows for an Application and an
-ApplicationSet, and run once before the sync:
-
-```bash
-kubectl patch statefulset/<fullname>-backend --type=json \
-  -p '[{"op":"remove","path":"/spec/updateStrategy/rollingUpdate"}]'
-```
-
-A deployment whose values set `cluster.fullStopUpgrade: true` keeps the full stop until it sets `false`.
+`kubectl rollout restart deployment/<fullname>-backend` follows the same strategy.
 
 ## Workload gateway address
 
@@ -458,10 +419,17 @@ need egress to the broker's port.
 
 ## Ingress
 
-The chart renders two Ingress objects. The first carries `/` and `/api` with `proxy-next-upstream: error http_503`,
-`proxy-next-upstream-tries: "3"` and a `proxy-read-timeout` of `cluster.proxyReadTimeoutSeconds`. The controller's
-default also retries on a timeout, which breaks the cluster library's rule, and ingress-nginx never retries a `POST`
-or `PATCH`. The second object, `<fullname>-long`, carries `/hubs` and `/ws/workloads` with the same retry
+The chart renders two Ingress objects. The first carries `/` and `/api` with these annotations of ingress-nginx:
+
+| Annotation | Value | Effect |
+|---|---|---|
+| `proxy-connect-timeout` | `2` | A pod that does not accept a connection within 2 s is skipped |
+| `proxy-next-upstream` | `error timeout http_503` | What sends a request to the next pod. A `POST` or `PATCH` is sent again only when the connection failed |
+| `proxy-next-upstream-tries` | `3` | At most three pods |
+| `proxy-next-upstream-timeout` | `5` | After 5 s a request is not sent again, so a slow request is not repeated |
+| `proxy-read-timeout` | `cluster.proxyReadTimeoutSeconds` | How long an answer may take |
+
+The second object, `<fullname>-long`, carries `/hubs` and `/ws/workloads` with the same retry
 settings and a 3600 s read and send timeout. A key set in `ingress.annotations` wins on both objects.
 
 Paths whose prefix is `/api`, `/hubs` or `/ws/workloads` go to the backend Service, and every other path
@@ -575,9 +543,8 @@ helm template reeve deploy/helm/reeve \
 ### Data Protection key-encryption keys
 
 `dataProtection.kek` and `dataProtection.kekPrevious` take the same source shapes, limited to an operator-created
-`existingSecret`, a mounted `file` or a provider `ref`. The chart supplies them to the backend and to the pre-upgrade
-migration Job. It rejects `value` and `externalSecret` there, because those resources are created during the normal
-sync, after the migration hook has to start.
+`existingSecret`, a mounted `file` or a provider `ref`. It rejects `value` and `externalSecret` there, because the chart
+renders no Secret for a key-encryption key.
 
 ```yaml
 dataProtection:
@@ -630,10 +597,9 @@ references before it starts listening. It retries transient outages for at most
 `backend.secretReferenceTimeoutSeconds` (240 s by default) and logs the retries to the console logger before the host
 logging pipeline starts. When the timeout expires the process exits, and Kubernetes restarts the pod into
 `CrashLoopBackOff` until the provider returns. Invalid references, access denials and TLS validation failures stop at
-once with a diagnostic naming the setting, the provider and the failure kind. When any backend or migration Job
-environment name ending in `_REF` is configured, `backend.extraEnv` included, the render requires that
-`backend.secretReferenceTimeoutSeconds` plus `backend.postgresStartupWaitSeconds` plus a 60 s margin fits into the
-enabled `startupProbe`.
+once with a diagnostic naming the setting, the provider and the failure kind. When any backend environment name ending
+in `_REF` is configured, `backend.extraEnv` included, the render requires that `backend.secretReferenceTimeoutSeconds`
+plus `backend.postgresStartupWaitSeconds` plus a 60 s margin fits into the enabled `startupProbe`.
 
 ### External Secrets
 
@@ -657,13 +623,11 @@ its own outbound TLS, and a workload that declares `bootstrap:trustedCaCertifica
 `REEVE_TRUSTED_CA_CERTIFICATES`. A block that does not parse stops the backend at start. The chart fails to render
 when both forms are set.
 
-An inline change rolls a backend Deployment by itself, and a StatefulSet unless `cluster.fullStopUpgrade` is on. A
-ConfigMap change rolls neither, so restart the backend workload: `kubectl rollout restart
-deployment/<fullname>-backend`, or with `persistence.plugins.mode=perReplica` delete the backend pods one at a time.
-Either way, the change never reaches a running workload: redeploy each workload that should see the new list (on the
-Manual provider, render the artifacts again and deploy them). Npgsql, Redis, Kubernetes, Docker and the Loki sink are
-not covered; see
-[Network egress](../architecture/security/network-egress.md#tls-trust-for-a-private-ca).
+An inline change replaces the backend pods by itself. A ConfigMap change does not, so restart the backend: `kubectl
+rollout restart deployment/<fullname>-backend`. Either way, the change never reaches a running workload: redeploy each
+workload that should see the new list (on the Manual provider, render the artifacts again and deploy them). Npgsql,
+Redis, Kubernetes, Docker and the Loki sink are not covered; see [Network
+egress](../architecture/security/network-egress.md#tls-trust-for-a-private-ca).
 
 ## OIDC
 
@@ -733,8 +697,8 @@ securityContext:
 ```
 
 The root filesystem is read-only. The chart mounts `emptyDir` volumes at the paths that must be writable: `/tmp` on
-the backend (ASP.NET Core temporary files), and
-`/tmp` (the PID file) and `/var/cache/nginx` (the cache and the server configuration the image renders at start) on the
+the backend (ASP.NET Core temporary files) and `/var/lib/reeve/plugins` ([plugin files](#plugin-files)), and `/tmp`
+(the PID file) and `/var/cache/nginx` (the cache and the server configuration the image renders at start) on the
 frontend. The frontend container listens on port 8080; the frontend Service keeps its own `service.frontend.port`.
 
 The backend pod sets `automountServiceAccountToken: false`, and the backend container mounts what the platform's
@@ -753,17 +717,30 @@ The chart renders no HorizontalPodAutoscaler: a plugin roll waits for the active
 counters live in Redis, so a per-user limit holds across replicas with no setting.
 
 `replicaCount` controls the backend and is also the frontend default. Set `frontend.replicaCount` to scale the
-stateless frontend independently. Frontend pods have a preferred hostname anti-affinity by default: `frontend.affinity`
-replaces it, and `{}` disables it. The top-level `affinity` applies to backend pods only.
+stateless frontend independently. The pods of each prefer different nodes (a preferred hostname anti-affinity):
+`affinity` replaces that rule for the backend pods and `frontend.affinity` for the frontend pods, and `{}` disables it.
+
+Backend and frontend pods leave a node that is lost after 30 s, where Kubernetes waits 300 s: the chart adds a
+`NoExecute` toleration of 30 s for `node.kubernetes.io/not-ready` and `node.kubernetes.io/unreachable`. For another time,
+name the key in `tolerations`, and the chart leaves its own out:
+
+```yaml
+tolerations:
+  - key: node.kubernetes.io/unreachable
+    operator: Exists
+    effect: NoExecute
+    tolerationSeconds: 120
+```
 
 ```yaml
 podDisruptionBudget:
-  enabled: null     # null: rendered when replicaCount is above 1; true or false overrides
+  enabled: null     # null: rendered above one replica; true or false overrides
   minAvailable: 1
 ```
 
-The budget limits evictions such as a node drain. Scaling the StatefulSet to 0 and deleting pods, which is how the full
-stop works, are not evictions and ignore it.
+The chart renders one budget for the backend and one for the frontend, each only above one replica of its own. A budget
+limits evictions such as a node drain; an update of the Deployment and a deleted pod ignore it. With `enabled: true` a
+single replica gets one too, and a drain of its node then waits until you delete the pod.
 
 Default resources:
 
@@ -814,57 +791,25 @@ dial. The proxy listens on `0.0.0.0` only, so a cluster whose pod addresses are 
 as the primary family) advertises a pod address the proxy does not answer on, and a plugin that needs the network
 through the proxy cannot reach it there.
 
-## Plugin storage across replicas
+## Plugin files
 
-Built-in plugins ship in the image. Only installed (marketplace) plugins need a writable volume, and each replica owns
-its plugin root. With `persistence.plugins.enabled: true`, choose a mode:
-
-- `persistence.plugins.mode: perReplica` renders the backend as a StatefulSet in which every replica gets its own
-  `ReadWriteOnce` PVC (`size`, `storageClassName`). Installed plugins survive a restart.
-- `persistence.plugins.mode: ephemeral` gives each replica its own `emptyDir`. On boot the backend restores the
-  installed plugin set recorded in the database from the cluster's copy in object storage, and from each plugin's
-  source for any artifact that copy cannot supply. An unreachable source never blocks the boot: the plugin is
-  restored on the next install broadcast or restart.
+Built-in plugins ship in the image. Installed (marketplace) plugins go to `/var/lib/reeve/plugins`, an empty directory
+that each backend pod gets for itself. When a pod starts, the backend restores the installed plugin set recorded in the
+database from the cluster's copy in object storage, and from each plugin's source for any artifact that copy cannot
+supply. An unreachable source never blocks the boot: the plugin is restored on the next install broadcast or restart.
 
 ## Database migration
 
-A Kubernetes Job runs the database migration as a pre-install and pre-upgrade hook, before the backend starts:
+The backend migrates the database when it starts. The first pod applies the migrations under a database lock, and the
+others wait for the lock and find nothing left to do. A pod that has waited 2 minutes goes on without the lock, so set
+`replicaCount: 1` for an upgrade whose migration takes longer. A migration that fails ends the process with a message
+in the log of that pod, and Kubernetes starts it again:
 
-```yaml
-databaseMigration:
-  enabled: true
-  serviceAccountName: ""
-  createServiceAccount: true
-  backoffLimit: 3
-  restartPolicy: Never
-  runMigrationsOnStartup: false
+```bash
+kubectl logs -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=backend --prefix --tail=200
 ```
 
-| Value | Meaning |
-|---|---|
-| `enabled` | Run the migration Job |
-| `serviceAccountName` | An operator-created ServiceAccount for the Job. Empty uses the chart-created hook account, `<fullname>-db-migrate` |
-| `createServiceAccount` | Create that hook account when `serviceAccountName` is empty. Set it to `false` only when you pre-create `<fullname>-db-migrate` |
-| `backoffLimit` | Retries of the Job |
-| `runMigrationsOnStartup` | Also migrate during pod start. With `false`, only the Job migrates. With `enabled: false`, set it to `true`, or nothing migrates and the serving replica exits with code 75 |
-
-The Job runs `--migrate-only`, which reads the database password, the cluster database role password (when `postgresql.clusterStore.database` is set), the bootstrap administrator password and the Data
-Protection key-encryption keys when they are set. It mounts neither the JWT, the
-OIDC state key nor the cluster Ask key (`cluster.ask.keySource`), but the render still requires `secrets.oidcStateSigningKey` to have a source. The backend keeps its
-regular release ServiceAccount, and the Job uses the separate hook account. For Vault Kubernetes auth, bind the role to
-`system:serviceaccount:<namespace>:<fullname>` and `system:serviceaccount:<namespace>:<fullname>-db-migrate`. For
-OpenBao JWT auth, use `type: jwt`, `user_claim: sub`, `bound_claims.sub` containing both subjects, and
-`bound_audiences` matching the configured audience. With a shared identity, set
-`databaseMigration.serviceAccountName` to the name from `serviceAccount.name`. The hook account is needed only while
-the Job runs.
-
-Helm removes the generated migration Secret and ExternalSecret hook resources after a successful run. A failed upgrade
-can leave them until the next upgrade's `before-hook-creation` cleanup. Argo CD keeps these hook resources and their
-owned ExternalSecret targets until the next sync, because deleting a PreSync Secret on its own success could race the
-migration Job. The migration ServiceAccount also remains until the next install or upgrade. After a failed or
-uninstalled release, remove the leftover `<fullname>-db-migrate` ServiceAccount, the `*-db-migrate-database` and
-`*-db-migrate-bootstrap` Secrets and the `*-db-migrate-*-source` ExternalSecrets, once you have confirmed that no
-migration Job uses them.
+With `backend.strategy: Recreate` no pod of the old build is running by then.
 
 ## Health checks
 

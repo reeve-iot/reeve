@@ -237,12 +237,12 @@ While a profile has a live session, the evaluator watches its camera and lists a
 
 | Reason | Meaning |
 |---|---|
-| `camera-offline` | The camera has no active source, or the active source is offline |
+| `camera-offline` | The camera has no active source, the active source is offline, or its plugin is disabled or removed |
 | `no-picture` | The camera is online but its picture cannot be fetched |
 | `motion-stuck` | Motion has been true for 10 minutes |
 
-Camera faults never ring. Only `motion-stuck` is also sent as a `health` message. The phone reads faults from
-`State.Health` and posts one quiet notification.
+Only `motion-stuck` is also sent as a `health` message. The phone reads faults from `State.Health`, posts one quiet
+notification and rings once if monitoring stays broken for 5 minutes.
 
 A fault is raised after the camera has failed continuously for `BabyMonitor:HealthFailingSeconds` (default 60, range
 2-600). It clears after the camera has been fine for half that time. A silence in the observations longer than
@@ -254,9 +254,8 @@ a live session. The check requests a snapshot, or, for a camera that has none, a
 negotiated. A camera whose plugin is not running counts as failing only after `BabyMonitor:PictureProbeWarmupSeconds`
 (default 180) following start-up or the plugin being enabled again.
 
-An operator who disables or removes a camera's plugin has not broken the camera. Nothing is listed or sent in that
-case, and the monitor is blind until the plugin is back. Workload pauses, restarts and plugin updates keep the
-instance enabled and count as faults.
+A camera whose plugin is disabled or removed counts as offline, because the monitor is blind until the plugin is back.
+Workload pauses, restarts and plugin updates count as faults in the same way.
 
 ## Delivery
 
@@ -301,16 +300,18 @@ sends the call on a best-effort basis.
 
 The server cannot enforce these. A phone client must keep to them:
 
-- Ring only for a new, unacknowledged episode (an `alert`, or a heartbeat `State` that shows one) and for `test`. A
-  `reminder` is a quiet notification.
+- Ring for a new, unacknowledged episode (an `alert`, or a heartbeat `State` that shows one), for `test`, and once for
+  monitoring that stays broken for 5 minutes. A `reminder` is a quiet notification.
 - Ring an episode once per phone, and remember which episodes it already rang for across restarts. Later `RingCount`
   values give one quiet notice.
 - Deduplicate `alert` and `reminder` by `(EpisodeId, RingCount)`, since a message and a heartbeat can report the same
   ring.
 - Order episode inputs by their commit time. A heartbeat answer older than a message already applied must not end,
   acknowledge or re-ring the episode.
-- Read camera faults from `State.Health` only. Never ring for a problem: 60 seconds without the server, a stale
-  evaluator, a camera fault or the phone's own watchdog each give one quiet notification and a status on screen.
+- Read camera faults from `State.Health` only, and treat an unknown reason as a camera problem. 60 seconds without the
+  server, a stale evaluator, a camera fault or the phone's own watchdog each give one quiet notification and a status on
+  screen. A problem that lasts 5 minutes rings once, never over an alarm and never again before 10 minutes without a
+  problem.
 - Ring a `test` message only for the session it names. The hub group is per user, so other phones and web tabs of that
   user also receive it.
 - Treat `404` from `POST sessions` like `access-revoked`: one notification and stop.
@@ -334,10 +335,14 @@ is on the [mobile page](mobile.md#baby-monitor).
   for at most 60 seconds, with a full-screen alarm over the lock screen. **OK** stops the ring on this phone and
   acknowledges the episode, which stops the server's re-rings. Acknowledging on another phone does not stop a ring that
   is already sounding here, and a phone that has not rung never rings for an episode acknowledged elsewhere.
+- **Broken monitoring.** When a room has not been watched for 5 minutes, for whatever cause, the phone plays the chime
+  once for at most 20 seconds at the alarm volume, or vibrates if it is set to vibration only, and the full-screen alarm
+  names the cause and the room. Rooms that are broken at the same time share one ring. **OK** stops it and acknowledges
+  no episode. A detection replaces it. It rings again only after 10 minutes without a problem.
 - **Readiness.** A traffic-light screen checks notifications, the full-screen permission, exact alarms, battery
   optimisation, the alarm volume and Do Not Disturb. It never blocks Start.
-- **Per phone settings.** Alarm style, sound, alarm volume and an optional auto-stop time are stored on the phone and
-  cleared when another user signs in.
+- **Per phone settings.** Alarm style, sound, alarm volume, the ring for broken monitoring (after 5 minutes, or never)
+  and an optional auto-stop time are stored on the phone and cleared when another user signs in.
 - **Auto-stop.** The run stops every session at the next occurrence of the chosen time (a time already past today
   means tomorrow). Changing the time while running re-arms it from that moment.
 - **Alarm volume.** 0 to 100 percent, 25 percent by default. At 0 the ring only vibrates and readiness shows a
@@ -354,7 +359,7 @@ Managers see who is watching on each profile card in the web app (**Watching now
 | The database is unavailable | Sound evaluation continues against the cached profiles. Motion is unknown and the delivery access checks that fail let the message through with a warning. After a failed profile refresh the evaluator retries after at least 30 seconds and reads no motion until then |
 | The evaluating replica stops | Another replica takes over and continues from the stored state. Messages missed in the hand-over reach phones through the heartbeat state |
 | No replica evaluates | `EvaluatorLastCommittedAtUtc` goes stale and phones report it |
-| A phone loses the server | After 60 seconds it posts a quiet notification. It never rings for this |
+| A phone loses the server | After 60 seconds it posts a quiet notification. If that lasts 5 minutes it rings once, unless the phone's setting is off |
 
 Redis keys for sessions expire on their own (session 90 s by default, state shortly after the last session and episode
 are gone), so turning the monitor off or deleting a profile leaves nothing to clean up.
@@ -363,8 +368,8 @@ The metric `reeve_window_claim_errors_total` counts Redis errors while claiming 
 
 ## Limitations
 
-- While a camera's plugin is disabled the monitor is blind: no sounds, no motion and no picture check, and nothing on
-  the phone says why.
+- While a camera's plugin is disabled the monitor is blind: no sounds, no motion and no picture check. The phone shows
+  the camera as offline and does not say that the plugin is disabled.
 - A camera that only supports a WebRTC stream is judged by its availability alone and never raises `no-picture`.
 - A plugin call for the picture check that never returns keeps that camera's picture check failing until the backend
   restarts. The effect is a quiet `no-picture` status.

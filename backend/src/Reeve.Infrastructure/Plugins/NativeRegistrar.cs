@@ -24,11 +24,9 @@ public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId,
 
     public AlertSubscriberSwapOutcome? AlertSubscribersOutcome { get; init; }
 
-    internal Pools.Pooled.PooledTriggerSwap? Triggers { get; init; }
-
     internal Func<RegistryCommit, RegistryCommit>? MakesOwnerCurrent { get; init; }
 
-    public bool SwapsParts => Blocks is not null || AlertSubscribers is not null || Triggers is not null;
+    public bool SwapsParts => Blocks is not null || AlertSubscribers is not null;
 
     public async Task<NativeRegisterOutcome> AfterInstanceCallsAsync(
         IReadOnlyList<ActivationCall> calls, RegistryCommit commit, string? hostFailure = null,
@@ -42,24 +40,21 @@ public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId,
         var alertSubscribers = AlertSubscribers is { } subscriberSwap
             ? await subscriberSwap.CompleteAsync(calls, hostFailure, commit, cancellationToken).ConfigureAwait(false)
             : null;
-        var triggersWritten = Triggers?.Complete(calls, hostFailure, commit);
         var completed = this with
         {
             Blocks = null,
             AlertSubscribers = null,
-            Triggers = null,
             BlocksOutcome = blocks,
             AlertSubscribersOutcome = alertSubscribers,
         };
-        if (blocks is null && alertSubscribers is null && triggersWritten is not true)
+        if (blocks is null && alertSubscribers is null)
             return completed;
 
         var swapped = (Blocks is null || blocks is { Swapped: true })
-            && (AlertSubscribers is null || alertSubscribers is { Swapped: true })
-            && (Triggers is null || triggersWritten is true);
+            && (AlertSubscribers is null || alertSubscribers is { Swapped: true });
         return completed with
         {
-            Result = Instanceless && swapped ? new CallResult.Ok(Blocks?.Version ?? AlertSubscribers?.Version ?? Triggers!.Version) : Result,
+            Result = Instanceless && swapped ? new CallResult.Ok(Blocks?.Version ?? AlertSubscribers?.Version) : Result,
         };
     }
 }
@@ -169,7 +164,6 @@ internal sealed partial class NativeRegistrar(
             {
                 Instanceless = true,
                 Blocks = prepared.Parts.Blocks,
-                Triggers = prepared.Parts.Triggers,
                 AlertSubscribers = prepared.Parts.AlertSubscribers,
                 MakesOwnerCurrent = prepared.MakesOwnerCurrent,
             };
@@ -198,7 +192,6 @@ internal sealed partial class NativeRegistrar(
         {
             Result = new CallResult.Ok(version),
             Blocks = preparedParts.Parts.Blocks,
-            Triggers = preparedParts.Parts.Triggers,
             AlertSubscribers = preparedParts.Parts.AlertSubscribers,
             MakesOwnerCurrent = preparedParts.MakesOwnerCurrent,
         };
@@ -207,15 +200,15 @@ internal sealed partial class NativeRegistrar(
     private (PreparedPooledParts Parts, Func<RegistryCommit, RegistryCommit>? MakesOwnerCurrent) PrepareParts(
         NativePluginEntry entry, string? version)
     {
+        IgnoredTriggerTypes.Warn(logger, entry);
         var pluginTypeId = entry.PluginTypeId;
         var registrar = pooledParts;
         var parts = entry.Declared.Parts;
-        if (parts.Blocks.Count + parts.Triggers.Count + parts.AlertSubscribers.Count == 0)
+        if (parts.Blocks.Count + parts.AlertSubscribers.Count == 0)
         {
             return (
                 new(
                     NativeBlockSwap.Prepare(pluginTypeId, version, [], [], blockRegistry, bootLedger, runtimeRecords, logger),
-                    registrar.PrepareTriggerRemoval(pluginTypeId, version),
                     NativeAlertSubscriberSwap.Prepare(pluginTypeId, version, [], alertSubscribers, bootLedger, runtimeRecords, logger)),
                 commit => registrar.CommitForgetting(pluginTypeId, commit));
         }

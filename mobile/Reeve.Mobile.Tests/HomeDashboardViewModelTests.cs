@@ -99,8 +99,8 @@ public sealed class HomeDashboardViewModelTests
         public FakeApiConfigurationStore ApiConfig { get; } = new();
         public FakeMainThreadDispatcher Dispatcher { get; } = new();
 
-        public HomeDashboardViewModel Build(ISessionService? session = null) => new(
-            Api, Cache, Updates, Favourites, Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(Api), ApiConfig, () => Instant,
+        public HomeDashboardViewModel Build(ISessionService? session = null, Func<DateTimeOffset>? clock = null) => new(
+            Api, Cache, Updates, Favourites, Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(Api), ApiConfig, clock ?? (() => Instant),
             sessionService: session, favouritesChanged: Favourites, mainThread: Dispatcher);
     }
 
@@ -1311,6 +1311,57 @@ public sealed class HomeDashboardViewModelTests
         vm.ViewMode.Should().Be(ViewMode.Basic);
         vm.Rooms.Single().HasOn.Should().BeFalse("the light that is on is one Basic does not list");
         vm.Summary.Single(stat => stat.Kind == HomeStatKind.Lights).Value.Should().Be("1 on");
+    }
+
+    [Fact]
+    public async Task While_the_connection_is_out_the_dashboard_says_from_when_its_state_is()
+    {
+        var h = new Harness();
+        var lamp = Light(Guid.NewGuid(), on: true, LivingRoomId, "Living room");
+        h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([lamp]);
+        var now = Instant;
+        var vm = h.Build(clock: () => now);
+        await vm.InitializeAsync();
+        vm.ConnectionLine.Should().BeEmpty();
+        now = Instant.AddMinutes(7);
+        h.Updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(lamp.Id, null, now, now, "Fresh"));
+        now = Instant.AddMinutes(20);
+
+        h.Updates.SetInterrupted(true);
+        vm.ConnectionLine.Should().Be($"Not connected. Showing the state from {LocalHhmm(Instant.AddMinutes(7))}.");
+
+        h.Updates.SetInterrupted(false);
+        vm.ConnectionLine.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_refresh_during_an_outage_moves_the_time_of_the_shown_state()
+    {
+        var h = new Harness();
+        var now = Instant;
+        var vm = h.Build(clock: () => now);
+        await vm.InitializeAsync();
+        h.Updates.SetInterrupted(true);
+        now = Instant.AddMinutes(20);
+
+        await vm.RefreshAsync(CancellationToken.None);
+
+        vm.ConnectionLine.Should().Be($"Not connected. Showing the state from {LocalHhmm(now)}.");
+    }
+
+    [Fact]
+    public async Task A_dashboard_showing_the_saved_copy_leaves_the_outage_to_the_offline_banner()
+    {
+        var h = new Harness();
+        var vm = h.Build();
+        await vm.InitializeAsync();
+        h.Updates.SetInterrupted(true);
+        h.Api.DevicesHandler = _ => throw new HttpRequestException("server down");
+
+        await vm.RefreshAsync(CancellationToken.None);
+
+        vm.IsOffline.Should().BeTrue();
+        vm.ConnectionLine.Should().BeEmpty();
     }
 }
 

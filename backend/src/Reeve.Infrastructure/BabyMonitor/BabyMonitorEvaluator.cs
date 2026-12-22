@@ -183,14 +183,14 @@ public sealed partial class BabyMonitorEvaluator(IBabyMonitorClock clock, IBabyM
         IReadOnlyDictionary<Guid, BabyMonitorMotionReading> motionByCamera, IReadOnlyDictionary<Guid, BabyMonitorVerdict> pictureVerdicts, DateTimeOffset now)
     {
         var healthReading = profile.CameraDeviceId is { } healthCamera ? motionByCamera.GetValueOrDefault(healthCamera) : null;
-        BabyMonitorVerdict? availability = healthReading is null || healthReading.OperatorStopped ? null
-            : healthReading.Available ? BabyMonitorVerdict.Ok : BabyMonitorVerdict.Failing;
+        BabyMonitorVerdict? availability = healthReading is null ? null
+            : healthReading.Available && !healthReading.OperatorStopped ? BabyMonitorVerdict.Ok : BabyMonitorVerdict.Failing;
         BabyMonitorVerdict? picture = null;
         if (profile.CameraDeviceId is { } pictureCamera && pictureVerdicts.TryGetValue(pictureCamera, out var taken)) picture = taken;
         var pictureGap = TimeSpan.FromSeconds(2.5 * options.Value.PictureProbeIntervalSeconds);
-        var healthTimings = new BabyMonitorHealthTimings(TimeSpan.FromSeconds(options.Value.HealthFailingSeconds), AvailabilityGap, pictureGap);
+        var healthTimings = new BabyMonitorHealthTimings(TimeSpan.FromSeconds(options.Value.HealthFailingSeconds), AvailabilityGap, pictureGap, AvailabilityGap);
         return BabyMonitorHealthMachine.Run(stored?.Health, profile.Rules.CameraDeviceId,
-            new(sessionList.Live.Count > 0, healthReading?.OperatorStopped == true, availability, picture), healthTimings, now);
+            new(sessionList.Live.Count > 0, availability, picture, null), healthTimings, now);
     }
 
     private static BabyMonitorMessage BuildEffectMessage(BabyMonitorProfileSnapshot profile, BabyMonitorEffect effect, DateTimeOffset now)
