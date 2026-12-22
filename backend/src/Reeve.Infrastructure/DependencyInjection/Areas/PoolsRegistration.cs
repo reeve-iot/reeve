@@ -12,14 +12,6 @@ public static partial class ServiceCollectionExtensions
     {
         services.AddSingleton<PluginDeviceOwnershipIndex>();
         services.AddSingleton<IPluginDeviceOwnershipIndex>(sp => sp.GetRequiredService<PluginDeviceOwnershipIndex>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginConnectionLeases>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCallBudget>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.IPluginLeaseHolderLookup>(sp =>
-            new Reeve.Infrastructure.Plugins.Cluster.HolderCalls.ClusterSlotLeaseHolderLookup(
-                new Lazy<Reeve.Cluster.IClusterSlots>(() => sp.GetRequiredService<Reeve.Cluster.IClusterSlots>())));
-        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCalls>(
-            sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
-        services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCallRelayHandler>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Supervision.PooledProxies>());
         Reeve.Infrastructure.Plugins.Pools.Supervision.PoolSupervisionRegistration.AddPoolSupervision(services);
     }

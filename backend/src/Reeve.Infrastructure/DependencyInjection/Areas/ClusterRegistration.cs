@@ -1,10 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Abstractions;
-using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Fleet;
 using Reeve.Infrastructure.BackendCluster.Link;
@@ -36,19 +33,11 @@ public static partial class ServiceCollectionExtensions
 
         services.AddSingleton<IConnectionMultiplexer>(sp =>
             ReeveRedisConfiguration.Connect(sp.GetRequiredService<IOptions<RedisOptions>>().Value.ConnectionString));
-        services.AddSingleton<RedisHealthCheck>();
     }
 
     private static void RegisterReplicaRequests(IServiceCollection services)
     {
         services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>();
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Ask.ReplicaRelayEnvelope>();
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>();
-        services.AddClusterMemberAskHandler<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>();
-        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay>(
-            sp, new Lazy<Reeve.Cluster.IClusterAsk>(() => sp.GetRequiredService<Reeve.Cluster.IClusterAsk>()), TimeProvider.System));
-        services.AddSingleton<IReplicaRequestRelay>(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay>());
-
         services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaEligibility>();
 
         services.AddFleet();

@@ -6,10 +6,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Microsoft.Extensions.Logging.Abstractions;
-using Reeve.Application.Abstractions;
 using Microsoft.Extensions.Options;
 using Amazon.S3.Model;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.ObjectStorage;
@@ -98,7 +96,6 @@ public sealed class HostTlsWiringTests
             ssrfOptions,
             trust,
             NullLoggerFactory.Instance,
-            Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             new Reeve.Infrastructure.Security.OpenEgressAlerts(),
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()));

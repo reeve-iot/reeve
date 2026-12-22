@@ -33,8 +33,8 @@ public sealed class FencedConnectionHolderTests(ClusterAcceptanceFactory factory
 
         var closeTime = 2 * cluster.RenewTimeout;
         var journal = new ConnectionJournal();
-        var resource = $"bridge-{Guid.NewGuid():N}";
-        var holders = ConnectionHolder.StartOn(factory.Hosts, resource, closeTime, journal);
+        var bridge = $"bridge-{Guid.NewGuid():N}";
+        var holders = ConnectionHolder.StartOn(factory.Hosts, bridge, closeTime, journal);
         Exception? failure = null;
         try
         {
@@ -44,7 +44,7 @@ public sealed class FencedConnectionHolderTests(ClusterAcceptanceFactory factory
 
             await ClusterAcceptanceFactory.FenceAsync(holder);
             var fencedAt = await step0;
-            await Waits.UntilAsync(() => old.LostAt is not null, "the fenced holder's lease fired Lost");
+            await Waits.UntilAsync(() => old.LostAt is not null, "the fenced holder's mutex fired Lost");
             Stopwatch.GetElapsedTime(fencedAt, old.LostAt!.Value).Duration().Should().BeLessThanOrEqualTo(
                 slack, "Lost fires at fence step 0, on the same phase change");
             var oldLock = factory.Mutexes.Of(holders[0].Key).First(tenure => tenure.ReplicaId == old.ReplicaId);
@@ -64,8 +64,8 @@ public sealed class FencedConnectionHolderTests(ClusterAcceptanceFactory factory
 
             await ReplicaPhases.WaitForPhaseAsync(holder, ReplicaPhase.Serving, ReadmissionBound);
             await Task.Delay(3 * ConnectionHolder.RetryInterval);
-            old.Lease.Lost.IsCancellationRequested.Should().BeTrue("Lost is final");
-            (await old.Lease.IsStillOwnedAsync()).Should().BeFalse("an old lease reads invalid after readmission");
+            old.Mutex.Lost.IsCancellationRequested.Should().BeTrue("Lost is final");
+            (await old.Mutex.IsValidAsync()).Should().BeFalse("an old mutex reads invalid after readmission");
             journal.Tenures.Where(tenure => tenure.ReplicaId == old.ReplicaId).Should().ContainSingle(
                 "the readmitted host's loop is refused while the peer holds the resource, so the old connection does not resume");
 

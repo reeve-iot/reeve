@@ -1,8 +1,4 @@
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
 using Reeve.Cluster;
-using Reeve.Cluster.AspNetCore;
-using Reeve.Cluster.Redis;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Configuration.Features;
@@ -12,13 +8,11 @@ using Reeve.Infrastructure.Security.Reconciling;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Workflows.Reconciling;
 using Reeve.Infrastructure.Authentication.Reconciling;
-using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Cluster.Slots;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.HealthChecks;
 using Reeve.Infrastructure.Household;
@@ -28,8 +22,6 @@ using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Utility.Reconciling;
 
 namespace Reeve.Api.ClusterHost;
@@ -47,9 +39,6 @@ internal static class ClusterHostRegistration
             options => Configure(options, configuration));
         DecorateSlots(services);
 
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ClusterOptions>,
-            Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCallBudgetValidator>());
-        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>());
         services.AddClusterMutex(configuration);
 
         services.AddOidcFeatureConfig(configuration);
@@ -61,30 +50,7 @@ internal static class ClusterHostRegistration
 
         services.AddHostedService<ReplicaReadmissionHostedService>();
 
-        services.AddClusterAskAuthentication(configuration);
-        services.AddReeveClusterRedis(options =>
-        {
-            ReadAskAuthentication(configuration).ApplyTo(options);
-            options.AskMaxPayloadBytes = Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay.MaxPayload;
-        });
-
         return services;
-    }
-
-    private static void AddClusterAskAuthentication(this IServiceCollection services, IConfiguration configuration)
-    {
-        services.AddOptions<ClusterAskAuthenticationOptions>()
-            .Bind(configuration.GetSection(ClusterAskAuthenticationOptions.SectionName))
-            .ValidateOnStart();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ClusterAskAuthenticationOptions>,
-            ClusterAskAuthenticationOptionsValidator>());
-    }
-
-    private static ClusterAskAuthenticationOptions ReadAskAuthentication(IConfiguration configuration)
-    {
-        var options = new ClusterAskAuthenticationOptions();
-        configuration.GetSection(ClusterAskAuthenticationOptions.SectionName).Bind(options);
-        return options;
     }
 
     private static void DecorateSlots(IServiceCollection services)

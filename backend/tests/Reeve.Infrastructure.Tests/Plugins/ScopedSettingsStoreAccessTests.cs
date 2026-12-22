@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Persistence;
@@ -253,7 +252,6 @@ public sealed class ScopedSettingsStoreAccessTests
                 HostTlsTrust.None, CertificateRejectionAlertReporter.None),
             ssrfOptions, HostTlsTrust.None,
             logs,
-            NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             NSubstitute.Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             new OpenEgressAlerts(),
             Microsoft.Extensions.Options.Options.Create(new PluginEgressOptions()));

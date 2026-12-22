@@ -64,8 +64,8 @@ public sealed class RedisStartupValidator : IHostedLifecycleService
                 if (elapsed >= wait)
                 {
                     throw new InvalidOperationException(
-                        "A reachable Redis is mandatory on every Reeve deployment, single replica included: it holds " +
-                        "caches, device observations and cluster coordination. " +
+                        "A reachable Redis is mandatory on every Reeve deployment, single replica included: it carries " +
+                        "the workflow engine's restart and debugger signals. " +
                         $"The Redis PING still failed after {attempt} attempt(s) over {elapsed.TotalSeconds:0} s " +
                         "(Redis:StartupWaitSeconds). Point Redis:ConnectionString at a reachable Redis.",
                         ex);

@@ -39,7 +39,6 @@
     <PackageReference Include="Reeve.EntityFrameworkCore.AdvisoryLocks" />
     <PackageReference Include="Reeve.Cluster" />
     <PackageReference Include="Reeve.Cluster.EntityFrameworkCore" />
-    <PackageReference Include="Reeve.Cluster.Redis" />
     <PackageReference Include="Reeve.Workloads.Abstractions" />
     <PackageReference Include="Reeve.Workloads.Manifest" />
     <PackageReference Include="Reeve.Workloads.Core" />

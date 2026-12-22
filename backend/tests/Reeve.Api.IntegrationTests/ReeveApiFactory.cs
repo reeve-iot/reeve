@@ -21,7 +21,6 @@ using Npgsql;
 using NSubstitute;
 using Reeve.Api;
 using Reeve.Api.IntegrationTests.BackendCluster;
-using Reeve.Application.Authentication;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.Devices;
 using Reeve.Application.Generations;
@@ -136,7 +135,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", PostgresConnectionString);
         builder.UseSetting("Redis:ConnectionString", RedisConnectionString);
-        builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-{Guid.NewGuid():N}");
         builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
         builder.UseSetting("OpenTelemetry:EnableRedisInstrumentation", "false");

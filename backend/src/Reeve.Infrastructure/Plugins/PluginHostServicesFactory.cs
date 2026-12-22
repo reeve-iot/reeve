@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Reeve.Cluster;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;

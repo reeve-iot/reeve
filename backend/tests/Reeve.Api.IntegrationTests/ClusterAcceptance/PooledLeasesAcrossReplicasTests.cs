@@ -1,6 +1,5 @@
 using System.Net;
 using AwesomeAssertions;
-using Reeve.Infrastructure.Plugins.Cluster.HolderCalls;
 using Xunit;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -17,7 +16,7 @@ public sealed class PooledLeasesAcrossReplicasTests(ClusterAcceptanceFactory fac
     [Fact]
     public async Task A_pooled_instance_holds_its_lease_in_the_pool_and_a_holder_call_for_it_runs_on_the_instance_whichever_replica_sent_the_command()
     {
-        await RunAsync("pooled-lease-holder", new Dictionary<string, string> { ["hold-lease"] = Resource, ["holder"] = "record", ["holder-resource"] = Resource }, async (rig, instanceId, deviceId) =>
+        await RunAsync("pooled-lease-holder", new Dictionary<string, string> { ["hold-lease"] = Resource, ["holder"] = "record", ["holder-resource"] = Resource }, async (rig, _, deviceId) =>
         {
             await rig.Probe.WaitForLineAsync("lease-held");
 
@@ -30,7 +29,6 @@ public sealed class PooledLeasesAcrossReplicasTests(ClusterAcceptanceFactory fac
             lines.Count(line => line == "holder:ok").Should().Be(2, string.Join(" | ", lines));
             lines.Count(line => line == "holder:PluginHolderUnavailableException:AlreadyForwarded").Should().Be(2, string.Join(" | ", lines));
             lines.Count(line => line == "lease-held").Should().Be(1);
-            factory.Mutexes.Of(PluginHolderCalls.LeaseKey(PoolHostArrangement.PluginTypeId, instanceId, Resource)).Should().BeEmpty("the lease of a pooled instance is granted in the pool and takes no cluster mutex");
         });
     }
 

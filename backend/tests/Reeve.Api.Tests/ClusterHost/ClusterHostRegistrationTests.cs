@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -12,17 +11,13 @@ using Reeve.Api.ClusterHost;
 using Reeve.Application.Configuration;
 using Reeve.Application.Devices;
 using Reeve.Application.Generations;
-using Reeve.Application.Abstractions;
 using Reeve.Cluster;
-using Reeve.Cluster.Redis;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Cluster.Slots;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.HealthChecks;
-using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Workflows.Reconciling;
 using StackExchange.Redis;
 
@@ -257,22 +252,6 @@ public sealed class ClusterHostRegistrationTests
         var circular = await resolution.WaitAsync(TimeSpan.FromSeconds(60));
 
         circular.Should().BeEmpty("the host builds this graph at boot");
-    }
-
-    [Fact]
-    public async Task The_limit_the_library_enforces_on_a_relay_request_is_the_limit_the_size_check_uses()
-    {
-        var configuration = ProductionConfiguration(trustedKeysManaged: false);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
-        services.AddReeveClusterHost(configuration);
-        await using var provider = services.BuildServiceProvider();
-
-        provider.GetRequiredService<IOptions<ClusterRedisOptions>>().Value.AskMaxPayloadBytes
-            .Should().Be(provider.GetRequiredService<IReplicaRequestRelay>().MaxPayloadBytes);
     }
 
     private static void Resolve(IServiceProvider provider, Type type, List<string> circular)

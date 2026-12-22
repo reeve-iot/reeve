@@ -1,7 +1,6 @@
-using Reeve.Application.Abstractions;
-using Reeve.Infrastructure.Cluster;
-
 namespace Reeve.Infrastructure.Cluster;
+
+public sealed record ReplicaProcess(string ReplicaId, Guid ProcessId);
 
 public sealed class ReplicaProcessIdentity(IReplicaIdentity replicaIdentity)
 {
