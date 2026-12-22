@@ -41,7 +41,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         OAuthTokenRefreshOwnedUnit.Key,
         MatterBridgeLinkOwnedUnit.Key,
         AlertMaintenanceJob.Key,
-        AlertDeliveryJob.Key,
         ClusterWorkloadAlertJob.Key,
         ReplicaStatusAlertJob.Key,
         ReplicaIdConflictAlertJob.Key,

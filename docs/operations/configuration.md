@@ -875,15 +875,15 @@ An installation whose active provider has no definition does not start. The mess
 New alerts can be sent through notification-sink plugin instances (mail, chat or similar). This is a household
 setting stored in the database, not a configuration key, and it is shared by every replica.
 
-1. Install and configure a notification plugin; its instance must be running.
+1. Install and configure a notification plugin and start its instance once.
 2. Sign in with `home.manage` and open System status, then Alerts. The Delivery box shows "Off" until a sink is
    selected. Open it, choose the lowest severity (Warning, Error or Critical; Error by default), tick the sinks and
    save. Each save writes an `alerts.delivery_changed` audit entry.
 3. Only alerts raised after the save are sent. Standing alerts are not sent when delivery is turned on or the
    threshold is lowered.
 
-One replica sends, the owner of the `alert-delivery` kind, so a selected sink must run on it; a sink that does not run
-there is retried and then fails. Delivery rows are kept seven days after they complete. See
+Every replica sends. A sink that fails or is not running is tried again for 24 hours. Delivery rows are kept seven days
+after they complete. See
 [troubleshooting](troubleshooting.md) when notifications do not arrive, and [alerts](../reference/alerts.md) for the
 alert catalogue.
 

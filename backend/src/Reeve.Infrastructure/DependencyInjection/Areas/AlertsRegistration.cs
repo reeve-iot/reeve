@@ -2,8 +2,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Notifications;
 using Reeve.Application.Users;
 using Reeve.Infrastructure.Cluster.Units;
+using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.Users;
 
 namespace Reeve.Infrastructure.DependencyInjection;
@@ -23,7 +25,12 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Alerts.Delivery.IAlertDeliveryRecheck, Reeve.Infrastructure.Alerts.Delivery.EfAlertDeliveryRecheck>();
         services.AddSingleton<Reeve.Infrastructure.Alerts.Delivery.IAlertNotificationSinkResolver, Reeve.Infrastructure.Alerts.Delivery.PluginAlertNotificationSinkResolver>();
         services.AddScoped<Reeve.Infrastructure.Alerts.Delivery.AlertDeliveryDispatcher>();
-        services.AddReeveJob<Reeve.Infrastructure.Alerts.AlertDeliveryJob>(Reeve.Infrastructure.Alerts.AlertDeliveryJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        services.AddSingleton<OutboxKick>();
+        services.AddSingleton<IOutboxKick>(sp => sp.GetRequiredService<OutboxKick>());
+        services.AddSingleton<NotificationSinkCatalog>();
+        services.AddSingleton<INotificationSinkCatalog>(sp => sp.GetRequiredService<NotificationSinkCatalog>());
+        services.AddSingleton<IUserNotificationStore, EfUserNotificationStore>();
+        services.AddHostedService<OutboxSender>();
         services.AddSingleton<Reeve.Application.Alerts.IOpenAlertReader, Reeve.Infrastructure.Alerts.EfOpenAlertReader>();
         services.AddScoped<Reeve.Application.Alerts.ClusterWorkloadAlertReconciler>();
         services.AddScoped<Reeve.Application.Alerts.FailedWorkloadAlerts>();
