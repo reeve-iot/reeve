@@ -10,6 +10,7 @@ using Reeve.Application.Bootstrap;
 using Reeve.Application.Versioning;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -442,8 +443,8 @@ public sealed class ModuleSwapReporterTests : IDisposable
         _time.Advance(Window);
         await Eventually(() => Acks().Count == 1);
 
-        var wire = JsonSerializer.Serialize(Acks().Single(), RedisClusterBus.JsonOptions);
-        var blocks = JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!.Blocks!;
+        var wire = JsonSerializer.Serialize(Acks().Single(), ClusterBus.JsonOptions);
+        var blocks = JsonSerializer.Deserialize<ModuleSwapAck>(wire, ClusterBus.JsonOptions)!.ToReport()!.Blocks!;
         blocks.Should().Match<BlockSwapOutcome>(b => b.Result == PartSwapResult.Swapped && b.Version == V);
         blocks.Refused.Should().Equal("foreign.block");
         blocks.Describe().Should().Be(outcome.Describe());
@@ -455,9 +456,9 @@ public sealed class ModuleSwapReporterTests : IDisposable
     public void A_block_outcome_that_fell_back_keeps_its_result_and_reason_on_the_wire(BlockSwapOutcome outcome)
     {
         var ack = ReportingAck() with { Blocks = ModuleSwapBlocks.Of(outcome) };
-        var wire = JsonSerializer.Serialize(ack, RedisClusterBus.JsonOptions);
+        var wire = JsonSerializer.Serialize(ack, ClusterBus.JsonOptions);
 
-        JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!.Blocks.Should().Be(outcome);
+        JsonSerializer.Deserialize<ModuleSwapAck>(wire, ClusterBus.JsonOptions)!.ToReport()!.Blocks.Should().Be(outcome);
     }
 
     public static TheoryData<BlockSwapOutcome> BlockOutcomesThatFellBack => new()
@@ -487,8 +488,8 @@ public sealed class ModuleSwapReporterTests : IDisposable
         _time.Advance(Window);
         await Eventually(() => Acks().Count == 1);
 
-        var wire = JsonSerializer.Serialize(Acks().Single(), RedisClusterBus.JsonOptions);
-        JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!.AlertSubscribers
+        var wire = JsonSerializer.Serialize(Acks().Single(), ClusterBus.JsonOptions);
+        JsonSerializer.Deserialize<ModuleSwapAck>(wire, ClusterBus.JsonOptions)!.ToReport()!.AlertSubscribers
             .Should().Be(outcome);
         ReportingAck().ToReport()!.AlertSubscribers.Should().BeNull("a build that does not report alert subscribers sends no outcome");
         GC.KeepAlive(reporter);
@@ -511,8 +512,8 @@ public sealed class ModuleSwapReporterTests : IDisposable
         _time.Advance(Window);
         await Eventually(() => Acks().Count == 1);
 
-        var wire = JsonSerializer.Serialize(Acks().Single(), RedisClusterBus.JsonOptions);
-        var report = JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!;
+        var wire = JsonSerializer.Serialize(Acks().Single(), ClusterBus.JsonOptions);
+        var report = JsonSerializer.Deserialize<ModuleSwapAck>(wire, ClusterBus.JsonOptions)!.ToReport()!;
         report.PluginTypeId.Should().Be("gone-type");
         report.Retirement.Should().BeEquivalentTo(new BlockRetirementReport(BlockRetirementResult.Kept, 1, null) { BlockTypeIds = ["gone-type.send"] },
             "a peer's view of the plugin's runs needs the block ids this replica kept");
@@ -567,9 +568,9 @@ public sealed class ModuleSwapReporterTests : IDisposable
     public void A_peer_report_with_the_restart_state_is_read()
     {
         var ack = ReportingAck() with { State = "loadedAtNeedsRestart" };
-        var wire = JsonSerializer.Serialize(ack, RedisClusterBus.JsonOptions);
+        var wire = JsonSerializer.Serialize(ack, ClusterBus.JsonOptions);
 
-        JsonSerializer.Deserialize<ModuleSwapAck>(wire, RedisClusterBus.JsonOptions)!.ToReport()!.State
+        JsonSerializer.Deserialize<ModuleSwapAck>(wire, ClusterBus.JsonOptions)!.ToReport()!.State
             .Should().Be(ReplicaTypeState.LoadedAtNeedsRestart);
     }
 
