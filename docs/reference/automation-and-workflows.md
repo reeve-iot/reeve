@@ -456,6 +456,8 @@ belongs to the running workflow's owner.
 
 **`SendNotification`** reaches a connected client only: a toast in the browser, and an operating-system notification
 in the Android app only while it is open. A phone whose owner declined the notification permission is told nothing.
+A browser that was offline asks the server for what it missed when it connects again. It shows a single message as a
+toast with its time, and several (at most the newest 50) as a list.
 Neither silence raises an error. The same title, message and level also go to every notification-sink output plugin,
 which is the only path that reaches someone with no client open. The clients and every sink on the replica running
 the workflow are tried independently. If one fails, the block fails with that target's error after the others were

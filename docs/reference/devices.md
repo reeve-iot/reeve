@@ -81,14 +81,14 @@ Once a request is valid, every command endpoint answers the same way.
 |---|---|
 | `200` with the command-log entry | The plugin took the command. |
 | `502`, `errorCode` `device.command.failed` | The plugin reported the command was not carried out. `detail` carries the plugin's reason, the message of the exception it threw without the exception's class name (a plugin in a pool logs the class on the backend; an exception for a file that cannot be loaded, such as a `FileNotFoundException`, is the exception: its reason names the class and, when the exception carries one, the file name), and `commandLogId` names the log entry, recorded as `Failed`. |
-| `504` | The adapter did not answer in time. Recorded as `TimedOut`. The command was sent, so the device may still have applied it. |
+| `504` | The adapter did not answer in time. Recorded as `TimedOut`. The command was sent, so the device may still have applied it. The same answer comes when the whole command took longer than 30 seconds: "No confirmation in time. Check the device before you repeat." |
 | `400` | The device has no active source (all sources offline), or the command was refused for its target (below). |
 | `422` | The plugin has not opted in to typed commands. |
 
 Callers inside the backend (`IDeviceService`, scripts) and plugins through their device-control facade receive a
 `DeviceCommandResponse` and must treat `Status == "Failed"` as not carried out.
 
-A repeated `Idempotency-Key` within five minutes answers what the first request did: `504` for a timed-out entry, a repeated refusal or `502` for a failed one, `200` otherwise. The `502` and `504` of these endpoints are logged as warnings and do not count towards the `HighErrorRate` alert.
+A command runs to its end even when the client closes the connection. Every request is a command of its own, so read the device's state before you repeat one whose answer you did not see. The `502` and `504` of these endpoints are logged as warnings and do not count towards the `HighErrorRate` alert.
 
 ### Refusal codes
 

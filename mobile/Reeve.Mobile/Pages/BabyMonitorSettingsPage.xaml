@@ -55,6 +55,13 @@
                     BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource Sur2Dark}}"
                     TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
 
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Label Grid.Column="0" Text="Ring when monitoring is broken for 5 minutes" Style="{StaticResource BodyText}"
+                       LineBreakMode="WordWrap" VerticalOptions="Center" />
+                <Switch Grid.Column="1" IsToggled="{Binding RingWhenBroken, Mode=TwoWay}" AutomationId="BabyMonitorRingWhenBroken"
+                        SemanticProperties.Description="Ring once when monitoring is broken for 5 minutes. Off means never." />
+            </Grid>
+
             <Grid ColumnDefinitions="*,Auto">
                 <Label Grid.Column="0" Text="Stop automatically at" Style="{StaticResource BodyText}" VerticalOptions="Center" />
                 <Switch Grid.Column="1" IsToggled="{Binding AutoStopEnabled, Mode=TwoWay}" AutomationId="BabyMonitorAutoStop" />

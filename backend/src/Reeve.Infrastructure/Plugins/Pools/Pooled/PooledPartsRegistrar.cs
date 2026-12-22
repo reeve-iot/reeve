@@ -1,11 +1,9 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
-using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 
@@ -22,7 +20,6 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
     private readonly AutomationTriggerReloader triggerReloader;
     private readonly NativeBootLedger ledger;
     private readonly PluginRuntimeRecords records;
-    private readonly ISafeModeState safeMode;
     private readonly PooledTriggerServices triggerServices;
     private readonly IPoolAssignments assignments;
     private readonly Repairs.IAlertSubscriberSlots alertSlots;
@@ -30,9 +27,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
     private readonly ILogger<PooledPartsRegistrar> logger;
     private readonly IReadOnlyList<PooledPartsOwner> bootOwners;
     private readonly Lock sync = new();
-    [SingleNodeState("The parts of each pooled type this process registered in its own registries. A peer replica registers into its own registries, and a restarted process starts with none and registers them again from the catalogue at boot.")]
     private readonly Dictionary<string, PooledPartsOwner> current = new(StringComparer.OrdinalIgnoreCase);
-    [SingleNodeState("The last withdrawal of each type's parts that this process started, kept so that a caller can await it. A peer replica withdraws from its own registries, and a restarted process has none.")]
     private readonly Dictionary<string, Task> withdrawals = new(StringComparer.OrdinalIgnoreCase);
 
     public PooledPartsRegistrar(
@@ -43,7 +38,6 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         AutomationTriggerReloader triggerReloader,
         NativeBootLedger ledger,
         PluginRuntimeRecords records,
-        ISafeModeState safeMode,
         PooledTriggerServices triggerServices,
         IPoolAssignments assignments,
         Repairs.IAlertSubscriberSlots alertSlots,
@@ -58,7 +52,6 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         this.triggerReloader = triggerReloader;
         this.ledger = ledger;
         this.records = records;
-        this.safeMode = safeMode;
         this.triggerServices = triggerServices;
         this.assignments = assignments;
         this.alertSlots = alertSlots;
@@ -225,11 +218,6 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
 
     public async Task RegisterBootAsync(CancellationToken cancellationToken)
     {
-        if (safeMode.IsActive)
-        {
-            return;
-        }
-
         foreach (var owner in bootOwners)
         {
             try
