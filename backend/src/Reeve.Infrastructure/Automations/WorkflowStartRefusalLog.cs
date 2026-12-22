@@ -30,6 +30,8 @@ internal abstract record WorkflowStartAnswer
     public sealed record Returned(IReadOnlyDictionary<string, object?> Outputs) : WorkflowStartAnswer;
 
     public sealed record Refused(WorkflowStartRefusal Refusal) : WorkflowStartAnswer;
+
+    public sealed record Parked(Guid ExecutionId) : WorkflowStartAnswer;
 }
 
 internal sealed record WorkflowStartRefusal(Guid WorkflowId, WorkflowStartRefusalReason Reason, string Verdict, Exception Exception)
@@ -89,7 +91,7 @@ internal sealed class WorkflowStartRefusalLog
                 if (decision.Kind == WorkflowAdmissionDecisionKind.Admitted)
                 {
                     admitted = true;
-                    _said.TryRemove(start.WorkflowId, out _);
+                    Admitted(start.WorkflowId);
                 }
 
                 door?.Invoke(decision);
@@ -113,7 +115,9 @@ internal sealed class WorkflowStartRefusalLog
         }
     }
 
-    private void Say(ILogger logger, WorkflowStartRefusal refusal, Guid? triggerId)
+    public void Admitted(Guid workflowId) => _said.TryRemove(workflowId, out _);
+
+    public void Say(ILogger logger, WorkflowStartRefusal refusal, Guid? triggerId)
     {
         var isNew = false;
         _said.AddOrUpdate(

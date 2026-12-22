@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -38,6 +39,8 @@ using ReeveWorkflow.Core.Compilation;
 using WorkflowDraftChangedException = ReeveWorkflow.Editor.WorkflowDraftChangedException;
 using WorkflowRevisionMismatchException = ReeveWorkflow.Editor.WorkflowRevisionMismatchException;
 using WorkflowHostStartingException = Reeve.Application.Workflows.WorkflowHostStartingException;
+using Reeve.Application.Workflows;
+using ReeveWorkflow.Machine.Kernel;
 using Reeve.Infrastructure.Persistence;
 using StackExchange.Redis;
 
@@ -150,7 +153,8 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         bool isRawPostgresException, bool isClientDataDbUpdate, bool isConcurrencyConflict)
     {
         if (CompilationDetail(exception) is { } compilationDetail) return compilationDetail;
-        if (exception is PluginOperationUnconfirmedException or PluginPoolUnreachableException or WorkflowHostStartingException) return exception.Message;
+        if (exception is PluginOperationUnconfirmedException or PluginPoolUnreachableException or WorkflowHostStartingException
+            or WorkflowStartUnansweredException or WorkflowOutcomeLostException) return exception.Message;
         if (statusCode >= 500 || isBclUnauthorized) return null;
         if (isPermissionDenied) return GenericForbiddenDetail;
         if (isRawPostgresException || isClientDataDbUpdate) return "The request contained a value that could not be processed.";
@@ -191,6 +195,27 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             problem.Extensions["setting"] = switchedOff.Setting;
         }
         AddManagedErrorExtensions(problem, exception);
+        AddWorkflowRunExtensions(problem, exception);
+    }
+
+    private static void AddWorkflowRunExtensions(ProblemDetails problem, Exception exception)
+    {
+        switch (exception)
+        {
+            case WorkflowStartUnansweredException unanswered:
+                AddRunIdentity(problem, unanswered.Code, unanswered.WorkflowId, unanswered.ExecutionId);
+                break;
+            case WorkflowOutcomeLostException lost:
+                AddRunIdentity(problem, WorkflowOutcomeLostException.ErrorCode, lost.WorkflowId, lost.ExecutionId);
+                break;
+        }
+    }
+
+    private static void AddRunIdentity(ProblemDetails problem, string code, Guid workflowId, Guid executionId)
+    {
+        problem.Extensions[ErrorCodeKey] = code;
+        problem.Extensions["workflowId"] = workflowId;
+        problem.Extensions["executionId"] = executionId;
     }
 
     private static void AddManagedErrorExtensions(ProblemDetails problem, Exception exception)
@@ -337,6 +362,10 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             ConfigFlowAccessDeniedException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
             WorkflowScriptingPermissionException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
             BlueprintCSharpScriptApprovalRequiredException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
+            WorkflowStartRefusedException { IsFault: false, Code: MachineKernelRules.RunEndsAtStart } => (StatusCodes.Status400BadRequest, BadRequestTitle),
+            WorkflowStartUnansweredException { Kind: WorkflowStartUnansweredKind.Undecided } => (StatusCodes.Status504GatewayTimeout, GatewayTimeoutTitle),
+            WorkflowStartUnansweredException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WorkflowOutcomeLostException => (StatusCodes.Status504GatewayTimeout, GatewayTimeoutTitle),
             WorkflowStartRefusedException { IsFault: false, Code: WorkflowScriptingSwitch.RefusedStartCode } => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkflowStartRefusedException { IsFault: false, Code: NativeBlockRetirements.RefusedStartCode } => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkflowStartRefusedException { IsFault: false, Code: WorkflowScriptingSwitch.PluginMissingStartCode } => (StatusCodes.Status409Conflict, ConflictTitle),

@@ -3,6 +3,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Configuration;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
@@ -21,6 +22,8 @@ internal static class WorkflowStartRegistration
         services.AddSingleton<WorkflowStartCompiler>();
         services.AddSingleton(Admitter);
         services.AddSingleton<IWorkflowStarts, WorkflowStarts>();
+        services.AddSingleton<IWorkflowCalls, WorkflowCalls>();
+        services.AddSingleton<IManualWorkflowRuns, ManualWorkflowRuns>();
         return services;
     }
 

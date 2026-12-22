@@ -14,6 +14,7 @@ internal sealed partial class WorkflowRunGrain(
     IWorkflowRunKernels kernels,
     WorkflowRunStop stop,
     ISiloStatusOracle silos,
+    IMachineRunStore store,
     WorkflowRunCalls calls,
     IOptions<WorkflowRunGrainOptions> options,
     ILogger<WorkflowRunGrain> logger) : Grain, IWorkflowRunGrain, IRemindable, IWorkflowRunAlarms
@@ -31,6 +32,7 @@ internal sealed partial class WorkflowRunGrain(
     private IWorkflowRunKernel? run;
     private Closure closure;
     private bool scheduled;
+    private bool delayed;
     private bool ticking;
     private bool firstStepDelayed;
     private bool wakeBeforeStep;
@@ -239,6 +241,7 @@ internal sealed partial class WorkflowRunGrain(
     private void StepAfter(TimeSpan due)
     {
         scheduled = true;
+        delayed = due > TimeSpan.Zero;
         firstStepDelayed = false;
         stepTimer.Change(due, Timeout.InfiniteTimeSpan);
     }
@@ -314,6 +317,8 @@ internal sealed partial class WorkflowRunGrain(
                 StepAfter(retryInterval);
             }
 
+            ticking = false;
+            AnswerIfStopping();
             return;
         }
         finally
@@ -337,10 +342,12 @@ internal sealed partial class WorkflowRunGrain(
             case MachineRunStep.Idle idle:
                 missed.Clear();
                 DelayDeactivation(idle.KeepAlive ? TimeSpan.MaxValue : TimeSpan.Zero);
+                await AnswerOnIdleAsync();
                 break;
             case MachineRunStep.Held:
                 missed.Clear();
                 DelayDeactivation(TimeSpan.MaxValue);
+                AnswerIfStopping();
                 break;
             case MachineRunStep.Ended:
                 var ended = CloseAsync(Closure.Final);
@@ -364,6 +371,11 @@ internal sealed partial class WorkflowRunGrain(
                 await moving;
                 break;
             case MachineRunStep.Stopped stopped:
+                if (stop.Stopping)
+                {
+                    FailForStop();
+                }
+
                 var stopping = CloseAsync(Closure.Resend);
                 DeactivateOnIdle();
                 HandOver(stopped.Undelivered, stopped.CancelPending, afterLost: false);
@@ -380,6 +392,7 @@ internal sealed partial class WorkflowRunGrain(
         run = null;
         closure = reason;
         scheduled = false;
+        AnswerClosed(reason);
         return closing.DisposeAsync();
     }
 

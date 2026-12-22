@@ -23,6 +23,19 @@ internal static class WorkflowGrainRegistration
     public static ISiloBuilder AddWorkflowBootSweep(this ISiloBuilder silo)
     {
         silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>, WorkflowBootSweep>();
+        return silo.AddWorkflowRunStop();
+    }
+
+    public static ISiloBuilder AddWorkflowRunStop(this ISiloBuilder silo)
+    {
+        if (silo.Services.Any(service => service.ServiceType == typeof(WorkflowRunStop)))
+        {
+            return silo;
+        }
+
+        silo.Services.AddOptions<WorkflowRunGrainOptions>();
+        silo.Services.AddSingleton<WorkflowRunStop>();
+        silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(sp => sp.GetRequiredService<WorkflowRunStop>());
         return silo;
     }
 }

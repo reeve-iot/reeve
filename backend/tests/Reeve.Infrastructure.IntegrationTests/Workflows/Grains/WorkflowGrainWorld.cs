@@ -57,6 +57,8 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
     private readonly string connectionString;
     private readonly TimeSpan backstopPeriod;
 
+    private IMachineRunStore? siloStore;
+
     private WorkflowGrainWorld(ReeveDbContext database, TimeSpan backstopPeriod)
     {
         this.database = database;
@@ -81,9 +83,11 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
 
     public IGrainFactory Grains => Cluster.Silos[0].Grains;
 
-    public static async Task<WorkflowGrainWorld> StartAsync(TimeSpan? backstopPeriod = null)
+    public static async Task<WorkflowGrainWorld> StartAsync(
+        TimeSpan? backstopPeriod = null, Func<IMachineRunStore, IMachineRunStore>? siloStore = null)
     {
         var world = new WorkflowGrainWorld(await TestDbContextFactory.CreateAsync(), backstopPeriod ?? TimeSpan.FromHours(1));
+        world.siloStore = siloStore?.Invoke(world.Store);
         world.Cluster = await BackendTestCluster.StartAsync(2, world.Setup());
         return world;
     }
@@ -98,6 +102,10 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
             collection.AddSingleton<WorkflowRunCalls>();
             collection.AddBackendSiloService<WorkflowRunCalls>();
             collection.AddWorkflowGrains();
+            if (siloStore is not null)
+            {
+                collection.AddSingleton(siloStore);
+            }
         },
         Silo = silo =>
         {
@@ -105,6 +113,7 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
                 type => typeof(IWorkflowRunGrain).IsAssignableFrom(type) && type != typeof(RecordingRunGrain)
                     || type == typeof(RecordingWorkflowGrain)));
             silo.Services.Configure<WorkflowGrainOptions>(options => options.BackstopPeriod = backstopPeriod);
+            silo.AddWorkflowRunStop();
             extend?.Invoke(silo);
         },
     };

@@ -12,6 +12,11 @@ public interface IWorkflowGrain : IGrainWithGuidKey
     [Alias("Admit")]
     Task<WorkflowStartAnswer> Admit(Guid executionId);
 
+    [AlwaysInterleave]
+    [ResponseTimeout("1.00:00:00")]
+    [Alias("Placed")]
+    Task<WorkflowStartAnswer> Placed(Guid executionId, CancellationToken cancellationToken);
+
     [OneWay]
     [Alias("PlaceReleased")]
     Task PlaceReleased();

@@ -51,6 +51,8 @@ internal sealed class RecordingRunGrain(RunSignals signals) : Grain, IWorkflowRu
         return Task.CompletedTask;
     }
 
+    public Task<WorkflowRunSettling> Settled(CancellationToken cancellationToken) => throw new NotSupportedException();
+
     public Task Deliver(WorkflowRunDelivery delivery) => Task.CompletedTask;
 
     public Task HandBack(WorkflowRunHandBack handBack) => Task.CompletedTask;

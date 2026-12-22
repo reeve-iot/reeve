@@ -79,6 +79,32 @@ internal sealed class OffsetClock : TimeProvider
         base.GetTimestamp() + (long)(TimeSpan.FromTicks(Interlocked.Read(ref monotonicTicks)).TotalSeconds * TimestampFrequency);
 }
 
+internal sealed class WaitArrivals : IIncomingGrainCallFilter
+{
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> arrived = new();
+
+    public Task OfAsync(Guid executionId) => Of(executionId).Task.WaitAsync(WorkflowRunWorld.Generous);
+
+    public async Task Invoke(IIncomingGrainCallContext context)
+    {
+        var invoked = context.Invoke();
+        switch (context.InterfaceMethod.Name)
+        {
+            case nameof(IWorkflowRunGrain.Settled):
+                Of(context.TargetId.GetGuidKey()).TrySetResult();
+                break;
+            case nameof(IWorkflowGrain.Placed):
+                Of((Guid)context.Request.GetArgument(0)!).TrySetResult();
+                break;
+        }
+
+        await invoked;
+    }
+
+    private TaskCompletionSource Of(Guid executionId) =>
+        arrived.GetOrAdd(executionId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+}
+
 internal sealed class WorkflowRunWorld : IAsyncDisposable
 {
     public const string SleepBlockTypeId = "WaitForDuration";
@@ -124,6 +150,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     public TaskCompletionSource ProgramFaultThrown { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public ConcurrentBag<WorkflowRunStop> Stops { get; } = [];
+
+    public WaitArrivals Arrivals { get; } = new();
 
     private ConcurrentDictionary<Guid, int> Loads { get; } = new();
 
@@ -290,7 +318,10 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return services.BuildServiceProvider();
     }
 
-    public IWorkflowStarts FrontDoor(ClusterSilo silo, string replicaId = "replica-a")
+    public IWorkflowStarts FrontDoor(ClusterSilo silo, string replicaId = "replica-a") =>
+        FrontDoorServices(silo, replicaId).GetRequiredService<IWorkflowStarts>();
+
+    public ServiceProvider FrontDoorServices(ClusterSilo silo, string replicaId = "replica-a")
     {
         var services = new ServiceCollection();
         Register(services, $"front-door-{frontDoors.Count}");
@@ -313,7 +344,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddWorkflowStarts();
         var provider = services.BuildServiceProvider();
         frontDoors.Add(provider);
-        return provider.GetRequiredService<IWorkflowStarts>();
+        return provider;
     }
 
     public EnablementBook Enablement { get; } = new();
@@ -409,15 +440,20 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             .Where(entry => entry.ExecutionLogId == executionLogId).Select(entry => (string?)entry.Message).ToListAsync();
     }
 
-    public async Task RewriteVersionAsync(Guid workflowId, IReadOnlyList<(string Id, string BlockTypeId)> nodes)
+    public Task RewriteVersionAsync(Guid workflowId, IReadOnlyList<(string Id, string BlockTypeId)> nodes) =>
+        RewriteDefinitionAsync(workflowId, GraphOf(nodes));
+
+    public async Task RewriteDefinitionAsync(Guid workflowId, WorkflowDefinition definition, string? outputParametersJson = null)
     {
-        var json = JsonSerializer.Serialize(GraphOf(nodes));
+        var json = JsonSerializer.Serialize(definition);
         var versionId = pins[workflowId];
         await using var provider = DatabaseProvider();
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowVersions
             .Where(version => version.Id == versionId)
-            .ExecuteUpdateAsync(set => set.SetProperty(version => version.DefinitionJson, json));
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(version => version.DefinitionJson, json)
+                .SetProperty(version => version.OutputParametersJson, outputParametersJson));
     }
 
     public Task MoveVersionToTheCalleeAsync(Guid workflowId) =>
@@ -554,6 +590,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                 options.LeafStopGrace = settings.LeafStopGrace;
             });
             silo.Services.AddSingleton(Places);
+            silo.AddIncomingGrainCallFilter(Arrivals);
             silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(provider =>
             {
                 Stops.Add(provider.GetRequiredService<WorkflowRunStop>());
