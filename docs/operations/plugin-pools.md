@@ -293,8 +293,8 @@ pools together, as one cohort of the type `plugin-pool`: the workloads keep one 
 pool is never updated apart from the others.
 
 - **On its own.** The cluster unit `plugin-pool-follower` runs on one replica, not in safe mode, at its start and every
-  minute ([placed unit kinds](running-multiple-replicas.md#placed-unit-kinds)). When the pools lag the manifest and no
-  update of them runs, and every pool is started, its consent is in order and it has a requirements fingerprint, and the
+  minute ([placed unit kinds](running-multiple-replicas.md#placed-unit-kinds)). When the active replicas run one build, the pools lag the manifest, no
+  update of them runs, every pool is started, its consent is in order and it has a requirements fingerprint, and the
   new version widens no pool's consent and needs no privileged install, it starts the update as the system
   administrator user. The Pools tab says that Reeve updates the pools on its own, and while the update runs that they
   are being updated. An update to a version that a pool's last update did not complete, because it was rolled back,
@@ -313,7 +313,6 @@ The review is `GET /api/plugins/pools/update`, which needs `integrations.manage`
 |---|---|
 | 200 | The preview: `fromVersion`, `toVersion`, `deploymentJson`, `automatic`, and `pools`, each with `applicationId`, `name`, `enabled`, `lastUpdateFailed`, `consent`, `requirementsFingerprint`, `widensConsent` and `requiresPrivilegedInstall` |
 | 204 | Nothing to update |
-| 409 | The replicas run different builds; update once every replica runs one |
 
 `POST /api/plugins/pools/update` starts the cohort and needs `workloads.approve` as well. Its body is
 `{ "pools": [{ "applicationId", "requirementsFingerprint" }] }`, one entry for every deployed pool, with the
