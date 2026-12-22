@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.BackendCluster.Fleet;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.Units;
@@ -54,14 +55,9 @@ public static partial class ServiceCollectionExtensions
 
         services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaEligibility>();
 
-        services.AddSingleton<Reeve.Infrastructure.Cluster.IReplicaIdConflictReporter, Reeve.Infrastructure.Cluster.ReplicaIdConflictReporter>();
-        services.AddSingleton<Reeve.Infrastructure.Cluster.ReplicaIdConflictAlertReconciler>();
-        services.AddReeveJob<Reeve.Infrastructure.Cluster.ReplicaIdConflictAlertJob>(Reeve.Infrastructure.Cluster.ReplicaIdConflictAlertJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
         services.AddSingleton<IHostBuildConsensus, Reeve.Infrastructure.Cluster.HostBuildConsensus>();
         services.AddCoordinationOptions(configuration);
-
-        services.AddHostedService(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Cluster.ReplicaIdConflictCheckHostedService>(
-            sp, TimeProvider.System));
+        services.AddFleet();
     }
 
     public static IServiceCollection AddCoordinationOptions(this IServiceCollection services, IConfiguration configuration)

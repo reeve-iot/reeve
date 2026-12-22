@@ -44,7 +44,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         AlertDeliveryJob.Key,
         ClusterWorkloadAlertJob.Key,
         ReplicaStatusAlertJob.Key,
-        ReplicaIdConflictAlertJob.Key,
         ConfigFlowReconciliationJob.Key,
         CommandCleanupJob.Key,
         DeviceModelRetentionJob.Key,
