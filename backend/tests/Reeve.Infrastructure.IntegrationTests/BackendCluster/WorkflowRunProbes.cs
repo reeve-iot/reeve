@@ -1,5 +1,6 @@
 #pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
+using AwesomeAssertions;
 using Reeve.Application.Automations;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -348,7 +349,17 @@ internal sealed class LiveViewBook : IWorkflowExecutionNotifier
 
     public Exception? Fault { get; set; }
 
+    private readonly SemaphoreSlim arrived = new(0);
+
     public IReadOnlyList<(Guid WorkflowId, Guid ExecutionId, string Said)> Told => [.. told];
+
+    public async Task ToldAsync(int count, TimeSpan patience)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            (await arrived.WaitAsync(patience)).Should().BeTrue("the live view was not told");
+        }
+    }
 
     public Task NotifyNodeStartedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default) =>
         Tell(workflowId, executionId, $"started {nodeId}");
@@ -362,6 +373,7 @@ internal sealed class LiveViewBook : IWorkflowExecutionNotifier
     private Task Tell(Guid workflowId, Guid executionId, string said)
     {
         told.Enqueue((workflowId, executionId, said));
+        arrived.Release();
         return Fault is { } fault ? Task.FromException(fault) : Task.CompletedTask;
     }
 }

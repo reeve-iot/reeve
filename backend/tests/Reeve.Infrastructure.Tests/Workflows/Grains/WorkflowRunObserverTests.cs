@@ -97,7 +97,10 @@ public sealed class WorkflowRunObserverTests
             ],
         };
 
-        await Observer().CommittedAsync(committed, CancellationToken.None);
+        var observer = Observer();
+
+        await observer.CommittedAsync(committed, CancellationToken.None);
+        await observer.Published;
 
         var run = $"{committed.Row.WorkflowId}/{committed.Row.ExecutionId}";
         notifier.Told.Should().Equal(
@@ -111,11 +114,58 @@ public sealed class WorkflowRunObserverTests
         notifier.Fault = new InvalidOperationException("hub gone");
         var committed = Committed(1) with { Events = [Started(Path("a")), Started(Path("b"))] };
 
-        await Observer().CommittedAsync(committed, CancellationToken.None);
+        var observer = Observer();
+
+        await observer.CommittedAsync(committed, CancellationToken.None);
+        await observer.Published;
 
         notifier.Told.Should().HaveCount(2);
         metrics.Received(1).RunStartedExecuting();
         logger.Entries.Should().HaveCount(2).And.OnlyContain(entry => entry.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_commit_does_not_wait_for_the_notifier_and_the_blocks_arrive_in_order()
+    {
+        var gate = new TaskCompletionSource();
+        notifier.Gate = gate.Task;
+        var observer = Observer();
+        var first = Committed(1) with { Events = [Started(Path("a")), Finished(Path("a"), WorkflowExecutionStepStatus.Succeeded)] };
+        var second = first with { Events = [Started(Path("b"))] };
+        using var cancelled = new CancellationTokenSource();
+
+        var committing = observer.CommittedAsync(first, cancelled.Token);
+        var next = observer.CommittedAsync(second, cancelled.Token);
+        await cancelled.CancelAsync();
+
+        committing.IsCompletedSuccessfully.Should().BeTrue();
+        next.IsCompletedSuccessfully.Should().BeTrue();
+        notifier.Told.Should().ContainSingle();
+        gate.SetResult();
+        await observer.Published;
+        notifier.Told.Select(told => told.Split(' ')[0] + " " + told.Split(' ')[2]).Should().Equal("started a", "completed a", "started b");
+    }
+
+    [Theory]
+    [InlineData(WorkflowExecutionStatus.Cancelled, "Workflow execution was cancelled.")]
+    [InlineData(WorkflowExecutionStatus.TimedOut, "Workflow execution timed out after 30 seconds.")]
+    public async Task A_run_ending_over_an_open_block_fails_it_with_the_run_s_ending_and_no_other_block(
+        WorkflowExecutionStatus status, string message)
+    {
+        var observer = Observer();
+        var running = Committed(1) with
+        {
+            Events = [Started(Path("a")), Finished(Path("a"), WorkflowExecutionStepStatus.Succeeded), Started(Path("w"))],
+        };
+        var ended = running with { Events = [new RunFinished(At, 1, status, message, null, null, false, null)] };
+
+        await observer.CommittedAsync(running, CancellationToken.None);
+        await observer.CommittedAsync(ended, CancellationToken.None);
+        await observer.CommittedAsync(ended, CancellationToken.None);
+        await observer.Published;
+
+        var run = $"{running.Row.WorkflowId}/{running.Row.ExecutionId}";
+        notifier.Told.Skip(3).Should().Equal($"failed {run} w {message}");
     }
 
     private static readonly DateTimeOffset At = DateTimeOffset.UnixEpoch;
@@ -136,6 +186,8 @@ public sealed class WorkflowRunObserverTests
 
         public Exception? Fault { get; set; }
 
+        public Task Gate { get; set; } = Task.CompletedTask;
+
         public Task NotifyNodeStartedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default) =>
             Tell($"started {workflowId}/{executionId} {nodeId} {string.Join(',', inputs.Keys)}");
 
@@ -148,7 +200,7 @@ public sealed class WorkflowRunObserverTests
         private Task Tell(string told)
         {
             Told.Add(told);
-            return Fault is { } fault ? Task.FromException(fault) : Task.CompletedTask;
+            return Fault is { } fault ? Task.FromException(fault) : Gate;
         }
     }
 

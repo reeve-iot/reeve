@@ -466,6 +466,8 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         parkedResult.Outcome.Should().Be(WorkflowRunCancelOutcome.Cancelled);
         runningResult.Outcome.Should().Be(WorkflowRunCancelOutcome.Cancelled);
         again.Should().Be(new WorkflowRunCancelResult(WorkflowRunCancelOutcome.AlreadyEnded, WorkflowExecutionStateStatus.Cancelled));
+        await world.Live.ToldAsync(5, WorkflowRunWorld.Generous);
+        world.Live.Told.Where(told => told.ExecutionId == running).Select(told => told.Said).Should().Equal("started a", "failed a");
     }
 
     [Fact]
@@ -481,8 +483,7 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
 
         world.Board.CountOf("inner").Should().Be(1);
-        await Spin.UntilAsync(
-            () => Task.FromResult(world.Live.Told.Count >= 6), WorkflowRunWorld.Generous, "the live view was not told");
+        await world.Live.ToldAsync(6, WorkflowRunWorld.Generous);
         world.Live.Told.Should().OnlyContain(told => told.WorkflowId == world.WorkflowId && told.ExecutionId == id);
         world.Live.Told.Select(told => told.Said).Should().Equal(
             "started a", "completed a", "started call", "completed call", "started b", "completed b");

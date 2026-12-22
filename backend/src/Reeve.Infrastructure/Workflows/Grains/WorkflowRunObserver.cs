@@ -18,7 +18,9 @@ internal sealed partial class WorkflowRunObserver(
 
     public Guid? WorkflowId { get; private set; }
 
-    public async ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken)
+    public Task Published => liveView.Published;
+
+    public ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken)
     {
         WorkflowId = committed.Row.WorkflowId;
         if (!warned && committed.ImageSizeBytes > warningBytes)
@@ -28,7 +30,8 @@ internal sealed partial class WorkflowRunObserver(
         }
 
         Count(committed.Row);
-        await liveView.PublishAsync(committed, cancellationToken);
+        liveView.Append(committed);
+        return ValueTask.CompletedTask;
     }
 
     private void Count(MachineRunRow row)
