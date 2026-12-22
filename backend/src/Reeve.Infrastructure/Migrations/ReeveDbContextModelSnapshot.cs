@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222160406_DropAppliedSnapshots";
+    public override string LastMigrationId => "20261222165156_DropAppliedSnapshots";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4197,6 +4197,26 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasAnnotation("TimescaleDB:TimeColumnName", "RecordedAtUtc");
             });
 
+        modelBuilder.Entity("Reeve.Domain.Entities.TriggerMark", b =>
+            {
+                b.Property<Guid>("TriggerId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("trigger_id");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("subject");
+
+                b.Property<DateTimeOffset>("AtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at_utc");
+
+                b.HasKey("TriggerId", "Subject");
+
+                b.ToTable("trigger_marks", "automations");
+            });
+
         modelBuilder.Entity("Reeve.Domain.Entities.TrustedSigningKey", b =>
             {
                 b.Property<Guid>("Id")
@@ -6358,6 +6378,15 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("TariffPlan");
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.TriggerMark", b =>
+            {
+                b.HasOne("Reeve.Domain.Entities.AutomationTrigger", null)
+                    .WithMany()
+                    .HasForeignKey("TriggerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.UserBackupCodeSet", b =>

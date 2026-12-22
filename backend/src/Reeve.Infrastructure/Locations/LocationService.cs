@@ -1,12 +1,15 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Locations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Npgsql;
-using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Automations.Fires;
+using Reeve.Infrastructure.Automations.Matching;
+using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Persistence;
 
 using Reeve.Application.Abstractions;
@@ -21,10 +24,11 @@ public sealed class LocationService(
     ReeveDbContext dbContext,
     IDeviceRealtimeNotifier realtimeNotifier,
     InfrastructureDeviceStateFeed deviceStateFeed,
-    IUserLocationFeed userLocationFeed,
+    IAutomationFires automationFires,
+    IConfigView<AutomationState> automations,
     ISystemClock systemClock,
     IFeatureConfig<HomeConfig> homeConfig,
-    WindowClaim changeClaims,
+    ILogger<LocationService> logger,
     ReeveReadDbContext? readDbContext = null) : ILocationService
 {
     private const string PresenceKey = "presence";
@@ -33,12 +37,8 @@ public sealed class LocationService(
     private readonly ReeveDbContext readDbContext = readDbContext ?? dbContext;
     private readonly IDeviceRealtimeNotifier realtimeNotifier = realtimeNotifier;
     private readonly InfrastructureDeviceStateFeed deviceStateFeed = deviceStateFeed;
-    private readonly IUserLocationFeed userLocationFeed = userLocationFeed;
     private readonly ISystemClock systemClock = systemClock;
     private readonly IFeatureConfig<HomeConfig> homeConfig = homeConfig;
-    private readonly WindowClaim changeClaims = changeClaims;
-
-    private static readonly TimeSpan PresenceChangeClaimWindow = TimeSpan.FromMinutes(1);
 
     private const int MaxLocationHistoryLimit = 1000;
 
@@ -81,7 +81,10 @@ public sealed class LocationService(
             return;
         }
 
-        var pendingNotifications = await UpdateReporterPresenceAsync(userId, request, cancellationToken);
+        var enabledTriggers = automations.Current;
+
+        var (pendingNotifications, reportStored) = await UpdateReporterPresenceAsync(userId, request, cancellationToken);
+        cancellationToken = reportStored ? CancellationToken.None : cancellationToken;
 
         var crossings = await EvaluateGeofencesAsync(request, latestLocation, cancellationToken);
 
@@ -99,26 +102,34 @@ public sealed class LocationService(
             await dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        var geofenceEvents = await ClaimGeofenceCrossingsAsync(userId, crossings, cancellationToken);
+        var won = await ClaimGeofenceCrossingsAsync(userId, crossings);
+
+        foreach (var fire in GeofenceTriggers.FiresOf(enabledTriggers, userId, won, request.RecordedAtUtc))
+        {
+            automationFires.Enqueue(fire);
+        }
 
         foreach (var notification in pendingNotifications)
         {
-            await notification(cancellationToken);
+            await NotifyAsync(userId, notification);
         }
-
-        await userLocationFeed.PublishAsync(new UserLocationSnapshot(
-            userId,
-            latitude,
-            longitude,
-            request.RecordedAtUtc,
-            request.DeviceKind,
-            request.ReporterLabel,
-            geofenceEvents), cancellationToken);
     }
 
-    private async Task<IReadOnlyCollection<Func<CancellationToken, Task>>> UpdateReporterPresenceAsync(Guid userId, UpdateUserLocationRequest request, CancellationToken cancellationToken)
+    private async Task NotifyAsync(Guid userId, Func<Task> notification)
     {
-        var notifications = new List<Func<CancellationToken, Task>>();
+        try
+        {
+            await notification();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The presence change of user {UserId} is stored, but it could not be announced.", userId);
+        }
+    }
+
+    private async Task<(IReadOnlyCollection<Func<Task>> Notifications, bool ReportStored)> UpdateReporterPresenceAsync(Guid userId, UpdateUserLocationRequest request, CancellationToken cancellationToken)
+    {
+        var notifications = new List<Func<Task>>();
         var sourceId = LocationReporter.SourceId(request.DeviceKind, userId, request.ReporterLabel);
 
         var existingDevice = await dbContext.LogicalDevices
@@ -130,9 +141,11 @@ public sealed class LocationService(
 
         var (logicalDevice, createdInThisReport) = await ResolveReporterDeviceAsync(existingDevice, sourceId, userId, request, now, cancellationToken);
 
+        cancellationToken = createdInThisReport ? CancellationToken.None : cancellationToken;
+
         var home = homeConfig.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Home));
 
-        var (presenceValue, previousPresence, previousChangeId) = await ReadPresenceAsync(home, logicalDevice, request, cancellationToken);
+        var (presenceValue, previousPresence) = await ReadPresenceAsync(home, logicalDevice, request, cancellationToken);
 
         var stateJson = presenceValue is null ? null : JsonSerializer.Serialize(new { presence = presenceValue });
 
@@ -165,7 +178,7 @@ public sealed class LocationService(
 
             if (!createdInThisReport)
             {
-                notifications.Add(ct => realtimeNotifier.NotifyDeviceStateChangedAsync(
+                notifications.Add(() => realtimeNotifier.NotifyDeviceStateChangedAsync(
                     new DeviceStateChangedEvent(
                         logicalDevice.Id,
                         stateDoc!.RootElement,
@@ -173,21 +186,15 @@ public sealed class LocationService(
                         now,
                         "fresh",
                         logicalDevice.DeviceType),
-                    ct));
+                    CancellationToken.None));
             }
 
-            var changeKey = $"{logicalDevice.Id:N}|after:{previousChangeId?.ToString("N") ?? "none"}|to:{presenceValue}";
-            notifications.Add(async ct =>
-            {
-                if (await changeClaims.TryClaimAsync(PresenceKey, changeKey, PresenceChangeClaimWindow, PresenceKey, ct))
-                {
-                    await deviceStateFeed.PublishAsync(
-                        new DeviceStateSnapshot(logicalDevice.Id, sourceId, stateJson!, now, SourceTimestampUtc: now), ct);
-                }
-            });
+            notifications.Add(() => deviceStateFeed.PublishAsync(
+                new DeviceStateSnapshot(logicalDevice.Id, sourceId, stateJson!, now, SourceTimestampUtc: now),
+                CancellationToken.None));
         }
 
-        return notifications;
+        return (notifications, createdInThisReport);
     }
 
     private async Task<(LogicalDevice Device, bool CreatedInThisReport)> ResolveReporterDeviceAsync(
@@ -280,7 +287,7 @@ public sealed class LocationService(
         return deviceDisplayName;
     }
 
-    private async Task<(string? PresenceValue, string? PreviousPresence, Guid? PreviousChangeId)> ReadPresenceAsync(
+    private async Task<(string? PresenceValue, string? PreviousPresence)> ReadPresenceAsync(
         HomeConfig home,
         LogicalDevice logicalDevice,
         UpdateUserLocationRequest request,
@@ -288,19 +295,19 @@ public sealed class LocationService(
     {
         if (home.Latitude is not { } homeLatitude || home.Longitude is not { } homeLongitude)
         {
-            return (null, null, null);
+            return (null, null);
         }
 
         var distance = CalculateDistance(request.Latitude!.Value, request.Longitude!.Value, homeLatitude, homeLongitude);
         var presenceValue = distance <= home.RadiusMeters ? "home" : "away";
 
-        var previousChange = await dbContext.DeviceStateEvents
+        var previousPresence = await dbContext.DeviceStateEvents
             .Where(e => e.LogicalDeviceId == logicalDevice.Id && e.StateProperty == PresenceKey)
             .OrderByDescending(e => e.OccurredAtUtc)
             .ThenByDescending(e => e.Id)
-            .Select(e => new { e.Id, e.NewValue })
+            .Select(e => e.NewValue)
             .FirstOrDefaultAsync(cancellationToken);
-        return (presenceValue, previousChange?.NewValue, previousChange?.Id);
+        return (presenceValue, previousPresence);
     }
 
     private async Task<IReadOnlyCollection<GeofenceCrossing>> EvaluateGeofencesAsync(
@@ -333,7 +340,7 @@ public sealed class LocationService(
 
             if (latestLocation == null)
             {
-                crossings.Add(new GeofenceCrossing(geofence.Id, geofence.Name, isCurrentlyIn, IsResync: true));
+                crossings.Add(new GeofenceCrossing(geofence.Id, isCurrentlyIn, IsResync: true));
                 continue;
             }
 
@@ -345,13 +352,13 @@ public sealed class LocationService(
                 continue;
             }
 
-            crossings.Add(new GeofenceCrossing(geofence.Id, geofence.Name, isCurrentlyIn));
+            crossings.Add(new GeofenceCrossing(geofence.Id, isCurrentlyIn));
         }
 
         return crossings;
     }
 
-    private sealed record GeofenceCrossing(Guid GeofenceId, string Name, bool IsInside, bool IsResync = false);
+    private sealed record GeofenceCrossing(Guid GeofenceId, bool IsInside, bool IsResync = false);
 
     private async Task<UserLocationResponse?> GetLatestFixForReporterAsync(
         Guid userId,
@@ -473,10 +480,9 @@ public sealed class LocationService(
         return labels.Count - tokenIds.Count + liveTokens;
     }
 
-    private async Task<IReadOnlyCollection<GeofenceEvent>> ClaimGeofenceCrossingsAsync(
+    private async Task<IReadOnlyCollection<ZoneCrossing>> ClaimGeofenceCrossingsAsync(
         Guid userId,
-        IReadOnlyCollection<GeofenceCrossing> crossings,
-        CancellationToken cancellationToken)
+        IReadOnlyCollection<GeofenceCrossing> crossings)
     {
         if (crossings.Count == 0)
         {
@@ -484,7 +490,7 @@ public sealed class LocationService(
         }
 
         var stamp = systemClock.UtcNow;
-        var events = new List<GeofenceEvent>();
+        var won = new List<ZoneCrossing>();
 
         foreach (var crossing in crossings)
         {
@@ -496,7 +502,7 @@ public sealed class LocationService(
                     VALUES ({userId}, {crossing.GeofenceId}, {crossing.IsInside}, {stamp})
                     ON CONFLICT ("UserId", "GeofenceId") DO NOTHING
                     """,
-                    cancellationToken);
+                    CancellationToken.None);
 
                 continue;
             }
@@ -510,18 +516,15 @@ public sealed class LocationService(
                         "LastEmittedAtUtc" = EXCLUDED."LastEmittedAtUtc"
                     WHERE core.user_geofence_signals."IsInside" <> EXCLUDED."IsInside"
                 """,
-                cancellationToken);
+                CancellationToken.None);
 
             if (claimed > 0)
             {
-                events.Add(new GeofenceEvent(
-                    crossing.GeofenceId,
-                    crossing.Name,
-                    crossing.IsInside ? GeofenceEventType.Enter : GeofenceEventType.Leave));
+                won.Add(new ZoneCrossing(crossing.GeofenceId, crossing.IsInside));
             }
         }
 
-        return events;
+        return won;
     }
 
     private Task<List<Geofence>> GetCandidateGeofencesAsync(

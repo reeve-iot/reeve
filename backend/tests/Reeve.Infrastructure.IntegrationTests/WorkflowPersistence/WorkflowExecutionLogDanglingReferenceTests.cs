@@ -16,12 +16,11 @@ namespace Reeve.Infrastructure.IntegrationTests.WorkflowPersistence;
 public sealed class WorkflowExecutionLogDanglingReferenceTests
 {
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
-    private readonly TriggerPluginRegistry triggerRegistry = new([], []);
     private readonly WorkflowBlockRegistry blockRegistry = new([], [], true);
 
     private WorkflowService CreateService(ReeveDbContext db) => new(
         db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry, clock),
-        WorkflowContextForTests.CatalogOver(db, blockRegistry), clock, blockRegistry, triggerRegistry,
+        WorkflowContextForTests.CatalogOver(db, blockRegistry), clock, blockRegistry,
         Substitute.For<IAuditWriter>(),
         Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, null), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 

@@ -1,88 +1,69 @@
 using System.Net.Http.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
+using Reeve.Api.IntegrationTests.ClusterHost.Helpers;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Cluster.OwnedUnits;
-using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests.ClusterHost.Automations;
 
-[Collection("TriggerHostPlacement")]
-public sealed class AutomationsAcrossReplicasTests(TriggerHostPlacementFactory factory)
+[Collection("IntegrationTests")]
+public sealed class AutomationsAcrossReplicasTests(ReeveApiFactory factory)
 {
+    private readonly HttpClient writer = factory.CreateClient();
+
     [Fact]
-    public async Task An_automation_created_on_one_replica_is_armed_on_another()
+    public async Task An_automation_created_on_one_replica_runs_for_an_event_another_replica_sees()
     {
-        await using var world = await StartAsync();
+        await PrepareAsync();
+        await using var replica = await FencedReplica.StartServingAsync(factory);
+        var (device, automation) = await CreateAsync();
 
-        var created = await world.CreateAutomationAsync();
+        await DeviceAutomationProbe.ClickAsync(replica.Services, device, "after-create");
 
-        var triggerId = created.Triggers.Single().Id;
-        await world.ObservedTriggers.WaitUntilAsync(
-            armed => armed.Any(trigger => trigger.TriggerId == triggerId && trigger.IsRunning),
-            "the trigger host arms the trigger the other replica created");
+        (await DeviceAutomationProbe.SettledRunsAsync(
+                [factory.Services, replica.Services], automation.Triggers.Single().Id, atLeast: 1, "the other replica starts a run"))
+            .Should().Be(1);
     }
 
     [Fact]
-    public async Task An_automation_disabled_on_one_replica_is_disarmed_on_another()
+    public async Task An_automation_disabled_on_one_replica_no_longer_runs_for_an_event_another_replica_sees()
     {
-        await using var world = await StartAsync();
-        var created = await world.CreateAutomationAsync();
-        var triggerId = created.Triggers.Single().Id;
-        await world.ObservedTriggers.WaitUntilAsync(
-            armed => armed.Any(trigger => trigger.TriggerId == triggerId && trigger.IsRunning),
-            "the trigger host arms the trigger before it is disabled");
+        await PrepareAsync();
+        await using var replica = await FencedReplica.StartServingAsync(factory);
+        var (device, automation) = await CreateAsync();
+        var trigger = automation.Triggers.Single().Id;
+        IServiceProvider[] hosts = [factory.Services, replica.Services];
+        await DeviceAutomationProbe.ClickAsync(replica.Services, device, "while-enabled");
+        (await DeviceAutomationProbe.SettledRunsAsync(hosts, trigger, atLeast: 1, "the enabled automation runs")).Should().Be(1);
 
-        var response = await world.Writer.Client.PutAsJsonAsync(
-            $"api/automations/{created.Id}/enabled", new SetEnabledRequest(false));
-        response.EnsureSuccessStatusCode();
+        await SetEnabledAsync(automation.Id, false);
+        await DeviceAutomationProbe.ClickAsync(replica.Services, device, "while-disabled");
+        await SetEnabledAsync(automation.Id, true);
+        await DeviceAutomationProbe.ClickAsync(replica.Services, device, "enabled-again");
 
-        await world.ObservedTriggers.WaitUntilAsync(
-            armed => armed.Where(trigger => trigger.TriggerId == triggerId).All(trigger => !trigger.IsRunning),
-            "the trigger host disarms the trigger of the automation the other replica disabled");
+        (await DeviceAutomationProbe.SettledRunsAsync(hosts, trigger, atLeast: 2, "the automation runs again once it is enabled"))
+            .Should().Be(2, "the event that arrived while the automation was disabled started nothing");
     }
 
-    private async Task<World> StartAsync()
+    private async Task PrepareAsync()
     {
         await factory.ResetDatabaseAsync();
         await factory.SeedHouseholdMemberAsync();
-        var first = await FencedReplica.StartServingAsync(factory);
-        var second = await FencedReplica.StartServingAsync(factory);
-        FencedReplica[] replicas = [first, second];
-        IServiceProvider[] hosts = [factory.Services, first.Services, second.Services];
-
-        var holder = await UnitKinds.WaitForHolderAsync(hosts, TriggerHostOwnedUnit.Key);
-        var writer = replicas.First(replica => replica.Services != holder);
-        var created = await writer.Client.PostAsJsonAsync(
-            "api/workflows", new CreateWorkflowRequest("Armed", null, SeededWorkflow.StartOnly, null, null));
-        var workflow = await created.Content.ReadCreatedWorkflowAsync();
-
-        return new World(replicas, writer, TriggerHostPlacementFactory.TriggersOf(holder), workflow.Id);
+        await factory.GrantDevicesManageAsync();
+        factory.Clock.Reset();
     }
 
-    private sealed class World(
-        FencedReplica[] replicas, FencedReplica writer, RecordingTriggerFactory observedTriggers, Guid workflowId)
-        : IAsyncDisposable
+    private async Task<(Guid Device, AutomationResponse Automation)> CreateAsync()
     {
-        public FencedReplica Writer => writer;
+        var device = await HelpersAcrossReplicasTests.CreateDeviceAsync(factory, "hall-button");
+        var workflow = await DeviceAutomationProbe.CreateWorkflowAsync(writer, "Hall light");
+        var automation = await DeviceAutomationProbe.CreateAutomationAsync(
+            writer, "Hall light", workflow, DeviceAutomationProbe.OnClick(device));
+        return (device, automation);
+    }
 
-        public RecordingTriggerFactory ObservedTriggers => observedTriggers;
-
-        public async Task<AutomationResponse> CreateAutomationAsync()
-        {
-            var response = await writer.Client.PostAsJsonAsync("api/automations", new CreateAutomationRequest(
-                "Pulse", null, workflowId, null,
-                [new CreateAutomationTriggerRequest(RecordingTriggerFactory.TypeId, "{}")]));
-            response.EnsureSuccessStatusCode();
-            return (await response.Content.ReadFromJsonAsync<AutomationResponse>())!;
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            foreach (var replica in replicas)
-            {
-                await replica.DisposeAsync();
-            }
-        }
+    private async Task SetEnabledAsync(Guid automation, bool enabled)
+    {
+        var response = await writer.PutAsJsonAsync($"api/automations/{automation}/enabled", new SetEnabledRequest(enabled));
+        response.EnsureSuccessStatusCode();
     }
 }

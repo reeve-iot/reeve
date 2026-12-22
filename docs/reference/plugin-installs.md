@@ -451,7 +451,7 @@ A disk pass runs once per completed update per replica, and it waits for the wri
 3. It skips every version directory that this process still uses, and logs that it kept it with the text `a running
    plugin, an open scope or a registered type still uses it`. A version directory is in use when it holds (or, for a
    build loaded from `<version>/<framework>/`, holds below it) the assembly of a running instance, of a registered
-   pooled type, of the current owner of a pooled type's workflow blocks, triggers and alert subscribers, or of an open
+   pooled type, of the current owner of a pooled type's workflow blocks and alert subscribers, or of an open
    scope. A scope holds its directory from the moment it opens until it is closed or the pool process that ran it is
    lost. This replica's registry is what protects the running code of this replica, whatever versions the
    records named before.
@@ -538,8 +538,7 @@ The type catalog and the permissions panel use the plugin configuration the serv
 hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from
 the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type that
 state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. An
-uninstall unregisters the trigger types of a type, and the trigger host stops every trigger of
-them that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on
+uninstall drops the type's discovery matchers on
 each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each
 replaced facade is disposed once the deliveries in progress end, waited for at most 30 seconds.
 

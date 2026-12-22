@@ -1,17 +1,14 @@
+using System.Globalization;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging;
-using NSubstitute;
-using Reeve.Application.Configuration;
+using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Clock;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.Infrastructure.Household.Reconciling;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests;
 
 public class SunTriggerTests
 {
-    private readonly HomeConfigProvider _homeConfig = HomeConfigs.Provider();
-
     [Fact]
     public void SunCalculator_ShouldCalculateReasonableTimes()
     {
@@ -29,78 +26,15 @@ public class SunTriggerTests
     }
 
     [Fact]
-    public void ResolveActiveCoordinates_ReturnsHomeCoordinates_WhenConfigured()
-    {
-        _homeConfig.Install(HomeAt(52.2297, 21.0122));
-
-        var coords = CreateSut().ResolveActiveCoordinates();
-
-        coords.Should().NotBeNull();
-        coords!.Value.Latitude.Should().BeApproximately(52.2297, 1e-6);
-        coords.Value.Longitude.Should().BeApproximately(21.0122, 1e-6);
-    }
+    public void A_location_at_zero_latitude_and_longitude_is_a_location() =>
+        NextFiring(new DateTimeOffset(2026, 6, 21, 0, 0, 0, TimeSpan.Zero), 0, 0, "Sunrise", 0).Hour.Should().BeInRange(5, 6);
 
     [Fact]
-    public void ResolveActiveCoordinates_ReturnsNull_WhenTheHomeHasNoLocation()
-    {
-        _homeConfig.Install(HomeAt(null, null));
-
-        var coords = CreateSut().ResolveActiveCoordinates();
-
-        coords.Should().BeNull();
-    }
-
-    [Fact]
-    public void A_location_at_zero_latitude_and_longitude_is_a_location()
-    {
-        _homeConfig.Install(HomeAt(0, 0));
-
-        var coords = CreateSut().ResolveActiveCoordinates();
-
-        coords.Should().Be((0.0, 0.0));
-    }
-
-    [Fact]
-    public void A_missing_location_is_logged_once_per_change_not_on_every_check()
-    {
-        var logger = Substitute.For<ILogger<SunTriggerPlugin>>();
-        var sut = CreateSut(logger);
-        _homeConfig.Install(HomeAt(null, null));
-
-        sut.ResolveActiveCoordinates();
-        sut.ResolveActiveCoordinates();
-        sut.ResolveActiveCoordinates();
-        LogsAt(logger, LogLevel.Warning).Should().Be(1);
-
-        _homeConfig.Install(HomeAt(52.2297, 21.0122));
-        sut.ResolveActiveCoordinates();
-        sut.ResolveActiveCoordinates();
-        LogsAt(logger, LogLevel.Information).Should().Be(1);
-
-        _homeConfig.Install(HomeAt(null, null));
-        sut.ResolveActiveCoordinates();
-        LogsAt(logger, LogLevel.Warning).Should().Be(2);
-    }
-
-    [Fact]
-    public void ResolveActiveCoordinates_ReturnsNull_WhenNoHome()
-    {
-        var coords = CreateSut().ResolveActiveCoordinates();
-
-        coords.Should().BeNull();
-    }
-
-    [Fact]
-    public void CalculateNextFiring_UsesProvidedCoordinates()
+    public void The_sun_rises_later_in_the_west()
     {
         var now = new DateTimeOffset(2026, 6, 21, 0, 0, 0, TimeSpan.Zero);
 
-        var warsawSunrise = SunTriggerPlugin.CalculateNextFiring(now, 52.2297, 21.0122, "Sunrise", 0);
-        var nycSunrise = SunTriggerPlugin.CalculateNextFiring(now, 40.7128, -74.0060, "Sunrise", 0);
-
-        warsawSunrise.Should().NotBe(DateTimeOffset.MaxValue);
-        nycSunrise.Should().NotBe(DateTimeOffset.MaxValue);
-        nycSunrise.Should().BeAfter(warsawSunrise);
+        NextFiring(now, 40.7128, -74.0060, "Sunrise", 0).Should().BeAfter(NextFiring(now, 52.2297, 21.0122, "Sunrise", 0));
     }
 
     public static TheoryData<string, double, double, string, int> Households() => new()
@@ -133,7 +67,7 @@ public class SunTriggerTests
             var now = start;
             while (true)
             {
-                var next = SunTriggerPlugin.CalculateNextFiring(now, latitude, longitude, sunEvent, offsetMinutes);
+                var next = NextFiring(now, latitude, longitude, sunEvent, offsetMinutes);
                 if (next >= end) break;
                 next.Should().BeAfter(now, $"{place}: the next {sunEvent} is never one that has already passed");
                 fires.Add(next);
@@ -153,7 +87,7 @@ public class SunTriggerTests
         var start = At("2026-11-19T00:00:00Z");
         for (var armedAt = start; armedAt < start.AddHours(48); armedAt = armedAt.AddMinutes(15))
         {
-            var next = SunTriggerPlugin.CalculateNextFiring(armedAt, latitude, longitude, sunEvent, offsetMinutes);
+            var next = NextFiring(armedAt, latitude, longitude, sunEvent, offsetMinutes);
 
             next.Should().BeAfter(armedAt, $"{place}: armed at {armedAt:O}");
             (next - armedAt).Should().BeLessThanOrEqualTo(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(10),
@@ -170,9 +104,9 @@ public class SunTriggerTests
     public void A_sun_trigger_armed_in_the_evening_does_not_fire_again_right_after_its_event(
         string place, double latitude, double longitude, string sunEvent, string armedAt)
     {
-        var fired = SunTriggerPlugin.CalculateNextFiring(At(armedAt), latitude, longitude, sunEvent, 0);
+        var fired = NextFiring(At(armedAt), latitude, longitude, sunEvent, 0);
 
-        var next = SunTriggerPlugin.CalculateNextFiring(fired.AddSeconds(60), latitude, longitude, sunEvent, 0);
+        var next = NextFiring(fired.AddSeconds(60), latitude, longitude, sunEvent, 0);
 
         (next - fired).Should().BeGreaterThan(TimeSpan.FromHours(12),
             $"{place}: the {sunEvent} that just fired is the same event, whatever hour it is computed at");
@@ -183,22 +117,19 @@ public class SunTriggerTests
     {
         var reArmed = At("2026-11-20T00:15:00Z");
 
-        var next = SunTriggerPlugin.CalculateNextFiring(reArmed, 34.0522, -118.2437, "Sunset", 0);
+        var next = NextFiring(reArmed, 34.0522, -118.2437, "Sunset", 0);
 
         (next - reArmed).Should().BeLessThan(TimeSpan.FromHours(1));
     }
 
     private static DateTimeOffset At(string instant) =>
-        DateTimeOffset.Parse(instant, System.Globalization.CultureInfo.InvariantCulture);
+        DateTimeOffset.Parse(instant, CultureInfo.InvariantCulture);
 
-    private static HomeConfig HomeAt(double? latitude, double? longitude) =>
-        new("Home", latitude, longitude, 100, "Etc/UTC", null, null);
-
-    private static int LogsAt(ILogger logger, LogLevel level) =>
-        logger.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(ILogger.Log) && (LogLevel)call.GetArguments()[0]! == level);
-
-    private SunTriggerPlugin CreateSut(ILogger<SunTriggerPlugin>? logger = null) => new(
-        new Dictionary<string, string> { ["event"] = "Sunrise" },
-        _homeConfig,
-        logger ?? Substitute.For<ILogger<SunTriggerPlugin>>());
+    private static DateTimeOffset NextFiring(
+        DateTimeOffset after, double latitude, double longitude, string sunEvent, int offsetMinutes) =>
+        ClockSchedule.Parse(BuiltInTriggerTypes.Sun, new Dictionary<string, string>
+        {
+            ["event"] = sunEvent,
+            ["offsetMinutes"] = offsetMinutes.ToString(CultureInfo.InvariantCulture),
+        }).NextAfter(after, new HomeClock(TimeZoneInfo.Utc, latitude, longitude))!.Value;
 }

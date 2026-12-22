@@ -562,7 +562,6 @@ public sealed class BlueprintMarketplaceServiceDbTests
             WorkflowContextForTests.CatalogOver(db, blocks),
             clock,
             blocks,
-            new TriggerPluginRegistry([], []),
             Substitute.For<IAuditWriter>(),
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All);
     }

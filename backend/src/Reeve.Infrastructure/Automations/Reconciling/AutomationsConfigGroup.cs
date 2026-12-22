@@ -10,14 +10,5 @@ public static class AutomationsConfigGroup
         .AddConfigSnapshot<(List<AutomationRow> Automations, List<TriggerRow> Triggers), AutomationState>(
             ConfigGroup.Automations,
             (read, ct) => AutomationStateLoader.LoadAsync(read.Db, ct),
-            (rows, _) => AutomationState.Build(rows.Automations, rows.Triggers))
-        .AddConfigReaction<AutomationState>(sp =>
-        {
-            var triggers = sp.GetRequiredService<AutomationTriggerReloader>();
-            return (_, _) =>
-            {
-                triggers.RequestSyncHere();
-                return Task.CompletedTask;
-            };
-        });
+            (rows, _) => AutomationState.Build(rows.Automations, rows.Triggers));
 }

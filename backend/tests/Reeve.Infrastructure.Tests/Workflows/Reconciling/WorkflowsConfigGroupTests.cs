@@ -10,21 +10,16 @@ namespace Reeve.Infrastructure.Tests.Workflows.Reconciling;
 
 public sealed class WorkflowsConfigGroupTests
 {
-    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
-
     [Fact]
     public async Task A_removed_workflow_is_passed_on_once()
     {
         var (firstGone, thenGone) = (Guid.NewGuid(), Guid.NewGuid());
         var coordinators = new Coordinators();
-        var reloader = new AutomationTriggerReloader();
-        using var lane = reloader.SubscribeSyncRequests();
         await using var reaction = await RunningConfigReaction<WorkflowState>.StartAsync(
             WorkflowState.Build([firstGone, thenGone]),
             services => services
-                .AddSingleton(new WorkflowDeletionConvergence(coordinators, Substitute.For<IWorkflowDeleteAudit>(), reloader))
+                .AddSingleton(new WorkflowDeletionConvergence(coordinators, Substitute.For<IWorkflowDeleteAudit>()))
                 .AddWorkflowsConfigGroup());
-        (await lane.WaitAsync(HangGuard, CancellationToken.None)).Should().BeTrue();
 
         reaction.View.Set(WorkflowState.Build([thenGone]));
         (await coordinators.Forgotten.NextAsync()).Should().Be(firstGone);

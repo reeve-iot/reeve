@@ -929,6 +929,20 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
     private async Task ProcessBatchAsync(IReadOnlyCollection<DeviceStateUpdate> updates, StrongBox<bool> committed, CancellationToken cancellationToken)
     {
+        var feedPublishes = new List<QueuedFeedPublish>();
+        try
+        {
+            await StoreBatchAsync(updates, feedPublishes, committed, cancellationToken);
+        }
+        finally
+        {
+            _ingestQueue.EnqueueFeedPublishes(feedPublishes);
+        }
+    }
+
+    private async Task StoreBatchAsync(
+        IReadOnlyCollection<DeviceStateUpdate> updates, List<QueuedFeedPublish> feedPublishes, StrongBox<bool> committed, CancellationToken cancellationToken)
+    {
         if (updates.Count == 0) return;
 
         if (BeforeProcessBatchAsync is { } beforeProcessBatch)
@@ -944,7 +958,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var realtimeNotifier = scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>();
 
         var notifications = new List<QueuedRealtimePush>();
-        var feedPublishes = new List<QueuedFeedPublish>();
         var readings = new List<TelemetryReading>();
         var deviceViews = new DeviceIngestBatch(_ingestViewCache);
 
@@ -994,8 +1007,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         });
         if (AfterCommitBatchAsync is { } afterCommit)
             await afterCommit(cancellationToken);
-
-        _ingestQueue.EnqueueFeedPublishes(feedPublishes);
 
         foreach (var notification in notifications) _realtimePushes.Enqueue(notification.Push, notification.Bytes);
     }

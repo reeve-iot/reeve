@@ -71,7 +71,7 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
         var blocks = Blocks();
         var workflows = new WorkflowService(
             db, db.WorkflowStore(), WorkflowContextForTests.EditorInHostTransactionFor(db, blocks, clock),
-            WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, new TriggerPluginRegistry([], []),
+            WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks,
             Substitute.For<IAuditWriter>(), Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null),

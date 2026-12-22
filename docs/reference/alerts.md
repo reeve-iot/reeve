@@ -35,7 +35,8 @@ Severities are Info, Warning, Error and Critical.
 | `workflow.scripting_switched_off` | automations | Warning | event | `automations.manage` | A workflow was not started because it holds a C# script block while `Managed:Capabilities:CSharpScripting` is `false`. |
 | `workflow.script_plugin_missing` | plugins | Warning | condition | `integrations.manage` | Workflows hold the C# Script block and the plugin `csharp-script` is not installed. Install it from the plugin catalogue. |
 | `automation.resumed` | automations | Info | event | `automations.manage` | The host re-enabled an automation after the devices it uses declared its targets again. |
-| `automation.trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger cannot be armed and never fires. Install the plugin that provides it or fix its configuration. |
+| `automation.trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger can never fire: its type does not exist, or its schedule or configuration is invalid. Correct it or choose another trigger. |
+| `automation.schedule_missed` | automations | Warning | event | `automations.manage` | A schedule or sun trigger did not run because no replica could start it within 10 minutes of its due time. Start the automation by hand if it still matters. |
 | `home.location_missing` | automations | Warning | condition | `automations.manage` | Sun triggers never fire because the home has no location. Set the location in the home settings (needs `home.manage`). |
 | `automation.references_missing` | automations | Warning | condition | `automations.manage` | An automation refers to removed devices or helpers. See [removed devices](../operations/troubleshooting.md#removed-devices). |
 | `scene.references_missing` | automations | Warning | condition | `scenes.manage` | A scene has actions on removed devices; activation skips them. |
@@ -224,14 +225,24 @@ A Warning condition in the plugins box, one for the installation. The one-minute
 
 ### `automation.trigger_unarmed`
 
-A Warning condition for each enabled automation with an enabled trigger that the trigger host, or for a feed-driven type
-the replica that arms it, cannot arm: its type is not installed, or its start threw or did not finish within five
-seconds. It covers the leader and feed lanes, and so the triggers of pooled plugins.
+A Warning condition for each enabled automation with an enabled trigger that can never fire: its type does not exist, or
+its schedule or configuration is invalid.
 
-- The replica that holds the trigger host checks after each sync. The alert is raised once a failure has been recorded across two syncs and the first failed arm is at least 30 seconds old.
-- The message and metadata hold the count of such triggers and the reasons.
-- It clears once every trigger of the automation arms, or the trigger or automation is removed or disabled.
-- A replica that takes over the trigger host keeps an open alert whose trigger still fails there and clears the others on its first sync.
+- The replica that runs the clock checks every enabled trigger when it starts, when an automation changes and at least every 60 seconds. It raises the alert at the first check that finds such a trigger.
+- The message and metadata hold the count of such triggers and the reasons, for example that a trigger type does not exist.
+- It clears once every trigger of the automation is valid, or the trigger or automation is removed or disabled.
+- A sun trigger that waits for the home location raises `home.location_missing` instead.
+- The alert is shown to holders of `automations.manage` under the owner rule and links to the automation.
+
+### `automation.schedule_missed`
+
+A Warning event: "Automation '{name}' did not run at {time}: Reeve was not available." It is raised when the newest
+occurrence of a `Cron` or `Sun` trigger that did not run is more than 10 minutes old, and when the start of a due
+occurrence fails or is not decided within 30 seconds.
+
+- A gap raises one alert with the first missed time, not one for each occurrence. An every-minute schedule that runs again after a pause raises none.
+- Nothing is run later. Start the automation by hand if it still matters.
+- It stays listed until someone acknowledges it.
 - The alert is shown to holders of `automations.manage` under the owner rule and links to the automation.
 
 ### `home.location_missing`

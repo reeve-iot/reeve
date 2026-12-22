@@ -190,7 +190,7 @@ lives 30 seconds, a live viewer renews it every 10, and a crashed replica's slot
 lifetime. The gate admits on an unknown commit or a database error, while a replica that is not serving refuses.
 A caller told it holds a slot must renew and release it; no caller releases a slot it was never told it holds.
 The general rule is
-[Postgres arbitrates ownership, liveness and held slots](constraints.md#postgres-arbitrates-ownership-windows-are-redis-claims).
+[Postgres arbitrates ownership, liveness and held slots](constraints.md#postgres-arbitrates-ownership).
 
 ### Event media has a budget of its own, and the two never share a key
 
@@ -449,7 +449,7 @@ its own event rather than a richer object detection, because recognition resolve
 canonical-only and has no Matter counterpart.
 
 Detection and plate events carry the camera's own event id, which builds the links to that detection's snapshot and
-clip and tells two detections apart in the fire-dedup key. Two dedicated camera trigger types read these events; the
+clip and tells two detections apart. Two dedicated camera trigger types read these events; the
 generic device-event trigger's picker keeps its scene-controller filter, which every existing button automation
 depends on, so it is not widened to cameras. Detection projection runs before deduplication, or a message refused as a
 false positive consumes the tracked object's identity and swallows the corrected follow-up.

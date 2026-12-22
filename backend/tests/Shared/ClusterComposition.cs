@@ -39,7 +39,6 @@ public static class ClusterComposition
         });
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IClusterMutexProvider, InProcessMutexes>();
-        services.TryAddSingleton<IRedisClaims, FakeRedisClaims>();
         services.AddFeatureConfig<HomeConfig>(FeatureKeys.Home);
         services.AddOidcFeatureConfig(configuration);
         services.AddFeatureConfig<StoredMediaPlaneSwitches>(FeatureKeys.MediaPlane);

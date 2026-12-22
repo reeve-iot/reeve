@@ -9,9 +9,9 @@ using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins;
@@ -404,7 +404,7 @@ public sealed class MatterBridgeLiveStateForwarderTests
         await fixture.WaitForPressPublishesAsync(started.Forwarder, 1);
 
         var forwarded = fixture.PressRelay.Snapshot().Should().ContainSingle().Subject;
-        forwarded.DedupKey.Should().Be(FireDedupKey.ForEventFire(press));
+        forwarded.DedupKey.Should().Be(DeviceEventKey.OfPress(press));
         forwarded.OriginProcessId.Should().Be(fixture.Identity.Local.ProcessId);
         forwarded.LogicalDeviceId.Should().Be(fixture.ControllerId);
         forwarded.ButtonIndex.Should().Be(3);
