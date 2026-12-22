@@ -173,7 +173,6 @@ public sealed class InfrastructureDeviceEventSinkReportRejectionTests
         public Task<AlertRecord?> FindAsync(Guid alertId, CancellationToken cancellationToken = default)
             => Task.FromResult(Open.Values.FirstOrDefault(record => record.Id == alertId));
 
-        public Task<bool> ClearRollAsync(string fingerprint, Guid intentId, DateTimeOffset now, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> AcknowledgeAsync(string fingerprint, Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> SnoozeAsync(string fingerprint, TimeSpan duration, Guid? userId, string? note, DateTimeOffset now, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> SilenceAsync(string fingerprint, Guid? userId, string? note, DateTimeOffset now, CancellationToken cancellationToken = default) => throw new NotSupportedException();

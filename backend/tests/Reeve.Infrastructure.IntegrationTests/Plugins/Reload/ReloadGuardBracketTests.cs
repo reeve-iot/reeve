@@ -113,25 +113,6 @@ public sealed class ReloadGuardBracketTests
         guard.Disposed.Should().Be(1);
     }
 
-    [Fact]
-    public async Task A_refused_reload_inside_a_turn_is_a_refused_call_and_leaves_the_old_instance_running()
-    {
-        var databaseName = "reload_bracket_" + Guid.NewGuid().ToString("N");
-        await using var db = await TestDbContextFactory.CreateAsync(databaseName);
-        var instanceId = await RunningInstanceAsync(db);
-        var log = new List<string>();
-        var guard = new RecordingGuard(log) { RefuseWith = Reeve.Infrastructure.Plugins.Runtime.RefusalKind.LeaseLost };
-        var manager = NewInstanceManager(databaseName, guard, log, out _);
-        await manager.StartInstanceAsync(instanceId, default);
-        log.Clear();
-
-        var result = await manager.ReloadPluginInstanceWithResultAsync(instanceId, default);
-
-        result.Should().Be(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Refused(
-            Reeve.Infrastructure.Plugins.Runtime.RefusalKind.LeaseLost));
-        log.Should().BeEmpty("nothing was stopped or remade");
-        manager.GetRunningInstanceIds(PluginTypeId).Should().Contain(instanceId);
-    }
 
     private static async Task<Guid> RunningInstanceAsync(ReeveDbContext db)
     {
@@ -200,12 +181,9 @@ public sealed class ReloadGuardBracketTests
 
         public bool FailLift { get; init; }
 
-        public Reeve.Infrastructure.Plugins.Runtime.RefusalKind? RefuseWith { get; init; }
-
         public ValueTask<IAsyncDisposable> BeginAsync(Guid instanceId, CancellationToken cancellationToken)
         {
             if (Begun.Count == RefuseAfter) { throw new OperationCanceledException("the swap gave up here"); }
-            if (RefuseWith is { } kind) { throw new Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRefusedException(kind); }
 
             Begun.Add(instanceId);
             OpenWhenBegun = ++open;

@@ -36,12 +36,11 @@ public sealed class WorkloadUpdatesControllerTests
     private readonly IWorkloadUpdateReviewService reviewService = Substitute.For<IWorkloadUpdateReviewService>();
     private readonly IWorkloadAutoUpdateParkStore parkStore = Substitute.For<IWorkloadAutoUpdateParkStore>();
     private IDeploymentCapabilities capabilities = DeploymentCapabilities.All;
-    private readonly IPluginRollActions rollActions = Substitute.For<IPluginRollActions>();
     private readonly Reeve.Application.Plugins.IPluginMarketplaceService marketplace = Substitute.For<Reeve.Application.Plugins.IPluginMarketplaceService>();
     private readonly IWorkloadInstanceRepository workloadInstances = Substitute.For<IWorkloadInstanceRepository>();
 
     private WorkloadUpdatesController CreateController(Guid? user = null) =>
-        new(readService, intentRepository, abandonService, reviewService, parkStore, rollActions, marketplace, capabilities, workloadInstances, NullLogger<WorkloadUpdatesController>.Instance)
+        new(readService, intentRepository, abandonService, reviewService, parkStore, marketplace, capabilities, workloadInstances, NullLogger<WorkloadUpdatesController>.Instance)
         {
             ControllerContext = new ControllerContext
             {
@@ -94,9 +93,6 @@ public sealed class WorkloadUpdatesControllerTests
         actionsWithApprove.Should().BeEquivalentTo(
         [
             nameof(WorkloadUpdatesController.Abandon),
-            nameof(WorkloadUpdatesController.Roll),
-            nameof(WorkloadUpdatesController.RetryRoll),
-            nameof(WorkloadUpdatesController.GiveUpRoll),
         ]);
     }
 
@@ -508,142 +504,6 @@ public sealed class WorkloadUpdatesControllerTests
         await marketplace.DidNotReceiveWithAnyArgs().RecordRolloutAbandonedAsync(default, default, default);
     }
 
-    private static PluginRollResponse RollOf(Guid intentId, Guid? haltId) => new()
-    {
-        IntentId = intentId,
-        PluginTypeId = "com.example.sink",
-        TargetVersion = ToVersion,
-        TurnId = Guid.NewGuid(),
-        Live = false,
-        Released = true,
-        Halted = haltId is not null,
-        HaltId = haltId,
-        GivenUp = false,
-    };
-
-    [Fact]
-    public async Task Roll_returns_200_with_the_row_and_its_halt_id()
-    {
-        var intentId = Guid.NewGuid();
-        var haltId = Guid.NewGuid();
-        rollActions.ReadAsync(intentId, Arg.Any<CancellationToken>()).Returns(new PluginRollActionResult
-        {
-            Status = PluginRollActionStatus.Ok, Message = "ok", Roll = RollOf(intentId, haltId),
-        });
-
-        var result = await CreateController().Roll(intentId, CancellationToken.None);
-
-        result.Result.Should().BeOfType<OkObjectResult>()
-            .Which.Value.Should().BeOfType<PluginRollResponse>()
-            .Which.HaltId.Should().Be(haltId);
-    }
-
-    [Fact]
-    public async Task Roll_that_is_not_found_is_404_with_the_reason()
-    {
-        var intentId = Guid.NewGuid();
-        rollActions.ReadAsync(intentId, Arg.Any<CancellationToken>())
-            .Returns(PluginRollActionResult.NotFound("belongs to update 42"));
-
-        var result = await CreateController().Roll(intentId, CancellationToken.None);
-
-        result.Result.Should().BeOfType<NotFoundObjectResult>()
-            .Which.Value.Should().BeOfType<ProblemDetails>()
-            .Which.Detail.Should().Contain("belongs to update 42");
-    }
-
-    [Fact]
-    public async Task Retry_passes_the_shown_halt_id_and_the_caller_and_answers_200()
-    {
-        var intentId = Guid.NewGuid();
-        var haltId = Guid.NewGuid();
-        var user = Guid.NewGuid();
-        rollActions.RetryAsync(intentId, haltId, user, Arg.Any<CancellationToken>()).Returns(new PluginRollActionResult
-        {
-            Status = PluginRollActionStatus.Ok, Message = "retried", Roll = RollOf(intentId, null),
-        });
-
-        var result = await CreateController(user).RetryRoll(
-            intentId, new PluginRollRetryRequest { HaltId = haltId }, CancellationToken.None);
-
-        var body = result.Result.Should().BeOfType<OkObjectResult>()
-            .Which.Value.Should().BeOfType<PluginRollActionResponse>().Subject;
-        body.IntentId.Should().Be(intentId);
-        body.Message.Should().Be("retried");
-        body.Roll!.Halted.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_refused_retry_is_409_with_the_current_halt_id()
-    {
-        var intentId = Guid.NewGuid();
-        var current = Guid.NewGuid();
-        var user = Guid.NewGuid();
-        rollActions.RetryAsync(intentId, Arg.Any<Guid>(), user, Arg.Any<CancellationToken>())
-            .Returns(PluginRollActionResult.Conflict("not the halt shown now", RollOf(intentId, current)));
-
-        var result = await CreateController(user).RetryRoll(
-            intentId, new PluginRollRetryRequest { HaltId = Guid.NewGuid() }, CancellationToken.None);
-
-        var problem = result.Result.Should().BeOfType<ConflictObjectResult>()
-            .Which.Value.Should().BeOfType<ProblemDetails>().Subject;
-        problem.Detail.Should().Contain("not the halt shown now");
-        problem.Extensions["currentHaltId"].Should().Be(current);
-    }
-
-    [Fact]
-    public async Task A_give_up_inside_the_fence_bound_is_409_with_the_time()
-    {
-        var intentId = Guid.NewGuid();
-        var user = Guid.NewGuid();
-        var notBefore = new DateTimeOffset(2026, 9, 27, 12, 2, 0, TimeSpan.Zero);
-        rollActions.GiveUpAsync(intentId, user, Arg.Any<CancellationToken>()).Returns(
-            PluginRollActionResult.Conflict("a fence may still stand") with { NotBeforeUtc = notBefore });
-
-        var result = await CreateController(user).GiveUpRoll(intentId, CancellationToken.None);
-
-        var problem = result.Result.Should().BeOfType<ConflictObjectResult>()
-            .Which.Value.Should().BeOfType<ProblemDetails>().Subject;
-        problem.Extensions["notBeforeUtc"].Should().Be(notBefore);
-    }
-
-    [Fact]
-    public async Task Give_up_of_an_unknown_update_is_404_and_an_accepted_one_is_200_with_its_message()
-    {
-        var unknown = Guid.NewGuid();
-        var intentId = Guid.NewGuid();
-        var user = Guid.NewGuid();
-        rollActions.GiveUpAsync(unknown, user, Arg.Any<CancellationToken>())
-            .Returns(PluginRollActionResult.NotFound("not found"));
-        rollActions.GiveUpAsync(intentId, user, Arg.Any<CancellationToken>()).Returns(new PluginRollActionResult
-        {
-            Status = PluginRollActionStatus.Ok, Message = "given up, unless the update completes first",
-        });
-
-        (await CreateController(user).GiveUpRoll(unknown, CancellationToken.None))
-            .Result.Should().BeOfType<NotFoundObjectResult>();
-        (await CreateController(user).GiveUpRoll(intentId, CancellationToken.None))
-            .Result.Should().BeOfType<OkObjectResult>()
-            .Which.Value.Should().BeOfType<PluginRollActionResponse>()
-            .Which.Message.Should().Contain("unless the update completes first");
-    }
-
-    [Fact]
-    public async Task Retry_without_a_halt_id_or_a_caller_writes_nothing()
-    {
-        var intentId = Guid.NewGuid();
-
-        (await CreateController(Guid.NewGuid()).RetryRoll(intentId, new PluginRollRetryRequest { HaltId = Guid.Empty }, CancellationToken.None))
-            .Result.Should().BeOfType<BadRequestObjectResult>();
-        (await CreateController().RetryRoll(intentId, new PluginRollRetryRequest { HaltId = Guid.NewGuid() }, CancellationToken.None))
-            .Result.Should().BeOfType<UnauthorizedObjectResult>();
-        (await CreateController().GiveUpRoll(intentId, CancellationToken.None))
-            .Result.Should().BeOfType<UnauthorizedObjectResult>();
-
-        await rollActions.DidNotReceiveWithAnyArgs().RetryAsync(default, default, default, default);
-        await rollActions.DidNotReceiveWithAnyArgs().GiveUpAsync(default, default, default);
-    }
-
     [Fact]
     public async Task Abandon_is_refused_while_plugin_install_is_switched_off()
     {
@@ -674,25 +534,5 @@ public sealed class WorkloadUpdatesControllerTests
         await abandonService.Received(1).AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Retrying_a_roll_halt_is_refused_while_plugin_install_is_switched_off()
-    {
-        capabilities = DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall);
 
-        var act = () => CreateController(Guid.NewGuid()).RetryRoll(Guid.NewGuid(), new PluginRollRetryRequest { HaltId = Guid.NewGuid() }, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be("plugin-install");
-        await rollActions.DidNotReceiveWithAnyArgs().RetryAsync(default, default, default, default);
-    }
-
-    [Fact]
-    public async Task Giving_up_a_roll_is_refused_while_plugin_install_is_switched_off()
-    {
-        capabilities = DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall);
-
-        var act = () => CreateController(Guid.NewGuid()).GiveUpRoll(Guid.NewGuid(), CancellationToken.None);
-
-        (await act.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be("plugin-install");
-        await rollActions.DidNotReceiveWithAnyArgs().GiveUpAsync(default, default, default);
-    }
 }

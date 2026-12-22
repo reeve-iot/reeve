@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
@@ -14,13 +13,11 @@ internal sealed partial class WorkloadSessionReloadGuard(
     ObservationLocalSessions localSessions,
     IServiceScopeFactory scopeFactory,
     IOptions<WorkloadGatewayOptions> options,
-    IPluginRollFenceCheck fenceCheck,
     ILogger<WorkloadSessionReloadGuard> logger,
     TimeProvider time) : IPluginReloadGuard
 {
     public async ValueTask<IAsyncDisposable> BeginAsync(Guid instanceId, CancellationToken cancellationToken)
     {
-        await fenceCheck.CheckBeforeFenceAsync(cancellationToken).ConfigureAwait(false);
         var workloads = await ResolveWorkloadInstanceIdsAsync(instanceId, cancellationToken).ConfigureAwait(false);
         if (workloads.Count == 0)
         {
@@ -28,8 +25,6 @@ internal sealed partial class WorkloadSessionReloadGuard(
         }
 
         var reason = $"the plugin instance {instanceId} is being reloaded on this replica";
-
-        await fenceCheck.CheckBeforeFenceAsync(cancellationToken).ConfigureAwait(false);
 
         var hold = fence.Hold(workloads, reason, options.Value.InstallFenceMaxHold);
         try

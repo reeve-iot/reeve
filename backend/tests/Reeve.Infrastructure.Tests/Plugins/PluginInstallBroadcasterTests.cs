@@ -36,7 +36,6 @@ public sealed class PluginInstallBroadcasterTests
         PluginRuntimeRecords? runtimeRecords = null,
         PluginsOptions? pluginsOptions = null,
         PluginRegistry? pluginRegistry = null,
-        FakeClusterBus? clusterBus = null,
         IPluginInstallGate? installGate = null,
         InstalledPluginManifestCache? manifestCache = null,
         PluginTypeActivationGate? activationGate = null,
@@ -52,7 +51,6 @@ public sealed class PluginInstallBroadcasterTests
             activator: activator ?? Substitute.For<IPluginInstallActivator>(),
             logger: logger ?? NullLogger<PluginInstallBroadcaster>.Instance,
             activationGate: activationGate ?? new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            clusterBus: clusterBus ?? new FakeClusterBus(),
             installGate: installGate ?? new PluginInstallInFlight(),
             artifactDeleter: artifactDeleter,
             scopeFactory: scopeFactory,
@@ -127,51 +125,8 @@ public sealed class PluginInstallBroadcasterTests
         return scopeFactory;
     }
 
-    [Fact]
-    public void A_broadcaster_without_a_cluster_bus_is_refused_at_construction()
-    {
-        var act = () => new PluginInstallBroadcaster(
-            Substitute.For<IReplicaIdentity>(),
-            Substitute.For<IClusterMutexProvider>(),
-            Substitute.For<IPluginInstallActivator>(),
-            NullLogger<PluginInstallBroadcaster>.Instance,
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            clusterBus: null!,
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            installGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight());
 
-        act.Should().Throw<ArgumentNullException>();
-    }
 
-    [Fact]
-    public async Task Receiver_skips_events_from_its_own_replica()
-    {
-        var identity = Substitute.For<IReplicaIdentity>();
-        identity.ReplicaId.Returns("replica-A");
-        var activator = Substitute.For<IPluginInstallActivator>();
-        var broadcaster = Build(activator: activator, identity: identity);
-
-        await broadcaster.ProcessMessageAsync(
-            new PluginInstallEvent("repo", "type", "1.0.0", "replica-A"),
-            CancellationToken.None);
-
-        await activator.DidNotReceiveWithAnyArgs().EnsureLocalAndActivateAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task An_untargeted_install_event_is_ignored_because_the_generation_carries_installs()
-    {
-        var lockProvider = GrantingLockProvider();
-        var activator = Substitute.For<IPluginInstallActivator>();
-        var broadcaster = Build(activator: activator, lockProvider: lockProvider);
-
-        await broadcaster.ProcessMessageAsync(
-            new PluginInstallEvent("repo-1", "com.example.driver", "2.0.0", "replica-B"),
-            CancellationToken.None);
-
-        await activator.DidNotReceiveWithAnyArgs().EnsureLocalAndActivateAsync(default!, default);
-        await lockProvider.DidNotReceiveWithAnyArgs().TryAcquireAsync(default!, default);
-    }
 
     [Fact]
     public async Task Apply_takes_the_replica_local_lock_and_activates()

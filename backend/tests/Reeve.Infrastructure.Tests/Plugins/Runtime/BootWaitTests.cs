@@ -9,7 +9,6 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared.Fakes;
 using Xunit;
@@ -110,7 +109,6 @@ public sealed class BootWaitTests : IDisposable
         await FluentActions.Awaiting(() => wait.WaitAsync(Bound)).Should().ThrowAsync<OperationCanceledException>();
     }
 
-
     [Fact]
     public async Task The_type_catch_up_waits_and_answers_not_loaded_when_stopped()
     {
@@ -146,49 +144,28 @@ public sealed class BootWaitTests : IDisposable
     public async Task Boot_is_marked_finished_once_the_plugin_start_pass_has_settled()
     {
         var startup = new PluginStartupState();
-        var announcer = Announcer(Substitute.For<IModuleSwapReporter>(), _records, startup);
+        var bootFinish = new PluginBootFinish(_records, startup);
 
-        await announcer.StartAsync(CancellationToken.None);
-        await Spin.UntilAsync(() => startup.SettleWaiters == 1, because: "the announcer never waited for the pass");
+        await bootFinish.StartAsync(CancellationToken.None);
+        await Spin.UntilAsync(() => startup.SettleWaiters == 1, because: "nothing waited for the pass");
         _records.IsBootFinished.Should().BeFalse("the pass has not settled");
 
         startup.MarkSettled();
 
         await _records.BootFinished.WaitAsync(Bound);
-        await announcer.StopAsync(CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task Boot_is_marked_finished_before_the_announce()
-    {
-        var reporter = Substitute.For<IModuleSwapReporter>();
-        var announced = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        reporter.AnnounceAllLoadedAsync(Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            announced.TrySetResult(_records.IsBootFinished);
-            return Task.CompletedTask;
-        });
-        var startup = new PluginStartupState();
-        startup.MarkSettled();
-
-        await Announcer(reporter, _records, startup).StartAsync(CancellationToken.None);
-
-        (await announced.Task.WaitAsync(Bound)).Should().BeTrue();
+        await bootFinish.StopAsync(CancellationToken.None);
     }
 
     [Fact]
     public async Task Stopping_before_the_plugin_start_pass_settled_ends_the_wait_without_finishing_boot()
     {
-        var announcer = Announcer(Substitute.For<IModuleSwapReporter>(), _records, new PluginStartupState());
-        await announcer.StartAsync(CancellationToken.None);
+        var bootFinish = new PluginBootFinish(_records, new PluginStartupState());
+        await bootFinish.StartAsync(CancellationToken.None);
 
-        await announcer.StopAsync(CancellationToken.None).WaitAsync(Bound);
+        await bootFinish.StopAsync(CancellationToken.None).WaitAsync(Bound);
 
         _records.IsBootFinished.Should().BeFalse();
     }
-
-    private static ModuleSwapBootAnnouncer Announcer(IModuleSwapReporter reporter, PluginRuntimeRecords records, PluginStartupState? startup = null) =>
-        new(reporter, records, startup ?? new PluginStartupState(), NullLogger<ModuleSwapBootAnnouncer>.Instance);
 
     private PluginRuntimeRecords Records()
     {
@@ -208,7 +185,6 @@ public sealed class BootWaitTests : IDisposable
         identity.ReplicaId.Returns("this-replica");
         return new PluginInstallBroadcaster(
             identity, _locks, _activator, NullLogger<PluginInstallBroadcaster>.Instance,
-            new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             runtimeRecords: _records,
             installGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight());

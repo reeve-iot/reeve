@@ -312,7 +312,7 @@ because a host started with another content root has no `appsettings.json`.
 | `Cluster:ProxyReadTimeout` | `00:02:00` | The shortest read timeout of any proxy in front of a replica. Declaring more than the real one lets a committed write be cut off with no `202 write_unconfirmed` |
 | `Cluster:ActionTimeBudget` | `00:00:55` | The longest a writing handler is declared to take; nothing enforces it. `ReadIndexTimeout` + this + `AckTimeout` must stay below `ProxyReadTimeout`, or the host refuses to start. A plugin call passed to its connection-lease holder waits at most this minus 2 s for its answer, so the host refuses to start below 3 s. A plugin uninstall waits at most this, or 30 s when that is shorter, for the live runs that use the plugin's blocks |
 | `Cluster:LeaseTtl`, `SafetyMargin`, `StopBudget`, `RenewTimeout`, `RenewInterval` | the library's | Leave at the library's defaults. The termination grace period and `Hosting:ShutdownTimeoutSeconds` must cover `StopBudget` + `ProxyReadTimeout` + 2 x `RenewTimeout` plus the member-request drain, 5/16 of `Hosting:ShutdownTimeoutSeconds` |
-| `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes its status sections. 3 s to 22.5 s, or the host refuses to start: the replica roster and the plugin roll census count a `reeve` section only while it is at most 45 s old, and the section reads the plugins' health for up to 2 s |
+| `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes its status sections. 3 s to 22.5 s, or the host refuses to start: the replica roster counts a `reeve` section only while it is at most 45 s old, and the section reads the plugins' health for up to 2 s |
 | `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that an acknowledged write may be lost on a failover. Readiness is never affected; `false` silences the warning |
 | `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. |
 | `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, or the host refuses to start |
@@ -808,7 +808,7 @@ fails the step instead of holding it, and a failure returns a reason and never c
 
 ## Workloads
 
-The settings of the workload gateway, the orchestrator, the plugin roll and observation replication are on the
+The settings of the workload gateway, the orchestrator and observation replication are on the
 [workloads configuration](workloads-configuration.md) page.
 
 ## Discovery

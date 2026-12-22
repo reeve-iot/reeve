@@ -36,7 +36,6 @@ public sealed class ObservationSessionFactoryRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddClusterCapture(configuration);
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }

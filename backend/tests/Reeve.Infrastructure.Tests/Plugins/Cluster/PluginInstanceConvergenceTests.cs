@@ -70,8 +70,8 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
     private FakeGeneration Publish(PluginInstanceState state) => _store.Publish(("plugin_instance", state));
 
     private Task Run(
-        FakeGeneration generation, long readSeq = 10, bool membershipChanged = false, CancellationToken? superseded = null) =>
-        (_sut ??= Convergence()).RunAsync(generation, readSeq, membershipChanged, superseded ?? CancellationToken.None);
+        FakeGeneration generation, long readSeq = 10, CancellationToken? superseded = null) =>
+        (_sut ??= Convergence()).RunAsync(generation, readSeq, superseded ?? CancellationToken.None);
 
     [Fact]
     public async Task A_disabled_row_stops_the_running_instance_with_the_read_stamp()
@@ -222,20 +222,6 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         await run.WaitAsync(Bound);
 
         _running.Stops.Should().ContainSingle();
-    }
-
-    [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 0)]
-    public async Task A_change_of_membership_tells_the_targetable_cache(bool membershipChanged, int signals)
-    {
-        var seen = 0;
-        _records.TargetableMayHaveChanged += () => seen++;
-        var generation = Publish(Rows(null));
-
-        await Run(generation, membershipChanged: membershipChanged).WaitAsync(Bound);
-
-        seen.Should().Be(signals);
     }
 
     [Fact]

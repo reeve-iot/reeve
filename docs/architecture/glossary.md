@@ -336,8 +336,8 @@ that its reconciler cannot apply.
 **Running replica** — one whose member row in the cluster library reads `joining` or `active` with a valid lease, or
 `fenced`. A stopped replica keeps a `draining` row and a crashed one an expired lease, and neither is running.
 
-**Process id** — the id `ReplicaProcessIdentity` draws once per process. It names one run of a replica for the plugin
-roll, the module-swap acknowledgement and requests between replicas, and unlike the library's epoch it survives a fence and rejoin.
+**Process id** — the id `ReplicaProcessIdentity` draws once per process. It names one run of a replica for
+requests between replicas, and unlike the library's epoch it survives a fence and rejoin.
 
 **Host-build check** — Reeve's comparison of this replica's full build string with every leased `joining` or `active`
 member's version; any difference, a read fault or this replica's absence is a split, and work that needs one build waits.
@@ -364,28 +364,10 @@ engine's leadership and the plugin operation locks are held mutexes.
 **Tenure** — one holding of exclusive work: a unit kind's ownership, with its fencing token, or a held mutex. It is never
 extended, and a readmitted replica takes a new one.
 
-**Turn** — one replica's reload of a plugin type during an update's plugin roll. The leader sends it; the
-replica runs it, claims it, and releases it with an outcome: succeeded, failed, interrupted, or did not run.
-
-**Claim** — a replica's lease on its turn, held in the plugin type's row of `integration.plugin_roll_turns` on the
-database clock. It is renewed while the turn runs, checked before each fence the turn raises, and released when
-the turn ends. A claim succeeds only on a released row of its own update that is neither halted nor given up.
-
-**Halt** — the plugin roll stopped at a failure: a failed turn, a turn that did not finish, or an
-unacknowledged fault at the target version. It is recorded in the claim row with a `haltId`; a restart, a
-crash or a leader failover leaves it standing, and an operator's Retry or Give up ends it.
-
-**Acknowledgement set** — the faults at the target version an operator has retried past, each with the highest
-sequence acknowledged. A fault in it does not halt again unless it recurs with a higher sequence. It belongs to
-one update and starts empty for the next.
-
-**Fleet size** — the number of active silos of the backend cluster, which is the number of live replicas the plugin roll waits for before
-it sends a turn or answers done. A replica that stopped gracefully leaves the silos, so the roll does not wait for it.
-
 ## Alerts and system status
 
 **Alert** — one row on the shared alert store for one problem that needs a person: a severity, a message, an
-optional fix route and the count of its repeats. Plugin issues, workload and roll conditions, egress denials,
+optional fix route and the count of its repeats. Plugin issues, workload conditions, egress denials,
 certificate rejections, cluster faults and disabled automations are all alerts. A **plugin issue** is the alert a
 plugin raises through the issue registry.
 

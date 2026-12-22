@@ -13,8 +13,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Tests.Plugins;
-using Reeve.Infrastructure.Workloads.ModuleSwap;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Application.Workloads;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Update;
@@ -207,7 +205,7 @@ public sealed class RedisClusterBusTests
 
         SamplePayload? received = null;
         await bus.DispatchEnvelopeJsonAsync<SamplePayload>(
-            ClusterChannels.PluginInstall, json,
+            ClusterChannels.WorkflowRestartCancel, json,
             (p, _) => { received = p; return Task.CompletedTask; },
             CancellationToken.None);
 
@@ -224,7 +222,7 @@ public sealed class RedisClusterBusTests
 
         var invoked = false;
         await bus.DispatchEnvelopeJsonAsync<SamplePayload>(
-            ClusterChannels.PluginInstall, json,
+            ClusterChannels.WorkflowRestartCancel, json,
             (_, _) => { invoked = true; return Task.CompletedTask; },
             CancellationToken.None);
 
@@ -239,7 +237,7 @@ public sealed class RedisClusterBusTests
 
         SamplePayload? received = null;
         await bus.DispatchEnvelopeJsonAsync<SamplePayload>(
-            ClusterChannels.PluginInstall, peerJson,
+            ClusterChannels.WorkflowRestartCancel, peerJson,
             (p, _) => { received = p; return Task.CompletedTask; },
             CancellationToken.None);
 
@@ -265,7 +263,7 @@ public sealed class RedisClusterBusTests
         listener.Start();
 
         await bus.DispatchEnvelopeJsonAsync<SamplePayload>(
-            ClusterChannels.PluginInstall, peerJson,
+            ClusterChannels.WorkflowRestartCancel, peerJson,
             (_, _) => Task.CompletedTask, CancellationToken.None);
 
         received.Should().Be(1);
@@ -289,7 +287,7 @@ public sealed class RedisClusterBusTests
         listener.Start();
 
         await bus.DispatchEnvelopeJsonAsync<SamplePayload>(
-            ClusterChannels.PluginInstall, ownJson,
+            ClusterChannels.WorkflowRestartCancel, ownJson,
             (_, _) => Task.CompletedTask, CancellationToken.None);
 
         received.Should().Be(0, "own-origin messages are skipped before the received counter");
@@ -302,7 +300,7 @@ public sealed class RedisClusterBusTests
         var peerJson = RedisClusterBus.SerializeEnvelopeAs("replica-B", new SamplePayload("i2", false));
 
         var act = async () => await bus.DispatchEnvelopeJsonAsync<SamplePayload>(
-            ClusterChannels.PluginInstall, peerJson,
+            ClusterChannels.WorkflowRestartCancel, peerJson,
             (_, _) => throw new InvalidOperationException("boom"),
             CancellationToken.None);
 
@@ -401,11 +399,11 @@ public sealed class RedisClusterBusTests
         var reconciles = 0;
         int Publishes() => recording.Subscriber.ReceivedCalls()
             .Count(call => call.GetMethodInfo().Name == nameof(ISubscriber.PublishAsync));
-        using var subscription = bus.Subscribe<SamplePayload>(ClusterChannels.ModuleSwapAck, (_, _) => Task.CompletedTask,
+        using var subscription = bus.Subscribe<SamplePayload>(ClusterChannels.WorkflowRestartCancel, (_, _) => Task.CompletedTask,
             async ct =>
             {
                 Interlocked.Increment(ref reconciles);
-                await bus.PublishAsync(ClusterChannels.ModuleSwapAck, new SamplePayload("nudge", true), ct);
+                await bus.PublishAsync(ClusterChannels.WorkflowRestartCancel, new SamplePayload("nudge", true), ct);
             });
         await WaitForAsync(() => Volatile.Read(ref reconciles) == 1);
         bus.HandleConnectionRestored();
@@ -415,27 +413,6 @@ public sealed class RedisClusterBusTests
         Publishes().Should().Be(2);
     }
 
-    [Fact]
-    public async Task A_module_swap_coordinator_over_the_real_bus_announces_once_per_reconnect_and_not_per_publish()
-    {
-        var (bus, recording, _) = BuildWithBroker();
-        recording.Subscriber.PublishAsync(Arg.Any<RedisChannel>(), Arg.Any<RedisValue>(), Arg.Any<CommandFlags>())
-            .Returns(Task.FromResult(1L));
-        var identity = Substitute.For<IReplicaIdentity>();
-        identity.ReplicaId.Returns("replica-A");
-        using var coordinator = new ModuleSwapCoordinator(bus, identity, Substitute.For<IModuleSwapReporter>(),
-            Substitute.For<IWorkloadUpdateWalkTrigger>(), Substitute.For<IWorkloadClock>(),
-            Substitute.For<IServiceScopeFactory>(), NullLogger<ModuleSwapCoordinator>.Instance,
-            Substitute.For<IPluginRollCensus>());
-        int Publishes() => recording.Subscriber.ReceivedCalls()
-            .Count(call => call.GetMethodInfo().Name == nameof(ISubscriber.PublishAsync));
-        await WaitForAsync(() => Publishes() == 1);
-        bus.HandleConnectionRestored();
-        await WaitForAsync(() => Publishes() >= 2);
-        await IdleAsync(bus);
-
-        Publishes().Should().Be(2);
-    }
 
     [Fact]
     public async Task Reconnect_does_not_cause_duplicate_dispatch()

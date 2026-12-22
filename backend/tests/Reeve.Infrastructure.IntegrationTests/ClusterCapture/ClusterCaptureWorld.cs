@@ -250,7 +250,7 @@ public sealed class ClusterCaptureWorld : IAsyncLifetime
         services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("capture-test"));
         services.AddInfrastructure(configuration, environment);
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
+        services.AddSingleton<Reeve.Infrastructure.BackendCluster.IBackendReplicas>(new Reeve.Tests.Shared.FakeBackendReplicas());
         services.AddSingleton(Substitute.For<IClusterBus>());
         services.AddSingleton(Substitute.For<IHelperDeviceRenameHandler>());
         services.AddClusterCapture(configuration);

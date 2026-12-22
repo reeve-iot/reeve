@@ -611,20 +611,8 @@ public sealed partial class PluginInstanceManager(
     private async Task<CallExit> RestartBodyAsync(Guid instanceId, InstanceLane lane, LaneOperation op)
     {
         var cancellationToken = op.StopToken;
-        IAsyncDisposable guarded;
-        try
-        {
-            guarded = await (reloadGuard ?? IPluginReloadGuard.None)
-                .BeginAsync(instanceId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRefusedException ex)
-        {
-            var refusalDetached = op.TakeDetached();
-            if (refusalDetached is not null)
-                await StopCoreAsync(instanceId, refusalDetached, cancellationToken).ConfigureAwait(false);
-            return new CallExit(new CallResult.Refused(ex.Kind), ExceptionDispatchInfo.Capture(ex));
-        }
-        await using var guard = guarded;
+        await using var guard = await (reloadGuard ?? IPluginReloadGuard.None)
+            .BeginAsync(instanceId, cancellationToken).ConfigureAwait(false);
         var detached = op.TakeDetached();
         var stopped = detached is null
             ? new CallExit(new CallResult.Stopped(), null)
@@ -749,11 +737,6 @@ public sealed partial class PluginInstanceManager(
         try
         {
             return await new PluginInstanceReload(this, instanceId, runningTypeId, lane, op).RunAsync().ConfigureAwait(false);
-        }
-        catch (Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRefusedException ex)
-        {
-            logger.LogWarning("Plugin instance {InstanceId} was not reloaded: {Reason}.", instanceId, ex.Message);
-            return new CallExit(new CallResult.Refused(ex.Kind), ExceptionDispatchInfo.Capture(ex));
         }
         catch (Exception ex)
         {

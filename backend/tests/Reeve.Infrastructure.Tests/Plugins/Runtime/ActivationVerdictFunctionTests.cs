@@ -64,11 +64,6 @@ public sealed class ActivationVerdictFunctionTests
     public void A_cancelled_call_fails() =>
         Decide(RegOk(), Start(new CallResult.Cancelled())).Verdict.Should().Be(ActivationVerdict.Failed);
 
-    [Theory]
-    [InlineData(RefusalKind.LeaseLost)]
-    [InlineData(RefusalKind.BudgetSpent)]
-    public void A_lease_or_budget_refusal_fails(RefusalKind kind) =>
-        Decide(RegOk(), Start(new CallResult.Refused(kind))).Verdict.Should().Be(ActivationVerdict.Failed);
 
     [Fact]
     public void A_stopping_refusal_alone_is_interrupted() =>

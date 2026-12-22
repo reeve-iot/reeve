@@ -103,7 +103,7 @@ other changes. Of two simultaneous ones the last write stands, and a change to a
 refused.
 
 The update is a workload update: `api/workloads/updates` reads its progress by the application's id and abandons it,
-which needs `workloads.approve` and, unlike a plugin update, not the `PluginInstall` switch. The plugin roll stage of
+which needs `workloads.approve` and, unlike a plugin update, not the `PluginInstall` switch. The host stage of
 the walk passes at once for an application, which loads no plugin code into the backend; like that stage for a plugin, it is the
 update's point of no return.
 

@@ -7,11 +7,11 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
-using Reeve.Application.Workloads;
+using Reeve.Cluster;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.DependencyInjection;
-using Reeve.Infrastructure.Workloads.ModuleSwap;
-using Reeve.Infrastructure.Workloads.PluginRoll;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Workloads;
 using Reeve.Pipeline;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -24,93 +24,68 @@ using Reeve.Tests.Shared;
 namespace Reeve.Infrastructure.IntegrationTests.Workloads;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginRollGiveUpThroughTheOrchestratorTests
+public sealed class PluginVersionCommitThroughTheOrchestratorTests
 {
-    private const string GroupId = "give-up-through-the-orchestrator";
+    private const string GroupId = "version-commit-through-the-orchestrator";
     private const string FromVersion = "1.0.0";
     private const string ToVersion = "1.1.0";
-    private const string GivenUp = "given up by test";
+    private const string ArtifactDigest = "1111111111111111111111111111111111111111111111111111111111111111";
 
     [Fact]
-    public async Task A_host_stage_after_the_version_commit_that_fails_ends_the_intent_rollback_failed_with_nothing_undone()
+    public async Task An_update_left_working_at_the_stage_by_the_previous_build_completes_at_the_target_version()
     {
-        const string TestName = nameof(A_host_stage_after_the_version_commit_that_fails_ends_the_intent_rollback_failed_with_nothing_undone);
+        const string TestName = nameof(An_update_left_working_at_the_stage_by_the_previous_build_completes_at_the_target_version);
         await using var db = await TestDbContextFactory.CreateAsync(TestName);
-        var calls = new StageCalls();
-        await using var provider = BuildProvider(TestDbContextFactory.ConnectionStringForTestDatabase(TestName), calls);
+        var connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(TestName);
+        var repositoryId = await SeedPluginAsync(db);
         var pluginInstanceId = Guid.NewGuid();
-        await SeedModuleAndInstanceAsync(provider, pluginInstanceId);
-
-        var started = await InitiateAsync(provider, pluginInstanceId, ToVersion);
-        started.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started, started.RefusalMessage);
-
-        var ended = await WalkUntilTerminalAsync(provider, started.IntentId!.Value);
-
-        calls.Up.Should().Be(1, "the walk must have reached the replaced stage for its answer to mean anything");
-        ended.Outcome.Should().Be(WorkloadUpdateOutcome.RollbackFailed);
-        ended.Error.Should().Contain(GivenUp, "the operator reads why the update ended in the intent's error");
-        ended.Direction.Should().Be(WorkloadUpdateDirection.Forward, "a walk that never turned rolled nothing back");
-        var journal = ended.ReadStageJournal().Value;
-        journal.Should().NotBeNull();
-        journal!.Entries.Should().NotContain(e => e.Direction == PipelineDirection.Compensating);
-        journal.Entries[^1].Should().Match<StageEntry>(e =>
-            e.StageId == PluginRollStage.StageId && e.State == StageEntryState.Failed);
-        calls.Down.Should().Be(0);
-        (await ModuleVersionAsync(provider)).Should().Be(ToVersion, "the version commit before the stage is not undone");
-
-        var next = await InitiateAsync(provider, pluginInstanceId, "1.2.0");
-        next.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started, next.RefusalMessage);
-    }
-
-    [Fact]
-    public async Task After_give_up_the_library_ends_the_intent_rollback_failed_and_a_new_update_of_the_instance_can_start()
-    {
-        const string TestName = nameof(After_give_up_the_library_ends_the_intent_rollback_failed_and_a_new_update_of_the_instance_can_start);
-        await using var db = await TestDbContextFactory.CreateAsync(TestName);
-        await using var provider = BuildProvider(TestDbContextFactory.ConnectionStringForTestDatabase(TestName), calls: null);
-        var pluginInstanceId = Guid.NewGuid();
-        var actor = Guid.NewGuid();
-        await SeedModuleAndInstanceAsync(provider, pluginInstanceId);
-        var started = await InitiateAsync(provider, pluginInstanceId, ToVersion);
-        started.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started, started.RefusalMessage);
-        var intentId = started.IntentId!.Value;
-
-        var reached = await WalkOnceAsync(provider, intentId);
-        reached.IsTerminal.Should().BeFalse("the roll sends nothing while the census cannot be read");
-        reached.CurrentStage.Should().Be(PluginRollStage.StageId);
-
-        await using (var scope = provider.CreateAsyncScope())
+        Guid intentId;
+        await using (var previousBuild = BuildProvider(connectionString, new WaitingStage()))
         {
-            var actions = scope.ServiceProvider.GetRequiredService<IPluginRollActions>();
-            var roll = await actions.ReadAsync(intentId, CancellationToken.None);
-            roll.Status.Should().Be(PluginRollActionStatus.Ok, roll.Message);
-            roll.Roll!.PluginTypeId.Should().Be(GroupId, "the stage adopted the row of the instance's plugin type");
-
-            var givenUp = await actions.GiveUpAsync(intentId, actor, CancellationToken.None);
-            givenUp.Status.Should().Be(PluginRollActionStatus.Ok, givenUp.Message);
+            await SeedModuleAndInstanceAsync(previousBuild, pluginInstanceId, repositoryId);
+            var started = await InitiateAsync(previousBuild, pluginInstanceId, ToVersion);
+            started.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started, started.RefusalMessage);
+            intentId = started.IntentId!.Value;
+            var waiting = await WalkOnceAsync(previousBuild, intentId);
+            waiting.IsTerminal.Should().BeFalse();
+            waiting.ReadStageJournal().Value!.Entries[^1].Should().Match<StageEntry>(entry =>
+                entry.StageId == WaitingStage.StageId && entry.State == StageEntryState.Working);
         }
 
+        await using var provider = BuildProvider(connectionString, replacement: null);
         var ended = await WalkUntilTerminalAsync(provider, intentId);
 
-        ended.Outcome.Should().Be(WorkloadUpdateOutcome.RollbackFailed);
-        ended.Direction.Should().Be(WorkloadUpdateDirection.Forward);
-        ended.Error.Should().Contain($"given up by {actor}").And.Contain("before its first turn");
-        (await ModuleVersionAsync(provider)).Should().Be(ToVersion, "the version commit before the stage is not undone");
-        (await db.AuditEntries.AsNoTracking()
-                .CountAsync(e => e.EventType == PluginRollActions.GivenUpAction && e.UserId == actor))
-            .Should().Be(1, "the Give up is audited with its actor");
-
+        ended.Outcome.Should().Be(WorkloadUpdateOutcome.Completed, ended.Error);
+        (await ModuleVersionAsync(provider)).Should().Be(ToVersion);
+        (await db.PluginGrants.AsNoTracking().SingleAsync()).InstalledVersion.Should().Be(ToVersion);
+        (await db.PluginInstallations.AsNoTracking().SingleAsync()).Should().Match<PluginInstallation>(
+            row => row.InstalledVersion == ToVersion && row.ArtifactSha256 == ArtifactDigest);
         var next = await InitiateAsync(provider, pluginInstanceId, "1.2.0");
         next.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started, next.RefusalMessage);
     }
 
-    private static async Task SeedModuleAndInstanceAsync(IServiceProvider provider, Guid pluginInstanceId)
+    private static async Task<Guid> SeedPluginAsync(ReeveDbContext db)
     {
+        var now = DateTimeOffset.UtcNow;
+        var repositoryId = Guid.NewGuid();
+        db.PluginRepositories.Add(new PluginRepository(
+            repositoryId, "repository", "Repository", null, true, PluginRepositoryProvider.GitHub, Guid.NewGuid(), now));
+        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
+            Guid.NewGuid(), repositoryId, ToVersion, now, "{}", $"registry.example/{GroupId}:{ToVersion}", ArtifactDigest, isYanked: false, now));
+        db.PluginGrants.Add(new PluginGrant(repositoryId, GroupId, [], [], [], now, installedVersion: FromVersion));
+        db.PluginInstallations.Add(new PluginInstallation(repositoryId, GroupId, FromVersion, Guid.NewGuid(), now));
+        await db.SaveChangesAsync();
+        return repositoryId;
+    }
+
+    private static async Task SeedModuleAndInstanceAsync(IServiceProvider provider, Guid pluginInstanceId, Guid repositoryId)
+    {
+        await provider.GetRequiredService<IClusterMigrationRunner>().MigrateAsync();
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IWorkloadsSchemaMigrator>().MigrateAsync();
         var now = DateTimeOffset.UtcNow;
         var added = await scope.ServiceProvider.GetRequiredService<IWorkloadGroupRepository>()
-            .TryAddAsync(WorkloadGroup.Record(GroupId, Guid.NewGuid().ToString(), FromVersion, now));
+            .TryAddAsync(WorkloadGroup.Record(GroupId, repositoryId.ToString("D"), FromVersion, now));
         added.Should().BeTrue();
         await scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>()
             .AddAsync(WorkloadInstance.Create(Guid.NewGuid(), pluginInstanceId, GroupId, "adapter", now));
@@ -178,7 +153,8 @@ public sealed class PluginRollGiveUpThroughTheOrchestratorTests
         return module?.InstalledVersion;
     }
 
-    private static ServiceProvider BuildProvider(string connectionString, StageCalls? calls)
+    private static ServiceProvider BuildProvider(
+        string connectionString, IStage<WorkloadUpdateStageContext>? replacement)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -196,24 +172,12 @@ public sealed class PluginRollGiveUpThroughTheOrchestratorTests
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
 
-        if (calls is not null)
+        if (replacement is not null)
         {
-            var roll = services.Single(d =>
-                d.ServiceType == typeof(IStage<WorkloadUpdateStageContext>) && d.ImplementationFactory is not null);
-            services.Remove(roll);
-            services.AddSingleton<IStage<WorkloadUpdateStageContext>>(sp =>
-                new GivingUpStage((IStage<WorkloadUpdateStageContext>)roll.ImplementationFactory!(sp), calls));
-        }
-        else
-        {
-            var census = Substitute.For<IPluginRollCensus>();
-            census.ReadAsync(Arg.Any<CancellationToken>())
-                .ThrowsAsync(new InvalidOperationException("the census is not under test"));
-            services.RemoveAll<IPluginRollCensus>();
-            services.AddSingleton(census);
+            services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(PluginVersionCommitStage)));
+            services.AddSingleton(replacement);
         }
 
         services.RemoveAll<IWorkloadGroupManifestSource>();
@@ -221,36 +185,23 @@ public sealed class PluginRollGiveUpThroughTheOrchestratorTests
         return services.BuildServiceProvider();
     }
 
-    private sealed class StageCalls
+    private sealed class WaitingStage : IStage<WorkloadUpdateStageContext>
     {
-        public int Up;
-        public int Down;
-    }
+        public const string StageId = "stage.host.plugin-roll";
 
-    private sealed class GivingUpStage(IStage<WorkloadUpdateStageContext> replaced, StageCalls calls)
-        : IStage<WorkloadUpdateStageContext>
-    {
-        public string Id { get; } = replaced.Id == PluginRollStage.StageId
-            ? replaced.Id
-            : throw new InvalidOperationException($"Replaced '{replaced.Id}', not the plugin roll.");
+        public string Id => StageId;
 
-        public StagePlacement Placement => replaced.Placement;
+        public StagePlacement Placement => StagePlacement.After(WorkloadUpdateStages.CommitVersion);
 
-        public StageReversibility Reversibility => replaced.Reversibility;
+        public StageReversibility Reversibility => StageReversibility.IrreversibleOnceEntered("forward-migrated data");
 
-        public StageBudget Budget => replaced.Budget;
+        public StageBudget Budget => StageBudget.None;
 
         public ValueTask<StageOutcome> UpAsync(WorkloadUpdateStageContext context, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref calls.Up);
-            return ValueTask.FromResult(StageOutcome.Failed(GivenUp));
-        }
+            => ValueTask.FromResult(StageOutcome.Working("Waiting for replica-b to load the version."));
 
         public ValueTask<StageOutcome> DownAsync(WorkloadUpdateStageContext context, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref calls.Down);
-            return ValueTask.FromResult(StageOutcome.Done);
-        }
+            => ValueTask.FromResult(StageOutcome.Failed("cannot be undone"));
     }
 
     private sealed class NoWorkloadsAtEveryVersion : IWorkloadGroupManifestSource

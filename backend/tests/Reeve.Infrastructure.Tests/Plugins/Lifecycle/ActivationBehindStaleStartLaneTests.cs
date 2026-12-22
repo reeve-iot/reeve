@@ -13,7 +13,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Runtime;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared.Fakes;
 using Xunit;

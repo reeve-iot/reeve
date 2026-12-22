@@ -450,20 +450,15 @@ an open update) waits `Plugins:TypeCatchUpRetryDelay` and walks again, doubling 
 `Plugins:TypeCatchUpRetryMaxDelay`. An artifact the install judged invalid is not retried. A replica in safe mode
 applies nothing, and a replica still booting waits for its boot first.
 
-Two versions of one type never prepare at once, and an uninstall waits for an activation in flight. An update reloads
-one replica at a time. After an uninstall, every replica deletes its copy of the artifact and evicts the registration;
+Two versions of one type never prepare at once, and an uninstall waits for an activation in flight. After an uninstall, every replica deletes its copy of the artifact and evicts the registration;
 a reinstall that lands meanwhile wins.
 
 The plugin instance response includes `replicaId`, identifying the replica that supplied its
 in-memory assembly hashes, restart flags and other local plugin state. Diagnostics also names the
 serving replica. These values can differ between requests routed to different replicas.
 
-A plugin update waits for as many live replicas as the backend cluster has active silos, counted on every call; the
-target is not stored in the roll row. When the silos cannot be counted the roll waits and says the backend cluster is not
-readable. Below the target, it waits for enough live members; a member stops counting
-when its cluster lease runs out, but there is no overall wait timeout. It processes every member in the current
-census.
-See [running multiple replicas](../operations/running-multiple-replicas.md#a-plugin-update-reloads-one-replica-at-a-time).
+A plugin update commits the version in the database and waits for no replica; every replica then loads it by itself.
+See [running multiple replicas](../operations/running-multiple-replicas.md#a-plugin-update-reaches-every-replica-from-the-database).
 
 - **Never keep device state in plugin memory.** A pool process is replaced or moved, so a cache goes stale and produces wrong behaviour.
 - Take a lease from the connection-ownership facade before opening a long-lived connection, observe

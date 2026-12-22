@@ -25,7 +25,4 @@ public sealed class PluginInstanceState(FrozenDictionary<Guid, PluginInstanceRow
 
         return new PluginInstanceState(entries.ToFrozenDictionary());
     }
-
-    public bool MembershipDiffers(PluginInstanceState? previous) =>
-        previous is null || previous.Rows.Count != rows.Count || rows.Keys.Any(id => !previous.Rows.ContainsKey(id));
 }

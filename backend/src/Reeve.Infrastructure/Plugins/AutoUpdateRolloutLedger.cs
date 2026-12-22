@@ -5,7 +5,6 @@ using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.BackendCluster;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -42,17 +41,10 @@ internal sealed partial class AutoUpdateRolloutLedger(
         switch (outcome.State)
         {
             case PluginUpdateOutcomeState.InProgress:
-                if (await updates.ForTypeAsync(sub.PluginTypeId, cancellationToken) is { } rolling)
+                if (await updates.ForTypeAsync(sub.PluginTypeId, cancellationToken) is { } rolling
+                    && !rolling.IsProgressing(clock.UtcNow, updates.PhaseBudget))
                 {
-                    if (await ReadPhaseBudgetAsync(sub.Id, cancellationToken) is not { } phaseBudget)
-                    {
-                        return false;
-                    }
-
-                    if (!rolling.IsProgressing(clock.UtcNow, phaseBudget))
-                    {
-                        await ReportStalledAsync(sub, outcome.ToVersion, rolling, cancellationToken);
-                    }
+                    await ReportStalledAsync(sub, outcome.ToVersion, rolling, cancellationToken);
                 }
 
                 return false;
@@ -77,22 +69,6 @@ internal sealed partial class AutoUpdateRolloutLedger(
                 return false;
         }
     }
-
-    public async Task<TimeSpan?> ReadPhaseBudgetAsync(Guid subscriptionId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await updates.PhaseBudgetAsync(cancellationToken);
-        }
-        catch (Exception exception) when (BackendClusterFaults.IsUnreadable(exception))
-        {
-            LogPhaseBudgetUnreadable(logger, subscriptionId, exception);
-            return null;
-        }
-    }
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin auto-update: subscription {SubscriptionId} skips its stall check because the backend cluster cannot be read.")]
-    private static partial void LogPhaseBudgetUnreadable(ILogger logger, Guid subscriptionId, Exception exception);
 
     public async Task ReportStalledAsync(
         PluginAutoUpdateSubscription sub, string attemptedVersion, ActivePluginUpdate rolling, CancellationToken cancellationToken)

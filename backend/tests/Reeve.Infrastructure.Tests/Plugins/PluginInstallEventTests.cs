@@ -8,8 +8,6 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class PluginInstallEventTests
 {
-    private static readonly Guid Intent = Guid.Parse("22222222-2222-2222-2222-222222222222");
-
     [Fact]
     public void Round_trips_through_json_preserving_every_field()
     {
@@ -34,26 +32,6 @@ public sealed class PluginInstallEventTests
         var read = JsonSerializer.Deserialize<PluginInstallEvent>(fromAnEarlierPeer, RedisClusterBus.JsonOptions)!;
 
         read.Should().Be(new PluginInstallEvent("repo", "com.example.sink", "1.4.0", "replica-A"));
-        read.TargetReplicaId.Should().BeNull();
-        read.IntentId.Should().BeNull();
-
     }
 
-    [Fact]
-    public void A_targeted_event_round_trips_under_targetReplicaId_and_intentId()
-    {
-        var sent = new PluginInstallEvent(
-            "repo", "com.example.sink", "1.4.0", "replica-A",
-            TargetReplicaId: "replica-B", IntentId: Intent);
-
-        var json = JsonSerializer.Serialize(sent, RedisClusterBus.JsonOptions);
-
-        using (var document = JsonDocument.Parse(json))
-        {
-            document.RootElement.GetProperty("targetReplicaId").GetString().Should().Be("replica-B");
-            document.RootElement.GetProperty("intentId").GetGuid().Should().Be(Intent);
-        }
-
-        JsonSerializer.Deserialize<PluginInstallEvent>(json, RedisClusterBus.JsonOptions).Should().Be(sent);
-    }
 }

@@ -20,9 +20,8 @@ Severities are Info, Warning, Error and Critical.
 | `plugin.load_fault` | plugins | Error | condition | `integrations.manage` | The instance failed to start on one or more replicas. Open its diagnostics page. |
 | `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A [plugin pool](../architecture/plugins.md#the-connection-of-a-pool) is not available: a backend replica's Orleans client of a pool whose required process count is 1 has been faulted for two minutes, whether or not an instance waits; a pool whose required process count is 0 raises none. Start the pool on its card in the Pools tab and read its own log, on its workload's page or in its container, and the backend's Warning `The client of the pool … is not connected`. See [plugin pools](../operations/plugin-pools.md#what-not-connected-means).The text names the gateway or the build and each replica that reports the fault; the alert is marked as lost everywhere when every serving replica reports it ([what the backend does with a pool's gateways](../operations/plugin-pools.md#what-the-backend-does-with-a-pools-gateways)). |
 | `plugin.pool_degraded` | plugins | Warning | condition | `integrations.manage` | A [plugin pool](../architecture/plugins.md#the-connection-of-a-pool) has had fewer active silos than its replica count continuously for two minutes, as in "Pool 'garage' runs 1 of 3 replicas.". It is judged once per pass, by the replica that runs the alert check, from the pool cluster's membership; a pool whose required process count is 0 raises none. The alert clears at the first pass in which every replica is active. Read the pool's workload and its log for the replica that is missing, or lower the replica count on the Pools tab if fewer replicas are meant. See [a pool's replicas](../operations/plugin-pools.md#when-fewer-replicas-run-than-configured). |
-| `plugin.roll_incomplete` | roll | Warning while the roll waits, Error when halted | condition | `integrations.manage` / `workloads.approve` | A plugin update did not finish for one workload. Retry or give up on the Plugins page. See [a plugin update that halts](../operations/upgrading.md#a-plugin-update-that-halts). |
 | `workload.diagnostic` | workloads | set by the raise | condition | `integrations.manage` / `workloads.approve` | A workload container reported a problem. Open the instance's deployment page. |
-| `workload.rollback_failed` | roll | set by the raise | condition | `integrations.manage` / `workloads.approve` | Rolling a workload back failed. Open the instance's deployment page. |
+| `workload.rollback_failed` | workloads | set by the raise | condition | `integrations.manage` / `workloads.approve` | Rolling a workload back failed. Open the instance's deployment page. |
 | `workload.volumes_awaiting_decision` | workloads | Warning | condition | `integrations.manage` / `workloads.approve` | A retained volume is detached and no workload instance claims it. Reattach it or delete it. |
 | `egress.denied` | egress | Error | event | `egress.view` / `egress.manage` | A caller was refused a connection to a host and port. Allow the destination on the Egress page or fix the caller. |
 | `tls.certificate_rejected` | certificates | Error | event | `home.manage` | A TLS handshake was refused because the certificate was not trusted. Install the issuing CA or fix the certificate. |
@@ -106,7 +105,7 @@ The setting is the `alerts`/`delivery` row of `core.runtime_settings`: a thresho
 
 Each raise that is sent writes one `Pending` row per selected sink into `core.alert_delivery_outbox`, holding the title, message, level, severity, sink instance id, alert id, fingerprint and occurrence.
 
-- The title is the kind's display name. For a raise made through the plugin issue registry (including the codes the host writes there, such as `plugin.secret_unreadable`, `plugin.roll_incomplete`, `workload.diagnostic` and `workload.rollback_failed`) it is "{instance display name}: {kind display name}", so plugin text is not mistaken for a host alert. The title is cut to 200 characters.
+- The title is the kind's display name. For a raise made through the plugin issue registry (including the codes the host writes there, such as `plugin.secret_unreadable`, `workload.diagnostic` and `workload.rollback_failed`) it is "{instance display name}: {kind display name}", so plugin text is not mistaken for a host alert. The title is cut to 200 characters.
 - The message is the alert message, cut so that a new line and the page path `/app/system/alerts` always fit within 4000 characters. The level is the severity in lower case, and `userId` is null.
 - A `Pending` row of a lower severity for the same alert, occurrence and sink becomes `Superseded` and is completed at once.
 - Rows are removed with the alert or the sink's plugin instance. A unique index on (alert, occurrence, severity, sink) backs the delivery record.
@@ -386,12 +385,6 @@ Boot-state rows are history once a replica has not been seen live for `Coordinat
 - A crash-looping replica that records its failures keeps its row and alert.
 - Once a row is gone, the next `cluster.boot_failing` pass clears the alert.
 
-`plugin.roll_incomplete` is raised for each workload in a plugin roll, keyed by plugin instance and workload.
-
-- Its metadata records the latest update intent. It is raised again only when what it says changes.
-- It is a Warning while the roll waits and an Error when the roll is halted.
-- A terminal intent clears the alert while that intent is still recorded. One whose intent ended earlier stays open until that workload's next roll finishes.
-
 ## API and access
 
 All routes take the caller's access token, and the caller's permissions are the `permissions` claims every other policy reads.
@@ -489,7 +482,7 @@ The Plugins & workloads, Automations & devices and Security tabs draw the boxes 
 
 The status detail names each workload by its plugin instance (`pluginInstanceId`, `displayName`). The Plugins box includes the update count.
 
-The Updates and plugin roll box is derived from the open alerts filed under `roll` (`plugin.roll_incomplete`, `workload.rollback_failed`), naming a failed rollback in its fact. A roll alert ends with the update, while a failed rollback outlives it. The other workload diagnostics (`workload.diagnostic`) are listed under workloads. No box lists or counts an alert another box owns. The box reads each roll (`GET api/workloads/updates/{intent}/roll`, intent id from the alert's metadata) and offers Retry and Give up (after a confirmation) to a viewer the alert marks `canAct`. Acknowledged or silenced entries stay listed, but leave the box an information line.
+A failed rollback (`workload.rollback_failed`) and the other workload diagnostics (`workload.diagnostic`) are listed under workloads. No box lists or counts an alert another box owns.
 
 The Automations box lists `automation.disabled` alerts with the recorded cause under the sentence and Enable once the automation is repairable. The Devices box lists `device.dependencies_broken` alerts with the device's Error findings linked to their editors and its Warnings as a count. It lists `device.exposure_changed`, `device.rehomed` and `device.kept_for_meters` as plain alert rows.
 
@@ -499,7 +492,7 @@ Every counted alert has a box, named by its kind in the catalogue. A badge and t
 
 - A box that does not already ask for attention does so while an alert filed under it needs attention. A viewer who may see the kind may see the box, which is how `home.manage` opens the Certificates box for `tls.certificate_rejected`.
 - A box in `Unavailable` keeps its own state and fact and still shows the alerts filed under it.
-- Every box in `Attention` or `Unavailable` shows its alerts above its body, with a link to the area's alerts, so the certificate list stays under the alert. A new kind needs only a box in the catalogue. The roll box lists its own alerts.
+- Every box in `Attention` or `Unavailable` shows its alerts above its body, with a link to the area's alerts, so the certificate list stays under the alert. A new kind needs only a box in the catalogue.
 - A line of a box that stands for a kind (a replica, a provider, a plugin fault, a secret wait, the unresolved secret
   references, the detached volumes awaiting a decision) is marked with the worst severity and a link to Alerts, and the
   alert is left out of the rows. An alert no line on screen claims, such as `plugin.pool_not_connected`, is shown as a

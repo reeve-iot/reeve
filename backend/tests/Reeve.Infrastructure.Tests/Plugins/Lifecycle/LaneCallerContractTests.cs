@@ -100,11 +100,11 @@ public sealed class LaneCallerContractTests : PluginInstanceManagerExitTestBase
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _reloadGuard = Substitute.For<IPluginReloadGuard>();
-        _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ => WaitForGuard(entered, release, RefusalKind.LeaseLost));
+        _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ => WaitForGuard(entered, release, fails: true));
         var manager = Manager(); var id = Guid.NewGuid(); var plugin = new BlockingPlugin(); LaneHarness.RegisterRunning(manager, id, plugin, 1);
         var restart = manager.RestartInstanceAsync(id, default); await entered.Task.WaitAsync(ScriptedRowStore.Guard);
         var joiner = manager.StartInstanceWithResultAsync(id, default); release.TrySetResult(); plugin.ReleaseStop.TrySetResult();
-        Func<Task> owner = () => restart; await owner.Should().ThrowAsync<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRefusedException>().WaitAsync(ScriptedRowStore.Guard);
+        Func<Task> owner = () => restart; await owner.Should().ThrowAsync<InvalidOperationException>().WaitAsync(ScriptedRowStore.Guard);
         (await joiner.WaitAsync(ScriptedRowStore.Guard)).Should().BeOfType<CallResult.Cancelled>(); _rows.Reads.Should().Be(0);
     }
 
@@ -120,16 +120,6 @@ public sealed class LaneCallerContractTests : PluginInstanceManagerExitTestBase
         manager.IsInstanceRunning(id).Should().BeFalse(); _rows.Reads.Should().Be(0);
     }
 
-    [Fact]
-    public async Task A_refused_restart_of_a_stopped_faulted_instance_keeps_its_fault()
-    {
-        _reloadGuard = Substitute.For<IPluginReloadGuard>();
-        _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns<ValueTask<IAsyncDisposable>>(_ => throw new Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRefusedException(RefusalKind.LeaseLost));
-        var manager = Manager(); var id = Guid.NewGuid(); _records.SetFinal(id, TypeId, null, InstanceStatus.Faulted); SetFault(manager, id);
-        var exit = await manager.RequestRestart(id).WaitAsync(ScriptedRowStore.Guard);
-        exit.Result.Should().BeOfType<CallResult.Refused>(); manager.GetHealthSnapshot(id).FaultedReason.Should().Be("earlier failure");
-        _records.Get(id)!.Status.Should().Be(InstanceStatus.Faulted);
-    }
 
     [Fact]
     public async Task A_restart_cancelled_before_start_keeps_the_standing_fault()
@@ -200,7 +190,7 @@ public sealed class LaneCallerContractTests : PluginInstanceManagerExitTestBase
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _reloadGuard = Substitute.For<IPluginReloadGuard>();
-        _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ => WaitForGuard(entered, release, RefusalKind.LeaseLost));
+        _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ => WaitForGuard(entered, release, fails: true));
         var manager = Manager(); var id = Guid.NewGuid(); LaneHarness.RegisterRunning(manager, id, new BlockingPlugin(), 1);
         var reload = manager.ReloadPluginInstanceWithResultAsync(id, default); await entered.Task.WaitAsync(ScriptedRowStore.Guard);
         var queued = manager.StartInstanceWithResultAsync(id, default); var joiner = manager.StartInstanceWithResultAsync(id, default); release.TrySetResult();
@@ -215,7 +205,7 @@ public sealed class LaneCallerContractTests : PluginInstanceManagerExitTestBase
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _reloadGuard = Substitute.For<IPluginReloadGuard>();
         _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(_ => WaitForGuard(entered, release, RefusalKind.LeaseLost));
+            .Returns(_ => WaitForGuard(entered, release, fails: true));
         var manager = Manager(); var id = Guid.NewGuid();
         LaneHarness.RegisterRunning(manager, id, new BlockingPlugin(), 1);
         var reload = manager.ReloadPluginInstanceWithResultAsync(id, default);
@@ -283,10 +273,10 @@ public sealed class LaneCallerContractTests : PluginInstanceManagerExitTestBase
         using var registration = token.Register(() => cancelled.TrySetResult()); await cancelled.Task; throw new OperationCanceledException(token);
     }
 
-    private static async ValueTask<IAsyncDisposable> WaitForGuard(TaskCompletionSource entered, TaskCompletionSource release, RefusalKind? refusal = null)
+    private static async ValueTask<IAsyncDisposable> WaitForGuard(TaskCompletionSource entered, TaskCompletionSource release, bool fails = false)
     {
         entered.TrySetResult(); await release.Task;
-        if (refusal is { } kind) throw new Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRefusedException(kind);
+        if (fails) throw new InvalidOperationException("the guard failed");
         return new EmptyDisposable();
     }
 

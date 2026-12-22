@@ -15,7 +15,6 @@ using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Tests.Plugins.Runtime;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -83,27 +82,6 @@ public sealed class LaneRunsOutsideTheCallersContextTests : PluginInstanceManage
         Admits(id).Should().BeFalse("the caller keeps the pin it took");
     }
 
-    [Fact]
-    public async Task A_restart_requested_inside_a_roll_turn_raises_its_reload_fence_under_that_turn()
-    {
-        var id = Guid.NewGuid();
-        Publish(id);
-        var guard = new RecordingReloadGuard();
-        _reloadGuard = guard;
-        var manager = NewManager(new StubFactory());
-        (await manager.StartInstanceWithResultAsync(id, default)).Should().BeOfType<CallResult.Ok>();
-
-        var turn = await RestartInsideATurnAsync(manager, id);
-
-        guard.Turns.Should().ContainSingle().Which.Should().BeSameAs(turn, "the turn's lease licenses every fence its activation raises");
-    }
-
-    private static async Task<PluginRollTurnHandle> RestartInsideATurnAsync(PluginInstanceManager manager, Guid id)
-    {
-        using var turn = PluginRollAmbientTurn.Begin(TypeId, Guid.NewGuid(), Guid.NewGuid());
-        await manager.RestartInstanceAsync(id, default);
-        return turn;
-    }
 
     [Fact]
     public async Task A_start_runs_in_a_trace_of_its_own_that_links_to_the_callers()
@@ -179,16 +157,5 @@ public sealed class LaneRunsOutsideTheCallersContextTests : PluginInstanceManage
         };
         ActivitySource.AddActivityListener(listener);
         return listener;
-    }
-
-    private sealed class RecordingReloadGuard : IPluginReloadGuard
-    {
-        internal List<PluginRollTurnHandle?> Turns { get; } = [];
-
-        public ValueTask<IAsyncDisposable> BeginAsync(Guid instanceId, CancellationToken cancellationToken)
-        {
-            lock (Turns) Turns.Add(PluginRollAmbientTurn.Current);
-            return IPluginReloadGuard.None.BeginAsync(instanceId, cancellationToken);
-        }
     }
 }

@@ -20,7 +20,6 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Reeve.Infrastructure.Tests.Plugins.Runtime;
-using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -84,11 +83,10 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
         var factory = new HangingFactory(_first, failAfterRelease: false);
         var manager = NewManager(factory);
         _rows.EnabledRows = [(_first, TypeId), (_second, TypeId)];
-        var announcer = new ModuleSwapBootAnnouncer(
-            Substitute.For<IModuleSwapReporter>(), _records, _startup, NullLogger<ModuleSwapBootAnnouncer>.Instance);
+        var bootFinish = new PluginBootFinish(_records, _startup);
         var service = BootService(manager, PluginHostedService.DefaultStartParallelism);
         await service.StartAsync(CancellationToken.None).WaitAsync(Bound);
-        await announcer.StartAsync(CancellationToken.None).WaitAsync(Bound);
+        await bootFinish.StartAsync(CancellationToken.None).WaitAsync(Bound);
 
         var reads = new[] { await _rows.NextReadAsync(), await _rows.NextReadAsync() };
         reads.Select(read => read.Id).Should().BeEquivalentTo([_first, _second], "both starts are requested without waiting for each other");
@@ -104,7 +102,7 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
         await _records.BootFinished.WaitAsync(Bound);
 
         factory.Dispose();
-        await announcer.StopAsync(CancellationToken.None);
+        await bootFinish.StopAsync(CancellationToken.None);
         await service.StopAsync(CancellationToken.None).WaitAsync(Bound);
     }
 
@@ -224,19 +222,18 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
         var factory = new HangingFactory(_first, failAfterRelease);
         var manager = NewManager(factory);
         _rows.EnabledRows = [(_first, TypeId), (_second, TypeId)];
-        var announcer = new ModuleSwapBootAnnouncer(
-            Substitute.For<IModuleSwapReporter>(), _records, _startup, NullLogger<ModuleSwapBootAnnouncer>.Instance);
+        var bootFinish = new PluginBootFinish(_records, _startup);
         var service = BootService(trackStarts ? Tracking(manager) : manager);
 
         await service.StartAsync(CancellationToken.None).WaitAsync(Bound);
-        await announcer.StartAsync(CancellationToken.None).WaitAsync(Bound);
+        await bootFinish.StartAsync(CancellationToken.None).WaitAsync(Bound);
         var firstRead = await _rows.NextReadAsync();
         firstRead.Id.Should().Be(_first);
         firstRead.Release(EnabledRow);
         await factory.Entered.Task.WaitAsync(Bound);
         await _bootTime.WaitForTimerAsync(Bound);
         _records.IsBootFinished.Should().BeFalse();
-        return new Rig(manager, factory, service, announcer);
+        return new Rig(manager, factory, service, bootFinish);
     }
 
     private IPluginInstanceManager Tracking(PluginInstanceManager manager)
@@ -274,7 +271,7 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
     }
 
     private sealed class Rig(PluginInstanceManager manager, HangingFactory factory, PluginHostedService service,
-        ModuleSwapBootAnnouncer announcer) : IAsyncDisposable
+        PluginBootFinish bootFinish) : IAsyncDisposable
     {
         internal PluginInstanceManager Manager { get; } = manager;
         internal HangingFactory Factory { get; } = factory;
@@ -283,7 +280,7 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
         public async ValueTask DisposeAsync()
         {
             Factory.Dispose();
-            await announcer.StopAsync(CancellationToken.None);
+            await bootFinish.StopAsync(CancellationToken.None);
             await Service.StopAsync(CancellationToken.None).WaitAsync(Bound);
         }
     }

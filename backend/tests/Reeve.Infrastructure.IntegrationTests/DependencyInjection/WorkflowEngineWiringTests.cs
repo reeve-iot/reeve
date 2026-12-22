@@ -331,7 +331,6 @@ public sealed class WorkflowEngineWiringTests
             new Reeve.Application.Bootstrap.SafeModeState(false, null));
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         services.AddClusterLibraryStandIns();
         return services;

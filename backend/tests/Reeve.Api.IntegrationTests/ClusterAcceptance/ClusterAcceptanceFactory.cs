@@ -48,15 +48,12 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         builder.UseSetting("Cluster:RejoinBackoff", "00:00:30");
         builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"acc-a-{Guid.NewGuid():N}");
-        builder.UseSetting("Workloads:PluginRoll:NudgeRetrySeconds", "1");
         builder.UseSetting("Plugins:CustomPluginsDirectory", pluginDirectoryOfA ??= NewPluginDirectory("a"));
         linkOfA ??= new DatabaseLink(PostgresConnectionString);
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", linkOfA.ConnectionString);
         builder.UseSetting("Redis:ConnectionString", FleetRedisLink.ConnectionString);
         builder.ConfigureServices(services =>
         {
-            services.AddSingleton<IBackendSilos>(
-                provider => new ClusterStatusSilos(provider.GetRequiredService<IClusterStatus>()));
             ReconcilerFaults.Install(services);
             Mutexes.Install(services);
             ArmedTriggers.Install(services);

@@ -12,7 +12,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.PluginAbstractions;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared.Fakes;
@@ -262,18 +261,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         outcome.Result.Should().Be(new CallResult.Failed("kind changed", Version) { RepeatsOnBoot = true });
         SingleOccurrence("blocks-now").Key.Should().Be(new OccurrenceKey(
             "replica-a", SingleOccurrence("blocks-now").Key.Incarnation, new FaultSubject.Registration("blocks-now"), Version));
-    }
-
-    [Fact]
-    public async Task The_rows_decide_a_kind_change_not_a_copy_read_earlier()
-    {
-        var dir = StageFixture("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", "blocks-now");
-        _records.ReplaceTargetable([]);
-        _targetable = new FakeTargetableTypes("blocks-now");
-
-        var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.Result.Should().Be(new CallResult.Failed("kind changed", Version) { RepeatsOnBoot = true });
     }
 
     [Fact]

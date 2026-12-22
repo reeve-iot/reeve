@@ -224,7 +224,7 @@ window upgrades a multi-replica installation by a rolling update. A full-stop re
 before the new ones start unless `backend.strategy` is `RollingUpdate`.
 
 The maintenance pass also raises `cluster.boot_failing` and `workload.volumes_awaiting_decision` (retained volumes no
-workload claims). A plugin roll alert is a warning while waiting and an error when halted, and clears when the roll ends.
+workload claims).
 
 ## Automation
 
@@ -809,17 +809,16 @@ sequential cohort. The selected instance goes first with the submitted parameter
 parameters. The type version commits only after every member passes. A new instance of the type cannot be created
 while the cohort is open.
 
-An update goes through staging, apply, health gate, version commit, plugin roll and completion. It rolls back
-through the stages it entered, unless it has passed one that cannot be undone. The plugin roll is such a stage, and
+An update goes through staging, apply, health gate, version commit and completion. It rolls back
+through the stages it entered, unless it has passed one that cannot be undone. The commit of the plugin version is such a stage, and
 the update's detail names it. Abandoning a cohort before the version commit rolls back every instance in it, and
 the confirmation says so.
 
-The plugin roll reloads one replica at a time. A reload that fails, does not finish or leaves a fault halts the
-roll. The replicas not yet reached keep serving the old version. A halt stands until an operator chooses
-**Retry** or **Give up**, which ends the update where it stands and undoes nothing. Deleting an instance that is
-being updated, or the repository its update loads from, is refused until the update ends.
+The update waits for no replica. Every replica loads the committed version by itself after the update has ended, and a
+replica that cannot load it raises the plugin's own fault. Deleting an instance that is being updated, or the repository
+its update loads from, is refused until the update ends.
 
-A roll's fleet is the active silos of the backend cluster, counted on every call. The health gate requires provider
+The health gate requires provider
 readiness and a gateway session established after the apply whose handshake echoes the applied spec hash.
 Parameters and the consented profile commit only on success.
 
@@ -1200,7 +1199,7 @@ The Overview tab has a status line, the ten worst open alerts and one box per ar
 | Tab | Shows |
 |---|---|
 | Alerts | alerts by state and area with the acknowledge, snooze, silence and repair actions. Filters live in the address, so a link opens already narrowed. See [alerts](alerts.md) |
-| Plugins & workloads | plugin health, workloads with the engine's reason and each volume's capacity, detached volumes, the gateway's live sessions and its handshake failures of the last 24 hours, the plugin roll with Retry and Give up (`workloads.approve`) |
+| Plugins & workloads | plugin health, workloads with the engine's reason and each volume's capacity, detached volumes, the gateway's live sessions and its handshake failures of the last 24 hours |
 | Automations & devices | automations disabled automatically, devices that objects still refer to through features they no longer have, and automations, scenes and shared dashboards that refer to removed devices or helpers |
 | Security | secret provider health and unresolved references, the key ring, configured certificates with expiry highlighted, open egress denials |
 | Cluster (`home.manage`) | every replica with its boot state, build, unit kinds, safe-mode reason and last boot failure; Restart on a running replica and Remove from list on one that is not; each replica's log tail |

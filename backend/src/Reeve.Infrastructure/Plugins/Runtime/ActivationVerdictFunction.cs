@@ -36,9 +36,6 @@ public static class ActivationVerdictFunction
                     interruption ??= $"{Describe(call)} was refused: the replica is stopping";
                     registrationInterrupted |= call.Kind == CallKind.Registration;
                     break;
-                case CallResult.Refused refused:
-                    failure ??= $"{Describe(call)} was refused: {refused.Kind}";
-                    break;
             }
         }
 

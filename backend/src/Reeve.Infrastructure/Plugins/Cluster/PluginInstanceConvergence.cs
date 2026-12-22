@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginInstanceConvergence
 {
-    Task RunAsync(IGeneration generation, long readSeq, bool membershipChanged, CancellationToken superseded);
+    Task RunAsync(IGeneration generation, long readSeq, CancellationToken superseded);
 }
 
 internal interface IPluginInstanceStarter
@@ -31,16 +31,13 @@ internal sealed class PluginInstanceConvergence(
 {
     public const string AggregateType = "plugin_instance";
 
-    public async Task RunAsync(IGeneration generation, long readSeq, bool membershipChanged, CancellationToken superseded)
+    public async Task RunAsync(IGeneration generation, long readSeq, CancellationToken superseded)
     {
         try
         {
             using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
             if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
                 return;
-
-            if (membershipChanged)
-                runtimeRecords.NoteTargetableMayHaveChanged();
 
             var state = generation.Get<PluginInstanceState>(AggregateType);
             await DeferredWorkRetry.RunAsync(_ => WalkAsync(state, readSeq, interrupted.Token), options.Value, timeProvider, interrupted.Token)

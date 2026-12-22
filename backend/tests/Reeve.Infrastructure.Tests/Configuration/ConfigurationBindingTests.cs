@@ -79,7 +79,6 @@ public sealed class ConfigurationBindingTests
         Setting<BlueprintMarketplaceOptions>("Blueprints:Marketplace:KeepLastVersions", "9", o => o.KeepLastVersions, 9),
         Setting<WidgetGalleryOptions>("Widgets:GalleryPageSize", "12", o => o.GalleryPageSize, 12),
         Setting<HelpersOptions>("Helpers:MaxHelpers", "77", o => o.MaxHelpers, 77),
-        Setting<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollOptions>("Workloads:PluginRoll:TurnBudgetSeconds", "400", o => o.TurnBudget, TimeSpan.FromSeconds(400)),
         Setting<AuthorizationCacheOptions>("Authorization:Cache:AccessContextTtl", "00:00:30", o => o.AccessContextTtl, TimeSpan.FromSeconds(30)),
         Setting<BabyMonitorOptions>("BabyMonitor:SessionTtlSeconds", "120", o => o.SessionTtlSeconds, 120),
         Setting<WebAuthnOptions>("Authentication:WebAuthn:RpName", "Reeve Test", o => o.RpName, "Reeve Test"),
@@ -224,7 +223,6 @@ public sealed class ConfigurationBindingTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         return services.BuildServiceProvider();
     }

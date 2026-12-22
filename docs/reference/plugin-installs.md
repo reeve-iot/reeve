@@ -133,11 +133,10 @@ deployment section cannot escalate host privileges and needs only `integrations.
 
 ### What an install request answers while an update of that type may be running
 
-An install of a deployment-bearing update stages a durable intent, and the version commits mid-roll while
+An install of a deployment-bearing update stages a durable intent, and the version commits while
 the intent stays active. The 201 carries no outcome and the install does not judge the code in the pool: a release
-the pool refuses halts the roll at its first turn, after the workload has moved and the version is committed. The
-operator gives that update up and installs the previous version (see
-[a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses)). Under the type's
+the pool refuses reads as the instances' fault, after the workload has moved and the version is committed. The
+operator installs the previous version. Under the type's
 update-start lock the answer is decided from the recorded version of the requested repository, the active intent and its
 target, and whether the request carries deployment parameters or adopted resources:
 
@@ -158,7 +157,7 @@ The unattended auto-update sweep never reaches that refusal for a type with an o
 open intent of the type (a cohort has one per member) and judges the newest phase start among them: a member
 waiting its turn, or waiting at the commit barrier, keeps an old stamp while another member moves. While the
 newest start is within the time a healthy phase is expected to take, the sweep waits quietly at information
-level. That time is the larger of the roll's turn budget for each active silo of the backend cluster and the orchestrator's sidecar and health-gate timeouts. Past it the update is stalled: every pass logs a
+level. That time is the larger of the orchestrator's health-gate budget and its rollback timeout. Past it the update is stalled: every pass logs a
 warning and writes a failed `plugin.autoupdate.applied` audit row (`update_stalled`), and takes no candidate
 behind it. A candidate equal to the version already rolling is not waited behind; the install joins it.
 
@@ -371,9 +370,9 @@ rewritten row would change what they run without the update gate asking for cons
 
 A version move the workload orchestrator commits against a release row that is
 missing (never synced, or beyond the per-repository release cap the sync walk stops at) or whose `Sha256` is not a digest is refused and
-writes nothing. The plugin roll then waits with `the pin could not be committed: Module '…' version … has no release
-with an artifact digest …` until the repository's release row is back (sync the repository), or until the roll is
-given up; a given-up roll leaves the pin uncommitted and the fleet on the previous version.
+writes nothing. The update then reports the refusal as its `walkFault` (`Plugin '…' version … has no release with an
+artifact digest …`) and tries again until the repository's release row is back (sync the repository), or until it is
+abandoned; an abandoned update leaves the version uncommitted and every replica on the previous one.
 
 A replica that has to re-pull an installed version from its repository, because its own copy is gone and the store
 has none, first compares the digest the release row names now with the one the record names. When they differ it
@@ -440,7 +439,7 @@ reinstall of the installed version and a type with fewer than three versions del
 not a version is never deleted.
 
 Each replica owns its plugin install root and prunes only that root. Only this process writes it: an install, the
-apply of an install from the plugin_type generation and a roll turn's apply run under the type's in-process install gate, so the disk
+apply of an install or an update from the plugin_type generation run under the type's in-process install gate, so the disk
 pass needs no knowledge of other replicas. The uninstall's directory delete runs without the gate, after the record is
 gone, and the boot re-pull finishes before any pass can start; neither changes what a pass decides.
 
@@ -459,12 +458,12 @@ A disk pass runs once per completed update per replica, and it waits for the wri
    lost. This replica's registry is what protects the running code of this replica, whatever versions the
    records named before.
 
-- The install root, after this replica has finished its own update. Each replica prunes its own root at the end
-  of its roll turn (an update with a workload walk), after its generation's apply of an install, or after an in-place
+- The install root, after this replica has finished its own update. Each replica prunes its own root after
+  its generation's apply of an install or of a finished workload update, or after an in-place
   install it served itself, detached from the request; an update that needs a restart counts, as its record is committed
   and the replaced version is kept. Only the directories under the record's repository whose manifest names the type are
   considered, so a type that moved to another repository leaves the old repository's directories until it is uninstalled.
-- The shared object store, once per update. The roll stage reclaims after every live replica reports the target,
+- The shared object store, once per update. The stage that commits the plugin version reclaims right after the commit,
   detached so that the walk and its group gate never wait for it; an in-place install reclaims right after its record
   commits, also detached. The store is shared, so this pass takes the cluster-wide install lock of the type's identity
   and then its update-start lock, polled for up to `Plugins:RetentionLockWaitSeconds` altogether; a pass still blocked

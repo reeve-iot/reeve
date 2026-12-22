@@ -75,13 +75,10 @@ public static partial class ServiceCollectionExtensions
                 logger: sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.PluginInstallBroadcaster>>(),
                 artifactDeleter: new Reeve.Infrastructure.Plugins.ScopedArtifactDeleter(sp.GetRequiredService<IServiceScopeFactory>()),
                 scopeFactory: sp.GetRequiredService<IServiceScopeFactory>(),
-                clusterBus: sp.GetRequiredService<Reeve.Application.Abstractions.IClusterBus>(),
                 activationGate: sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginTypeActivationGate>(),
                 pluginRegistry: sp.GetRequiredService<PluginRegistry>(),
                 manifestCache: sp.GetRequiredService<Reeve.Infrastructure.Plugins.InstalledPluginManifestCache>(),
                 runtimeRecords: sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
-                turnRunner: new Lazy<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRunner>(
-                    () => sp.GetRequiredService<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRunner>()),
                 pluginsOptions: sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.PluginsOptions>>(),
                 installGate: sp.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstallGate>(),
                 alertSubscribers: sp.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberWithdrawal>(),
@@ -93,19 +90,10 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Plugins.Cluster.ScopedPluginTypeUpdateProbe>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginTypeCatchUp,
             Reeve.Infrastructure.Plugins.Cluster.PluginTypeCatchUp>();
-        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnsInFlight>();
-        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRunner>();
-        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollLocalTurnQueue>();
-        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollLocalTurnQueue>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollLocalTurnQueue>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstallPublisher>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstallBroadcaster>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstallApplier>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstallBroadcaster>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.IInstalledPluginTypeResolver,
             Reeve.Infrastructure.Plugins.InstalledPluginTypeResolver>();
-        services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime>();
-        services.AddHostedService<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnDrain>();
 
         services.AddScoped<Reeve.Application.Plugins.IPluginMarketplaceService>(sp => sp.GetRequiredService<PluginMarketplaceService>());
         services.AddScoped<PluginMarketplaceService>();

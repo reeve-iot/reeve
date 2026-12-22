@@ -53,8 +53,8 @@ with `alert subscribers after restart:` and why). What an install reads and what
 activation is in [the table of an install's
 outcome](architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help);
 the replica's log names the failed call and says `blocks not swapped:` and why. Where the table says no outcome, the
-blocks stay at the version before until an activation succeeds or the backend starts, and the plugin's replica outcomes
-and the log name the failure. A plugin without instances has no badge, so its outcome is in the install's response and
+blocks stay at the version before until an activation succeeds or the backend starts, and
+the log names the failure. A plugin without instances has no badge, so its outcome is in the install's response and
 in each replica's log.
 
 Fix: retry after the `Retry-After` interval, or restart the replica the badge names. The badge tells a plain

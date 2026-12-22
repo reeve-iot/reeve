@@ -379,11 +379,9 @@ row that matches is the answer.
 | Anything else: a call failed for another reason (a refusal that does not repeat on boot, such as `manifest_missing`), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." | The replica's log; the response carries only `requiresRestart` |
 
 The table is the road without a workload. An update of a type with a workload is answered 201 with an intent and no
-outcome, and the pool judges the release when the roll's first turn asks it for the new build; a refusal of the build there
-shows as the faults of the halted roll (`plugin.roll_incomplete`, the roll's `faults`) and as the instance's health
-after a restart, not as *Rejected* on a response, and the instance's badge is not written, because only the serving
-install writes the markers. See
-[a halt on a build the pool refuses](../operations/upgrading.md#a-halt-on-a-build-the-pool-refuses).
+outcome, and the pool judges the release when the first replica activates the committed version; a refusal of the build there
+shows as the instance's health, not as *Rejected* on a response, and the instance's badge is not written, because only the
+serving install writes the markers.
 
 The activation of an instance that its pool supervisor runs starts nothing in the replica. It sends the pool `Ensure` and waits up to 80 seconds (`PluginInstanceManager.SupervisedRunWait`) until the instance's runtime record is Running at the target version; the waits of the type's instances run together and share that bound. A record that is Starting keeps the wait open. When the bound passes, the call fails, naming the version the pool runs and the pool's fault text when the instance stands faulted, and the failure counts as a start that waits for the pool in the table above. The version recorded for a pooled instance drops SemVer build metadata (`+…`).
 
@@ -429,24 +427,15 @@ changed shape, a dropped block and a new id all take effect at once. When the ac
 and no host failure cut it short, one registry write after them replaces the plugin's block set and the ledger records
 the blocks at the new version, so the swap leaves no part kind behind. Otherwise the blocks stay until an activation of
 the version that succeeds or the next boot (`blocks not swapped: <reason>`). A host failure or a call that did not
-succeed fails the activation; the table above says what the install and the badge read then. The plugin's replica
-outcome (`blocks not swapped: <reason>`) and the log name the failed call. Until an activation of the version
+succeed fails the activation; the table above says what the install and the badge read then. The log names the failed
+call (`blocks not swapped: <reason>`). Until an activation of the version
 succeeds or the backend starts, the type's blocks, triggers and alert subscribers keep running the code of
-the version before from its directory while the type list shows the new version, and the log line and the replica's
-outcome name the version that was not activated, not the one still running. A swap that the registry refused some ids
+the version before from its directory while the type list shows the new version, and the log line names the version that was not activated, not the one still running. A swap that the registry refused some ids
 for names them (`blocks swapped live, except …, which the block registry refused`), for an id another owner holds or a
 block that is not an action. A plugin that exports only blocks counts as registered at the new version once they are
 swapped, and a first install's blocks register at once. Each replica logs its own outcome and keeps the last one in its
-runtime records and in the state report it publishes, on every door, an uninstall clearing it. A type is reported while
-it has instances or a block outcome (the last update's or the uninstall's), and once more when its last outcome is
-cleared, so a plugin without instances is reported too; The plugin's admin page reads the serving replica's records and
-the peers' last reports for every counted member (`GET api/plugins/types/{id}/replica-outcomes`); a replica that does
-not serve the route answers `404`, and the page says the outcomes are not available there. The page reads them again
-every two seconds while a retirement waits for live runs, and for up to a minute from each new disagreement among the
-reporting replicas (one recorded the uninstall and another has not yet, or their last updates name different versions),
-since a peer's outcome arrives with its next report. A retirement outcome carries the block ids the replica retired, so
-the executions list's plugin filter finds the runs a peer's kept blocks serve after this replica removed or never loaded
-its own. A roll turn's reason carries the outcome only when the turn's activation succeeded.
+runtime records. A retirement outcome carries the block ids the replica retired, so the executions list's plugin filter,
+answered from the serving replica's own registry and records, still finds the runs its kept blocks serve.
 
 Alert subscribers are swapped in place after the same instance calls. The hot registration reads the subscriber types
 the new manifest declares; when the calls answered at the target and no host failure cut the activation short, the alert
@@ -586,8 +575,7 @@ and a caller that needs the outcome waits on the operation's completion with its
 ([constraints](constraints.md#no-lock-is-held-across-a-plugins-startasync-or-stopasync)). The row pass, the grant pass
 and the recovery sweep request their operations under the pass lock, release it, and observe the completions afterwards,
 so a pass reports what it requested and a slow `StartAsync` stalls neither the next pass nor another instance. A
-plugin's `StartAsync` must observe its token, or it delays the next restart of its instance. A restart refused in this
-replica's own plugin-roll turn leaves the instance stopped until the recovery sweep or the next generation. Starts are
+plugin's `StartAsync` must observe its token, or it delays the next restart of its instance. Starts are
 never awaited under the instance gate or the pass locks: a slow start would stall every later edit of the instance and
 every pass, and a newer edit could not cancel it. Boot waits a bounded time for each start
 ([constraints](constraints.md#boot-never-waits-unbounded-for-one-plugins-start)).
@@ -760,8 +748,7 @@ While the pool runs a build other than this replica's (the client's build spread
 judge a type's build is no verdict: a `malformed_response`, a `response_too_large`, a declaration that differs, an
 assembly the pool cannot load, a type it does not find, a factory or plugin failure, whether the backend's own describe
 met it (`PooledTypeVerification`), the describe of a type's first scope (`GrainTypeScopes`) or the description that a
-pool's instance reports with its start (`SpecVerification`). It is not kept, raises no type refusal, no audit entry and
-no halt of a plugin roll, and the next ensure repeats it; a failure from a pool of one build is kept as before. The
+pool's instance reports with its start (`SpecVerification`). It is not kept, raises no type refusal and no audit entry, and the next ensure repeats it; a failure from a pool of one build is kept as before. The
 backend learns the spread from its own client of the pool (`PoolClientResult.Connected.Builds`), not from a second
 reading of the membership. The pool side needs no such rule: an instance grain describes its type on its own silo with
 the host code that silo runs, and the files come from the backend, so no judging code of another silo's build reaches it;

@@ -659,16 +659,12 @@ parameters. The consented profile is the exception: the candidate's requirements
 because rolling workloads already run the candidate's spec. If the update ends without completing, the
 earlier profile is put back, unless consent changed again meanwhile.
 
-### The plugin roll is a one-way door
+### The commit of the plugin version is a one-way door
 
-The roll records the new version on the grant and the installation, then reloads the fleet one replica at a time, peers
-first and the leader last. Once entered it cannot be rolled back. A replica whose registered parts of the type are
-behind the version (alert subscribers that answered after restart, or blocks a swap left at the earlier version) reports
-"loaded at V, needs a restart" and the roll counts it as done.
-
-Replica placement is on [cluster](cluster.md), the operator's actions on a halted roll in
-[upgrading](../operations/upgrading.md). Until the roll finishes, every workload of the group carries the
-`plugin.roll_incomplete` alert.
+`stage.host.plugin-roll` records the new version on the grant and the installation. Once entered it cannot be rolled back.
+It waits for no replica: each replica loads the committed version by itself after the update has ended
+([a plugin update across the replicas](cluster.md#a-plugin-update-across-the-replicas)). A commit that fails, such as a version
+whose release row is missing, is tried again on the next pass and shows as the update's `walkFault`.
 
 ### Edits during an update, and write conflicts
 
@@ -949,7 +945,7 @@ Rules a change to this sequence must keep:
 ## See also
 
 - [integrations.md](integrations.md): the session plane a sidecar speaks.
-- [cluster.md](cluster.md): ownership across replicas and the plugin roll.
+- [cluster.md](cluster.md): ownership across replicas and a plugin update across them.
 - [security/authorization.md](security/authorization.md): permission codes, including `workloads.approve`.
 - [security/network-egress.md](security/network-egress.md): outbound guarding.
 - [camera-media.md](camera-media.md): how a camera workload is reached.
