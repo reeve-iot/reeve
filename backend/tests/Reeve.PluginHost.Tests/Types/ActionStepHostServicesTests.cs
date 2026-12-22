@@ -20,8 +20,8 @@ public sealed class ActionStepHostServicesTests
         var caller = new RecordingCaller();
         var stepGrant = TestIdentity.GrantOf([HostFacades.DevicesRead]) with { ReplicaId = "step-replica", GrantedPermissions = ["devices.read"], AllDeviceTypesGranted = false, GrantedDeviceTypes = ["light"] };
         var instanceGrant = TestIdentity.GrantOf([]) with { ReplicaId = "instance-replica", GrantedPermissions = [] };
-        await using var step = new PoolHostServices(TestIdentity.OfType("Vendor.Thing"), stepGrant, caller, TimeProvider.System, NullLoggerFactory.Instance);
-        await using var instance = new PoolHostServices(TestIdentity.Of(Guid.NewGuid()), instanceGrant, caller, TimeProvider.System, NullLoggerFactory.Instance);
+        await using var step = new PoolHostServices(TestIdentity.OfType("Vendor.Thing"), stepGrant, caller, NoHostReplicas.Instance, TimeProvider.System, NullLoggerFactory.Instance);
+        await using var instance = new PoolHostServices(TestIdentity.Of(Guid.NewGuid()), instanceGrant, caller, NoHostReplicas.Instance, TimeProvider.System, NullLoggerFactory.Instance);
 
         var services = new ActionStepHostServices(step, instance);
 
@@ -42,8 +42,8 @@ public sealed class ActionStepHostServicesTests
     public async Task An_audit_write_through_an_action_step_s_services_reaches_the_host_after_the_step_s_own_services_closed()
     {
         var caller = new RecordingCaller();
-        var step = new PoolHostServices(TestIdentity.OfType("Vendor.Thing"), TestIdentity.GrantOf([]), caller, TimeProvider.System, NullLoggerFactory.Instance);
-        await using var instance = new PoolHostServices(TestIdentity.Of(Guid.NewGuid()), TestIdentity.GrantOf([]), caller, TimeProvider.System, NullLoggerFactory.Instance);
+        var step = new PoolHostServices(TestIdentity.OfType("Vendor.Thing"), TestIdentity.GrantOf([]), caller, NoHostReplicas.Instance, TimeProvider.System, NullLoggerFactory.Instance);
+        await using var instance = new PoolHostServices(TestIdentity.Of(Guid.NewGuid()), TestIdentity.GrantOf([]), caller, NoHostReplicas.Instance, TimeProvider.System, NullLoggerFactory.Instance);
         var services = new ActionStepHostServices(step, instance);
         await step.DisposeAsync();
 

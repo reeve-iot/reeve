@@ -1,0 +1,151 @@
+using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Reeve.Application.Generations;
+using Reeve.Domain.Entities;
+using Reeve.Domain.Workloads;
+using Reeve.Infrastructure.ObjectStorage.Providers;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.RuntimeSettings;
+
+namespace Reeve.Infrastructure.Configuration.Watching;
+
+internal sealed partial class ConfigTables
+{
+    private sealed record Watched(Type Entity, ConfigGroup Group, string[] Properties);
+
+    private sealed record WatchedTable(ConfigGroup Group, Regex? Columns);
+
+    private static readonly Watched[] Entities =
+    [
+        Of<PluginInstallation>(ConfigGroup.Plugins, e => e.RepositoryId, e => e.PluginTypeId, e => e.InstalledVersion, e => e.ArtifactSha256),
+        Of<PluginUninstallTombstone>(ConfigGroup.Plugins, e => e.TypeId, e => e.UninstalledUtc),
+        Of<PluginInstance>(ConfigGroup.Plugins, e => e.PluginTypeId, e => e.IsEnabled, e => e.ConfigRevision),
+        Of<PluginGrant>(
+            ConfigGroup.Plugins, e => e.RepositoryId, e => e.PluginTypeId, e => e.GrantedCodesCsv, e => e.GrantedDeviceTypesCsv,
+            e => e.GrantedHostsCsv, e => e.InstalledVersion),
+        Of<PluginPool>(ConfigGroup.Plugins, e => e.TokenHash),
+        Of<PluginPoolAssignment>(ConfigGroup.Plugins, e => e.PluginTypeId, e => e.PoolId),
+
+        Of<LogicalDevice>(
+            ConfigGroup.Devices, e => e.FriendlyName, e => e.DeviceType, e => e.RetiredAtUtc, e => e.FailoverPolicy,
+            e => e.CriticalCapabilityKeysJson, e => e.FreshnessTtlSecondsOverride),
+        Of<DeviceSource>(
+            ConfigGroup.Devices, e => e.LogicalDeviceId, e => e.PluginInstanceId, e => e.ExternalId, e => e.Priority, e => e.DeviceType),
+
+        Of<User>(ConfigGroup.Access, e => e.Status),
+        Of<Role>(ConfigGroup.Access, e => e.Name),
+        Of<Permission>(ConfigGroup.Access, e => e.Code),
+        Of<RolePermission>(ConfigGroup.Access, e => e.RoleId, e => e.PermissionId),
+        Of<UserRole>(ConfigGroup.Access, e => e.UserId, e => e.RoleId),
+        Of<PersonalAccessToken>(ConfigGroup.Access, e => e.RevokedAtUtc, e => e.ExpiresAtUtc),
+        Of<DeviceAccessOverride>(ConfigGroup.Access, e => e.UserId, e => e.LogicalDeviceId, e => e.Mode),
+        Of<DeviceAccessTimeWindow>(
+            ConfigGroup.Access, e => e.UserId, e => e.LogicalDeviceId, e => e.DayOfWeek, e => e.StartTime, e => e.EndTime),
+        Of<SceneAccessOverride>(ConfigGroup.Access, e => e.UserId, e => e.SceneId, e => e.Mode),
+        Of<SceneAccessTimeWindow>(ConfigGroup.Access, e => e.UserId, e => e.SceneId, e => e.DayOfWeek, e => e.StartTime, e => e.EndTime),
+        Of<UserPresenceDevice>(ConfigGroup.Access, e => e.LogicalDeviceId, e => e.UserId),
+
+        Of<Helper>(ConfigGroup.Helpers, e => e.Name, e => e.AttachedToLogicalDeviceId),
+        Of<HelperExpressionDependency>(ConfigGroup.Helpers, e => e.HelperId, e => e.DependencyKey),
+
+        Of<Automation>(
+            ConfigGroup.Automations, e => e.IsEnabled, e => e.WorkflowId, e => e.InputParametersJson, e => e.IsDebugMode, e => e.CreatedByUserId),
+        Of<AutomationTrigger>(
+            ConfigGroup.Automations, e => e.AutomationId, e => e.TriggerTypeId, e => e.ConfigurationJson, e => e.IsEnabled),
+        Of<ReeveWorkflow.Core.Model.Workflow>(ConfigGroup.Workflows),
+
+        Of<IntegrationSetting>(ConfigGroup.Matter, e => e.ValueJson),
+        Of<DeviceCloudExposure>(ConfigGroup.Matter, e => e.LogicalDeviceId, e => e.MetadataJson),
+        Of<SceneBridgeExposure>(ConfigGroup.Matter, e => e.IsExposed),
+        Of<Scene>(ConfigGroup.Matter, e => e.Name, e => e.IsEnabled),
+        Of<DeviceAreaLabel>(ConfigGroup.Matter, e => e.AreaId, e => e.Label),
+
+        Of<EgressAllowlistEntry>(ConfigGroup.Egress, e => e.Kind, e => e.Pattern, e => e.Enabled),
+        Of<UtilityMeter>(ConfigGroup.UtilityMeters, e => e.SourceDeviceId, e => e.SourceProperty, e => e.MeasurementKind),
+        Of<Home>(
+            ConfigGroup.Home, e => e.Name, e => e.Latitude, e => e.Longitude, e => e.RadiusMeters, e => e.TimeZoneId, e => e.Locale,
+            e => e.Currency),
+        Of<ResourceIndex>(
+            ConfigGroup.Indexes, e => e.Name, e => e.Url, e => e.Branch, e => e.Priority, e => e.Enabled, e => e.CredentialId),
+        Of<IntegrationSetting>(ConfigGroup.SignIn, e => e.ValueJson),
+        Of<ObjectStorageProviderEntity>(ConfigGroup.ObjectStorage, e => e.Name, e => e.Kind, e => e.Settings, e => e.SecretCiphertext),
+        Of<IntegrationSetting>(ConfigGroup.MediaPlane, e => e.ValueJson),
+        Of<WorkloadSettingsRow>(ConfigGroup.Workloads, e => e.Document),
+        Of<RuntimeSettingsEntity>(ConfigGroup.Workloads, e => e.Value),
+    ];
+
+    private static readonly ILookup<Type, Watched> ByEntity = Entities.ToLookup(watched => watched.Entity);
+
+    private static readonly ConditionalWeakTable<IModel, ConfigTables> ByModel = [];
+
+    private readonly ILookup<string, WatchedTable> tables;
+    private readonly Regex writes;
+
+    private ConfigTables(IModel model)
+    {
+        tables = Entities
+            .Select(watched => (Watched: watched, Entity: model.FindEntityType(watched.Entity)))
+            .Where(pair => pair.Entity is not null)
+            .ToLookup(
+                pair => pair.Entity!.GetSchemaQualifiedTableName()!,
+                pair => new WatchedTable(pair.Watched.Group, ColumnsOf(pair.Entity!, pair.Watched.Properties)),
+                StringComparer.OrdinalIgnoreCase);
+        var names = string.Join('|', tables.Select(table => Regex.Escape(table.Key)));
+        writes = new Regex(
+            $@"\b(?<verb>update|delete\s+from|insert\s+into)\s+(?:only\s+)?(?<table>{names})\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    }
+
+    public static ConfigTables For(IModel model) => ByModel.GetValue(model, static key => new ConfigTables(key));
+
+    public static IEnumerable<ConfigGroup> GroupsOf(EntityEntry entry) => entry.State switch
+    {
+        EntityState.Added or EntityState.Deleted => ByEntity[entry.Metadata.ClrType].Select(watched => watched.Group),
+        EntityState.Modified => ByEntity[entry.Metadata.ClrType]
+            .Where(watched => watched.Properties.Any(property => entry.Property(property).IsModified))
+            .Select(watched => watched.Group),
+        _ => [],
+    };
+
+    public IReadOnlySet<ConfigGroup> GroupsWrittenBy(string sql)
+    {
+        var groups = new HashSet<ConfigGroup>();
+        var text = sql.Replace("\"", string.Empty, StringComparison.Ordinal);
+        foreach (Match write in writes.Matches(text))
+        {
+            var assigned = write.Groups["verb"].ValueSpan.Equals("update", StringComparison.OrdinalIgnoreCase)
+                ? Assignments().Match(text, write.Index + write.Length).Value
+                : null;
+            groups.UnionWith(tables[write.Groups["table"].Value]
+                .Where(table => assigned is null || table.Columns?.IsMatch(assigned) == true)
+                .Select(table => table.Group));
+        }
+
+        return groups;
+    }
+
+    private static Watched Of<TEntity>(ConfigGroup group, params Expression<Func<TEntity, object?>>[] properties)
+        where TEntity : class =>
+        new(typeof(TEntity), group, [.. properties.Select(NameOf)]);
+
+    private static string NameOf<TEntity>(Expression<Func<TEntity, object?>> property) =>
+        ((MemberExpression)(property.Body is UnaryExpression boxed ? boxed.Operand : property.Body)).Member.Name;
+
+    private static Regex? ColumnsOf(IEntityType entity, string[] properties)
+    {
+        if (properties.Length == 0)
+        {
+            return null;
+        }
+
+        var columns = properties.Select(property => Regex.Escape(entity.FindProperty(property)!.GetColumnName()));
+        return new Regex($@"\b(?:{string.Join('|', columns)})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
+    [GeneratedRegex(@"\bset\b.*?(?=\bwhere\b|\bfrom\b|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex Assignments();
+}
