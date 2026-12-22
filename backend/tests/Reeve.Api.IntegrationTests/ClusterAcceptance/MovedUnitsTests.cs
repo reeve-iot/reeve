@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
-using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
@@ -35,7 +34,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         ReplicaStatusAlertJob.Key,
         ReplicaIdConflictAlertJob.Key,
         ConfigFlowReconciliationJob.Key,
-        SecretReferenceRefreshService.Key,
         PluginGrantRestoreJob.Key,
         TrustedKeysRevalidationJob.Key,
     ];

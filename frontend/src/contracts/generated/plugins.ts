@@ -121,8 +121,8 @@ export const discoveryCandidateResponseSchema = z.object({
 export type DiscoveryCandidateResponse = z.infer<typeof discoveryCandidateResponseSchema>
 
 export const discoveryScanResponseSchema = z.object({
-  scanJobId: guidSchema,
-  acceptedAtUtc: z.iso.datetime({ offset: true }),
+  completedAtUtc: z.iso.datetime({ offset: true }),
+  candidatesSeen: z.number().int(),
 })
 export type DiscoveryScanResponse = z.infer<typeof discoveryScanResponseSchema>
 

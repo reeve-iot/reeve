@@ -185,17 +185,16 @@ public sealed class DiscoveryApiTests : IDisposable
     }
 
     [Fact]
-    public async Task TriggerScan_returns_202_accepted()
+    public async Task TriggerScan_answers_503_while_the_replica_has_no_silo_in_the_backend_cluster()
     {
         await factory.ResetDatabaseAsync();
         await factory.SeedHouseholdMemberAsync();
+        TestAuthHandler.UserId = await factory.CreateUserAsync($"discovery-scan-{Guid.NewGuid():N}", SeedIds.HouseholdMemberRoleId);
 
         var response = await client.PostAsync("api/discovery/scan", null);
 
-        response.StatusCode.Should().Be(System.Net.HttpStatusCode.Accepted);
-        var scanResult = await response.Content.ReadFromJsonAsync<DiscoveryScanResponse>();
-        scanResult.Should().NotBeNull();
-        scanResult.ScanJobId.Should().NotBe(Guid.Empty);
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.ServiceUnavailable);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("workflow_host_starting");
     }
 
     [Fact]
@@ -213,9 +212,7 @@ public sealed class DiscoveryApiTests : IDisposable
             var response = await client.PostAsync("api/discovery/scan", null);
             if (i < 5)
             {
-                response.StatusCode.Should().BeOneOf(
-                    System.Net.HttpStatusCode.Accepted,
-                    System.Net.HttpStatusCode.ServiceUnavailable);
+                response.StatusCode.Should().NotBe(System.Net.HttpStatusCode.TooManyRequests);
             }
             else
             {
@@ -223,9 +220,7 @@ public sealed class DiscoveryApiTests : IDisposable
             }
         }
 
-        sixthResponseCode.Should().BeOneOf(
-            System.Net.HttpStatusCode.TooManyRequests,
-            System.Net.HttpStatusCode.ServiceUnavailable);
+        sixthResponseCode.Should().Be(System.Net.HttpStatusCode.TooManyRequests);
     }
 
     [Fact]

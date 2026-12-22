@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Discovery.Mdns;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Api.IntegrationTests;
@@ -9,18 +11,16 @@ namespace Reeve.Api.IntegrationTests;
 public sealed class DiscoveryHostIsolationTests(ReeveApiFactory factory)
 {
     [Fact]
-    public void Test_host_registers_no_LAN_scanning_discovery_provider()
+    public async Task The_scan_of_the_test_host_runs_and_does_not_browse_the_real_LAN()
     {
-        var providers = factory.Services.GetServices<IDiscoveryProvider>().ToList();
+        factory.Services.GetServices<IDiscoveryProvider>().Should().NotContain(
+            provider => provider is MdnsDiscoveryProvider,
+            "the devices of a real household would appear as candidate rows that no test created");
+        var definition = factory.Services.GetServices<MaintenanceStepDefinition>().Single(step => step.Name == DiscoveryScanStep.Name);
+        await using var scope = factory.Services.CreateAsyncScope();
 
-        providers.Should().NotBeEmpty(
-            "removing the LAN scanner must not silently remove the whole discovery pipeline — the " +
-            "session-plane provider is still expected to be registered");
+        var outcome = await ((IMaintenanceStep)scope.ServiceProvider.GetRequiredService(definition.Step)).RunAsync(CancellationToken.None);
 
-        providers.Should().NotContain(
-            p => p is MdnsDiscoveryProvider,
-            "the shared test host must not browse the real LAN: DiscoveryService persists whatever a scan " +
-            "returns into the shared test database asynchronously, outside any test's ResetDatabaseAsync(), " +
-            "so real household devices appear as candidate rows no test created");
+        outcome.Should().BeOfType<StepOutcome.Done>();
     }
 }
