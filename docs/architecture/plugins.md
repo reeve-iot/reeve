@@ -785,7 +785,8 @@ on the silo (they enter and leave a silo-local set, `LocalMigrants`, as they bec
 waits until every one of them has deactivated; only then is the supervisor asked and waited for, so that a supervisor on
 its new silo does not send a start to an instance that is still leaving. Each request carries a placement hint for a
 peer that is Active in the membership and present in the cluster manifest (what placement uses; otherwise the hint is
-dropped), chosen from the grain id's hash. A grain that placement selects no other silo for is deactivated where it is.
+dropped), chosen from the grain id's hash. The peer can run another build, and in a rolling update it can be a replica
+that stops later, which moves the grain again. A grain that placement selects no other silo for is deactivated where it is.
 
 The silo has to be Active while the grains move. A moving instance releases its spec through a host call that a backend
 replica answers. A backend told that a gateway is stopping sends its reply through another silo, and that silo has no
@@ -834,13 +835,13 @@ enumeration faults or ends while the activation lives, one Warning says that the
 membership, and the backend's ensure still drives it. A supervisor with no desired state yet sweeps nothing. The
 supervisor needs no new grain method.
 
-A start or confirm that was sent to a silo that had died but was still Active (the cluster evicts it about 6 s later)
-settles as unconfirmed (`instance_lifecycle_unconfirmed`), and an instance machine step finishes the job without
-waiting for a sweep: an entry whose back-off is already due (the first failure of a streak) is stopped, and the settled
-stop starts it at once. A start that gave up on its own time budget (`instance_lifecycle_timeout`) is not treated so:
-the plugin may still hang, so it waits for a sweep. A second failure backs off for an interval, as every failing start
-does, so a start that keeps failing does not loop. An entry whose start or confirm is still in flight during a sweep is left alone by that sweep, and when Orleans
-breaks the call at the silo's death it settles the same way and is stopped and started again.
+A start or confirm that was sent to a silo that had died but was still Active settles as unconfirmed
+(`instance_lifecycle_unconfirmed`), and an instance machine step finishes the job without waiting for a sweep: an entry
+whose back-off is already due (the first failure of a streak) is stopped, and the settled stop starts it at once. A
+start that gave up on its own time budget (`instance_lifecycle_timeout`) is not treated so: the plugin may still hang,
+so it waits for a sweep. A second failure backs off for an interval, as every failing start does, so a start that keeps
+failing does not loop. An entry whose start or confirm is still in flight during a sweep is left alone by that sweep,
+and when Orleans breaks the call at the silo's death it settles the same way and is stopped and started again.
 
 A backend replica is an Orleans client of each pool. It reads the pool's membership rows through its own
 `PoolGatewayListProvider`, which Orleans calls every `PoolClientSettings.GatewayRefresh` (10 s) and which hands each
@@ -888,8 +889,12 @@ sources of handlers are never disposed, so a cancel that is still running cannot
 
 - A process a plugin starts is not ended by the backend, which holds no handle on the pool's processes. It keeps running
   until it ends on its own or the pool's container is replaced.
-- One plugin that crashes the pool restarts every instance of that pool. The workload provider's restart of the pool is the only
-  brake: there is no rule that keeps the instance that caused the crashes from starting again.
+- One plugin that crashes its pool process ends every instance on that replica. They start again on the surviving
+  replicas, the one that caused the crash included, so it can end those one after another. The start's back-off holds a
+  crash during the start back only while the supervisor lives on another replica: a start in flight is stored without
+  its attempts, so a supervisor that died with the process begins at none. That is always so in a pool with one replica.
+  For that case, and for a crash after a successful start, the only brake is the workload provider's restart of the
+  process ([pool replicas](security/known-limitations.md#pool-replicas)).
 - A plugin whose `StartAsync`, `StopAsync` or constructor never returns keeps its instance id refused
   (`previous_copy_running`, `instance_exists`) until the pool process is replaced. The backend treats those refusals
   like any failed start and tries again with its backoff, so the instance stays faulted until the pool restarts.
@@ -3709,7 +3714,7 @@ built with a limit (the backend's observer uses `PoolCallLimits.MaxConcurrentInb
 `IPluginInstanceGrain` keyed by the instance id, a type binding into `ITypeScopeGrain` keyed by
 `ScopeKeys.Of(type id, subject id)`. A call without a binding, with an unknown or abandoned one, or with one that has
 ended is refused without reaching a grain (`instance_unknown`, `session_ended`). The pool client comes from
-`IPoolClients.For`; a pool that is not connected, of another build or unknown is `session_ended` with the reason. On the
+`IPoolClients.For`; a pool that is not connected or unknown is `session_ended` with the reason. On the
 pool, `PluginInstanceGrain` and `TypeScopeGrain` (both `[Reentrant]`) dispatch into one registry each: the instance
 grain serves the instance targets (input, sink, health, menu and the endpoint sets of an instance) and the scope grain the
 type targets (blocks, flows, triggers, alert subscribers). The lifecycle targets (`plugin.describe`, `plugin.create`,
