@@ -97,7 +97,7 @@ A native plugin runs in a plugin pool, a process of its own that Reeve deploys t
 fetches the plugin's files from the backend. The backend run from source needs an address the pool's container reaches
 and a pool image built from the same checkout; [getting started](getting-started.md#running-the-backend-from-source)
 gives the settings. Deploy a pool in Settings > Plugins > Pools, make it the default, and assign your plugin's type to
-it on the same tab. The pool restarts with the backend on its own.
+it on the same tab. The pool keeps running while the backend restarts and is connected again once it is back.
 
 The backend listens on `http://localhost:5299`, also when it runs with the settings for a pool, which add the bridge
 address beside loopback. Add an instance of the plugin in the web app and copy its id
@@ -117,8 +117,8 @@ On every `.cs` save the tool runs `dotnet build` and, on success, POSTs to
 button uses. The reload first judges the target (the host's version floor, the manifest's
 selection and the pool's verification of the build against its declaration), drains
 any in-flight state (if your plugin implements `IPluginDrainable`), swaps the
-assembly, and replays state into the new instance. Drain state does not survive a
-pool restart.
+assembly, and replays state into the new instance. Drain state survives a pool that
+stops gracefully and is lost when the pool process crashes or is killed.
 
 If the reload refuses the candidate (manifest missing, declaration that differs from
 the build, a build the pool cannot load, a floor above the host) the backend answers

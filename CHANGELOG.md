@@ -119,9 +119,9 @@ Upgrading:
     lease](docs/architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)). A type that moves
     to another pool starts its instances there only after the pool it left reports them stopped, or is lost everywhere
     ([the move of a type](docs/architecture/plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)).
-  - **Limits of this model.** A pool runs as one process, a long backend outage freezes a pool's membership, an
-    instance can briefly run twice during a membership change, and a revoked pool ends on its next call
-    ([known limitations](docs/architecture/security/known-limitations.md#operational-limitations)).
+  - **Limits of this model.** A long backend outage freezes a pool's membership, an instance can briefly run twice
+    during a membership change, and a revoked pool ends on its next call
+    ([known limitations](docs/architecture/security/known-limitations.md#pool-replicas)).
 
 - **Reeve SDK 1.12.0.** The host provides SDK 1.12.0, so a plugin whose manifest requires it installs. SDK 1.11.0 adds
   the `EvCharger` device type, members on channels and several new members of existing types; SDK 1.12.0 removes the
