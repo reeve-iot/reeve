@@ -83,7 +83,7 @@ and nothing outside the process dials in.
 
 The cluster store holds the membership table (Orleans' ADO.NET clustering) and the reminder table (Orleans' ADO.NET
 reminder service). No grain storage provider is configured: the durable state of a run lives in the workflow library's
-tables, and a grain holds only what it can rebuild from them.
+tables, and a grain holds of a run or a budget only what it can rebuild from them.
 
 ### Address, port and certificates
 
@@ -156,8 +156,8 @@ services of its own feature.
 
 ### Which grains a backend silo hosts
 
-A backend silo hosts the grain classes of an explicit allow-list of assemblies (`BackendSilo.GrainAssemblies`, empty until a
-feature adds its own) and the assembly of Orleans' runtime (`Orleans.Runtime`, which holds the system grains such as the management grain, and which the silo cannot start without), and no others. Orleans' assemblies are not signed, so no key identifies them and no name is trusted: the runtime assembly is the one that holds `UseOrleans` (`OrleansSiloGenericHostExtensions`). `Reeve.Api` references `Reeve.PluginHost`, whose Orleans
+A backend silo hosts the grain classes of an explicit allow-list of assemblies (`BackendSilo.GrainAssemblies`, the assembly of
+Reeve's own grains) and the assembly of Orleans' runtime (`Orleans.Runtime`, which holds the system grains such as the management grain, and which the silo cannot start without), and no others. Orleans' assemblies are not signed, so no key identifies them and no name is trusted: the runtime assembly is the one that holds `UseOrleans` (`OrleansSiloGenericHostExtensions`). `Reeve.Api` references `Reeve.PluginHost`, whose Orleans
 assembly part would otherwise register the pool's grains (`PluginInstanceGrain`, `HostRegistryGrain`, `TypeScopeGrain`,
 `PoolSupervisorGrain`, `SiloTypeReleaseGrain`), and plugin-hosting grains must never be placeable on the backend cluster. A
 feature that adds a grain adds its assembly to the list.
@@ -166,11 +166,35 @@ feature that adds a grain adds its assembly to the list.
 
 A grain decides nothing about the state of a run or of a budget. Every transition is a call into the workflow library's
 kernel or run store; a grain decides only when and where to call. The tables the library owns stay the single truth, so a
-grain that is lost with its silo loses nothing, and the next activation reads the state again.
+grain that is lost with its silo loses nothing of a run or a budget, and the next activation reads the state again. What a
+grain keeps besides, such as the fire keys and the remembered refusals of [the workflow grain](#the-workflow-grain), is lost with it.
 
 A change of a grain interface or of the Orleans package changes what two builds can say to each other, so it is a full stop
 ([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)). Every grain interface, method and
 serializable type carries an `[Alias]`.
+
+### The workflow grain
+
+`WorkflowGrain`, one per workflow, decides when the workflow library's kernel is asked about that workflow's budget. No
+start site calls it: runs are not started through it.
+
+- `Open` is the call before a run is admitted. It arms the backstop, then refuses a fire whose de-duplication key is
+  held. `Admit` reconciles and answers what became of the run: started, queued, waiting for a restart, refused, cancelled
+  before it got a place, or missing. `PlaceReleased`, `Reconcile` and `Cancel` are the other calls.
+- A reconcile asks the kernel to decide, records the decisions, and tells the run grains to cancel or to run. The grain
+  never awaits a run grain. Every reconcile tells every running run to run again, so a lost message is sent again.
+- The backstop is a reminder of one minute, armed before the first reconcile of an activation. A tick reconciles, and
+  disarms the reminder when no run needs it and no `Open` came since the tick before. It covers a front door that died
+  between admission and `Admit`.
+- Fire de-duplication keys and refusals (kept five minutes, so that a second `Admit` answers the same) live in memory.
+  A new activation has neither: a fire repeated across a deactivation or the loss of the silo is admitted again.
+- After the kernel's commit, refused, queued and restart-pending runs are counted in the supersession metric, and a
+  refusal also goes to the log and to the audit sink. A reconcile that fails after a commit loses these for what it decided,
+  and the remembered refusal with them, so a repeated `Admit` answers that the run is missing. A failing
+  sink, meter or read is logged and changes nothing.
+- `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
+  It never delays or fails the start. It is added to a silo with `AddWorkflowBootSweep`, which the backend silo does not
+  call.
 
 ### A stopping replica leaves the others' grains alone
 
