@@ -25,7 +25,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Update;

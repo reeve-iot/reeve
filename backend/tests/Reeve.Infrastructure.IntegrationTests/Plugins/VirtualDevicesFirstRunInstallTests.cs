@@ -661,7 +661,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
     {
         var state = Substitute.For<IPluginRuntimeState>();
         state.Read(Arg.Any<string>()).Returns(call => new TypeRuntimeState(
-            call.Arg<string>(), ReplicaTypeState.NotRegistered, null, SafeModeCause.Off, occurrences));
+            call.Arg<string>(), SafeModeCause.Off, occurrences));
         return state;
     }
 

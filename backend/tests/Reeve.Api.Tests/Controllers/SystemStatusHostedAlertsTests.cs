@@ -8,8 +8,6 @@ namespace Reeve.Api.Tests.Controllers;
 
 public sealed class SystemStatusHostedAlertsTests
 {
-    private static readonly string[] BuiltByTheSpa = ["roll"];
-
     private static readonly DateTimeOffset Epoch = DateTimeOffset.UnixEpoch;
 
     private static bool CanNeedAttention(AlertKindDefinition kind)
@@ -42,8 +40,7 @@ public sealed class SystemStatusHostedAlertsTests
         var page = PageFor(permissions).Select(box => SystemStatusHostedAlerts.Apply(box, counts)).ToArray();
 
         var asking = page.Where(box => box.State == "Attention").Select(box => box.Id).ToArray();
-        if (BuiltByTheSpa.Contains(kind.BoxId)) asking.Should().BeEmpty("the SPA builds this box from the alerts filed under it");
-        else asking.Should().ContainSingle("a viewer who may see the alert gets the one box that shows it, and it asks for attention").Which.Should().Be(kind.BoxId);
+        asking.Should().ContainSingle("a viewer who may see the alert gets the one box that shows it, and it asks for attention").Which.Should().Be(kind.BoxId);
         StatusBoxCatalog.AreaOf(kind.BoxId).Should().Be(kind.Box);
     }
 
@@ -52,7 +49,6 @@ public sealed class SystemStatusHostedAlertsTests
     public void A_box_that_cannot_be_read_stays_unavailable_and_still_names_the_alerts_filed_under_it(string code)
     {
         var kind = AlertKindCatalog.All[code];
-        if (BuiltByTheSpa.Contains(kind.BoxId)) return;
         var unavailable = new SystemStatusBox(kind.BoxId, "Unavailable", "Cannot be read");
 
         SystemStatusHostedAlerts.Apply(unavailable, new Dictionary<string, int> { [code] = 1 }).Should().Be(unavailable);
@@ -60,10 +56,10 @@ public sealed class SystemStatusHostedAlertsTests
     }
 
     [Fact]
-    public void Every_box_a_kind_is_filed_under_is_one_the_page_builds_or_the_spa_does()
+    public void Every_box_a_kind_is_filed_under_is_one_the_page_builds()
     {
         var built = SystemStatusBoxAccess.Filter(new HashSet<string>(AlertKindCatalog.All.Values.Select(kind => kind.ViewPermission), StringComparer.Ordinal))
-            .Concat(BuiltByTheSpa).ToHashSet(StringComparer.Ordinal);
+            .ToHashSet(StringComparer.Ordinal);
 
         AlertKindCatalog.All.Values.Select(kind => kind.BoxId).Distinct().Should().NotBeEmpty().And.OnlyContain(id => built.Contains(id));
     }

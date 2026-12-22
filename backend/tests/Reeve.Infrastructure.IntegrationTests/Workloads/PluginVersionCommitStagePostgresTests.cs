@@ -2,22 +2,17 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Application.Abstractions;
-using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads;
-using Reeve.Infrastructure.Workloads.ModuleSwap;
-using Reeve.Infrastructure.Workloads.PluginRoll;
-using Reeve.Workloads.Abstractions;
+using Reeve.Workloads.Abstractions.Update;
 using Reeve.Workloads.Testing;
 
 namespace Reeve.Infrastructure.IntegrationTests.Workloads;
 
 [Collection("InfrastructureIntegration")]
-public sealed class ModuleSwapCoordinatorCommitTests
+public sealed class PluginVersionCommitStagePostgresTests
 {
     private static readonly DateTimeOffset Now = new(2026, 7, 6, 12, 0, 0, TimeSpan.Zero);
     private const string ModuleId = "zwave";
@@ -26,38 +21,6 @@ public sealed class ModuleSwapCoordinatorCommitTests
     private const string DecoyLayerDigest = "2222222222222222222222222222222222222222222222222222222222222222";
     private const string ManifestInnerDigest = "3333333333333333333333333333333333333333333333333333333333333333";
     private const string StaleDigest = "4444444444444444444444444444444444444444444444444444444444444444";
-
-    [Fact]
-    public async Task The_commit_moves_the_grant_and_the_installation_record_to_the_target()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var grant = NewGrant(installedVersion: "1.0.0");
-        db.PluginGrants.Add(grant);
-        db.PluginInstallations.Add(new PluginInstallation(grant.RepositoryId, ModuleId, "1.0.0", Guid.NewGuid(), Now));
-        await db.SaveAllAsync();
-
-        await Commit(db, grant.RepositoryId, "1.1.0");
-
-        (await db.PluginGrants.SingleAsync()).InstalledVersion.Should().Be("1.1.0");
-        (await db.PluginInstallations.SingleAsync()).InstalledVersion.Should().Be("1.1.0");
-    }
-
-    [Fact]
-    public async Task The_commit_publishes_nothing_to_the_fleet()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var grant = NewGrant(installedVersion: "1.0.0");
-        db.PluginGrants.Add(grant);
-        await db.SaveAllAsync();
-        db.PluginRepositories.Add(Repository(grant.RepositoryId));
-        db.PluginRepositoryReleases.Add(Release(grant.RepositoryId, "1.1.0", TargetLayerDigest));
-        await db.SaveAllAsync();
-        var bus = Substitute.For<IClusterBus>();
-
-        await Coordinator(db, bus).CommitAsync(grant.RepositoryId.ToString("D"), ModuleId, "1.1.0", CancellationToken.None);
-
-        bus.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(IClusterBus.PublishAsync)).Should().BeEmpty();
-    }
 
     [Fact]
     public async Task A_sibling_repository_already_at_target_does_not_short_circuit_this_repositorys_write()
@@ -116,40 +79,6 @@ public sealed class ModuleSwapCoordinatorCommitTests
             "the release row's digest names the stored object, never the manifest's inner entry hash or a sibling's");
         var stored = await db.PluginRepositoryReleases.AsNoTracking().SingleAsync(r => r.Id == release.Id);
         record.ArtifactManifestJson.Should().Be(stored.ManifestJson);
-    }
-
-    [Fact]
-    public async Task With_no_release_row_the_commit_is_refused_and_writes_nothing()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var repositoryId = Guid.NewGuid();
-        db.PluginGrants.Add(NewGrant(installedVersion: "1.0.0", repositoryId: repositoryId));
-        db.PluginInstallations.Add(InstallationAt("1.0.0", repositoryId, StaleDigest));
-        await db.SaveAllAsync();
-
-        var act = () => Coordinator(db).CommitAsync(repositoryId.ToString("D"), ModuleId, "1.1.0", CancellationToken.None);
-
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no release with an artifact digest*");
-        db.ChangeTracker.Clear();
-        var record = await ReadInstallationAsync(db);
-        record.InstalledVersion.Should().Be("1.0.0");
-        record.ArtifactSha256.Should().Be(StaleDigest);
-        (await db.PluginGrants.AsNoTracking().SingleAsync()).InstalledVersion.Should().Be("1.0.0");
-    }
-
-    [Fact]
-    public async Task Committing_a_version_already_recorded_touches_no_row()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var grant = NewGrant(installedVersion: "1.1.0");
-        db.PluginGrants.Add(grant);
-        db.PluginInstallations.Add(new PluginInstallation(grant.RepositoryId, ModuleId, "1.1.0", Guid.NewGuid(), Now.AddDays(-1)));
-        await db.SaveAllAsync();
-
-        await Commit(db, grant.RepositoryId, "1.1.0");
-
-        (await ReadInstallationAsync(db)).UpdatedAtUtc.Should().Be(Now.AddDays(-1));
-        (await db.PluginGrants.AsNoTracking().SingleAsync()).UpdatedAtUtc.Should().Be(Now);
     }
 
     [Fact]
@@ -230,23 +159,22 @@ public sealed class ModuleSwapCoordinatorCommitTests
             await db.SaveAllAsync();
         }
 
-        await Coordinator(db).CommitAsync(repositoryId.ToString("D"), ModuleId, version, CancellationToken.None);
+        await new PluginVersionCommitStage(
+                ScopeFactoryForTests.Handing(db), Substitute.For<IPluginArtifactRetention>(), new TestClock(Now),
+                NullLogger<PluginVersionCommitStage>.Instance)
+            .UpAsync(
+                new WorkloadUpdateStageContext
+                {
+                    IntentId = Guid.NewGuid(),
+                    GroupInstanceId = Guid.NewGuid(),
+                    GroupId = ModuleId,
+                    SourceKey = repositoryId.ToString("D"),
+                    FromVersion = "1.0.0",
+                    ToVersion = version,
+                    Workloads = [],
+                },
+                CancellationToken.None);
         db.ChangeTracker.Clear();
-    }
-
-    private static ModuleSwapCoordinator Coordinator(ReeveDbContext db, IClusterBus? bus = null)
-    {
-        var identity = Substitute.For<IReplicaIdentity>();
-        identity.ReplicaId.Returns("leader-1");
-        return new ModuleSwapCoordinator(
-            bus ?? Substitute.For<IClusterBus>(),
-            identity,
-            Substitute.For<IModuleSwapReporter>(),
-            Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateWalkTrigger>(),
-            new TestClock(Now),
-            ScopeFactoryForTests.Handing(db),
-            NullLogger<ModuleSwapCoordinator>.Instance,
-            Substitute.For<IPluginRollCensus>());
     }
 
     private static PluginRepository Repository(Guid id) => new(

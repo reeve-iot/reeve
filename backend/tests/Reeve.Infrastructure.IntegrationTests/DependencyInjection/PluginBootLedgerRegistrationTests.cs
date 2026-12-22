@@ -49,7 +49,6 @@ public sealed class PluginBootLedgerRegistrationTests
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
 
         return services.BuildServiceProvider();
     }

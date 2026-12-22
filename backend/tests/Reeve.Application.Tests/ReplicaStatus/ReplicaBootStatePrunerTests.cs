@@ -9,7 +9,6 @@ using Reeve.Application.Workloads;
 using Reeve.Domain.Alerts;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
-using Reeve.Workloads.Abstractions.Update;
 
 namespace Reeve.Application.Tests.ReplicaStatus;
 
@@ -160,7 +159,6 @@ public sealed class ReplicaBootStatePrunerTests
         openAlerts.ListOpenAsync(default!, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<OpenAlertRef>>(open ?? []));
         var volumes = Substitute.For<IRetainedVolumeService>();
         volumes.ListActiveAsync(default).ReturnsForAnyArgs(Array.Empty<RetainedVolume>());
-        return (new ClusterWorkloadAlertReconciler(bootState, volumes, alerts, openAlerts, Substitute.For<IWorkloadUpdateReadService>(),
-            Substitute.For<IPluginRollAlertClearer>(), clock, NullLogger<ClusterWorkloadAlertReconciler>.Instance), alerts);
+        return (new ClusterWorkloadAlertReconciler(bootState, volumes, alerts, openAlerts, clock, NullLogger<ClusterWorkloadAlertReconciler>.Instance), alerts);
     }
 }

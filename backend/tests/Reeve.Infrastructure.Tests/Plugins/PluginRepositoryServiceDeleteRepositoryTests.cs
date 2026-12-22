@@ -293,7 +293,7 @@ public sealed class PluginRepositoryServiceDeleteRepositoryTests : IDisposable
             hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),
             typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             activeUpdates: new ActivePluginUpdates(
-                Workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(Workloads)), new FixedBackendSilos(1)),
+                Workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(Workloads))),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,

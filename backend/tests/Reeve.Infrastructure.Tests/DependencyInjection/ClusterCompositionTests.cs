@@ -37,7 +37,6 @@ public sealed class ClusterCompositionTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.RemoveAll<ObservationRedisConnection>();
@@ -73,7 +72,6 @@ public sealed class ClusterCompositionTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         services.WithoutNativeBootLoad();
         services.RemoveAll<IConnectionMultiplexer>();

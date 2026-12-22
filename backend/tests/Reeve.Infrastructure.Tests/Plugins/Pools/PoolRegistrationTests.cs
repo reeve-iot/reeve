@@ -180,7 +180,6 @@ public sealed class PoolRegistrationTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         var store = Guid.NewGuid().ToString("N");
         services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(store).Options));
@@ -238,7 +237,6 @@ public sealed class PoolRegistrationTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());

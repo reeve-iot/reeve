@@ -253,12 +253,12 @@ public sealed class PluginGrantReconcilerTests
     }
 
     [Fact]
-    public async Task A_reload_refused_before_the_instance_stopped_says_it_keeps_its_old_grant()
+    public async Task A_reload_that_failed_before_the_instance_stopped_says_it_keeps_its_old_grant()
     {
         var requested = Requested(PluginPermissions.DevicesRead);
         RevokeEverything(TypeT);
         running.Running.Add(Stale(TypeT, Guid.NewGuid(), requested));
-        running.Result = new CallResult.Refused(RefusalKind.LeaseLost);
+        running.Result = new CallResult.Failed("the new version would not load", null);
         var logger = new RecordingLogger();
 
         await new PluginGrantReconciler(running, NoAlertSubscriberGrants.Instance,

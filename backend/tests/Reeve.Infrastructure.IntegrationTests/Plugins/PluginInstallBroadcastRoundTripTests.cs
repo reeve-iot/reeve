@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
@@ -22,7 +21,7 @@ public sealed class PluginInstallBroadcastRoundTripTests
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns(id);
         return new PluginInstallBroadcaster(
-            identity, locks, activator, NullLogger<PluginInstallBroadcaster>.Instance, Substitute.For<IClusterBus>(), activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
+            identity, locks, activator, NullLogger<PluginInstallBroadcaster>.Instance, activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             installGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight());
     }

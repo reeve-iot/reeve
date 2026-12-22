@@ -353,9 +353,6 @@ public sealed class WorkloadOutageAlertTests : IAsyncDisposable
         public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, DateTimeOffset? unlessSeenAfter = null,
             CancellationToken cancellationToken = default) => inner.ClearAsync(fingerprint, now, unlessSeenAfter, cancellationToken);
 
-        public Task<bool> ClearRollAsync(string fingerprint, Guid intentId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
-            inner.ClearRollAsync(fingerprint, intentId, now, cancellationToken);
-
         public Task<AlertRecord?> FindAsync(string fingerprint, CancellationToken cancellationToken = default) =>
             inner.FindAsync(fingerprint, cancellationToken);
 

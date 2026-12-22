@@ -643,20 +643,6 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
         _rows.Reads.Should().Be(0);
     }
 
-    [Fact]
-    public async Task A_restart_guard_refusal_stops_its_detached_entry_and_returns_refused()
-    {
-        _reloadGuard = Substitute.For<IPluginReloadGuard>();
-        _reloadGuard.BeginAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<IAsyncDisposable>>(_ => throw new Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRefusedException(RefusalKind.Stopping));
-        var manager = Manager(); var id = Guid.NewGuid(); var plugin = new TokenRecordingPlugin();
-        LaneHarness.RegisterRunning(manager, id, plugin, 1);
-        var exit = await manager.RequestRestart(id).WaitAsync(ScriptedRowStore.Guard);
-        exit.Result.Should().BeOfType<CallResult.Refused>();
-        exit.Failure!.SourceException.Should().BeOfType<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRefusedException>();
-        plugin.Stops.Should().Be(1);
-        manager.GetHealthSnapshot(id).FaultedReason.Should().BeNull();
-    }
 
     [Fact]
     public async Task Forget_does_not_remove_a_record_when_its_caller_cancels_while_queued()

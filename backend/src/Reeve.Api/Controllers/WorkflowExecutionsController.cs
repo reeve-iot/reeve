@@ -23,7 +23,7 @@ public sealed class WorkflowExecutionsController(
 
     /// <summary>Lists workflow executions with optional filters. <c>status</c> may repeat; a run matches any of them.
     /// <c>pluginTypeId</c> keeps the live runs that use the plugin's blocks, judged by the same query as the uninstall
-    /// wait, with the block ids this replica, its retirement and its peers' reports know. The
+    /// wait, with the block ids this replica and its retirement know. The
     /// <c>Reeve-Applied-Filters</c> header names the filters applied, so a caller can tell which filters the
     /// replica applied.</summary>
     [HttpGet]
@@ -52,7 +52,7 @@ public sealed class WorkflowExecutionsController(
         IReadOnlyCollection<Guid>? executionIds = null;
         if (!string.IsNullOrWhiteSpace(pluginTypeId))
         {
-            var blockTypeIds = await pluginBlocks.ReadAsync(pluginTypeId.Trim(), cancellationToken);
+            var blockTypeIds = pluginBlocks.Read(pluginTypeId.Trim());
             var runs = await liveRuns.ListAsync(blockTypeIds, cancellationToken);
             executionIds = runs.Select(run => run.ExecutionId).ToArray();
         }

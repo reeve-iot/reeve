@@ -108,20 +108,18 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
         var phase = new FakePhase(ReplicaPhase.Loading);
         var service = Service(phase);
         var records = Records();
-        var announcer = new Reeve.Infrastructure.Workloads.ModuleSwap.ModuleSwapBootAnnouncer(
-            Substitute.For<Reeve.Infrastructure.Workloads.ModuleSwap.IModuleSwapReporter>(), records, _startup,
-            NullLogger<Reeve.Infrastructure.Workloads.ModuleSwap.ModuleSwapBootAnnouncer>.Instance);
+        var finish = new PluginBootFinish(records, _startup);
 
         await service.StartAsync(CancellationToken.None);
-        await announcer.StartAsync(CancellationToken.None).WaitAsync(Bound);
+        await finish.StartAsync(CancellationToken.None).WaitAsync(Bound);
         await ParkedOnThePhaseAsync(phase);
-        records.IsBootFinished.Should().BeFalse("no instance has started, so the convergence and the roll must keep waiting");
+        records.IsBootFinished.Should().BeFalse("no instance has started, so the convergence must keep waiting");
 
         phase.Set(ReplicaPhase.Serving);
         await records.BootFinished.WaitAsync(Bound);
 
         _startup.IsSettled.Should().BeTrue();
-        await announcer.StopAsync(CancellationToken.None);
+        await finish.StopAsync(CancellationToken.None);
     }
 
     private static async Task ParkedOnThePhaseAsync(FakePhase phase)

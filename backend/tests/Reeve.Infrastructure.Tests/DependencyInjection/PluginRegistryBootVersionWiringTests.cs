@@ -41,7 +41,6 @@ public sealed class PluginRegistryBootVersionWiringTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.RemoveAll<NativeBootLedger>();
         services.AddSingleton(ledger);
         services.RemoveAll<NativePluginBoot>();

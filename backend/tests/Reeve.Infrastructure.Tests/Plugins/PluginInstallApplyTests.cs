@@ -130,7 +130,6 @@ public sealed class PluginInstallApplyTests
         services.AddSingleton<IPluginInstallationRecords>(records);
         return new PluginInstallBroadcaster(
             identity, locks, activator, NullLogger<PluginInstallBroadcaster>.Instance,
-            new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             scopeFactory: services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),

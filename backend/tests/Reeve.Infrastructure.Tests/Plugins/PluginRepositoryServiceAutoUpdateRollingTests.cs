@@ -51,7 +51,6 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
     private readonly Guid actorId = Guid.NewGuid();
     private readonly Guid repoId = Guid.NewGuid();
     private readonly Guid instanceId = Guid.NewGuid();
-    private IBackendSilos silos = new FixedBackendSilos(1);
 
     public PluginRepositoryServiceAutoUpdateRollingTests()
     {
@@ -146,21 +145,6 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
         await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
     }
 
-    [Fact]
-    public async Task A_backend_cluster_that_cannot_be_read_waits_without_judging_the_candidate_or_reporting_a_stall()
-    {
-        var unreadable = Substitute.For<IBackendSilos>();
-        unreadable.CountActiveAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("not counted"));
-        silos = unreadable;
-        SeedRollingUpdate(phaseAge: TimeSpan.FromHours(3));
-
-        var sub = await RunSweepAsync();
-
-        logger.Warnings.Should().ContainSingle().Which.Should().Contain("skips its stall check");
-        sub.PendingApprovalVersion.Should().BeNull();
-        await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
-        await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
-    }
 
     [Fact]
     public async Task An_update_that_has_stalled_is_reported_on_every_pass()
@@ -282,7 +266,7 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
             hostBuilds: Substitute.For<IHostBuildConsensus>(),
             typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             activeUpdates: new ActivePluginUpdates(
-                workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)), silos),
+                workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads))),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,

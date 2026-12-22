@@ -197,12 +197,9 @@ public sealed class ReloadGuardBracketTests
 
         public bool FailLift { get; init; }
 
-        public Reeve.Infrastructure.Plugins.Runtime.RefusalKind? RefuseWith { get; init; }
-
         public ValueTask<IAsyncDisposable> BeginAsync(Guid instanceId, CancellationToken cancellationToken)
         {
             if (Begun.Count == RefuseAfter) { throw new OperationCanceledException("the swap gave up here"); }
-            if (RefuseWith is { } kind) { throw new Reeve.Infrastructure.Workloads.PluginRoll.PluginRollTurnRefusedException(kind); }
 
             Begun.Add(instanceId);
             OpenWhenBegun = ++open;

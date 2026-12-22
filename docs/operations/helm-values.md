@@ -443,12 +443,6 @@ two while `Polling`). For an external Redis the chart cannot see the server's co
 maxmemory. An explicit `redisMaxmemoryBytes` always wins. Options the chart does not surface can be set through
 `backend.extraEnv`.
 
-## Plugin roll target
-
-The chart sets no roll target. A plugin roll waits for as many live replicas as the backend cluster has active silos, so
-the chart supports no autoscaling. Membership below that count delays the roll, while every current census member is
-processed.
-
 ## MQTT integrations
 
 The chart deploys no MQTT broker and the backend needs none. An MQTT integration (Zigbee2MQTT, Home Assistant
@@ -748,7 +742,7 @@ cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the po
 replicaCount: 3
 ```
 
-The chart renders no HorizontalPodAutoscaler: a plugin roll waits for the active silos of the backend cluster, so you scale by changing
+The chart renders no HorizontalPodAutoscaler: you scale by changing
 `replicaCount`. Rate-limit
 counters live in Redis, so a per-user limit holds across replicas with no setting.
 

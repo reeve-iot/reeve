@@ -817,8 +817,7 @@ The host registers one `TimeProvider`, the workflow clock, and code that schedul
 
 ### Hosted services stop in reverse registration order
 
-A plugin-roll turn in flight releases its row while the cluster bus is still up, and requests the replica took
-finish before the cluster library publishes its `draining` row for peers to adopt. A hosted service that must
+Requests the replica took finish before the cluster library publishes its `draining` row for peers to adopt. A hosted service that must
 finish before peers adopt the replica's work registers after the library's (`ClusterHostRegistration`).
 
 ### A grain decides nothing about a run's or a budget's state
@@ -933,7 +932,7 @@ Window claims (fire de-duplication, trigger cooldowns, the baby monitor's sound 
 
 Some short-lived state lives only in Redis and expires by itself. The baby monitor keeps its sessions, claims, command stream and episode state there (see [the baby monitor](baby-monitor.md)), and a loss makes the phone alarm rather than treat the evaluator as alive. The camera motion gate keeps its motion stretches and pan-tilt-zoom quiet windows there and reports no motion while Redis is unreachable. A plugin flow's state, owner and end are Redis state: a step write and the end it causes commit in one transaction conditioned on the stored owner, and `SET … NX` claims on `configflow:tombstone:{flowId}` and `configflow:hookinvoked:{flowId}` decide which end wins and who calls the plugin.
 
-The app always runs as a cluster, with one replica or many: the Matter live-state relay, the plugin roll's census, the host-build comparison, the observation-replication default and the replica-id conflict check run at every replica count, and no setting switches any of them off. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
+The app always runs as a cluster, with one replica or many: the Matter live-state relay, the host-build comparison, the observation-replication default and the replica-id conflict check run at every replica count, and no setting switches any of them off. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
 Rate limits are not a cluster primitive. The named policies and the failed-login gate count in Redis on every replica count and fail closed. The workload handshake limiter is per replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget, fire de-duplication or run lock unfilled refuses to start.
 
@@ -985,11 +984,9 @@ A request that writes configuration is answered after every serving replica has 
 
 A registry write made by a generation's deferred work happens only inside `TryActivate`, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. Nothing under a lane gate calls the generation store. A plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
 
-### The plugin roll
+### The commit of a plugin version
 
-`stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Change its `Up`, never these. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
-
-Inside a plugin-roll turn, the reload guard asks `IPluginRollFenceCheck` before they raise a registration fence or replace the registry. The check refuses when the claim's renewal came too late (later than the lease minus one renewal interval), and a refusal ends the turn. The claim keeps two replicas from fencing at once.
+`stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Its `Up` commits the version on the grant and the installation, may run again after it succeeded, and waits for no replica. A commit that fails throws, so the library asks the stage again. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
 
 ### Redis is mandatory on every deployment
 

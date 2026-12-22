@@ -70,18 +70,11 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     }
 
     [Fact]
-    public void A_running_instance_is_recorded_at_the_version_without_its_build_metadata_so_that_the_type_reads_loaded()
+    public void A_running_instance_is_recorded_at_the_version_without_its_build_metadata()
     {
-        var factory = Substitute.For<IPluginFactory>();
-        factory.PluginTypeId.Returns(Type);
-        registry.Register(factory, "2.0.0");
-
         applier.Apply(Pool, Observed(Running(1, "2.0.0+abcdef0123456789")));
 
         records.Get(instance)!.Version.Should().Be("2.0.0");
-        var state = records.Read(Type);
-        state.State.Should().Be(ReplicaTypeState.LoadedAt);
-        state.Version.Should().Be("2.0.0");
     }
 
     [Fact]

@@ -55,21 +55,6 @@ public sealed class PluginInstallBroadcastManifestCacheTests : IDisposable
         reads.Should().ContainSingle("a peer's install is exactly what the cached parse may no longer describe");
     }
 
-    [Fact]
-    public async Task A_replicas_own_install_message_does_not_drop_its_cache()
-    {
-        var cache = WarmCache();
-        var records = new FakePluginInstallationRecords();
-
-        await Broadcaster(cache, records).ProcessMessageAsync(
-            new PluginInstallEvent(
-                Guid.NewGuid().ToString("D"), PluginTypeId, "1.0.0", ThisReplica),
-            CancellationToken.None);
-
-        cache.ScanInstallRoot(root);
-
-        reads.Should().BeEmpty();
-    }
 
     [Fact]
     public async Task A_declined_peer_install_does_not_drop_the_cache()
@@ -135,7 +120,6 @@ public sealed class PluginInstallBroadcastManifestCacheTests : IDisposable
             activator: Substitute.For<IPluginInstallActivator>(),
             logger: NullLogger<PluginInstallBroadcaster>.Instance,
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
-            clusterBus: new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
             scopeFactory: services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             manifestCache: cache,
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),

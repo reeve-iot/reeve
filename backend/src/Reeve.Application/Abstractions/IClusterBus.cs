@@ -8,7 +8,6 @@ namespace Reeve.Application.Abstractions;
 
 public static class ClusterChannels
 {
-    public const string PluginInstall = "plugin_install_events";
     public const string SecretRefreshRequested = "secret_refresh_requested";
     public const string SecretRefreshCandidates = "secret_refresh_candidates";
     public const string UserLocationUpdates = "user_location_updates";
@@ -37,8 +36,6 @@ public static class ClusterChannels
 
     public const string WorkloadReconcileRequest = "workload_reconcile_request";
 
-    public const string ModuleSwapAck = "workload_module_swap_ack";
-
     public const string ObservationAppended = "observation_appended";
 
     public const string HubCredentialRevoked = "hub_credential_revoked";
@@ -53,7 +50,6 @@ public static class ClusterChannels
 
     public static readonly IReadOnlyList<string> All = new[]
     {
-        PluginInstall,
         SecretRefreshRequested,
         SecretRefreshCandidates,
         UserLocationUpdates,
@@ -71,7 +67,6 @@ public static class ClusterChannels
         GatewaySessionTerminate,
         GatewayFrameNudge,
         WorkloadReconcileRequest,
-        ModuleSwapAck,
         ObservationAppended,
         HubCredentialRevoked,
         DeviceIngestViewChanged,

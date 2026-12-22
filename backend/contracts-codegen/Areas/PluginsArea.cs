@@ -33,7 +33,6 @@ internal sealed class PluginsArea : ContractArea
             .Response<PluginReloadResponse>()
             .Response<PluginDiagnosticsIframeAllowlistResponse>()
             .Response<PluginUninstallResponse>()
-            .Response<PluginReplicaOutcomesResponse>()
             .Response<PluginPoolResponse>()
             .Request<PluginPoolDeployRequest>()
             .Request<PluginPoolUpdateRequest>()
@@ -92,10 +91,7 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginViewResponse>(nameof(PluginViewResponse.Label)).Optional(MayBeAbsent)
             .Member<PluginViewResponse>(nameof(PluginViewResponse.Content)).Optional(MayBeAbsent)
             .Member<PluginDiagnosticsIframeAllowlistResponse>(nameof(PluginDiagnosticsIframeAllowlistResponse.InstanceIds)).DefaultEmpty(MayBeAbsent)
-            .Member<PluginUninstallResponse>(nameof(PluginUninstallResponse.Reason)).Optional(MayBeAbsent)
-            .Member<PluginReplicaOutcomeResponse>(nameof(PluginReplicaOutcomeResponse.Update)).Default(null, MayBeAbsent)
-            .Member<PluginReplicaOutcomeResponse>(nameof(PluginReplicaOutcomeResponse.Uninstall)).Default(null, MayBeAbsent)
-            .Member<PluginReplicaOutcomesResponse>(nameof(PluginReplicaOutcomesResponse.CensusFault)).Default(null, MayBeAbsent);
+            .Member<PluginUninstallResponse>(nameof(PluginUninstallResponse.Reason)).Optional(MayBeAbsent);
     }
 
     private static void DefineRepositories(AreaBuilder area)

@@ -434,15 +434,9 @@ public sealed class AlertRegistryTests
         var expiredEvent = Event("locked-old", T0);
         await Registry(db).RaiseAsync(expiredEvent);
         await Registry(db).ClearAsync(expiredEvent.Fingerprint.Hash, T0.AddMinutes(1));
-        var instance = Guid.NewGuid();
-        db.SeedPluginInstance(instance);
-        var intent = Guid.NewGuid();
-        var roll = Roll(instance, "locked", RollMetadata(intent));
-        await Registry(db).RaiseAsync(roll);
 
         var paths = new Dictionary<string, (string Fingerprint, Func<EfAlertRegistry, Task> Run)>
         {
-            ["roll clear"] = (roll.Fingerprint.Hash, store => store.ClearRollAsync(roll.Fingerprint.Hash, intent, T0.AddMinutes(5))),
             ["raise"] = (hash, store => store.RaiseAsync(request with { RaisedAtUtc = T0.AddMinutes(5) })),
             ["clear"] = (hash, store => store.ClearAsync(hash, T0.AddMinutes(5))),
             ["acknowledge"] = (hash, store => store.AcknowledgeAsync(hash, user, T0.AddMinutes(5))),
@@ -620,101 +614,21 @@ public sealed class AlertRegistryTests
         (await Read(db).SingleAsync()).OccurrenceCount.Should().Be(3);
     }
 
-    [Fact]
-    public async Task A_roll_clear_resolves_only_the_row_that_records_that_intent()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var instance = Guid.NewGuid();
-        db.SeedPluginInstance(instance);
-        var store = Registry(db);
-        var older = Guid.NewGuid();
-        var newer = Guid.NewGuid();
 
-        var current = Roll(instance, "web", RollMetadata(newer));
-        await store.RaiseAsync(current);
-        (await store.ClearRollAsync(current.Fingerprint.Hash, older, T0.AddSeconds(1))).Should().BeFalse();
-        (await RowOf(db, current)).State.Should().Be(AlertState.Open);
-        (await store.ClearRollAsync(current.Fingerprint.Hash, newer, T0.AddSeconds(2))).Should().BeTrue();
-        (await RowOf(db, current)).State.Should().Be(AlertState.Resolved);
 
-        var withoutIntent = Roll(instance, "worker", "{\"pluginTypeId\":\"p\",\"targetVersion\":\"1.2.3\",\"replicaId\":\"r1\"}");
-        await store.RaiseAsync(withoutIntent);
-        (await store.ClearRollAsync(withoutIntent.Fingerprint.Hash, older, T0.AddSeconds(3))).Should().BeFalse();
-        (await RowOf(db, withoutIntent)).State.Should().Be(AlertState.Open);
 
-        var noMetadata = Roll(instance, "bare", null);
-        await store.RaiseAsync(noMetadata);
-        (await store.ClearRollAsync(noMetadata.Fingerprint.Hash, older, T0.AddSeconds(4))).Should().BeFalse();
-        (await RowOf(db, noMetadata)).State.Should().Be(AlertState.Open);
-
-        var unreadable = Roll(instance, "broken", "{\"intentId\":\"not-a-guid\"}");
-        await store.RaiseAsync(unreadable);
-        (await store.ClearRollAsync(unreadable.Fingerprint.Hash, older, T0.AddSeconds(5))).Should().BeFalse();
-        (await RowOf(db, unreadable)).State.Should().Be(AlertState.Open);
-    }
 
     [Fact]
-    public async Task A_roll_clear_leaves_an_alert_of_another_kind_open()
+    public async Task An_open_alert_of_a_kind_the_catalogue_no_longer_holds_can_be_cleared()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var store = Registry(db);
-        var other = Condition("roll-clear-other-kind", T0);
-        await store.RaiseAsync(other);
-
-        (await store.ClearRollAsync(other.Fingerprint.Hash, Guid.NewGuid(), T0.AddSeconds(1))).Should().BeFalse();
-
-        (await RowOf(db, other)).State.Should().Be(AlertState.Open);
-    }
-
-    [Fact]
-    public async Task An_older_roll_clear_waiting_behind_a_newer_raise_leaves_the_alert_open()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var connection = db.Database.GetConnectionString()!;
-        var instance = Guid.NewGuid();
-        db.SeedPluginInstance(instance);
-        var older = Guid.NewGuid();
-        var newer = Guid.NewGuid();
-        var request = Roll(instance, "web", RollMetadata(older));
-        var hash = request.Fingerprint.Hash;
+        var request = Condition("withdrawn-kind", T0);
         await Registry(db).RaiseAsync(request);
+        await db.AlertRows.Where(row => row.Fingerprint == request.Fingerprint.Hash)
+            .ExecuteUpdateAsync(row => row.SetProperty(alert => alert.Kind, "plugin.roll_incomplete"));
 
-        await using var holder = await AdvisoryLockHolder.HoldAsync(connection, hash);
-        await using (var command = new NpgsqlCommand(
-            "UPDATE core.alerts SET metadata_json = CAST(@m AS jsonb) WHERE fingerprint = @f", holder.Connection, holder.Transaction))
-        {
-            command.Parameters.AddWithValue("f", hash);
-            command.Parameters.AddWithValue("m", RollMetadata(newer));
-            (await command.ExecuteNonQueryAsync()).Should().Be(1);
-        }
+        (await Registry(db).ClearAsync(request.Fingerprint.Hash, T0.AddMinutes(1))).Should().BeTrue();
 
-        await using var other = NewContext(connection);
-        var running = Task.Run(() => Registry(other).ClearRollAsync(hash, older, T0.AddSeconds(5)));
-        await AdvisoryLockHolder.WaitForWaiterAsync(connection, running);
-        await holder.Transaction.CommitAsync();
-        var cleared = await running.WaitAsync(TimeSpan.FromSeconds(30));
-
-        cleared.Should().BeFalse();
-        var row = await RowOf(db, request);
-        row.State.Should().Be(AlertState.Open);
-        row.MetadataJson.Should().Contain(newer.ToString("D"));
-    }
-
-    [Fact]
-    public async Task The_coalescing_layer_forwards_a_roll_clear_with_its_intent()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var instance = Guid.NewGuid();
-        db.SeedPluginInstance(instance);
-        await using var services = Services(db.Database.GetConnectionString()!);
-        var registry = new CoalescingAlertRegistry(services.GetRequiredService<IServiceScopeFactory>(), NewBuffer());
-        var intent = Guid.NewGuid();
-        var request = Roll(instance, "web", RollMetadata(intent));
-        await registry.RaiseAsync(request);
-
-        (await registry.ClearRollAsync(request.Fingerprint.Hash, Guid.NewGuid(), T0.AddSeconds(1))).Should().BeFalse();
-        (await RowOf(db, request)).State.Should().Be(AlertState.Open);
-        (await registry.ClearRollAsync(request.Fingerprint.Hash, intent, T0.AddSeconds(2))).Should().BeTrue();
         (await RowOf(db, request)).State.Should().Be(AlertState.Resolved);
     }
 
@@ -756,12 +670,6 @@ public sealed class AlertRegistryTests
 
     private static AlertRaiseRequest ReplicaConflict(string replicaId, DateTimeOffset at) =>
         Request("cluster.replica_id_conflict", new Dictionary<string, string?> { ["replicaId"] = replicaId }, IssueSeverity.Error, at);
-
-    private static AlertRaiseRequest Roll(Guid instance, string workload, string? metadata) =>
-        new(PluginIssueAlerts.FingerprintOf(instance, $"workload.{workload}.module_swap_incomplete"), IssueSeverity.Warning,
-            new AlertPayload("roll", null, null, null, metadata), T0);
-
-    private static string RollMetadata(Guid intent) => $"{{\"intentId\":\"{intent:D}\",\"halted\":false}}";
 
     private static Task<AlertRow> RowOf(ReeveDbContext db, AlertRaiseRequest request) =>
         Read(db).SingleAsync(x => x.Fingerprint == request.Fingerprint.Hash);

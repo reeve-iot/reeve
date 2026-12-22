@@ -81,7 +81,6 @@
     <Compile Include="..\Shared\TestWorkflowEnabledGate.cs" Link="Shared\TestWorkflowEnabledGate.cs" />
     <Compile Include="..\Shared\TestPluginArtifactStore.cs" Link="Shared\TestPluginArtifactStore.cs" />
     <Compile Include="..\Shared\PluginFixtureEntry.cs" Link="Shared\PluginFixtureEntry.cs" />
-    <Compile Include="..\Shared\PluginRollTurnsContract.cs" Link="Shared\PluginRollTurnsContract.cs" />
     <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
     <Compile Include="..\Shared\HotPathComparison.cs" Link="Shared\HotPathComparison.cs" />
     <Compile Include="..\Shared\RoundTripCounter.cs" Link="Shared\RoundTripCounter.cs" />
@@ -102,7 +101,6 @@
     <Compile Include="..\Shared\Pools\FixedPooledCopyRule.cs" Link="Shared\Pools\FixedPooledCopyRule.cs" />
     <Compile Include="..\Shared\NoRemotePlugins.cs" Link="Shared\NoRemotePlugins.cs" />
     <Compile Include="..\Shared\InertMatterBridgeRelays.cs" Link="Shared\InertMatterBridgeRelays.cs" />
-    <Compile Include="..\Shared\FixedBackendSilos.cs" Link="Shared\FixedBackendSilos.cs" />
     <Compile Include="..\Shared\Pools\NoPoolClients.cs" Link="Shared\Pools\NoPoolClients.cs" />
     <Compile Include="..\Shared\Pools\RecordingPoolClusterErasure.cs" Link="Shared\Pools\RecordingPoolClusterErasure.cs" />
     <Compile Include="..\Shared\Pools\ConnectedPoolClients.cs" Link="Shared\Pools\ConnectedPoolClients.cs" />

@@ -127,8 +127,6 @@ internal sealed partial class PluginTypeCatchUp(
                 retry = true;
                 logger.LogWarning(ex, "Plugin type catch-up: removing the uninstalled types failed; trying again later.");
             }
-
-            runtimeRecords.NoteTargetableMayHaveChanged();
         }
 
         return retry;
@@ -159,7 +157,7 @@ internal sealed partial class PluginTypeCatchUp(
 
         LogPluginTypeCatchUpApplying(logger, entry.TypeId, entry.InstalledVersion, attempt + 1);
 
-        var replaced = PluginVersionRetention.ReplacedVersion(() => runtimeRecords.Read(entry.TypeId), entry.InstalledVersion!);
+        var replaced = PluginVersionRetention.ReplacedVersion(registry.FindRegistered(entry.TypeId)?.Version, entry.InstalledVersion!);
         var installEvent = new PluginInstallEvent(
             entry.RepositoryId!.Value.ToString("D"), entry.TypeId, entry.InstalledVersion!, replicaIdentity.ReplicaId);
 
@@ -185,20 +183,13 @@ internal sealed partial class PluginTypeCatchUp(
             },
             bound.Token).ConfigureAwait(false);
 
-        try
+        if (committed && replaced is not null && outcome is { Verdict: ActivationVerdict.Succeeded, DidNotRun: null })
         {
-            if (committed && replaced is not null && outcome is { Verdict: ActivationVerdict.Succeeded, DidNotRun: null })
-            {
-                await versionPruner.PruneAsync(
-                    entry.RepositoryId.Value, entry.TypeId, entry.InstalledVersion!, replaced, lifetime.ApplicationStopping).ConfigureAwait(false);
-            }
+            await versionPruner.PruneAsync(
+                entry.RepositoryId.Value, entry.TypeId, entry.InstalledVersion!, replaced, lifetime.ApplicationStopping).ConfigureAwait(false);
+        }
 
-            return Report(entry, outcome, commitRan, committed);
-        }
-        finally
-        {
-            runtimeRecords.NoteTargetableMayHaveChanged();
-        }
+        return Report(entry, outcome, commitRan, committed);
     }
 
     private bool Report(PluginTypeEntry entry, ActivationOutcome outcome, bool commitRan, bool committed)

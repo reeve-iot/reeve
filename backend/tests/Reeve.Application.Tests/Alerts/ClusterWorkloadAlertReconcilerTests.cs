@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -12,7 +11,6 @@ using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
-using Reeve.Workloads.Abstractions.Update;
 
 namespace Reeve.Application.Tests.Alerts;
 
@@ -23,8 +21,6 @@ public sealed class ClusterWorkloadAlertReconcilerTests
     private readonly IRetainedVolumeService retainedVolumes = Substitute.For<IRetainedVolumeService>();
     private readonly IAlertRegistry alerts = Substitute.For<IAlertRegistry>();
     private readonly IOpenAlertReader openAlerts = Substitute.For<IOpenAlertReader>();
-    private readonly IWorkloadUpdateReadService updates = Substitute.For<IWorkloadUpdateReadService>();
-    private readonly IPluginRollAlertClearer rollAlerts = Substitute.For<IPluginRollAlertClearer>();
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
 
     public ClusterWorkloadAlertReconcilerTests()
@@ -147,82 +143,20 @@ public sealed class ClusterWorkloadAlertReconcilerTests
         await alerts.Received(1).ClearAsync(fingerprint.Hash, Now, cancellationToken: Arg.Any<CancellationToken>());
     }
 
-    [Theory]
-    [InlineData("Completed")]
-    [InlineData("Abandoned")]
-    [InlineData("RolledBack")]
-    [InlineData("RollbackFailed")]
-    public async Task A_roll_alert_clears_when_its_intent_is_terminal(string outcome)
-    {
-        var intentId = Guid.NewGuid();
-        var fingerprint = RollAlert();
-        openAlerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns([new OpenAlertRef(fingerprint.Hash, fingerprint.Kind, fingerprint.Parameters, RollMetadata(intentId))]);
-        updates.GetIntentAsync(intentId, Arg.Any<CancellationToken>()).Returns(Intent(intentId, outcome, true));
 
-        await Reconcile().ReconcileAsync();
 
-        await rollAlerts.Received(1).ClearRollAsync(
-            Arg.Is<Guid>(id => id.ToString("D") == fingerprint.Parameters["pluginInstanceId"]),
-            "workload.controller.module_swap_incomplete", intentId, Arg.Any<CancellationToken>());
-    }
+
+
 
     [Fact]
-    public async Task A_roll_alert_is_held_when_its_intent_read_fails()
+    public async Task An_open_alert_of_the_withdrawn_roll_kind_is_cleared_whatever_its_metadata_says()
     {
-        var intentId = Guid.NewGuid();
-        var fingerprint = RollAlert();
-        openAlerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns([new OpenAlertRef(fingerprint.Hash, fingerprint.Kind, fingerprint.Parameters, RollMetadata(intentId))]);
-        updates.GetIntentAsync(intentId, Arg.Any<CancellationToken>()).Returns<Task<WorkloadUpdateIntentResponse?>>(
-            _ => throw new InvalidOperationException("database unavailable"));
+        openAlerts.ListOpenAsync(Arg.Is<IReadOnlyCollection<string>>(kinds => kinds.Contains("plugin.roll_incomplete")), Arg.Any<CancellationToken>())
+            .Returns([new OpenAlertRef("roll-row", "plugin.roll_incomplete", new Dictionary<string, string>(), "not-json")]);
 
         await Reconcile().ReconcileAsync();
 
-        await rollAlerts.DidNotReceive().ClearRollAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_roll_alert_with_an_unknown_intent_is_held()
-    {
-        var intentId = Guid.NewGuid();
-        var fingerprint = RollAlert();
-        openAlerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns([new OpenAlertRef(fingerprint.Hash, fingerprint.Kind, fingerprint.Parameters, RollMetadata(intentId))]);
-        updates.GetIntentAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((WorkloadUpdateIntentResponse?)null);
-
-        await Reconcile().ReconcileAsync();
-
-        await rollAlerts.DidNotReceive().ClearRollAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("not-json")]
-    [InlineData("{\"intentId\":\"not-a-guid\"}")]
-    public async Task A_roll_alert_with_a_missing_or_unreadable_intent_is_held(string? metadata)
-    {
-        var fingerprint = RollAlert();
-        openAlerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns([new OpenAlertRef(fingerprint.Hash, fingerprint.Kind, fingerprint.Parameters, metadata)]);
-
-        await Reconcile().ReconcileAsync();
-
-        await rollAlerts.DidNotReceive().ClearRollAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_roll_alert_for_an_active_intent_is_held()
-    {
-        var intentId = Guid.NewGuid();
-        var fingerprint = RollAlert();
-        openAlerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns([new OpenAlertRef(fingerprint.Hash, fingerprint.Kind, fingerprint.Parameters, RollMetadata(intentId))]);
-        updates.GetIntentAsync(intentId, Arg.Any<CancellationToken>()).Returns(Intent(intentId, "InProgress", false));
-
-        await Reconcile().ReconcileAsync();
-
-        await rollAlerts.DidNotReceive().ClearRollAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await alerts.Received(1).ClearAsync("roll-row", Now, cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -250,28 +184,8 @@ public sealed class ClusterWorkloadAlertReconcilerTests
         await alerts.DidNotReceive().RaiseAsync(Arg.Any<AlertRaiseRequest>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
-    private ClusterWorkloadAlertReconciler Reconcile() => new(bootStates, retainedVolumes, alerts, openAlerts, updates, rollAlerts, clock,
+    private ClusterWorkloadAlertReconciler Reconcile() => new(bootStates, retainedVolumes, alerts, openAlerts, clock,
         NullLogger<ClusterWorkloadAlertReconciler>.Instance);
-
-    private static AlertFingerprint RollAlert() => AlertFingerprint.Create(AlertKindCatalog.All["plugin.roll_incomplete"],
-        new Dictionary<string, string?> { ["pluginInstanceId"] = RollInstance.ToString("D"), ["workload"] = "controller" });
-
-    private static readonly Guid RollInstance = Guid.NewGuid();
-    private static string RollMetadata(Guid intentId) => JsonSerializer.Serialize(new { intentId });
-
-    private static WorkloadUpdateIntentResponse Intent(Guid id, string outcome, bool terminal) => new()
-    {
-        Id = id,
-        GroupInstanceId = Guid.NewGuid(),
-        ToVersion = "2.0.0",
-        Phase = outcome,
-        CurrentStage = null,
-        Direction = "Forward",
-        Outcome = outcome,
-        IsTerminal = terminal,
-        CreatedAtUtc = Now,
-        PhaseEnteredAtUtc = Now,
-    };
 
     private async Task<AlertRaiseRequest> Raised(string kind)
     {

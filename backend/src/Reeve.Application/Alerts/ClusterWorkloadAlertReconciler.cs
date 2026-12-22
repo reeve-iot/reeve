@@ -7,7 +7,6 @@ using Reeve.Domain.Permissions;
 using Reeve.Application.Workloads;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
-using Reeve.Workloads.Abstractions.Update;
 
 namespace Reeve.Application.Alerts;
 
@@ -16,8 +15,6 @@ public sealed class ClusterWorkloadAlertReconciler(
     IRetainedVolumeService retainedVolumes,
     IAlertRegistry alerts,
     IOpenAlertReader openAlerts,
-    IWorkloadUpdateReadService updates,
-    IPluginRollAlertClearer rollAlerts,
     ISystemClock clock,
     ILogger<ClusterWorkloadAlertReconciler> logger)
 {
@@ -105,60 +102,10 @@ public sealed class ClusterWorkloadAlertReconciler(
 
     private async Task ClearStaleAsync(OpenAlertRef stale, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (stale.Kind == "plugin.roll_incomplete")
-        {
-            if (!await IsRollTerminalAsync(stale, cancellationToken).ConfigureAwait(false)) return;
-            try { await ClearRollAlertAsync(stale, cancellationToken).ConfigureAwait(false); }
-            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(exception, "Could not clear terminal roll alert {Fingerprint}; the next pass retries.", stale.Fingerprint);
-            }
-            return;
-        }
         try { await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false); }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(exception, "Could not clear {Kind} alert {Fingerprint}; the next pass retries.", stale.Kind, stale.Fingerprint);
         }
     }
-
-    private Task ClearRollAlertAsync(OpenAlertRef alert, CancellationToken cancellationToken)
-    {
-        if (!alert.Parameters.TryGetValue("pluginInstanceId", out var rawInstanceId)
-            || !Guid.TryParse(rawInstanceId, out var instanceId)
-            || instanceId == Guid.Empty
-            || !alert.Parameters.TryGetValue("workload", out var workload)
-            || string.IsNullOrWhiteSpace(workload)
-            || !TryGetRollIntentId(alert.MetadataJson, out var intentId))
-        {
-            logger.LogWarning("Holding roll alert {Fingerprint}: its identity or intent metadata is incomplete.", alert.Fingerprint);
-            return Task.CompletedTask;
-        }
-
-        return rollAlerts.ClearRollAsync(instanceId, $"workload.{workload}.module_swap_incomplete", intentId, cancellationToken);
-    }
-
-    private async Task<bool> IsRollTerminalAsync(OpenAlertRef alert, CancellationToken cancellationToken)
-    {
-        if (!TryGetRollIntentId(alert.MetadataJson, out var intentId))
-        {
-            logger.LogWarning("Holding roll alert {Fingerprint}: its intent id is missing or invalid.", alert.Fingerprint);
-            return false;
-        }
-
-        try
-        {
-            var intent = await updates.GetIntentAsync(intentId, cancellationToken).ConfigureAwait(false);
-            return intent is { IsTerminal: true };
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "Holding roll alert {Fingerprint}: intent {IntentId} could not be read.",
-                alert.Fingerprint, intentId);
-            return false;
-        }
-    }
-
-    private static bool TryGetRollIntentId(string? metadataJson, out Guid intentId) =>
-        RollAlertMetadata.TryReadIntentId(metadataJson, out intentId);
 }

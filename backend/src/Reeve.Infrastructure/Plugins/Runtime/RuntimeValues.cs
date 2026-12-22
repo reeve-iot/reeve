@@ -41,8 +41,6 @@ public sealed record FaultOccurrences(
 public enum RefusalKind
 {
     Stopping,
-    LeaseLost,
-    BudgetSpent,
 }
 
 public enum NotStartedReason

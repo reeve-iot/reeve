@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Grains.Supervision;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -300,9 +299,8 @@ public sealed partial class PluginInstanceManager
     {
         lane.Pending.Add(operation);
         var previous = lane.Tail;
-        var turn = PluginRollAmbientTurn.Current;
         var trace = Activity.Current?.Context;
-        lane.Tail = RunDetached(() => RunOperationAsync(id, lane, operation, previous, turn, trace));
+        lane.Tail = RunDetached(() => RunOperationAsync(id, lane, operation, previous, trace));
         return operation.Completion.Task;
     }
 
@@ -350,10 +348,8 @@ public sealed partial class PluginInstanceManager
         });
 
     private async Task RunOperationAsync(
-        Guid id, InstanceLane lane, LaneOperation operation, Task previous, PluginRollTurnHandle? turn, ActivityContext? trace)
+        Guid id, InstanceLane lane, LaneOperation operation, Task previous, ActivityContext? trace)
     {
-        if (turn is not null)
-            PluginRollAmbientTurn.Adopt(turn);
         using var activity = PluginLaneTelemetry.Source.StartActivity(
             "plugin.instance." + operation.Kind.ToString().ToLowerInvariant(), ActivityKind.Internal, parentContext: default,
             tags: [new("reeve.plugin.instance_id", id.ToString())],

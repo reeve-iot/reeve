@@ -39,13 +39,11 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     private readonly PluginTypeActivationGate _gate = new();
     private readonly CapturingLogger _log = new();
     private PluginRuntimeRecords _records;
-    private int _signals;
 
     public PluginTypeCatchUpTests()
     {
         _records = Records(safeMode: false);
         _records.MarkBootFinished();
-        _records.TargetableMayHaveChanged += () => _signals++;
         _updates.HasOpenUpdateAsync(default!, default).ReturnsForAnyArgs(Task.FromResult(false));
         _applier.OnCommit = evt => RegisterFactory(evt.PluginTypeId, evt.Version);
     }
@@ -443,27 +441,7 @@ public sealed class PluginTypeCatchUpTests : IDisposable
         _applier.Attempts("1.0.0").Should().Be(1);
     }
 
-    [Fact]
-    public async Task An_install_applied_on_a_peer_tells_the_publisher_to_re_read_the_targetable_set()
-    {
-        var g = _store.Publish(("plugin_type", State(null, (Type, "1.0.0"))));
-        var run = Catch().RunAsync(g, g.Superseded("plugin_type"));
-        await _applier.Prepared("1.0.0").WaitAsync(Bound);
-        _applier.Release("1.0.0");
-        await run.WaitAsync(Bound);
 
-        _signals.Should().BeGreaterThan(0);
-    }
-
-    [Fact]
-    public async Task A_removal_tells_the_publisher_to_re_read_the_targetable_set()
-    {
-        var g = _store.Publish(("plugin_type", PluginTypeState.Build([], [("Acme.Gone", DateTimeOffset.UnixEpoch)], null)));
-
-        await Catch().RunAsync(g, g.Superseded("plugin_type")).WaitAsync(Bound);
-
-        _signals.Should().BeGreaterThan(0);
-    }
 
     [Fact]
     public async Task An_install_that_did_not_take_is_logged_at_warning_with_what_happens_next()

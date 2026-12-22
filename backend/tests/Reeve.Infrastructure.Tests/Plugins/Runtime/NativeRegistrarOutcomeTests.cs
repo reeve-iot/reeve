@@ -13,7 +13,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.PluginAbstractions;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared.Fakes;
@@ -265,17 +264,6 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
             "replica-a", SingleOccurrence("trigger-now").Key.Incarnation, new FaultSubject.Registration("trigger-now"), Version));
     }
 
-    [Fact]
-    public async Task The_rows_decide_a_kind_change_not_a_copy_read_earlier()
-    {
-        var dir = StageFixture("PluginWithTrigger", "PluginWithTrigger.dll", "trigger-now");
-        _records.ReplaceTargetable([]);
-        _targetable = new FakeTargetableTypes("trigger-now");
-
-        var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
-
-        outcome.Result.Should().Be(new CallResult.Failed("kind changed", Version) { RepeatsOnBoot = true });
-    }
 
     [Fact]
     public async Task A_kind_change_whose_rows_cannot_be_read_is_a_fault_that_blames_no_version()

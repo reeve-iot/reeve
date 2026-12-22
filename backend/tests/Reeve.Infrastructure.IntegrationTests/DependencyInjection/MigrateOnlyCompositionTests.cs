@@ -45,7 +45,6 @@ public sealed class MigrateOnlyCompositionTests
         services.AddSingleton<IHostApplicationLifetime, StubLifetime>();
         services.AddInfrastructure(configuration, new StubEnvironment { EnvironmentName = environmentName });
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         return services.BuildServiceProvider(providerOptions);
     }

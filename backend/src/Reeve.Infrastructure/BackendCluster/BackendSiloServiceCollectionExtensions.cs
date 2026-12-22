@@ -29,7 +29,6 @@ public static class BackendSiloServiceCollectionExtensions
             .Bind(configuration.GetSection(BackendClusterOptions.SectionName))
             .ValidateOnStart();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<BackendClusterOptions>, BackendClusterOptionsValidator>());
-        services.AddSingleton<IBackendSilos, BackendSilos>();
         services.AddSingleton<BackendSiloLauncher>();
         services.AddSingleton<IHostedService, BackendSiloHost>();
         return services;

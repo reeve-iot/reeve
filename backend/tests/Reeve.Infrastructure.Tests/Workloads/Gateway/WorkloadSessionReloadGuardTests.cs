@@ -4,10 +4,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 
@@ -200,66 +198,6 @@ public sealed class WorkloadSessionReloadGuardTests
         harness.Fence.IsFenced(WorkloadA, out _).Should().BeFalse("nobody is left holding a bracket that never opened");
     }
 
-    [Fact]
-    public async Task Inside_a_turn_a_refusal_at_entry_raises_no_fence_even_for_an_instance_with_no_workloads()
-    {
-        var check = new ScriptedFenceCheck(refuseAt: 0);
-        var harness = new Harness([], fenceCheck: check);
-
-        var refusal = await harness.Guard.Invoking(g => g.BeginAsync(PluginInstance, default).AsTask())
-            .Should().ThrowAsync<PluginRollTurnRefusedException>();
-
-        refusal.Which.Kind.Should().Be(RefusalKind.LeaseLost);
-    }
-
-    [Fact]
-    public async Task Inside_a_turn_a_failed_lookup_still_checks_before_returning()
-    {
-        var check = new ScriptedFenceCheck(refuseAt: 0);
-        var harness = new Harness([WorkloadA], repositoryThrows: true, fenceCheck: check);
-
-        await harness.Guard.Invoking(g => g.BeginAsync(PluginInstance, default).AsTask())
-            .Should().ThrowAsync<PluginRollTurnRefusedException>();
-    }
-
-    [Fact]
-    public async Task Inside_a_turn_a_refusal_after_the_lookup_raises_no_fence()
-    {
-        var check = new ScriptedFenceCheck(refuseAt: 1);
-        var harness = new Harness([WorkloadA, WorkloadB], fenceCheck: check);
-
-        await harness.Guard.Invoking(g => g.BeginAsync(PluginInstance, default).AsTask())
-            .Should().ThrowAsync<PluginRollTurnRefusedException>();
-
-        harness.Fence.IsFenced(WorkloadA, out _).Should().BeFalse();
-        harness.Fence.IsFenced(WorkloadB, out _).Should().BeFalse();
-        harness.Evacuated.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_licensed_reload_is_checked_at_entry_and_again_before_the_fence()
-    {
-        var check = new ScriptedFenceCheck(refuseAt: -1);
-        var harness = new Harness([WorkloadA], fenceCheck: check);
-
-        await using var bracket = await harness.Guard.BeginAsync(PluginInstance, default);
-
-        check.Calls.Should().Be(2);
-        harness.Fence.IsFenced(WorkloadA, out _).Should().BeTrue();
-    }
-
-    private sealed class ScriptedFenceCheck(int refuseAt) : IPluginRollFenceCheck
-    {
-        public int Calls { get; private set; }
-
-        public bool StoppingInsideTurn => false;
-
-        public Task CheckBeforeFenceAsync(CancellationToken ct) =>
-            Calls++ == refuseAt
-                ? Task.FromException(new PluginRollTurnRefusedException(RefusalKind.LeaseLost))
-                : Task.CompletedTask;
-    }
-
     private static async Task<IAsyncDisposable> BeginPastTheDeadlineAsync(Harness harness, TimerLog time)
     {
         var beginning = harness.Guard.BeginAsync(PluginInstance, default).AsTask();
@@ -276,7 +214,6 @@ public sealed class WorkloadSessionReloadGuardTests
             bool repositoryThrows = false,
             TimeProvider? clock = null,
             int fenceMaxHoldSeconds = 3_600,
-            IPluginRollFenceCheck? fenceCheck = null,
             TimeProvider? waitClock = null)
         {
             var options = new WorkloadGatewayOptions
@@ -318,7 +255,6 @@ public sealed class WorkloadSessionReloadGuardTests
                 LocalSessions,
                 provider.GetRequiredService<IServiceScopeFactory>(),
                 Options.Create(options),
-                fenceCheck ?? new ScriptedFenceCheck(refuseAt: -1),
                 new CapturingLogger<WorkloadSessionReloadGuard>(Warnings, Notices),
                 waitClock ?? TimeProvider.System);
         }

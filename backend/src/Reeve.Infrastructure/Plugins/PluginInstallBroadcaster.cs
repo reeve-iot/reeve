@@ -3,13 +3,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Workloads.PluginRoll;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -26,12 +24,7 @@ public interface IPluginInstallApplier
     Task<ActivationOutcome> ApplyInstallAsync(PluginInstallEvent installEvent, CancellationToken cancellationToken);
 }
 
-public interface IPluginInstallPublisher
-{
-    Task PublishAsync(PluginInstallEvent installEvent, CancellationToken cancellationToken);
-}
-
-public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginInstallApplier, IPluginTypeApplier, IDisposable
+public sealed partial class PluginInstallBroadcaster : IPluginInstallApplier, IPluginTypeApplier
 {
     private const string CancelledBeforeActivationDetail = "cancelled before the activation ran";
 
@@ -42,13 +35,11 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
     private readonly SemaphoreSlim _orphanSweepGate = new(1, 1);
     private readonly IServiceScopeFactory? _scopeFactory;
     private readonly ILogger<PluginInstallBroadcaster> _logger;
-    private readonly IClusterBus _clusterBus;
 
     private readonly PluginRegistry? _pluginRegistry;
 
     private readonly InstalledPluginManifestCache? _manifestCache;
     private readonly PluginRuntimeRecords _runtimeRecords;
-    private readonly Lazy<PluginRollTurnRunner>? _turnRunner;
     private readonly PluginsOptions? _pluginsOptions;
     private readonly IPluginInstallGate _installGate;
     private readonly PluginTypeActivationGate _activationGate;
@@ -56,14 +47,12 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
     private readonly NativeBlockRetirements? _blockRetirements;
     private readonly Pools.Pooled.IPooledTypeRelease? _pooledTypeRelease;
     internal IPluginInstallGate InstallGate => _installGate;
-    private IDisposable? _installSubscription;
 
     internal PluginInstallBroadcaster(
         IReplicaIdentity replicaIdentity,
         IClusterMutexProvider lockProvider,
         IPluginInstallActivator activator,
         ILogger<PluginInstallBroadcaster> logger,
-        IClusterBus clusterBus,
         PluginTypeActivationGate activationGate,
         PluginRuntimeRecords runtimeRecords,
         IPluginInstallGate installGate,
@@ -71,7 +60,6 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         IServiceScopeFactory? scopeFactory = null,
         PluginRegistry? pluginRegistry = null,
         InstalledPluginManifestCache? manifestCache = null,
-        Lazy<PluginRollTurnRunner>? turnRunner = null,
         IOptions<PluginsOptions>? pluginsOptions = null,
         Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
         NativeBlockRetirements? blockRetirements = null,
@@ -81,19 +69,16 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         ArgumentNullException.ThrowIfNull(lockProvider);
         ArgumentNullException.ThrowIfNull(activator);
         ArgumentNullException.ThrowIfNull(logger);
-        ArgumentNullException.ThrowIfNull(clusterBus);
         ArgumentNullException.ThrowIfNull(activationGate);
         ArgumentNullException.ThrowIfNull(runtimeRecords);
         ArgumentNullException.ThrowIfNull(installGate);
         _activationGate = activationGate;
         _runtimeRecords = runtimeRecords;
-        _turnRunner = turnRunner;
         _replicaIdentity = replicaIdentity;
         _lockProvider = lockProvider;
         _activator = activator;
         _artifactDeleter = artifactDeleter;
         _scopeFactory = scopeFactory;
-        _clusterBus = clusterBus;
         _installGate = installGate;
         _pluginRegistry = pluginRegistry;
         _manifestCache = manifestCache;
@@ -102,45 +87,10 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         _blockRetirements = blockRetirements;
         _pooledTypeRelease = pooledTypeRelease;
         _logger = logger;
-
-        _installSubscription = clusterBus.Subscribe<PluginInstallEvent>(
-            ClusterChannels.PluginInstall,
-            (evt, ct) => ProcessMessageAsync(evt, ct));
     }
 
     private Task<bool> BootFinishedAsync(CancellationToken cancellationToken) =>
         _runtimeRecords.WaitForBootAsync(cancellationToken);
-
-    public async Task PublishAsync(PluginInstallEvent installEvent, CancellationToken cancellationToken)
-    {
-        _runtimeRecords.NoteTargetableMayHaveChanged();
-        await _clusterBus.PublishAsync(ClusterChannels.PluginInstall, installEvent, cancellationToken)
-            .ConfigureAwait(false);
-    }
-
-    internal async Task ProcessMessageAsync(PluginInstallEvent installEvent, CancellationToken cancellationToken)
-    {
-        if (string.Equals(installEvent.OriginReplicaId, _replicaIdentity.ReplicaId, StringComparison.Ordinal))
-            return;
-
-        if (installEvent.TargetReplicaId is not null)
-        {
-            if (_turnRunner is null)
-            {
-                _logger.LogWarning(
-                    "Plugin install broadcaster: no turn runner is wired; dropping the turn of '{PluginTypeId}' {Version} for {TargetReplicaId}.",
-                    installEvent.PluginTypeId, installEvent.Version, installEvent.TargetReplicaId);
-                return;
-            }
-
-            await _turnRunner.Value.RunAsync(installEvent).ConfigureAwait(false);
-            return;
-        }
-
-        _logger.LogWarning(
-            "Plugin install broadcaster: ignoring an untargeted install event of '{PluginTypeId}' {Version}; installs reach this replica through the plugin_type generation.",
-            installEvent.PluginTypeId, installEvent.Version);
-    }
 
     public async Task<ActivationOutcome> ApplyInstallAsync(PluginInstallEvent installEvent, CancellationToken cancellationToken)
     {
@@ -383,7 +333,6 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         if (_alertSubscribers is not null)
             await _alertSubscribers.WithdrawOwnedAsync(typeId).ConfigureAwait(false);
         _manifestCache?.Invalidate();
-        _runtimeRecords.NoteTargetableMayHaveChanged();
     }
 
     public async Task<bool> ReconcileOrphanedTypesAsync(
@@ -445,8 +394,6 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
                 string.Join(", ", stillHere));
         }
     }
-
-    public void Dispose() => _installSubscription?.Dispose();
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin install broadcaster: another worker holds {LockKey}; skipping.")]
     private static partial void LogInstallLockHeldSkipping(ILogger logger, string lockKey);

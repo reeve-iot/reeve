@@ -203,14 +203,12 @@ A **replica** is a replica id: `REPLICA_ID` or `Workflow:Engine:ReplicaId`, requ
 replica id plus a process id drawn once at process start, so a restarted pod that reuses its replica id is a different
 process.
 
-The plugin roll's census and stage, the module-swap acknowledgement, the occurrence log and a member ask's expected
-process all key on the process id. A peer's process id comes from its `reeve` status section. The library's epoch is not
-used, because it changes at every join, including an in-process fence and rejoin. A running peer without a fresh `reeve`
-section makes the roll's census incomplete, and the roll waits.
+The occurrence log and a member ask's expected process key on the process id. A peer's process id comes from its `reeve` status section. The library's epoch is not
+used, because it changes at every join, including an in-process fence and rejoin.
 
 ### The roster is the library's
 
-Every roster reader goes through the library's members: the status page, replica removal, the plugin roll's census, the
+Every roster reader goes through the library's members: the status page, replica removal, the
 host-build check, observation shares, requests between replicas, the recovery restart, the replica logs and the redescribe
 walk. Reeve keeps no membership table or heartbeat of its own. A crashed replica stops counting as running when its lease
 runs out (`Cluster:LeaseTtl`).
@@ -350,7 +348,7 @@ effort, and each channel has a database-authoritative backstop.
 | Session frame nudge (`reauth`) | The next sweep |
 | Device-history sweep requested, observation appended | The owner's or reader's own timer |
 
-Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
+Channel names are wire names. They are append-only and never renamed outside a
 full-stop release ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-full-stop-release)), or a mixed-build
 fleet silently drops every hint. Each message carries the sender's replica id and a schema version. A receiver skips its own
 origin and tolerates payload changes, which the
@@ -791,65 +789,16 @@ another address would answer 502 until the frontend restarts
 `REEVE_BACKEND_UPSTREAM` must be fully qualified. The chart sets it from `clusterDomain`. An operator's own
 `default.conf` is served untouched and resolves once at start.
 
-## Plugin roll
+## A plugin update across the replicas
 
-A plugin update reloads one replica at a time, so a reconnecting adapter refused by the reloading replica connects to
-another one.
+The leader of the workloads library walks an update. Its host stage, `stage.host.plugin-roll`, commits the target version on
+the grant and on the installation record of the source repository and is then done
+([constraint](constraints.md#the-commit-of-a-plugin-version)). It asks no replica for anything and keeps no position. The
+superseded artifacts in the shared store are pruned after the commit.
 
-**Turns are leases on the database clock.** The roll's leader sends one replica at a time its turn. The replica claims the
-turn itself in one row per plugin type, `integration.plugin_roll_turns`, written by single autocommitted statements that use
-`now()`, so every age, expiry and fence bound is on the database clock. The holder renews the lease while the turn runs, up
-to a turn budget, checks the claim immediately before raising each registration fence
-([constraint](constraints.md#the-plugin-roll)) and releases the row with the turn's outcome.
-
-No replica may fence before the row's expiry plus the gateway's longest fence hold, and a turn cannot outlive its lease
-(enforced by options validation). The peers go first, ordered by replica id, and the leader takes its own turn last.
-
-A native plugin's workflow blocks are swapped in each replica's own turn, after its instance reloads, when their shapes are
-unchanged. During a roll, and after a fallback on some replicas, replicas hold different block code. A block id only the
-new version exports exists only on replicas that swapped or restarted.
-
-**The walk keeps no position.** Each call of the stage recomputes from the row, the census and the states the replicas
-report, so a new leader, a new turn or a retry starts empty. The walk answers done only after it has asked the fleet for
-fresh reports and every active silo of the backend cluster has a live replica that has answered at the new version. After every live replica
-runs the target, superseded artifacts in the shared store are pruned once. The stage's id and placement are a cross-build
-key ([constraint](constraints.md#the-plugin-roll)).
-
-**Module swap coordination.** The leader commits the target version on the grant and on the installation record of the
-source repository, idempotently. It reloads nothing and never rolls back. Replicas publish what they run for every
-targetable type on `workload_module_swap_ack` and hand the same publish to their own coordinator, because the bus never
-delivers a replica its own publish. A blank version is the leader's re-announce nudge, not an acknowledgement. Reports of
-replicas the census has not listed for two intervals are forgotten, and a census fault skips the tick, so an unknown fleet
-never makes a peer look gone. After a reconnect a replica re-announces its own state and nudges the fleet to re-announce
-theirs.
-
-**Halts, Retry and Give up.** A turn that fails, a turn that does not finish, and a fault at the new version reported from
-anywhere in the fleet each halt the walk in the row. A fault is keyed `[replica, incarnation, subject, version]`, the
-subject being `instance:{id}`, `registration:{type}` or `safe-mode`. A halt that gains a key is a new halt, so a Retry never
-acknowledges a fault its operator was not shown.
-
-A halt survives a restart, a crash and a leader failover. It ends only by an operator's action:
-
-- **Retry** acknowledges the faults it listed and continues.
-- **Give up** ends the update `RollbackFailed` with nothing undone.
-
-Both act only on an update the library reads as open at the plugin roll, and never inside the fence bound of an unreleased
-turn. A row left unreleased after a failed turn is read as a halt. The pin is committed, so each replica still loads the new
-version at its next boot, and a restart neither clears a halt nor works around it. Auto safe mode counts as a fault at the
-new version. Manual safe mode stays outside the walk. Deleting the instance under update, or the repository its module
-loads from, is refused. The operator side is in [upgrading](../operations/upgrading.md).
-
-**Safety gates.** A plugin update does not start while live replicas run different host builds. The gate reports versions
-and replica counts. With one replica a turn may fence the only replica serving.
-
-**The fleet is the active silos, no autoscaling.** The roll counts the active silos of the backend cluster on every
-call and waits until as many replicas are live. When the silos cannot be counted, the walk waits and says so; it never
-answers done on a count it could not read. A replica that stops gracefully leaves the census and the silos, so the roll
-does not wait for it and the replica loads the pinned version at its next boot. The roll waits only for a replica whose
-silo is still active but which the census does not count, such as a fenced one, or a crashed one until Orleans declares
-it dead. The Helm chart renders no HorizontalPodAutoscaler. A count an autoscaler moves
-makes the walk stall below it and a replica join mid-roll above it. Frontend replicas follow `replicaCount`
-unless `frontend.replicaCount` is set.
+Every replica takes the version from its own configuration generation. It leaves the type alone while the update is open and
+applies the committed version once the update has ended, with the reload fence raised for its own gateway sessions. A version
+that does not load is that replica's plugin fault; it neither reopens the update nor stops another replica.
 
 ## Rolling upgrades
 

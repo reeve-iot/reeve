@@ -745,37 +745,6 @@ export const pluginReloadResponseSchema = z.object({
 })
 export type PluginReloadResponse = z.infer<typeof pluginReloadResponseSchema>
 
-export const pluginReplicaBlockUninstallResponseSchema = z.object({
-  result: z.string(),
-  runCount: z.number().int(),
-  reason: z.string().nullable(),
-})
-export type PluginReplicaBlockUninstallResponse = z.infer<typeof pluginReplicaBlockUninstallResponseSchema>
-
-export const pluginReplicaBlockUpdateResponseSchema = z.object({
-  version: z.string().nullable(),
-  result: z.string(),
-  reason: z.string().nullable(),
-  refused: z.array(z.string()),
-})
-export type PluginReplicaBlockUpdateResponse = z.infer<typeof pluginReplicaBlockUpdateResponseSchema>
-
-export const pluginReplicaOutcomeResponseSchema = z.object({
-  replicaId: z.string(),
-  isServing: z.boolean(),
-  reported: z.boolean(),
-  update: pluginReplicaBlockUpdateResponseSchema.nullable().default(null),
-  uninstall: pluginReplicaBlockUninstallResponseSchema.nullable().default(null),
-})
-export type PluginReplicaOutcomeResponse = z.infer<typeof pluginReplicaOutcomeResponseSchema>
-
-export const pluginReplicaOutcomesResponseSchema = z.object({
-  pluginTypeId: z.string(),
-  replicas: z.array(pluginReplicaOutcomeResponseSchema),
-  censusFault: z.string().nullable().default(null),
-})
-export type PluginReplicaOutcomesResponse = z.infer<typeof pluginReplicaOutcomesResponseSchema>
-
 export const pluginRepositorySchema = z.object({
   id: guidSchema,
   slug: z.string(),
