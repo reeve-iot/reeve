@@ -212,7 +212,7 @@ serializable type carries an `[Alias]`.
 - The cancel endpoints reach `Cancel` for a run that has a row in the run store. A run that waits for a place ends at
   once; for a running or parked one the grain forwards the cancel to the run grain, and the endpoint answers success
   when it was forwarded, not when the run has ended. A run without such a row is a run of the workflow library's engine
-  and is cancelled there. The list of a workflow's active runs, the uninstall check of a plugin's blocks and the check
+  and is cancelled there. The admin list and detail, the list of a workflow's active runs, the uninstall check of a plugin's blocks and the check
   before a helper's type change read both stores.
 - `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
   It never delays or fails the start.
@@ -376,7 +376,8 @@ count.
 
 **Live view.** After each commit the activation publishes the commit's block starts and ends to `WorkflowExecutionHub`,
 in the order they happened, and the run does not wait for it. A start carries no inputs; they come with the end of the
-block. The blocks of a called workflow are not published. A block that a cancel, the run's timeout or another early end
+block. A block of a called workflow goes to the viewers of that workflow, with the execution id of the root run, and is
+not shown to the viewers of the caller, where the call block is running. A block that a cancel, the run's timeout or another early end
 of the run interrupts is published as failed, unless the run ends in a later activation than the one that started the
 block: then nothing is sent, and the view shows the block as running until it is opened again. A failed publish is
 logged and does not touch the run: the history, written in the commit, stays complete.

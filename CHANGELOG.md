@@ -25,6 +25,10 @@ Fixed:
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
   answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
   or a 403.
+- **The live view of a run no longer mixes in other runs of the same workflow.** Every run lit the blocks of whichever
+  run was open.
+- **A refused rollback of a workflow is no longer reported as done.** The version stays as it was, the copy is kept as a
+  draft, and the editor says why it was not published.
 - **A plugin that crashes its pool during its start is held back.** The pool counts the start attempt that ended its
   process, so the delay between attempts grows up to 15 minutes, where a pool of one replica started the plugin again
   without a delay of its own after every crash
