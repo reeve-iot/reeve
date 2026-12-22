@@ -302,8 +302,7 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
         var assignments = new FixedPoolAssignments();
         assignments.Assign(TypeId, EnvelopeCluster.PoolId);
         var scopes = new GrainTypeScopes(
-            PooledFactories.Hashes,
-            InertFileLists.Instance,
+            TestPluginBuilds.Over(InertFileLists.Instance, PooledFactories.Hashes),
             assignments,
             () => new GrainPoolCallers(EnvelopeCluster.ClientsOf(client), bindings, TimeProvider.System, scopesOf: grains => recorded.Over(new ClusterClientScopeGrains(grains))),
             bindings,

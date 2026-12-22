@@ -84,6 +84,7 @@
     <Compile Include="..\Shared\Pools\TestPoolTokenHashes.cs" Link="Shared\Pools\TestPoolTokenHashes.cs" />
     <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
     <Compile Include="..\Shared\Pools\InertFileLists.cs" Link="Shared\Pools\InertFileLists.cs" />
+    <Compile Include="..\Shared\Pools\TestPluginBuilds.cs" Link="Shared\Pools\TestPluginBuilds.cs" />
     <Compile Include="..\Shared\Pools\InMemoryObjectStorage.cs" Link="Shared\Pools\InMemoryObjectStorage.cs" />
     <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />

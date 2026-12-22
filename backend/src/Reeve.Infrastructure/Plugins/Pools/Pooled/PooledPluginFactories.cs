@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
-using Reeve.Infrastructure.Plugins.Pools.Files;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginPackaging.Declarations;
 
@@ -11,8 +11,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PooledPluginFactories(
     IPooledTypeVerification verification,
-    PluginAssemblyHashes hashes,
-    IPluginFileLists lists,
+    IPluginBuilds builds,
     IPoolAssignments assignments,
     PoolFailures failures,
     PooledBindings bindings,
@@ -25,17 +24,16 @@ internal sealed class PooledPluginFactories(
     ViewerHomes viewerHomes)
 {
     public PooledPluginFactory Create(NativePluginEntry entry) =>
-        Create(entry.PluginTypeId, entry.Version, entry.AssemblyPath, entry.Declared);
+        Create(entry.PluginTypeId, entry.Version, new PluginBuildRef.InDirectory(entry.AssemblyPath), entry.Declared);
 
-    public PooledPluginFactory Create(string pluginTypeId, string? version, string assemblyPath, PluginDeclaration declared) =>
+    public PooledPluginFactory Create(string pluginTypeId, string? version, PluginBuildRef build, PluginDeclaration declared) =>
         new(
             pluginTypeId,
             version,
-            assemblyPath,
+            build,
             declared,
             verification,
-            hashes,
-            lists,
+            builds,
             assignments,
             failures,
             bindings,

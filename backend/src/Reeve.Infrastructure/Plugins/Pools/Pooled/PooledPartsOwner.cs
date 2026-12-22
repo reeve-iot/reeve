@@ -12,5 +12,5 @@ internal sealed record PooledPartsOwner(
     PluginDeclaration Declared)
 {
     internal PooledScopeRequest ScopeRequest(Guid subjectId, IPluginHostServices hostServices) =>
-        new(PluginTypeId, AssemblyPath, subjectId, hostServices, Declared, Version);
+        new(PluginTypeId, new Builds.PluginBuildRef.InDirectory(AssemblyPath), subjectId, hostServices, Declared, Version);
 }

@@ -1,10 +1,10 @@
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
-using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -18,10 +18,14 @@ public sealed class RegistryPooledTypeBuildsTests
 {
     private const string Type = "fixture.plugin";
 
+    private static readonly PluginBuildRef.Artifact Artifact =
+        new(Type, new string('a', 64), Guid.NewGuid(), "2.0.0", "Fixture.dll", new string('b', 64));
+
     private readonly PluginRuntimeRecords records = TestPluginRuntimeRecords.Create();
     private readonly RegistryPooledTypeBuilds builds;
     private readonly FixedPoolAssignments assignments = new();
     private readonly PoolHostObservers observers = new(() => [], "replica-a", TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+    private readonly IInstalledPluginBuilds installed = Substitute.For<IInstalledPluginBuilds>();
     private readonly IPooledTypeVerification verification = Substitute.For<IPooledTypeVerification>();
     private string? partsPath;
 
@@ -29,8 +33,8 @@ public sealed class RegistryPooledTypeBuildsTests
     {
         builds = new RegistryPooledTypeBuilds(
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
-            Substitute.For<IPluginAssemblyHashes>(),
-            Substitute.For<IPluginFileLists>(),
+            Substitute.For<IPluginBuilds>(),
+            installed,
             () => records,
             assignments,
             () => observers,
@@ -44,7 +48,7 @@ public sealed class RegistryPooledTypeBuildsTests
         assignments.Assign(Type, "garage");
         partsPath = "/plugins/fixture.plugin.dll";
 
-        builds.PathsOf(Type, observers.For("garage").ReplicaId).Should().Equal(partsPath);
+        builds.BuildsOf(Type, observers.For("garage").ReplicaId).Should().Equal(new PluginBuildRef.InDirectory(partsPath));
     }
 
     [Fact]
@@ -53,19 +57,34 @@ public sealed class RegistryPooledTypeBuildsTests
         assignments.Assign(Type, "garage");
         partsPath = "/plugins/fixture.plugin.dll";
 
-        builds.PathsOf(Type, observers.For("attic").ReplicaId).Should().BeEmpty();
+        builds.BuildsOf(Type, observers.For("attic").ReplicaId).Should().BeEmpty();
     }
 
     [Fact]
-    public void A_pool_it_is_not_assigned_to_reads_a_type_while_the_backend_verifies_the_type_in_that_pool()
+    public void A_pool_a_type_is_not_assigned_to_reads_only_the_build_the_backend_verifies_there()
     {
         assignments.Assign(Type, "garage");
         partsPath = "/plugins/fixture.plugin.dll";
         var attic = observers.For("attic").ReplicaId;
-        verification.IsVerifying(attic, Type).Returns(true);
+        verification.CandidatesOf(Type, attic).Returns([Artifact]);
 
-        builds.PathsOf(Type, attic).Should().Equal(partsPath);
-        builds.PathsOf(Type, observers.For("cellar").ReplicaId).Should().BeEmpty();
+        builds.BuildsOf(Type, attic).Should().Equal(Artifact);
+        builds.BuildsOf(Type, observers.For("cellar").ReplicaId).Should().BeEmpty();
+        builds.BuildsOf(Type, observers.For("garage").ReplicaId).Should().Equal(new PluginBuildRef.InDirectory(partsPath));
+    }
+
+    [Fact]
+    public async Task The_installed_build_is_looked_up_only_for_the_pool_the_type_is_assigned_to()
+    {
+        assignments.Assign(Type, "garage");
+        installed.FindAsync(Type, Arg.Any<CancellationToken>()).Returns(Artifact);
+
+        var ofOwner = await builds.InstalledAsync(Type, observers.For("garage").ReplicaId, CancellationToken.None);
+        var ofOther = await builds.InstalledAsync(Type, observers.For("attic").ReplicaId, CancellationToken.None);
+
+        ofOwner.Should().Be(Artifact);
+        ofOther.Should().BeNull();
+        await installed.ReceivedWithAnyArgs(1).FindAsync(default!, default);
     }
 
     [Fact]
@@ -74,7 +93,7 @@ public sealed class RegistryPooledTypeBuildsTests
         assignments.Assign(Type, "garage");
         partsPath = "/plugins/fixture.plugin.dll";
 
-        builds.PathsOf(Type, PoolReplicaId.New()).Should().BeEmpty();
+        builds.BuildsOf(Type, PoolReplicaId.New()).Should().BeEmpty();
     }
 
     [Fact]

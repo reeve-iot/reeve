@@ -15,8 +15,7 @@ internal static class InertPooledFactories
     {
         return new PooledPluginFactories(
             InertTypeVerification.Instance,
-            new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
-            InertFileLists.Instance,
+            TestPluginBuilds.Over(InertFileLists.Instance),
             new FixedPoolAssignments(),
             new Reeve.Infrastructure.Plugins.Pools.PoolFailures(),
             new PooledBindings(),

@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -139,7 +140,7 @@ public sealed class PoolRegistrationTests
         registrar.CommitMakingCurrent(owner, RegistryCommits.Immediate)(() => { });
         directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(wiredAssemblyPath))!));
         var described = new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts);
-        var source = new PooledTypeSource(WiredTypeId, "1.0.0", wiredAssemblyPath, "a1b2c3", declared);
+        var source = new PooledTypeSource(WiredTypeId, "1.0.0", new PluginBuildRef.InDirectory(wiredAssemblyPath), "a1b2c3", declared);
         var refusal = provider.GetRequiredService<IPooledTypeJudge>().Judge(PoolIds.Default, source, described);
         refusal!.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         await registrar.Withdrawn(WiredTypeId).WaitAsync(TimeSpan.FromSeconds(60));

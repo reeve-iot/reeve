@@ -29,7 +29,7 @@ internal sealed class PluginDirectoriesInUse(
 
     private IEnumerable<string> AssemblyPaths() =>
         instances.GetLoadedAssemblyPaths()
-            .Concat(registry.GetAll().OfType<PooledPluginFactory>().Select(factory => factory.AssemblyPath))
+            .Concat(registry.GetAll().OfType<PooledPluginFactory>().Select(factory => factory.AssemblyPath).OfType<string>())
             .Concat(parts.CurrentAssemblyPaths())
             .Concat(scopes.SelectMany(source => source.OpenAssemblyPaths()));
 }

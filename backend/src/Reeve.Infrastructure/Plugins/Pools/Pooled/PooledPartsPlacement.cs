@@ -18,7 +18,7 @@ internal sealed class PooledPartsPlacement(
             ?? throw new InvalidOperationException($"The plugin type '{pluginTypeId}' declares no parts in this process.");
         var assemblySha256 = await hashes.OfAsync(owner.AssemblyPath, cancellationToken).ConfigureAwait(false);
         await verification.EnsureAsync(
-            poolId, new PooledTypeSource(owner.PluginTypeId, owner.Version, owner.AssemblyPath, assemblySha256, owner.Declared), cancellationToken)
+            poolId, new PooledTypeSource(owner.PluginTypeId, owner.Version, new Builds.PluginBuildRef.InDirectory(owner.AssemblyPath), assemblySha256, owner.Declared), cancellationToken)
             .ConfigureAwait(false);
     }
 

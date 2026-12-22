@@ -6,6 +6,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -53,14 +54,14 @@ public sealed class PooledTypeVerificationTests
         verification = Build(lists, log);
     }
 
-    private PooledTypeVerification Build(FakeFileLists fileLists, ILogger<PooledTypeVerification> logger, IAuditWriter? writer = null)
+    private PooledTypeVerification Build(FakeFileLists fileLists, ILogger<PooledTypeVerification> logger, IAuditWriter? writer = null, IPluginBuilds? builds = null)
     {
         var clients = Substitute.For<IPoolClients>();
         clients.For(PoolId).Returns(_ => clientResult ?? new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>(), lost.Token));
         var callers = new GrainPoolCallers(clients, new PooledBindings(), clock, _ => grains);
         var provider = new ServiceCollection().AddSingleton(writer ?? audit).BuildServiceProvider();
         var built = new PooledTypeVerification(
-            clock, new PoolFailures(), fileLists, () => records, provider.GetRequiredService<IServiceScopeFactory>(), () => callers, () => registrations, BackendReplica, logger);
+            clock, new PoolFailures(), builds ?? TestPluginBuilds.Over(fileLists), () => records, provider.GetRequiredService<IServiceScopeFactory>(), () => callers, () => registrations, BackendReplica, logger);
         built.Refused += raised.Add;
         return built;
     }
@@ -168,21 +169,52 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
-    public async Task A_pool_is_verifying_a_type_exactly_while_its_describe_is_open()
+    public async Task A_build_is_a_candidate_of_the_verifying_pool_exactly_while_its_describe_is_open()
     {
         var id = PoolHostObservers.IdOf(BackendReplica, PoolId);
         var answer = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         grains.AnswerWhen(answer.Task);
-        verification.IsVerifying(id, TypeId).Should().BeFalse();
+        verification.CandidatesOf(TypeId, id).Should().BeEmpty();
 
         var use = Ensure(PooledFactories.MinimalDeclaration);
         await grains.Arrived.WaitAsync(TimeSpan.FromSeconds(60));
 
-        verification.IsVerifying(id, TypeId.ToUpperInvariant()).Should().BeTrue();
-        verification.IsVerifying(PoolHostObservers.IdOf(BackendReplica, "other"), TypeId).Should().BeFalse("another pool's describe is not this one's");
+        verification.CandidatesOf(TypeId.ToUpperInvariant(), id).Should().Equal(Candidate);
+        verification.CandidatesOf(TypeId, PoolHostObservers.IdOf(BackendReplica, "other")).Should().BeEmpty("another pool's describe is not this one's");
         answer.SetResult(Ok(Described(PooledFactories.MinimalDeclaration)));
         await use.GuardedAsync("the verification");
-        verification.IsVerifying(id, TypeId).Should().BeFalse();
+        verification.CandidatesOf(TypeId, id).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_stored_build_of_a_type_no_pool_is_assigned_to_is_served_to_exactly_the_pool_that_describes_it_and_only_until_it_answered()
+    {
+        await using var stored = new StoredBuild();
+        var answer = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        grains.AnswerWhen(answer.Task);
+        var first = Build(lists, log, builds: stored.Builds);
+        var observers = new PoolHostObservers(() => [], BackendReplica, clock, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        var served = new Reeve.Infrastructure.Plugins.Pools.Supervision.RegistryPooledTypeBuilds(
+            new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
+            stored.Builds, Substitute.For<IInstalledPluginBuilds>(), () => records, new FixedPoolAssignments(), () => observers, () => first, _ => null);
+        await using var rig = new Files.FilesRig(builds: stored.Builds, served: served);
+        var chosen = await rig.ConnectAsync(observers.For(PoolId).ReplicaId);
+        var other = await rig.ConnectAsync(observers.For("other").ReplicaId);
+        var digest = (await stored.Builds.OpenAsync(stored.Artifact, CancellationToken.None)).Files.Digest;
+        var source = new PooledTypeSource(StoredBuild.TypeId, stored.Artifact.Version, stored.Artifact, stored.Artifact.AssemblySha256, PooledFactories.MinimalDeclaration);
+
+        var check = first.EnsureAsync(PoolId, source, CancellationToken.None);
+        await grains.Arrived.WaitAsync(TimeSpan.FromSeconds(60));
+
+        (await Files.FilesRig.ListAsync(chosen, StoredBuild.TypeId, digest)).Files.Should().HaveCount(2);
+        await AssertNotOfferedAsync(other);
+        answer.SetResult(Ok(Described(PooledFactories.MinimalDeclaration)));
+        await check.GuardedAsync("the verification");
+        await AssertNotOfferedAsync(chosen);
+
+        async Task AssertNotOfferedAsync(Reeve.PluginHost.Protocol.Tests.LoopbackPair pair) =>
+            (await Assert.ThrowsAsync<PoolCallException>(() => Files.FilesRig.ListAsync(pair, StoredBuild.TypeId, digest)))
+                .Code.Should().Be(PluginFilesCodes.NotOffered);
     }
 
     [Fact]
@@ -490,7 +522,7 @@ public sealed class PooledTypeVerificationTests
         var callers = new GrainPoolCallers(clients, new PooledBindings(), clock, _ => grains);
         var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
         return new PooledTypeVerification(
-            clock, new PoolFailures(), fileLists, () => records, provider.GetRequiredService<IServiceScopeFactory>(), () => callers, () => other, BackendReplica, log);
+            clock, new PoolFailures(), TestPluginBuilds.Over(fileLists), () => records, provider.GetRequiredService<IServiceScopeFactory>(), () => callers, () => other, BackendReplica, log);
     }
 
     private static CallResult Ok(PluginTypeDescriptor descriptor) =>
@@ -504,8 +536,11 @@ public sealed class PooledTypeVerificationTests
     private static PluginDeclaration WithBlock(BlockTypeDescriptor block) =>
         PooledFactories.MinimalDeclaration with { Parts = PooledPartsRig.Parts(block) };
 
+    private static readonly PluginBuildRef Candidate =
+        new PluginBuildRef.InDirectory("/plugins/verified/Verified.dll");
+
     private static PooledTypeSource Source(PluginDeclaration declared, string sha = Sha) =>
-        new(TypeId, "1.2.0", "/plugins/verified/Verified.dll", sha, declared);
+        new(TypeId, "1.2.0", Candidate, sha, declared);
 
     private sealed class Registrations : IPoolObserverRegistrations
     {

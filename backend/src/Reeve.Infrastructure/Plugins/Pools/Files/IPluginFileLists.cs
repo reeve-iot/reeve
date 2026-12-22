@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Plugins.Builds;
+
 namespace Reeve.Infrastructure.Plugins.Pools.Files;
 
 internal interface IPluginFileLists
@@ -9,7 +11,9 @@ internal sealed record PluginFileList(string Digest, string EntryPath, IReadOnly
 
 internal sealed record PluginListedFile(string Path, long Size, string Sha256, string FullPath);
 
-internal interface IPooledTypePaths
+internal interface IServedPluginBuilds
 {
-    IReadOnlyList<string> PathsOf(string pluginTypeId, PoolReplicaId asking);
+    IReadOnlyList<PluginBuildRef> BuildsOf(string pluginTypeId, PoolReplicaId asking);
+
+    Task<PluginBuildRef?> InstalledAsync(string pluginTypeId, PoolReplicaId asking, CancellationToken cancellationToken);
 }

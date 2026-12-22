@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -37,7 +38,7 @@ public sealed class SpecVerificationTests
         verification = new PooledTypeVerification(
             TimeProvider.System,
             new Reeve.Infrastructure.Plugins.Pools.PoolFailures(),
-            Substitute.For<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists>(),
+            Substitute.For<Reeve.Infrastructure.Plugins.Builds.IPluginBuilds>(),
             () => TestPluginRuntimeRecords.Create(),
             provider.GetRequiredService<IServiceScopeFactory>(),
             () => callers,
@@ -203,7 +204,7 @@ public sealed class SpecVerificationTests
         return new SpecRow(generation, new PluginInstanceRow(TypeId, true, 1));
     }
 
-    private static PooledTypeSource Source() => new(TypeId, "1.2.0", "/plugins/verified/Verified.dll", Sha, PooledFactories.MinimalDeclaration);
+    private static PooledTypeSource Source() => new(TypeId, "1.2.0", new PluginBuildRef.InDirectory("/plugins/verified/Verified.dll"), Sha, PooledFactories.MinimalDeclaration);
 
     private static PluginTypeDescriptor Described(PluginDeclaration declaration) => new(TypeId, declaration.Factory, declaration.Parts);
 }

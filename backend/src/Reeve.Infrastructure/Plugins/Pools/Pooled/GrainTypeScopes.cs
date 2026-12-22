@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -21,8 +22,7 @@ internal interface ITypeScopes
 }
 
 internal sealed class GrainTypeScopes(
-    PluginAssemblyHashes hashes,
-    IPluginFileLists lists,
+    IPluginBuilds builds,
     IPoolAssignments assignments,
     Func<GrainPoolCallers> callers,
     PooledBindings bindings,
@@ -37,12 +37,12 @@ internal sealed class GrainTypeScopes(
     private readonly PooledWorkPlaces places = new();
 
     [SingleNodeState("The type scopes this process holds open, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its flows and runs ended with it.")]
-    private readonly ConcurrentDictionary<Guid, string> held = new();
+    private readonly ConcurrentDictionary<Guid, PluginBuildRef> held = new();
 
     [SingleNodeState("The builds this process has had a pool describe and judged to match their declaration. A peer replica judges for itself, and a restarted process asks the pool again on the first scope of each build.")]
     private readonly ConcurrentDictionary<string, bool> judged = new(StringComparer.Ordinal);
 
-    public IReadOnlyCollection<string> OpenAssemblyPaths() => [.. held.Values];
+    public IReadOnlyCollection<string> OpenAssemblyPaths() => [.. held.Values.OfType<PluginBuildRef.InDirectory>().Select(build => build.EntryPath)];
 
     public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
     {
@@ -54,9 +54,9 @@ internal sealed class GrainTypeScopes(
         }
 
         var replicaId = PoolHostObservers.IdOf(backendReplicaId, poolId);
-        var hash = await hashes.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
-        var list = await lists.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
-        var source = new PooledTypeSource(request.PluginTypeId, request.Version, request.AssemblyPath, hash, request.Declared);
+        var hash = await builds.AssemblySha256Async(request.Build, cancellationToken).ConfigureAwait(false);
+        var list = (await builds.OpenAsync(request.Build, cancellationToken).ConfigureAwait(false)).Files;
+        var source = new PooledTypeSource(request.PluginTypeId, request.Version, request.Build, hash, request.Declared);
         var judgedKey = $"{poolId}\n{request.PluginTypeId.ToLowerInvariant()}\n{hash}\n{list.Digest}";
         var describe = !judged.ContainsKey(judgedKey);
         var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replicaId, request.HostServices, request.Run);
@@ -102,7 +102,7 @@ internal sealed class GrainTypeScopes(
             await JudgeAsync(source, poolId, judgedKey, answer, bound, transport, request.PluginTypeId).ConfigureAwait(false);
         }
 
-        held[bound.BindingId] = request.AssemblyPath;
+        held[bound.BindingId] = request.Build;
         _ = bound.Ended.Register(() => held.TryRemove(bound.BindingId, out _));
         return new PooledScope(bound, poolId, hash, transport, failures, bindings, places, logger);
     }

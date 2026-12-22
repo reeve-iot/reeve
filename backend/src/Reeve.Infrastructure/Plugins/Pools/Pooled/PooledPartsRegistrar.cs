@@ -173,7 +173,10 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
             return;
         }
 
-        _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, refusal.AssemblyPath, PoolCallLimits.CutMessage(refusal.Problem));
+        if (refusal.Build is Builds.PluginBuildRef.InDirectory build)
+        {
+            _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, build.EntryPath, PoolCallLimits.CutMessage(refusal.Problem));
+        }
     }
 
     public RegistryCommit CommitForgetting(string pluginTypeId, RegistryCommit commit)

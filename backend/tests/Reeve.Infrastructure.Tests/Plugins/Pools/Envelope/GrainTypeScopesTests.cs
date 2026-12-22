@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Orleans;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -67,7 +68,7 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
     public async Task A_description_the_judge_refuses_closes_the_scope_in_the_pool_unbinds_it_and_fails_as_a_verification()
     {
         var scopes = Scopes();
-        var refusal = new PooledTypeRefusal(EnvelopeCluster.PoolId, TypeId, null, "path", PluginCallCodes.DeclarationMismatch, "the declaration differs");
+        var refusal = new PooledTypeRefusal(EnvelopeCluster.PoolId, TypeId, null, new PluginBuildRef.InDirectory("path"), PluginCallCodes.DeclarationMismatch, "the declaration differs");
         judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns(refusal);
         var request = Request();
 
@@ -83,7 +84,7 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
     public async Task A_description_the_judge_refused_before_is_asked_for_again_on_the_next_scope()
     {
         var scopes = Scopes();
-        var refusal = new PooledTypeRefusal(EnvelopeCluster.PoolId, TypeId, null, "path", PluginCallCodes.DeclarationMismatch, "the declaration differs");
+        var refusal = new PooledTypeRefusal(EnvelopeCluster.PoolId, TypeId, null, new PluginBuildRef.InDirectory("path"), PluginCallCodes.DeclarationMismatch, "the declaration differs");
         judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns(refusal);
         var request = Request();
         _ = await Assert.ThrowsAsync<PooledPluginCallException>(() => scopes.OpenAsync(request, CancellationToken.None));
@@ -99,7 +100,7 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         var scopes = Scopes();
         scopeHost.RefuseWith(new PoolCallException(PluginCallCodes.AssemblyNotLoadable, "the build does not load"));
         judge.Refuse(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<DescribeRefusal>())
-            .Returns(new PooledTypeRefusal(EnvelopeCluster.PoolId, TypeId, null, "path", PluginCallCodes.AssemblyNotLoadable, "the build does not load"));
+            .Returns(new PooledTypeRefusal(EnvelopeCluster.PoolId, TypeId, null, new PluginBuildRef.InDirectory("path"), PluginCallCodes.AssemblyNotLoadable, "the build does not load"));
         var request = Request();
 
         var open = () => scopes.OpenAsync(request, CancellationToken.None).WaitAsync(Guard);
@@ -190,7 +191,7 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         var whileOpen = scopes.OpenAssemblyPaths().ToArray();
         await scope.DisposeAsync();
 
-        whileOpen.Should().Equal(request.AssemblyPath);
+        whileOpen.Should().Equal(((PluginBuildRef.InDirectory)request.Build).EntryPath);
         scopes.OpenAssemblyPaths().Should().BeEmpty();
     }
 
@@ -286,8 +287,7 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         var assignments = new FixedPoolAssignments();
         assignments.Assign(TypeId, EnvelopeCluster.PoolId);
         return new(
-            PooledFactories.Hashes,
-            InertFileLists.Instance,
+            TestPluginBuilds.Over(InertFileLists.Instance, PooledFactories.Hashes),
             assignments,
             () => new GrainPoolCallers(clients ?? EnvelopeCluster.ClientsOf(client), bindings, TimeProvider.System),
             bindings,
