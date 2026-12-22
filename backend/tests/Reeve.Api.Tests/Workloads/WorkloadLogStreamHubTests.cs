@@ -95,7 +95,7 @@ public sealed class WorkloadLogStreamHubTests
 
         var provider = Substitute.For<IWorkloadProvider>();
         provider
-            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(LogsOf("boot 1", "boot 2"));
         providerRegistry.TryResolve(KubernetesProvider.Id).Returns(provider);
 
@@ -113,6 +113,35 @@ public sealed class WorkloadLogStreamHubTests
         }
 
         collected.Should().Equal("boot 1", "boot 2");
+    }
+
+    [Fact]
+    public async Task Replica_stream_reads_the_chosen_replica_and_the_plain_stream_names_none()
+    {
+        var id = Guid.NewGuid();
+        repository.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(DeployedInstance(id));
+        var provider = Substitute.For<IWorkloadProvider>();
+        provider
+            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => LogsOf($"from {call.ArgAt<string?>(3) ?? "any"}"));
+        providerRegistry.TryResolve(KubernetesProvider.Id).Returns(provider);
+        var hub = CreateHub();
+
+        (await FirstLine(token => hub.StreamReplicaLogs(id.ToString(), "pool-b", tailLines: 10, token))).Should().Be("from pool-b");
+        (await FirstLine(token => hub.StreamLogs(id.ToString(), tailLines: 10, token))).Should().Be("from any");
+    }
+
+    private static async Task<string?> FirstLine(Func<CancellationToken, IAsyncEnumerable<WorkloadLogLineDto>> stream)
+    {
+        using var cts = new CancellationTokenSource();
+        string? first = null;
+        await foreach (var line in stream(cts.Token).WithCancellation(cts.Token))
+        {
+            first ??= line.Text;
+            cts.Cancel();
+        }
+
+        return first;
     }
 
     [Fact]
@@ -137,7 +166,7 @@ public sealed class WorkloadLogStreamHubTests
     {
         var provider = Substitute.For<IWorkloadProvider>();
         provider
-            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(LogsOf("a"), LogsOf("a", "b"));
 
         using var cts = new CancellationTokenSource();
@@ -145,7 +174,7 @@ public sealed class WorkloadLogStreamHubTests
 
         var collected = new List<string>();
         await foreach (var line in WorkloadLogStreamHub.StreamProviderLogsAsync(
-            provider, reference, tailLines: 100, pollInterval: TimeSpan.Zero, NullLogger.Instance, cts.Token))
+            provider, reference, replica: null, tailLines: 100, pollInterval: TimeSpan.Zero, NullLogger.Instance, cts.Token))
         {
             collected.Add(line.Text);
             if (collected.Contains("b"))
@@ -163,7 +192,7 @@ public sealed class WorkloadLogStreamHubTests
     {
         var provider = Substitute.For<IWorkloadProvider>();
         provider
-            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(
                 _ => LogsOf("a"),
                 _ => throw new InvalidOperationException("transient provider blip"),
@@ -174,7 +203,7 @@ public sealed class WorkloadLogStreamHubTests
 
         var collected = new List<string>();
         await foreach (var line in WorkloadLogStreamHub.StreamProviderLogsAsync(
-            provider, reference, tailLines: 100, pollInterval: TimeSpan.Zero, NullLogger.Instance, cts.Token))
+            provider, reference, replica: null, tailLines: 100, pollInterval: TimeSpan.Zero, NullLogger.Instance, cts.Token))
         {
             collected.Add(line.Text);
             if (collected.Contains("b"))
@@ -191,7 +220,7 @@ public sealed class WorkloadLogStreamHubTests
     {
         var provider = Substitute.For<IWorkloadProvider>();
         provider
-            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(LogsOf("a", "b"), LogsOf(), LogsOf("a", "b", "c"));
 
         using var cts = new CancellationTokenSource();
@@ -199,7 +228,7 @@ public sealed class WorkloadLogStreamHubTests
 
         var collected = new List<string>();
         await foreach (var line in WorkloadLogStreamHub.StreamProviderLogsAsync(
-            provider, reference, tailLines: 100, pollInterval: TimeSpan.Zero, NullLogger.Instance, cts.Token))
+            provider, reference, replica: null, tailLines: 100, pollInterval: TimeSpan.Zero, NullLogger.Instance, cts.Token))
         {
             collected.Add(line.Text);
             if (collected.Contains("c"))
@@ -220,7 +249,7 @@ public sealed class WorkloadLogStreamHubTests
         var reference = WorkloadRef.FromInstance(DeployedInstance(Guid.NewGuid()));
         var collected = new List<WorkloadLogLineDto>();
         await foreach (var line in WorkloadLogStreamHub.StreamProviderLogsAsync(
-            provider, reference, tailLines, pollInterval: TimeSpan.Zero, NullLogger.Instance, cts.Token))
+            provider, reference, replica: null, tailLines, pollInterval: TimeSpan.Zero, NullLogger.Instance, cts.Token))
         {
             collected.Add(line);
             if (collected.Count >= count)
@@ -237,13 +266,13 @@ public sealed class WorkloadLogStreamHubTests
     {
         var provider = Substitute.For<IWorkloadProvider>();
         provider
-            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Timed(1, 2), Timed(1, 3));
 
         await Collect(provider, tailLines: 5, count: 3);
 
-        await provider.Received().GetRecentLogsAsync(Arg.Any<WorkloadRef>(), 6, false, Arg.Any<CancellationToken>());
-        await provider.DidNotReceive().GetRecentLogsAsync(Arg.Any<WorkloadRef>(), 5, Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        await provider.Received().GetRecentLogsAsync(Arg.Any<WorkloadRef>(), 6, false, null, Arg.Any<CancellationToken>());
+        await provider.DidNotReceive().GetRecentLogsAsync(Arg.Any<WorkloadRef>(), 5, Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -251,7 +280,7 @@ public sealed class WorkloadLogStreamHubTests
     {
         var provider = Substitute.For<IWorkloadProvider>();
         provider
-            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Timed(1, 3), Timed(2, 4), Timed(3, 5));
 
         var collected = await Collect(provider, tailLines: 10, count: 5);
@@ -265,7 +294,7 @@ public sealed class WorkloadLogStreamHubTests
     {
         var provider = Substitute.For<IWorkloadProvider>();
         provider
-            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Timed(1, 3), Timed(10, 14), Timed(10, 15));
 
         var collected = await Collect(provider, tailLines: 4, count: 3 + 1 + 4 + 1);
@@ -283,7 +312,7 @@ public sealed class WorkloadLogStreamHubTests
     {
         var provider = Substitute.For<IWorkloadProvider>();
         provider
-            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Timed(1, 5));
 
         var collected = await Collect(provider, tailLines: 4, count: 4);

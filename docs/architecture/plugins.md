@@ -3590,7 +3590,9 @@ seconds, the third after 90. A start whose call ended unconfirmed is retried at 
 membership](#the-supervisor-follows-the-membership)). A desired build other than the one the failed start ran on, a new
 configuration or a changed grant included, ends the back-off at once and resets the attempts, and so does an operator's
 start. A started instance resets it. A refusal has no growing delay: it is tried again after 5 minutes, or at once for
-the same two reasons.
+the same two reasons. An observation of an instance carries, beside its state, the number of starts that failed since the
+last success and the time of the next try; while a start is under way it carries the number alone, and a refused
+instance carries neither.
 
 **Operator operations.** `Operate(instanceId, Start | Reload)` answers `Accepted` when the operation has taken effect
 and `Refused(code, message)` otherwise: a start or a reload of an instance that the supervisor does not want is

@@ -97,6 +97,15 @@ internal static class InstanceMachine
         _ => throw new InvalidOperationException($"The instance phase {entry.Phase.GetType().Name} is not a known case."),
     };
 
+    public static StartFailures? FailuresOf(InstanceEntry entry) => entry.Phase switch
+    {
+        InstancePhase.BackingOff backingOff => FailuresOf(backingOff),
+        InstancePhase.Unknown { After: InstancePhase.BackingOff backingOff } => FailuresOf(backingOff),
+        InstancePhase.Stopping { After: InstancePhase.BackingOff backingOff } => FailuresOf(backingOff),
+        InstancePhase.Starting { Attempts: > 0 } starting => new StartFailures(starting.Attempts, null),
+        _ => null,
+    };
+
     public static long IncarnationOf(InstanceEntry entry) => entry.Phase switch
     {
         InstancePhase.Running running => running.Observed.Incarnation,
@@ -110,6 +119,8 @@ internal static class InstanceMachine
         var backingOff = NextBackOff(attempts, on, fault, now);
         return backingOff.RetryAt <= now ? backingOff : new InstancePhase.Unknown(fault, backingOff);
     }
+
+    private static StartFailures FailuresOf(InstancePhase.BackingOff backingOff) => new(backingOff.Attempts, backingOff.RetryAt);
 
     private static InstanceStep Reconcile(InstanceEntry entry, DateTimeOffset now, bool sweep) => entry.Phase switch
     {

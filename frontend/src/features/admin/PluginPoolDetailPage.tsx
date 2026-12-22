@@ -11,6 +11,7 @@ import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
+import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import { apiClient } from '../../lib/api'
@@ -190,7 +191,22 @@ function WorkloadCause({ instance }: { instance: WorkloadInstanceDetailResponse[
   )
 }
 
-function PoolDeployment({ pool }: { pool: PluginPoolResponse }) {
+function useReplicaChoice({ pool, replicas }: PluginPoolDetailsResponse) {
+  const [chosen, choose] = useState<string>()
+  const listed = pool.replicas > 1 ? replicas : null
+  const hostNames = [...new Set(listed?.map((replica) => replica.hostName))]
+  if (chosen === undefined && hostNames.length > 0) choose(hostNames[0])
+  if (listed === null || chosen === undefined) return null
+  const options = (hostNames.includes(chosen) ? hostNames : [...hostNames, chosen]).map((hostName) => ({
+    hostName,
+    gone: !listed.some((replica) => replica.hostName === hostName && replica.state !== 'Dead'),
+  }))
+  return { chosen, choose, options }
+}
+
+function PoolDeployment({ details }: { details: PluginPoolDetailsResponse }) {
+  const { pool } = details
+  const choice = useReplicaChoice(details)
   const poolApplications = usePluginPoolApplications(true)
   const application = poolApplications.applications.find((candidate) => candidate.id === pool.applicationId) ?? null
   const workloadInstanceId = application?.workloads
@@ -220,10 +236,25 @@ function PoolDeployment({ pool }: { pool: PluginPoolResponse }) {
       </PoolSection>
       {workloadInstanceId !== undefined && (
         <PoolSection title="Logs">
+          {choice && (
+            <TextField
+              select
+              size="small"
+              label="Replica"
+              value={choice.chosen}
+              onChange={(event) => choice.choose(event.target.value)}
+              sx={{ mb: 1.5, minWidth: 240, maxWidth: '100%' }}
+            >
+              {choice.options.map(({ hostName, gone }) => (
+                <MenuItem key={hostName} value={hostName}>{gone ? `${hostName} (gone)` : hostName}</MenuItem>
+              ))}
+            </TextField>
+          )}
           <WorkloadLogsPanel
             id={workloadInstanceId}
             provider={detailQuery.data?.instance.provider ?? null}
-            note={pool.replicas > 1 ? 'The log comes from one replica of the pool only.' : undefined}
+            replica={choice?.chosen}
+            note={pool.replicas > 1 && !choice ? 'The log comes from one replica of the pool only.' : undefined}
             hideHeading
             hideSessionDiagnosticsHint
           />
@@ -251,7 +282,7 @@ function PoolPageContent({ details }: { details: PluginPoolDetailsResponse }) {
       <PoolAlerts {...poolAlerts} />
       <PoolFigures details={details} openAlerts={poolAlerts.alerts?.length} />
       <PoolReplicaList details={details} />
-      <PoolDeployment pool={pool} />
+      <PoolDeployment key={pool.id} details={details} />
       {poolActions.dialogs}
     </>
   )

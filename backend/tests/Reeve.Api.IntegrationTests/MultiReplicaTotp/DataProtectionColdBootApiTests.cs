@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text;
 using AwesomeAssertions;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.KeyManagement.Internal;
 using Microsoft.EntityFrameworkCore;
@@ -82,12 +84,11 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
     [Fact]
     public async Task A_cold_boot_after_every_key_was_revoked_creates_one_successor()
     {
-        var throwaway = Track(new TotpReplicaApiFactory(fixture));
-        _ = throwaway.Services;
-        throwaway.Services.GetRequiredService<IKeyManager>().RevokeAllKeys(DateTimeOffset.UtcNow, "test");
-        await DeletePoolAuthorityAsync(throwaway);
-        await DisposeReplicaAsync(throwaway);
-        replicas.Remove(throwaway);
+        await RunMigrateOnlyJobAsync();
+        await using (var keyStore = KeyStoreWithoutAHost())
+        {
+            keyStore.GetRequiredService<IKeyManager>().RevokeAllKeys(DateTimeOffset.UtcNow, "test");
+        }
 
         var rendezvous = Rendezvous();
         var replicaA = ColdReplica("A", rendezvous);
@@ -235,18 +236,85 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
         resolved.DefaultKey!.KeyId.Should().Be(created[0].KeyId, "the library must resolve the key the bootstrapper made");
     }
 
+    [Fact]
+    public async Task The_migrate_only_job_creates_the_first_key_of_a_fresh_database()
+    {
+        await RunMigrateOnlyJobAsync();
+
+        (await CountKeysAsync()).Should().Be(1, "the migrate-only job migrates, so it must create the first key — and only one");
+    }
+
     private async Task<HashSet<Guid>> SeedKeyTableAsync(Action<IKeyManager> seed)
     {
-        var setup = Track(new TotpReplicaApiFactory(fixture));
-        var keyManager = setup.Services.GetRequiredService<IKeyManager>();
+        await RunMigrateOnlyJobAsync();
+        await using var keyStore = KeyStoreWithoutAHost();
+        await using (var scope = keyStore.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().DataProtectionKeys.ExecuteDeleteAsync();
+        }
 
-        await DeleteAllKeysAsync(setup);
+        var keyManager = keyStore.GetRequiredService<IKeyManager>();
         seed(keyManager);
+        return keyManager.GetAllKeys().Select(key => key.KeyId).ToHashSet();
+    }
 
-        var seeded = keyManager.GetAllKeys().Select(key => key.KeyId).ToHashSet();
-        await DisposeReplicaAsync(setup);
-        replicas.Remove(setup);
-        return seeded;
+    private ServiceProvider KeyStoreWithoutAHost()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(fixture.PostgresConnectionString).UseTimescaleDb());
+        services.AddDataProtection().PersistKeysToDbContext<ReeveDbContext>();
+        return services.BuildServiceProvider();
+    }
+
+    private async Task RunMigrateOnlyJobAsync()
+    {
+        var apiAssemblyPath = typeof(Program).Assembly.Location;
+        File.Exists(apiAssemblyPath).Should().BeTrue("Reeve.Api.dll is built into the test output by the project reference");
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+            WorkingDirectory = AppContext.BaseDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        psi.ArgumentList.Add(apiAssemblyPath);
+        psi.ArgumentList.Add("--migrate-only");
+        psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+        psi.Environment["REPLICA_ID"] = $"it-{Guid.NewGuid():N}";
+        psi.Environment["ASPNETCORE_CONTENTROOT"] = AppContext.BaseDirectory;
+        psi.Environment["DOTNET_CONTENTROOT"] = AppContext.BaseDirectory;
+        psi.Environment["ConnectionStrings__PrimaryDatabase"] = fixture.PostgresConnectionString;
+        psi.Environment["Redis__ConnectionString"] = fixture.RedisConnectionString;
+        psi.Environment["BootstrapAdmin__InitialPassword"] = "MigrateOnlyJobPassword123!";
+        psi.Environment["Authentication__Jwt__SigningKey"] = "MigrateOnlyJobJwtSigningKeyMustBeAtLeast32CharsLong0123";
+        psi.Environment["Authentication__Oidc__StateSigningKey"] = "MigrateOnlyJobOidcStateSigningKeyMustBeAtLeast32CharsLong";
+        psi.Environment["Bootstrap__WatchdogEnabled"] = "false";
+
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        using var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        process.OutputDataReceived += (_, e) => { if (e.Data is not null) stdout.AppendLine(e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) stderr.AppendLine(e.Data); };
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        using var killCts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        try
+        {
+            await process.WaitForExitAsync(killCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            throw new TimeoutException($"The migrate-only job did not exit.\n[stdout]\n{stdout}\n[stderr]\n{stderr}");
+        }
+
+        process.ExitCode.Should().Be(0, $"the migrate-only job initialises and exits 0.\n[stdout]\n{stdout}\n[stderr]\n{stderr}");
     }
 
     private static List<IKey> CreatedSince(IKeyManager keyManager, HashSet<Guid> seeded) =>

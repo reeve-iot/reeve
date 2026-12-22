@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using IAspNetAuthorizationService = Microsoft.AspNetCore.Authorization.IAuthorizationService;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -196,6 +197,7 @@ public sealed class WorkloadsController(
         Guid id,
         [FromQuery(Name = "tailLines")] int? tailLines,
         [FromQuery(Name = "previous")] bool previous,
+        [FromQuery(Name = "replica")][StringLength(256)] string? replica,
         CancellationToken cancellationToken)
     {
         var instance = await repository.GetByIdAsync(id, cancellationToken);
@@ -218,7 +220,18 @@ public sealed class WorkloadsController(
             });
         }
 
-        var logs = await provider.GetRecentLogsAsync(WorkloadRef.FromInstance(instance), tail, previous, cancellationToken);
+        var requested = string.IsNullOrEmpty(replica) ? null : replica;
+        var logs = await provider.GetRecentLogsAsync(WorkloadRef.FromInstance(instance), tail, previous, requested, cancellationToken);
+        if (requested is not null && logs.Replica is null)
+        {
+            return Ok(new WorkloadLogsResponse
+            {
+                ProviderAvailable = true,
+                Lines = [],
+                Truncated = false,
+                Message = "No log of this replica can be read. It may be gone.",
+            });
+        }
 
         return Ok(new WorkloadLogsResponse
         {
@@ -230,6 +243,7 @@ public sealed class WorkloadsController(
                 IsRestartMarker = l.IsRestartMarker,
             }).ToArray(),
             Truncated = logs.Truncated,
+            Replica = logs.Replica,
         });
     }
 

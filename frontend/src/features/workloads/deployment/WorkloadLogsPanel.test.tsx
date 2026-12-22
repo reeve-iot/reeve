@@ -167,6 +167,68 @@ describe('WorkloadLogsPanel — live SignalR tail', () => {
   })
 })
 
+describe('WorkloadLogsPanel — the log of one replica', () => {
+  const line = (text: string) => ({ text, atUtc: null, isRestartMarker: false, isGapMarker: false })
+  const stream = () => globalThis as unknown as {
+    __lastStreamArgs?: unknown[]
+    __lastStreamObserver?: { next: (value: ReturnType<typeof line>) => void }
+  }
+
+  function serveReplicas() {
+    return vi.spyOn(apiClient.workloads, 'logs').mockImplementation((_id, options) =>
+      Promise.resolve(logs({ lines: [line(`tail of ${options?.replica}`)] })))
+  }
+
+  function panel(client: QueryClient, replica: string) {
+    return (
+      <AppThemeProvider>
+        <QueryClientProvider client={client}>
+          <WorkloadLogsPanel id={ID} provider="kubernetes" replica={replica} />
+        </QueryClientProvider>
+      </AppThemeProvider>
+    )
+  }
+
+  it('asks for the replica and follows it through the replica stream', async () => {
+    const spy = serveReplicas()
+    stream().__lastStreamArgs = undefined
+
+    render(panel(new QueryClient(), 'pool-a'))
+    expect(await screen.findByText('tail of pool-a')).toBeInTheDocument()
+    expect(spy.mock.calls[0][1]?.replica).toBe('pool-a')
+
+    await userEvent.click(screen.getByLabelText('Follow live'))
+
+    await waitFor(() => expect(stream().__lastStreamArgs).toEqual(['StreamReplicaLogs', ID, 'pool-a', 200]))
+  })
+
+  it('drops the lines of the former replica on a switch, those not yet shown included', async () => {
+    serveReplicas()
+    stream().__lastStreamObserver = undefined
+    const client = new QueryClient()
+    const view = render(panel(client, 'pool-a'))
+    await screen.findByText('tail of pool-a')
+    await userEvent.click(screen.getByLabelText('Follow live'))
+    await waitFor(() => expect(stream().__lastStreamObserver).toBeDefined())
+    const former = stream().__lastStreamObserver!
+    act(() => former.next(line('shown from a')))
+    expect(await screen.findByText('shown from a')).toBeInTheDocument()
+    act(() => former.next(line('buffered from a')))
+
+    view.rerender(panel(client, 'pool-b'))
+
+    expect(screen.queryByText('shown from a')).toBeNull()
+    expect(await screen.findByText('tail of pool-b')).toBeInTheDocument()
+    await waitFor(() => expect(stream().__lastStreamArgs).toEqual(['StreamReplicaLogs', ID, 'pool-b', 200]))
+    act(() => {
+      former.next(line('late from a'))
+      stream().__lastStreamObserver!.next(line('shown from b'))
+    })
+    expect(await screen.findByText('shown from b')).toBeInTheDocument()
+    expect(screen.queryByText(/from a$/)).toBeNull()
+  })
+})
+
 describe('WorkloadLogsPanel — manual-mode troubleshooting', () => {
   it('shows a troubleshooting checklist (not a spinner) when the provider is unavailable', async () => {
     vi.spyOn(apiClient.workloads, 'logs').mockResolvedValue(

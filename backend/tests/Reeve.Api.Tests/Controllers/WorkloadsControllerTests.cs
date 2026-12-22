@@ -782,7 +782,7 @@ public sealed class WorkloadsControllerTests
         var instance = Instance(WorkloadInstanceState.Healthy);
         repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
         var provider = Substitute.For<IWorkloadProvider>();
-        provider.GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        provider.GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new WorkloadLogs
             {
                 Lines = new[] { WorkloadLogLine.Line("hello", Now), WorkloadLogLine.RestartMarker("--- restarted ---", Now) },
@@ -790,7 +790,7 @@ public sealed class WorkloadsControllerTests
             });
         providerRegistry.TryResolve(KubernetesProvider.Id).Returns(provider);
 
-        var result = await CreateController().GetLogs(instance.Id, tailLines: 50, previous: false, CancellationToken.None);
+        var result = await CreateController().GetLogs(instance.Id, tailLines: 50, previous: false, replica: null, CancellationToken.None);
 
         var body = result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<WorkloadLogsResponse>().Subject;
@@ -800,6 +800,58 @@ public sealed class WorkloadsControllerTests
         body.Truncated.Should().BeTrue();
     }
 
+    private async Task<WorkloadLogsResponse> ReadLogsOfReplica(string? replica)
+    {
+        var instance = Instance(WorkloadInstanceState.Healthy);
+        repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
+        var provider = Substitute.For<IWorkloadProvider>();
+        provider.GetRecentLogsAsync(Arg.Any<WorkloadRef>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<string?>(3) switch
+            {
+                "pool-b" => new WorkloadLogs { Lines = [WorkloadLogLine.Line("from pool-b", Now)], Replica = "pool-b" },
+                null => new WorkloadLogs { Lines = [WorkloadLogLine.Line("from any", Now)] },
+                _ => new WorkloadLogs { Lines = [] },
+            });
+        providerRegistry.TryResolve(KubernetesProvider.Id).Returns(provider);
+
+        var result = await CreateController().GetLogs(instance.Id, tailLines: null, previous: false, replica, CancellationToken.None);
+
+        return result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<WorkloadLogsResponse>().Subject;
+    }
+
+    [Fact]
+    public async Task GetLogs_returns_the_lines_of_the_named_replica()
+    {
+        var body = await ReadLogsOfReplica("pool-b");
+
+        body.Lines.Should().ContainSingle().Which.Text.Should().Be("from pool-b");
+        body.Replica.Should().Be("pool-b");
+        body.Message.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetLogs_says_that_no_log_of_an_unknown_replica_can_be_read()
+    {
+        var body = await ReadLogsOfReplica("pool-z");
+
+        body.ProviderAvailable.Should().BeTrue();
+        body.Lines.Should().BeEmpty();
+        body.Replica.Should().BeNull();
+        body.Message.Should().Be("No log of this replica can be read. It may be gone.");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task GetLogs_without_a_replica_returns_the_lines_the_provider_picks(string? replica)
+    {
+        var body = await ReadLogsOfReplica(replica);
+
+        body.Lines.Should().ContainSingle().Which.Text.Should().Be("from any");
+        body.Message.Should().BeNull();
+    }
+
     [Fact]
     public async Task GetLogs_returns_200_empty_when_no_provider_is_resolvable()
     {
@@ -807,7 +859,7 @@ public sealed class WorkloadsControllerTests
         repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
         providerRegistry.TryResolve(Arg.Any<WorkloadProviderId>()).Returns((IWorkloadProvider?)null);
 
-        var result = await CreateController().GetLogs(instance.Id, tailLines: null, previous: false, CancellationToken.None);
+        var result = await CreateController().GetLogs(instance.Id, tailLines: null, previous: false, replica: null, CancellationToken.None);
 
         var body = result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<WorkloadLogsResponse>().Subject;
@@ -821,7 +873,7 @@ public sealed class WorkloadsControllerTests
     {
         repository.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((WorkloadInstance?)null);
 
-        var result = await CreateController().GetLogs(Guid.NewGuid(), tailLines: null, previous: false, CancellationToken.None);
+        var result = await CreateController().GetLogs(Guid.NewGuid(), tailLines: null, previous: false, replica: null, CancellationToken.None);
 
         result.Result.Should().BeOfType<NotFoundObjectResult>();
     }

@@ -438,7 +438,7 @@ from its revealed artifact, which carries the variable.
 `REEVE_POOL_READY_FILE` is gone. A pool no longer writes the file, and a variable of that name is ignored. A healthcheck
 that tests for the file asks the health endpoint instead.
 
-### The workloads library is 1.13.0
+### The workloads library is 1.14.0
 
 Release 1.6.0 carries it and is [a full stop](#the-full-stop) already for the Orleans pools, so
 the one-time applies below happen while the fleet restarts on it.

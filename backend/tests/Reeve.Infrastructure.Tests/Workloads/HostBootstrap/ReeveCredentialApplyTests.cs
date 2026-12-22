@@ -279,6 +279,10 @@ public sealed class ReeveCredentialApplyTests
             WorkloadRef reference, int tailLines, bool previousContainer, CancellationToken cancellationToken = default)
             => inner.GetRecentLogsAsync(reference, tailLines, previousContainer, cancellationToken);
 
+        public Task<WorkloadLogs> GetRecentLogsAsync(
+            WorkloadRef reference, int tailLines, bool previousContainer, string? replica, CancellationToken cancellationToken = default)
+            => inner.GetRecentLogsAsync(reference, tailLines, previousContainer, replica, cancellationToken);
+
         public Task<WorkloadAttachmentExistence> GetAttachmentExistenceAsync(
             IReadOnlyList<string> attachments, CancellationToken cancellationToken = default)
             => inner.GetAttachmentExistenceAsync(attachments, cancellationToken);

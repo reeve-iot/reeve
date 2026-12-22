@@ -15,8 +15,10 @@ Added:
   `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
 - **Reeve SDK 1.13.0.** The host provides SDK 1.13.0, so a plugin whose manifest requires it installs.
 - **A page for one plugin pool.** The name of a pool on the Pools tab opens its page: its replicas and their state, which
-  instances run on each with their health and fault, the pool's open alerts, its actions, its deployment and its log. The
-  pool alerts lead there ([the page of one pool](docs/operations/plugin-pools.md#the-page-of-one-pool)).
+  instances run on each with their health and fault, how often a start failed and when the next try is due, the pool's
+  open alerts, its actions, its deployment and its log, which for a pool with several replicas is that of the replica
+  chosen on the page. The pool alerts lead there
+  ([the page of one pool](docs/operations/plugin-pools.md#the-page-of-one-pool)).
 - **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
 - **The Cluster tab of System status lists the background work**: each step with its last success, its next run and its
@@ -378,7 +380,7 @@ Upgrading:
   `reset_carbon_filter`. The web application shows its fan controls, readings and filters with a reset for each filter,
   and the mobile companion shows its power and air quality on the tile. A scene does not capture the verbs. The Matter
   bridge exposes it as a Matter Air Purifier with filter monitoring and a sensor endpoint for its readings.
-- **Workloads library 1.13.0: providers degrade instead of refusing.** Docker mounts a disk scratch directory without a
+- **Workloads library 1.14.0: providers degrade instead of refusing.** Docker mounts a disk scratch directory without a
   size bound and runs a `scan-per-node` workload as one run-once container per scan; Kubernetes applies a pod without an
   `unsupportedPodPatch` the installation does not allow or that would grant more than the spec, and fills small CPU and
   memory defaults a namespace `ResourceQuota` requires. Each is reported as a degradation, not a refusal. The workload
@@ -388,7 +390,7 @@ Upgrading:
   provider also reads `limitranges` in the workload namespace: the Helm chart's workloads Role grants `get` and `list`
   on it, and an installation that manages the Role itself adds it
   ([enabling the workload provider](docs/operations/deployment.md#enabling-the-workload-provider),
-  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1130)).
+  [upgrading](docs/operations/upgrading.md#the-workloads-library-is-1140)).
 - **A camera the plane pulls from the backend keeps one path across replicas.** Each replica registered the path at
   its own pod address, so a viewer whose requests reached two replicas made them delete and re-add it in turn, closing
   the live source each time, and a Matter camera's image never settled. A replica now leaves the path on the running
