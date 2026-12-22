@@ -620,8 +620,9 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `install_pool_required` | A native type with no placement was installed while no pool is the default and the request named none. |
 | `install_pool_differs` | The request named a pool other than the one the native type already runs in. |
 | `install_pool_unknown` | The pool the request named does not exist. |
+| `plugin_directory_not_writable` | The replica's plugin folder cannot be written. The detail names the folder and the setting to change. |
 
-The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `host_builds_mixed`, `fleet_size_unset`, `instance_deleted`, `no_plugin_pool`, `install_pool_required` and `install_pool_differs` answer 409. `instance_not_named` answers 400. `host_membership_unconfirmed` and `artifact_store_migrating` answer 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
+The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `host_builds_mixed`, `fleet_size_unset`, `plugin_directory_not_writable`, `instance_deleted`, `no_plugin_pool`, `install_pool_required` and `install_pool_differs` answer 409. `instance_not_named` answers 400. `host_membership_unconfirmed` and `artifact_store_migrating` answer 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
 
 ## What an operator will meet
 

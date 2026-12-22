@@ -125,6 +125,27 @@ public sealed class PluginArtifactBootReconcilerTests
         logger.Errors.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_folder_that_cannot_be_written_is_reported_with_the_refusal_not_as_an_unreachable_source()
+    {
+        var coordinate = new PluginArtifactCoordinate(Guid.NewGuid(), "matter", "1.4.2");
+        var healthy = new PluginArtifactCoordinate(Guid.NewGuid(), "healthy", "2.0.0");
+        var rePull = Substitute.For<IPluginArtifactRePull>();
+        rePull.EnsureArtifactPresentAsync(coordinate.RepositoryId, "1.4.2", Arg.Any<CancellationToken>())
+            .ThrowsAsync(new PluginInstallFailedException(
+                PluginInstallFailedException.PluginDirectoryNotWritableReason, "The plugin folder '/data/plugins' cannot be written"));
+        rePull.EnsureArtifactPresentAsync(healthy.RepositoryId, "2.0.0", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult("/restored/dir"));
+        var logger = new RecordingLogger();
+
+        var restored = await PluginArtifactBootReconciler.EnsureArtifactsPresentAsync(
+            rePull, new[] { coordinate, healthy }, logger, CancellationToken.None);
+
+        restored.Should().Be(1, "boot continues past the refused plugin");
+        logger.AllText.Should().Contain("matter").And.Contain("'/data/plugins' cannot be written");
+        logger.AllText.Should().NotContain("until its source is reachable");
+    }
+
     private sealed class RecordingLogger : ILogger
     {
         private readonly List<(LogLevel Level, string Text)> _entries = new();
