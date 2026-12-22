@@ -114,11 +114,11 @@ public sealed class GenerationRefusedStartTests : PluginInstanceManagerExitTestB
     {
         public int Refusals { get; set; }
 
-        public Reeve.Cluster.IGeneration? BeginBuild() => null;
+        public PluginConfig? BeginBuild() => null;
 
-        public bool TryArm(string pluginTypeId, Reeve.Cluster.IGeneration? builtOn, Func<bool> publish) => publish();
+        public bool TryArm(string pluginTypeId, PluginConfig? builtOn, Func<bool> publish) => publish();
 
-        public bool TryRegister(Guid instanceId, Reeve.Cluster.IGeneration? builtOn, Func<bool> publish)
+        public bool TryRegister(Guid instanceId, PluginConfig? builtOn, Func<bool> publish)
         {
             if (Refusals > 0)
             {

@@ -14,14 +14,24 @@ using Xunit;
 namespace Reeve.Api.IntegrationTests.PoolCluster;
 
 [Collection("IntegrationTests")]
-public sealed class PoolClusterCertificateTests : IClassFixture<PoolClusterHost>
+public sealed class PoolClusterCertificateTests : IClassFixture<PoolClusterHost>, IAsyncDisposable
 {
     private readonly PoolClusterRig rig;
+    private readonly string authorityOfTheRunningSilos;
 
     public PoolClusterCertificateTests(ReeveApiFactory factory, PoolClusterHost host)
     {
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
         rig = new PoolClusterRig(factory, host);
+        authorityOfTheRunningSilos = StoredAuthorityAsync().GetAwaiter().GetResult()!;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        using var scope = rig.Host.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().IntegrationSettings
+            .Where(setting => setting.IntegrationKey == PoolCaStore.IntegrationKey && setting.SettingKey == PoolCaStore.SettingKey)
+            .ExecuteUpdateAsync(update => update.SetProperty(setting => setting.ValueJson, authorityOfTheRunningSilos));
     }
 
     [Fact]
