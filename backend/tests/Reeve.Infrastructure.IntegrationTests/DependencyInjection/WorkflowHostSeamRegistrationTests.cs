@@ -96,7 +96,9 @@ public sealed class WorkflowHostSeamRegistrationTests
     [Fact]
     public async Task The_front_door_resolves_in_the_production_composition_and_captures_no_scoped_service()
     {
-        await using var provider = Collection().BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        var services = Collection();
+        services.AddSingleton(Substitute.For<Reeve.Infrastructure.BackendCluster.IBackendCluster>());
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         provider.GetRequiredService<Reeve.Infrastructure.Workflows.Starts.IWorkflowStarts>().Should().NotBeNull();
     }
