@@ -766,7 +766,7 @@ life:
   pool](plugin-pools.md#where-reeve-runs-a-pool)).
 - The plugin instances of a pool's types run in the pool, and every replica reaches them directly
   ([a pool on a multi-replica backend](plugin-pools.md#a-pool-on-a-multi-replica-backend)). Each replica must reach the gateway
-  port of the pool.
+  port of every replica of the pool.
 - Every backend takes `Plugins:Pools:EgressProxy` and advertises its own address. A type whose effective grant includes
   `http.outbound` runs in a pool.
 

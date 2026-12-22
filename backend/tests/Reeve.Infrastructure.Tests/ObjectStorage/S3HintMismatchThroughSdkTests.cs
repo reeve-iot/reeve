@@ -40,8 +40,8 @@ public sealed class S3HintMismatchThroughSdkTests : IAsyncLifetime
     {
         backend.Dispose();
         await stop.CancelAsync();
-        listener.Stop();
         await serving.WaitAsync(Guard);
+        listener.Stop();
         stop.Dispose();
     }
 
