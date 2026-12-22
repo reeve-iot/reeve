@@ -24,6 +24,7 @@ public sealed class PluginInstanceStateReconciler(ReconcileDbContextFactory dbFa
     internal ReconcileResult ResultOf(PluginInstanceState state) => new(state)
     {
         Deferred = (generation, superseded) =>
-            ((Func<Task>)(() => services.GetRequiredService<IPluginInstanceConvergence>().RunAsync(PluginConfigView.Of(generation), superseded))).AroundAsync(services),
+            ((Func<Task>)(() => ((Func<Task<bool>>)(() => services.GetRequiredService<IPluginInstanceConvergence>().RunAsync(PluginConfigView.Of(generation), superseded)))
+                .UntilSettledAsync(superseded))).AroundAsync(services),
     };
 }
