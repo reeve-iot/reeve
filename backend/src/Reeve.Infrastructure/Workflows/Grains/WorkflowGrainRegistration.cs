@@ -16,6 +16,7 @@ internal static class WorkflowGrainRegistration
         services.AddSingleton<WorkflowAdmissionRecorder>();
         services.AddBackendSiloService<IMachineRunStore>();
         services.AddBackendSiloService<WorkflowAdmissionRecorder>();
+        services.AddBackendSiloExtension(silo => silo.AddWorkflowBootSweep());
         return services;
     }
 

@@ -2,16 +2,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Configuration;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting;
-using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
-using LibraryEngineOptions = ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
@@ -45,6 +42,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
     private readonly ILogger<WorkflowRunObserver> observerLogger;
     private readonly IServiceScopeFactory scopes;
     private readonly IMachineProgramSource programs;
+    private readonly WorkflowRunScripting scripting;
     private readonly MachineLeafRunner runner;
     private readonly TimeSpan giveUp;
     private readonly WorkflowRunEligibility eligibility;
@@ -55,19 +53,20 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         IWorkflowBlocks blocks,
         ILoggerFactory loggers,
         IHelperResolver helpers,
-        LibraryEngineOptions engine,
-        WorkflowHostDefaultsOptions defaults,
+        WorkflowGraphExecutorOptions walk,
         IWorkflowBlockSandbox sandbox,
         CompilationOptions compilation,
         TimeProvider clock,
         IOptions<WorkflowOptions> options,
         IServiceScopeFactory scopes,
         WorkflowRunEligibility eligibility,
-        IMachineProgramSource programs)
+        IMachineProgramSource programs,
+        WorkflowRunScripting scripting)
     {
         this.store = store;
         this.scopes = scopes;
         this.programs = programs;
+        this.scripting = scripting;
         this.eligibility = eligibility;
         Clock = clock;
         observerLogger = loggers.CreateLogger<WorkflowRunObserver>();
@@ -77,7 +76,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
             blocks,
             loggers,
             helpers,
-            WalkOptions(engine, defaults, clock),
+            walk,
             TimeSpan.FromSeconds(options.Value.WaitPollIntervalSeconds),
             sandbox,
             compilation);
@@ -90,7 +89,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
     public IWorkflowRunKernel Open(Guid executionId, IMachineWakeScheduler schedule, TimeSpan retryInterval)
     {
         var observer = new WorkflowRunObserver(imageWarningBytes, observerLogger);
-        var leaves = new WorkflowRunLeafHost(runner, scopes);
+        var leaves = new WorkflowRunLeafHost(runner, scopes, scripting);
         var kernel = new MachineRunKernel(
             executionId,
             new MachineRunKernelServices(
@@ -98,26 +97,6 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
                 new MachineKernelOptions { RetryInterval = retryInterval, BlockUnavailableGiveUp = giveUp }));
         return new WorkflowRunKernel(kernel, observer, leaves);
     }
-
-    private static WorkflowGraphExecutorOptions WalkOptions(
-        LibraryEngineOptions engine, WorkflowHostDefaultsOptions defaults, TimeProvider clock) =>
-        WorkflowGraphExecutorOptions.For(new WorkflowEngineSettings
-        {
-            TraceMode = engine.TraceMode,
-            MaxPayloadValueBytes = engine.MaxPayloadValueBytes,
-            MaxRecordedSteps = engine.MaxRecordedSteps,
-            TimeZone = defaults.TimeZone,
-            ResolveTimeZone = defaults.ResolveTimeZoneAsync,
-            ExpressionNamespaces = ReeveExpressionNamespaces.All,
-            DurableSleepBlockTypeIds = [.. defaults.DurableSleepBlockTypeIds],
-            RetryOnlyIdempotentBlocks = engine.RetryOnlyIdempotentBlocks,
-            DefaultContainerTimeoutSeconds = engine.DefaultContainerTimeoutSeconds,
-            ParkSleepWhenAtLeast = engine.DurableSleep.ParkWhenAtLeast,
-            MaxCheckpointBytes = engine.MaxCheckpointBytes,
-            MaxNodeOutputBytes = engine.MaxNodeOutputBytes,
-            RunStateWriteMode = engine.RunStateWriteMode,
-            TimeProvider = clock,
-        });
 }
 
 internal sealed class WorkflowRunKernel(MachineRunKernel kernel, WorkflowRunObserver observer, WorkflowRunLeafHost leaves) : IWorkflowRunKernel

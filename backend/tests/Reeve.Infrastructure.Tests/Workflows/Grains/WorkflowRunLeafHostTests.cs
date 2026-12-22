@@ -2,11 +2,13 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Infrastructure.Workflows.Grains;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
+using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine;
@@ -63,7 +65,7 @@ public sealed class WorkflowRunLeafHostTests
         var (runner, program, image) = await ParkedOnAFalseCheckAsync();
         await using var provider = Provider();
         var scopes = new CountingScopes(provider.GetRequiredService<IServiceScopeFactory>());
-        await using var host = new WorkflowRunLeafHost(runner, scopes);
+        await using var host = new WorkflowRunLeafHost(runner, scopes, Permitting());
 
         var answer = await host.DeliverAsync(program, image, new MachineWakeDelivery("k", null, null), CancellationToken.None);
 
@@ -80,7 +82,7 @@ public sealed class WorkflowRunLeafHostTests
         var (runner, program, image) = await ParkedOnAFalseCheckAsync();
         await using var provider = Provider();
         var scopes = new CountingScopes(provider.GetRequiredService<IServiceScopeFactory>());
-        await using var host = new WorkflowRunLeafHost(runner, scopes);
+        await using var host = new WorkflowRunLeafHost(runner, scopes, Permitting());
 
         Func<Task> wake = resume
             ? () => host.ResumeAsync(program, image, MachineDue.TimedOut, CancellationToken.None)
@@ -88,6 +90,25 @@ public sealed class WorkflowRunLeafHostTests
 
         await wake.Should().ThrowAsync<MachineStepException>();
         scopes.Created.Should().Be(1);
+        scopes.Open.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_wake_of_an_owner_without_the_scripting_permission_is_refused_and_closes_the_segment(bool resume)
+    {
+        var (runner, program, image) = await ParkedOnAFalseCheckAsync();
+        await using var provider = Provider();
+        var scopes = new CountingScopes(provider.GetRequiredService<IServiceScopeFactory>());
+        await using var host = new WorkflowRunLeafHost(runner, scopes, Denying(image));
+        _ = host.Services;
+
+        Func<Task> wake = resume
+            ? () => host.ResumeAsync(program, image, MachineDue.TimedOut, CancellationToken.None)
+            : () => host.DeliverAsync(program, image, new MachineWakeDelivery("k", null, null), CancellationToken.None);
+
+        (await wake.Should().ThrowAsync<MachineStepException>()).Which.Code.Should().Be(WorkflowAbandonmentReasons.ScriptingDenied);
         scopes.Open.Should().Be(0);
     }
 
@@ -147,7 +168,29 @@ public sealed class WorkflowRunLeafHostTests
         new MachineLeafRunner(
             new RegisteredWorkflowBlocks([]), NullLoggerFactory.Instance, NullHelperResolver.Instance,
             new WorkflowGraphExecutorOptions { TimeProvider = TimeProvider.System }, TimeSpan.FromSeconds(5)),
-        provider.GetRequiredService<IServiceScopeFactory>());
+        provider.GetRequiredService<IServiceScopeFactory>(),
+        Permitting());
+
+    private static WorkflowRunScripting Permitting() => new(
+        Substitute.For<IWorkflowRunScopeFactory>(), Substitute.For<IWorkflowBlocks>(), NullLogger<WorkflowRunScripting>.Instance);
+
+    private static WorkflowRunScripting Denying(RunImage image)
+    {
+        var pin = image.PinnedVersions.Single();
+        var owner = Guid.NewGuid();
+        var workflow = new Workflow(pin.WorkflowId, "scripted", null, owner, DateTimeOffset.UnixEpoch);
+        var version = new WorkflowVersion(
+            pin.VersionId, pin.WorkflowId, 1, "{}", null, null, owner, DateTimeOffset.UnixEpoch, isPublished: true);
+        var scope = Substitute.For<IWorkflowRunScope>();
+        scope.Store.LoadAsync(pin.WorkflowId, Arg.Any<CancellationToken>()).Returns(workflow);
+        scope.Store.LoadVersionAsync(pin.VersionId, Arg.Any<CancellationToken>()).Returns(version);
+        scope.Authorization.HasCapabilityAsync(owner, WorkflowCapabilities.Scripting, Arg.Any<CancellationToken>()).Returns(false);
+        var scopes = Substitute.For<IWorkflowRunScopeFactory>();
+        scopes.CreateScope().Returns(scope);
+        var blocks = Substitute.For<IWorkflowBlocks>();
+        blocks.ContainsPrivilegedBlock(Arg.Any<IReadOnlySet<string>>()).Returns(true);
+        return new WorkflowRunScripting(scopes, blocks, NullLogger<WorkflowRunScripting>.Instance);
+    }
 
     private sealed class Opened
     {

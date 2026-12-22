@@ -13,6 +13,8 @@ internal sealed class ExpiringEntries<TKey, TValue>(TimeProvider time)
         entries[key] = new Entry(value, time.GetTimestamp(), lifetime);
     }
 
+    public void Remove(TKey key) => entries.Remove(key);
+
     public bool TryGet(TKey key, [MaybeNullWhen(false)] out TValue value)
     {
         DropExpired();

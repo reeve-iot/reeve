@@ -1,11 +1,16 @@
 #pragma warning disable RWMACHINE001
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Hosting;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Configuration;
+using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.EntityFrameworkCore;
+using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
@@ -15,10 +20,20 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
     {
         services.TryAddSingleton<IWorkflowBlockPools, WorkflowBlockPools>();
         services.AddSingleton<WorkflowRunEligibility>();
-        services.AddSingleton<WorkflowRunKernels>();
+        services.AddSingleton<WorkflowRunScripting>();
+        services.AddSingleton<IMachineProgramSource>(provider => new WorkflowRunProgramSource(
+            provider.GetRequiredService<IWorkflowRunScopeFactory>(),
+            provider.GetRequiredService<WorkflowCompilationService>(),
+            provider.GetRequiredService<WorkflowRunScripting>(),
+            provider.GetRequiredService<TimeProvider>(),
+            TimeSpan.FromSeconds(
+                provider.GetRequiredService<IOptions<WorkflowOptions>>().Value.Engine.RefusedReplayGiveUpAfterSeconds)));
+        services.AddSingleton(provider =>
+            ActivatorUtilities.CreateInstance<WorkflowRunKernels>(provider, provider.GetWorkflowExecutorOptions()));
         services.AddSingleton<IWorkflowRunKernels>(provider => provider.GetRequiredService<WorkflowRunKernels>());
         services.AddBackendSiloService<IWorkflowRunKernels>();
         services.AddBackendSiloService<IMachineRunStore>();
+        services.AddBackendSiloExtension(silo => silo.AddWorkflowRunGrain());
         return services;
     }
 

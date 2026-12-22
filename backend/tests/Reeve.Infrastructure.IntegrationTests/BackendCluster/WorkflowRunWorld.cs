@@ -13,6 +13,7 @@ using Orleans.Configuration;
 using Orleans.Core.Internal;
 using Orleans.Runtime;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
@@ -40,6 +41,10 @@ internal sealed record WorkflowRunWorldSettings
     public TimeSpan LeafStopGrace { get; init; } = TimeSpan.FromMilliseconds(500);
 
     public IWorkflowRunKernels? Kernels { get; init; }
+
+    public bool StoredPrograms { get; init; }
+
+    public IReadOnlyList<(string Id, string BlockTypeId)>? Callee { get; init; }
 }
 
 internal sealed class OffsetClock : TimeProvider
@@ -55,9 +60,12 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 {
     public static readonly TimeSpan Generous = TimeSpan.FromMinutes(2);
 
-    private static readonly Guid Owner = Guid.Parse("55555555-5555-5555-5555-555555555555");
+    public static readonly Guid Owner = Guid.Parse("55555555-5555-5555-5555-555555555555");
+
+    public static readonly Guid CalleeOwner = Guid.Parse("66666666-6666-6666-6666-666666666666");
 
     private readonly WorkflowRunWorldSettings settings;
+    private readonly Dictionary<Guid, Guid> pins = [];
     private readonly ConcurrentDictionary<string, ReplicaEligibility> eligibility = new();
     private readonly ConcurrentDictionary<string, WorkflowBlockRegistry> registries = new();
     private MachineCompiledWorkflow compiled = null!;
@@ -87,6 +95,14 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     private ConcurrentDictionary<Guid, int> Loads { get; } = new();
 
     public Guid WorkflowId { get; } = Guid.NewGuid();
+
+    public Guid CalleeId { get; } = Guid.NewGuid();
+
+    public Guid VersionOf(Guid workflowId) => pins[workflowId];
+
+    public PermissionBook Permissions { get; } = new();
+
+    public AuditBook Audits { get; } = new();
 
     public static async Task<WorkflowRunWorld> StartAsync(
         int silos, IReadOnlyList<(string Id, string BlockTypeId)> nodes, WorkflowRunWorldSettings? settings = null)
@@ -161,23 +177,65 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         }
     }
 
-    public async Task<Guid> AdmitAsync()
+    public async Task<Guid> AdmitAsync(bool reconcile = true)
     {
         await using var provider = BuildMain("admission");
         var store = provider.GetRequiredService<IMachineRunStore>();
-        var blocks = provider.GetRequiredService<WorkflowBlockRegistry>();
-        var options = new WorkflowGraphExecutorOptions { TimeProvider = Clock, ExpressionNamespaces = ReeveExpressionNamespaces.All };
+        var blocks = provider.GetRequiredService<IWorkflowBlocks>();
+        var options = provider.GetWorkflowExecutorOptions();
+        var compilation = settings.StoredPrograms ? provider.GetRequiredService<CompilationOptions>() : compiled.Compilation!;
         var runner = new MachineLeafRunner(
-            blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, options, TimeSpan.FromSeconds(5), null, compiled.Compilation);
-        var linked = await compiled.LinkStartAsync(
-            MachineLinkGates.AllowAll, new MachineLinkStartChecks(blocks, options, Clock.GetUtcNow()), CancellationToken.None);
+            blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, options, TimeSpan.FromSeconds(5), null, compilation);
+        var checks = new MachineLinkStartChecks(blocks, options, Clock.GetUtcNow());
+        var linked = settings.StoredPrograms
+            ? await MachineLinker.LinkStartAsync(
+                await StoredRootAsync(provider), MachineLinkGates.AllowAll, checks, CancellationToken.None)
+            : await compiled.LinkStartAsync(MachineLinkGates.AllowAll, checks, CancellationToken.None);
         var id = Guid.NewGuid();
         var begin = new MachineRunStart(id, Owner, new Dictionary<string, object?>(), null, null, [], null, null);
         var started = MachineCore.Start(linked, runner.PolicyFor(linked.Program), begin, Clock.GetUtcNow());
         await MachineRunAdmissions.AdmitAsync(
             store, started, new MachineRunColumns(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true), CancellationToken.None);
-        await new MachineWorkflowKernel(WorkflowId, new MachineWorkflowKernelServices(store, Clock)).ReconcileAsync(CancellationToken.None);
+        if (reconcile)
+        {
+            await new MachineWorkflowKernel(WorkflowId, new MachineWorkflowKernelServices(store, Clock)).ReconcileAsync(CancellationToken.None);
+        }
+
         return id;
+    }
+
+    public async Task<string?> FailureCodeAsync(Guid id)
+    {
+        await using var provider = DatabaseProvider();
+        var store = new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>());
+        var snapshot = (await store.FindAsync(id))!;
+        return RunImageSerializer.Deserialize(snapshot.Image).Ending?.Failure?.Code;
+    }
+
+    public ServiceProvider HostProvider(string name) => BuildMain(name);
+
+    public async Task RewriteVersionAsync(Guid workflowId, IReadOnlyList<(string Id, string BlockTypeId)> nodes)
+    {
+        var json = JsonSerializer.Serialize(GraphOf(nodes));
+        var versionId = pins[workflowId];
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowVersions
+            .Where(version => version.Id == versionId)
+            .ExecuteUpdateAsync(set => set.SetProperty(version => version.DefinitionJson, json));
+    }
+
+    public Task MoveVersionToTheCalleeAsync(Guid workflowId) =>
+        ExecuteAsync($"UPDATE automation.workflow_versions SET workflow_id = '{CalleeId}', version_number = 2 WHERE id = '{pins[workflowId]}'");
+
+    public async Task DeleteVersionAsync(Guid workflowId)
+    {
+        var versionId = pins[workflowId];
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowVersions
+            .Where(version => version.Id == versionId)
+            .ExecuteDeleteAsync();
     }
 
     public async Task<MachineRunRow> MoveOnAsAnotherWriterAsync(Guid id, string key)
@@ -317,30 +375,56 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         AddDatabase(services);
         services.AddSingleton<IMachineRunStore>(provider => new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()));
 
-        var registry = new WorkflowBlockRegistry(
-            [new HostProbeBlock(name, Board), new ProbeLeafBlock(ProbeLeafBlock.LateTypeId, name, Board), NewWaitBlock(), .. CheckedWaitBlocks(name)], [], scriptingOn: true);
+        var registry = new WorkflowBlockRegistry(Blocks(name), [], scriptingOn: true);
         registries[name] = registry;
         services.AddSingleton(registry);
-        services.AddSingleton<IWorkflowBlocks>(new CountingBlocks(registry, MissingBlocks));
+        services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
+        services.AddWorkflows(workflows =>
+            {
+                workflows.ConfigureDbContext(options => options.UseNpgsql(Cluster.ConnectionString));
+                foreach (var expressionNamespace in ReeveExpressionNamespaces.All)
+                {
+                    workflows.Defaults.ExpressionNamespaces.Add(expressionNamespace);
+                }
+
+                workflows.Seams.Blocks.Use(_ => new CountingBlocks(registry, MissingBlocks));
+                workflows.Seams.Authorization.Use(_ => Permissions);
+                workflows.Seams.AuditSink.Use(_ => Audits);
+                workflows.Seams.BlockSandbox.Use(_ => new SegmentSandbox());
+            })
+            .AddPostgreSqlSchema()
+            .AddWorkflowEngine();
 
         var replica = eligibility.GetOrAdd(name, _ => new ReplicaEligibility());
         services.AddSingleton(replica);
         services.AddSingleton(Substitute.For<IWorkflowBlockPools>());
         services.AddSingleton(Segments);
         services.AddScoped<SegmentMarker>();
-        services.AddSingleton<IWorkflowBlockSandbox>(new SegmentSandbox());
         services.AddSingleton<IHelperResolver>(NullHelperResolver.Instance);
-        services.AddSingleton(new ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions());
-        services.AddSingleton(new WorkflowHostDefaultsOptions());
-        services.AddSingleton(_ => compiled.Compilation!);
         services.AddOptions<WorkflowOptions>();
-        services.AddSingleton<IMachineProgramSource>(new Programs(this));
+        services.AddWorkflowGrains();
         services.AddWorkflowRunGrain();
+        if (!settings.StoredPrograms)
+        {
+            services.AddSingleton(_ => compiled.Compilation!);
+            services.AddSingleton<IMachineProgramSource>(new Programs(this));
+        }
+
         if (settings.Kernels is { } kernels)
         {
             services.AddSingleton(kernels);
         }
     }
+
+    private IWorkflowBlockFactory[] Blocks(string silo) =>
+    [
+        new HostProbeBlock(silo, Board),
+        new ProbeLeafBlock(ProbeLeafBlock.LateTypeId, silo, Board),
+        new PrivilegedProbeBlock(silo, Board),
+        new AuthorizingSubWorkflowBlockFactory(),
+        NewWaitBlock(),
+        .. CheckedWaitBlocks(silo),
+    ];
 
     private void AddDatabase(IServiceCollection services) =>
         services.AddDbContext<WorkflowDbContext>(options => options.UseNpgsql(Cluster.ConnectionString).UseWorkflowPostgreSqlSchema());
@@ -356,26 +440,53 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 
     private async Task SeedAsync(IReadOnlyList<(string Id, string BlockTypeId)> nodes)
     {
+        await SeedWorkflowAsync(WorkflowId, Owner, "run grain", nodes);
+        if (settings.Callee is { } callee)
+        {
+            await SeedWorkflowAsync(CalleeId, CalleeOwner, "callee", callee);
+        }
+
+        if (settings.StoredPrograms)
+        {
+            return;
+        }
+
+        var blocks = new WorkflowBlockRegistry(Blocks("compiler"), [], scriptingOn: true);
+        var compilation = new CompilationOptions
+        {
+            NamespaceRegistrations = ReeveExpressionNamespaces.All,
+            HelperResolver = NullHelperResolver.Instance,
+        };
+        compiled = MachineCompiledWorkflow.Compile(
+            GraphOf(nodes), new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty, compilation,
+            workflowId: WorkflowId, versionId: pins[WorkflowId]) with { OwnerId = Owner };
+    }
+
+    private async Task SeedWorkflowAsync(Guid workflowId, Guid owner, string name, IReadOnlyList<(string Id, string BlockTypeId)> nodes)
+    {
         var versionId = Guid.NewGuid();
+        pins[workflowId] = versionId;
+        var json = settings.StoredPrograms ? JsonSerializer.Serialize(GraphOf(nodes)) : "{}";
         await using (var provider = DatabaseProvider())
         {
             await using var scope = provider.CreateAsyncScope();
             var database = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
-            database.Workflows.Add(new Workflow(WorkflowId, "run grain", null, Owner, Clock.GetUtcNow()));
+            database.Workflows.Add(new Workflow(workflowId, name, null, owner, Clock.GetUtcNow()));
             await database.SaveChangesAsync();
             database.WorkflowVersions.Add(new WorkflowVersion(
-                versionId, WorkflowId, 1, "{}", null, null, Owner, Clock.GetUtcNow(), isPublished: true));
+                versionId, workflowId, 1, json, null, null, owner, Clock.GetUtcNow(), isPublished: true));
             await database.SaveChangesAsync();
         }
 
-        await ExecuteAsync($"UPDATE automation.workflows SET mode = {(int)WorkflowMode.Parallel}, max_concurrent_runs = 10, max_queued_runs = 10 WHERE id = '{WorkflowId}'");
-        await ExecuteAsync($"INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{WorkflowId}') ON CONFLICT DO NOTHING");
+        await ExecuteAsync($"UPDATE automation.workflows SET mode = {(int)WorkflowMode.Parallel}, max_concurrent_runs = 10, max_queued_runs = 10 WHERE id = '{workflowId}'");
+        await ExecuteAsync($"INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{workflowId}') ON CONFLICT DO NOTHING");
+    }
 
-        var blocks = new WorkflowBlockRegistry(
-            [new HostProbeBlock("compiler", Board), new ProbeLeafBlock(ProbeLeafBlock.LateTypeId, "compiler", Board), NewWaitBlock(), .. CheckedWaitBlocks("compiler")], [], scriptingOn: true);
+    private WorkflowDefinition GraphOf(IReadOnlyList<(string Id, string BlockTypeId)> nodes)
+    {
         var all = nodes.Select(node => new WorkflowNodeDefinition { Id = node.Id, BlockTypeId = node.BlockTypeId, Config = ConfigOf(node.BlockTypeId) }).ToList();
         var path = new[] { "start" }.Concat(nodes.Select(node => node.Id)).ToList();
-        var graph = new WorkflowDefinition
+        return new WorkflowDefinition
         {
             Nodes =
             [
@@ -384,17 +495,30 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             ],
             Edges = [.. path.Zip(path.Skip(1), (source, target) => new WorkflowConnectionDefinition { Id = $"{source}-{target}", SourceNodeId = source, TargetNodeId = target, Mappings = JsonSerializer.SerializeToElement(new Dictionary<string, object>()) })],
         };
-        var compilation = new CompilationOptions
-        {
-            NamespaceRegistrations = ReeveExpressionNamespaces.All,
-            HelperResolver = NullHelperResolver.Instance,
-        };
-        compiled = MachineCompiledWorkflow.Compile(
-            graph, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty, compilation, workflowId: WorkflowId, versionId: versionId) with { OwnerId = Owner };
     }
 
-    private static Dictionary<string, JsonElement> ConfigOf(string blockTypeId) => blockTypeId switch
+    private async Task<MachineLinkRoot> StoredRootAsync(IServiceProvider provider)
     {
+        var root = (await CalleeAsync(provider, WorkflowId, pins[WorkflowId], CancellationToken.None))!;
+        return new MachineLinkRoot(
+            root.Program, root.Verdict, WorkflowId, root.OwnerId, root.RunPolicy, pins, new StoredCallees(this, provider));
+    }
+
+    private async Task<MachineCallee?> CalleeAsync(
+        IServiceProvider provider, Guid workflowId, Guid versionId, CancellationToken cancellationToken)
+    {
+        using var scope = provider.GetRequiredService<IWorkflowRunScopeFactory>().CreateScope();
+        var workflow = (await scope.Store.LoadAsync(workflowId, cancellationToken))!;
+        var version = (await scope.Store.LoadVersionAsync(versionId, cancellationToken))!;
+        var verdict = await provider.GetRequiredService<WorkflowCompilationService>().EnsureProgramAsync(version, pins, cancellationToken);
+        var program = verdict.Program ?? throw new InvalidOperationException(
+            string.Join("; ", verdict.Verdict.Diagnostics.Select(diagnostic => diagnostic.Message)));
+        return new MachineCallee(program, verdict.Verdict, workflow.CreatedByUserId, new MachineCalleeRunPolicy(null, null));
+    }
+
+    private Dictionary<string, JsonElement> ConfigOf(string blockTypeId) => blockTypeId switch
+    {
+        "SubWorkflow" => new() { ["WorkflowId"] = JsonSerializer.SerializeToElement(CalleeId.ToString()) },
         CheckedWaitBlock.FlagAndNumber => Predicate("expr:${item} && ${value} == 7"),
         CheckedWaitBlock.TextAndNumber => Predicate("expr:${item} == \"on\" && ${value} == 7"),
         _ => [],
@@ -416,6 +540,12 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync();
+    }
+
+    private sealed class StoredCallees(WorkflowRunWorld world, IServiceProvider provider) : IMachineCalleeSource
+    {
+        public async ValueTask<MachineCallee?> LoadAsync(Guid workflowId, Guid versionId, CancellationToken cancellationToken) =>
+            await world.CalleeAsync(provider, workflowId, versionId, cancellationToken);
     }
 
     private sealed class NoLifecycle : ILifecycleParticipant<ISiloLifecycle>

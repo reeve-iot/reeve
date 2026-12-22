@@ -5,7 +5,8 @@ using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
-internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScopeFactory scopes) : IMachineLeafHost, IAsyncDisposable
+internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScopeFactory scopes, WorkflowRunScripting scripting)
+    : IMachineLeafHost, IAsyncDisposable
 {
     private AsyncServiceScope? segment;
 
@@ -15,10 +16,18 @@ internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScop
         runner.RunAsync(program, image, invoke, Services, cancellationToken);
 
     public Task<MachineInput?> ResumeAsync(MachineProgram program, RunImage image, MachineDue due, CancellationToken cancellationToken) =>
-        ReleasingUnansweredAsync(() => runner.ResumeAsync(program, image, due, Services, cancellationToken));
+        ReleasingUnansweredAsync(async () =>
+        {
+            await scripting.RefuseWakeAsync(image, cancellationToken).ConfigureAwait(false);
+            return await runner.ResumeAsync(program, image, due, Services, cancellationToken).ConfigureAwait(false);
+        });
 
     public Task<MachineInput?> DeliverAsync(MachineProgram program, RunImage image, MachineWakeDelivery delivery, CancellationToken cancellationToken) =>
-        ReleasingUnansweredAsync(() => runner.DeliverAsync(program, image, delivery, Services, cancellationToken));
+        ReleasingUnansweredAsync(async () =>
+        {
+            await scripting.RefuseWakeAsync(image, cancellationToken).ConfigureAwait(false);
+            return await runner.DeliverAsync(program, image, delivery, Services, cancellationToken).ConfigureAwait(false);
+        });
 
     public ValueTask ReleaseAsync(CancellationToken cancellationToken) => CloseSegmentAsync();
 

@@ -193,8 +193,7 @@ start site calls it: runs are not started through it.
   and the remembered refusal with them, so a repeated `Admit` answers that the run is missing. A failing
   sink, meter or read is logged and changes nothing.
 - `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
-  It never delays or fails the start. It is added to a silo with `AddWorkflowBootSweep`, which the backend silo does not
-  call.
+  It never delays or fails the start.
 
 ### The workflow run grain
 
@@ -226,16 +225,27 @@ a warning, although its caller was told that it was taken: cancel the run again.
 another writer hands back the same way; a delivery that was lost twice this way is dropped with a warning.
 
 **Sweep.** A silo that starts calls `Run` for every running and parked run, so that a run whose reminder is gone, such as
-after the cluster store was emptied, is driven too.
+after the cluster store was emptied, is driven too. The backend silo runs this sweep and `WorkflowBootSweep`.
 
-**Program.** A run is linked again from the versions its image pins each time it is activated. It ends `Failed` as
-`run_image_program_mismatch` when that program differs from the one that wrote the image, when a pinned version no longer
-compiles, or when the root version is gone, and as `machine-link-callee-unavailable` when the version of a called workflow
-is gone. A program changes with a linked version, a callee's owner, the shape of a block it uses, the resolved ports of the
-workflows it calls, the checked type of a helper an expression reads, the type vocabulary, the expression namespaces, the
-compiler version and the lowering. While a plugin update that changes the shape of a block rolls out, the replicas hold
-different shapes, so a run that moves between them ends the same way. Nothing recovers such a run: the operator starts the
-workflow again.
+**Program.** A run is linked again each time it is activated, from the versions its image pins, as the store holds them.
+It ends `Failed` as `run_image_program_mismatch` when that program differs from the one that wrote the image, when a pinned
+version no longer compiles, or when the root version or the version of a called workflow is gone. A program changes with a
+linked version, a callee's owner, the shape of a block it uses, the resolved ports of the workflows it calls, the checked
+type of a helper an expression reads, the type vocabulary, the expression namespaces, the compiler version and the
+lowering. While a plugin update that changes the shape of a block rolls out, the replicas hold different shapes, so a run
+that moves between them ends the same way. Nothing recovers such a run: the operator starts the workflow again.
+
+**Scripting.** The owner of the run's workflow, and of each workflow it calls, needs the scripting permission for a
+privileged block of that workflow's version. It is asked at every activation, and again before a parked run takes a
+delivery or a due wake, because an activation can outlive a park. A denial ends the whole run `Failed` as
+`scripting_denied` and is written to the audit log with the run's id; a called workflow that is denied ends its caller too.
+
+**A block that is not registered.** After a restart a plugin may not have registered its blocks yet. An activation that
+meets such a block fails and leaves the run as it is. A reminder of the run tries again once per retry interval; a run
+parked on a trigger with no timeout has none, so it waits for the next call. A delivery or a cancel that caused the failed
+activation is not kept: its caller gets the error. Once the block has been missing for
+`Workflow:Engine:RefusedReplayGiveUpAfterSeconds`, counted on each replica for each version from the first failed
+activation, the next activation ends the run `machine_block_not_registered`.
 
 ### A stopping replica leaves the others' grains alone
 

@@ -10,6 +10,7 @@ using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.PluginAbstractions.Automations;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Machine.Kernel;
 using WorkflowFire = Reeve.Infrastructure.Workflows.Grains.WorkflowFire;
 
@@ -258,6 +259,61 @@ internal sealed class CountingBlocks(IWorkflowBlocks inner, ConcurrentDictionary
     public IReadOnlyCollection<IWorkflowBlockFactory> GetAll() => inner.GetAll();
 
     public bool ContainsPrivilegedBlock(string? definitionJson) => inner.ContainsPrivilegedBlock(definitionJson);
+
+    public string Generation => inner.Generation;
+}
+
+internal sealed class PrivilegedProbeBlock(string silo, LeafBoard board) : IWorkflowBlockFactory, IWorkflowBlockPlugin
+{
+    public const string TypeId = "privileged";
+
+    public string BlockTypeId => TypeId;
+
+    public string DisplayName => TypeId;
+
+    public string Description => "";
+
+    public string Category => "Actions";
+
+    public bool IsIdempotent => true;
+
+    public bool IsPrivileged => true;
+
+    public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
+
+    public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+
+    public IWorkflowBlockPlugin Create() => this;
+
+    public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        await board.ExecuteAsync(silo, context.NodeId!, cancellationToken);
+        return new Dictionary<string, object?>();
+    }
+}
+
+internal sealed class PermissionBook : IWorkflowAuthorization
+{
+    private readonly ConcurrentDictionary<Guid, bool> revoked = new();
+
+    public void Revoke(Guid principalId) => revoked[principalId] = true;
+
+    public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken = default) =>
+        Task.FromResult(!revoked.ContainsKey(principalId));
+}
+
+internal sealed class AuditBook : IWorkflowAuditSink
+{
+    private readonly ConcurrentQueue<WorkflowAuditEvent> events = new();
+
+    public IReadOnlyList<WorkflowAuditEvent> Events => [.. events];
+
+    public Task WriteAsync(WorkflowAuditEvent auditEvent, CancellationToken cancellationToken = default)
+    {
+        events.Enqueue(auditEvent);
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class HeldKernels : IWorkflowRunKernels
