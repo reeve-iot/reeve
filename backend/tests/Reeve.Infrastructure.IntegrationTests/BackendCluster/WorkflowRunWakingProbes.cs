@@ -57,6 +57,13 @@ internal sealed class TracedKernels(IWorkflowRunKernels inner, KernelTrace trace
 
         public MachineRunSignal Cancel() => inner.Cancel();
 
+        public MachineRunSignal BeginDebug(IReadOnlyList<string> breakpointNodeIds, WorkflowRunDebugger debugger) =>
+            inner.BeginDebug(breakpointNodeIds, debugger);
+
+        public MachineRunSignal SetBreakpoints(IReadOnlyList<string> breakpointNodeIds) => inner.SetBreakpoints(breakpointNodeIds);
+
+        public (MachineDebugCommandResult Result, MachineRunSignal Signal) Command(MachineDebugCommand command) => inner.Command(command);
+
         public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }

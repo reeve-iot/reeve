@@ -24,6 +24,8 @@ using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Infrastructure.IntegrationTests.Workflows.Debugging;
+using Reeve.Infrastructure.Workflows.Debugging;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Starts;
 using Reeve.Infrastructure.Workflows.Waking;
@@ -58,6 +60,8 @@ internal sealed record WorkflowRunWorldSettings
     public IReadOnlyList<(string Id, string BlockTypeId)>? Callee { get; init; }
 
     public bool Traced { get; init; }
+
+    public bool Debugging { get; init; }
 }
 
 internal sealed class OffsetClock : TimeProvider
@@ -93,7 +97,7 @@ internal sealed class WaitArrivals : IIncomingGrainCallFilter
             case nameof(IWorkflowRunGrain.Settled):
                 Of(context.TargetId.GetGuidKey()).TrySetResult();
                 break;
-            case nameof(IWorkflowGrain.Placed):
+            case nameof(IWorkflowGrain.Placed) when context.InterfaceMethod.DeclaringType == typeof(IWorkflowGrain):
                 Of((Guid)context.Request.GetArgument(0)!).TrySetResult();
                 break;
         }
@@ -198,6 +202,10 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     }
 
     public AuditBook Audits { get; } = new();
+
+    public DebugBook Debugger { get; } = new();
+
+    public IWorkflowMetrics DebugMetrics { get; } = Substitute.For<IWorkflowMetrics>();
 
     public RunMeter Meter { get; } = new();
 
@@ -589,6 +597,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             });
             silo.Services.AddSingleton(Places);
             silo.AddIncomingGrainCallFilter(Arrivals);
+            silo.AddIncomingGrainCallFilter(Debugger);
             silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(provider =>
             {
                 Stops.Add(provider.GetRequiredService<WorkflowRunStop>());
@@ -659,6 +668,13 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddWorkflowGrains();
         services.AddSingleton(Meter.For(name));
         services.AddWorkflowRunGrain();
+        if (settings.Debugging)
+        {
+            services.AddSingleton<IWorkflowDebugNotifier>(Debugger);
+            services.AddSingleton(DebugMetrics);
+            services.AddWorkflowDebugging();
+        }
+
         if (!settings.StoredPrograms)
         {
             services.AddSingleton(_ => compiled.Compilation!);
