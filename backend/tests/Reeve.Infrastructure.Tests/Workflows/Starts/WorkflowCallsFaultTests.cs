@@ -88,7 +88,90 @@ public sealed class WorkflowCallsFaultTests
         await workflowGrain.Received(cancelsRun ? 1 : 0).Cancel(runId);
     }
 
-    private async Task StartedAsync()
+    [Fact]
+    public async Task A_row_that_cannot_be_read_after_the_run_finished_says_the_outcome_is_lost()
+    {
+        await StartedAsync();
+        runGrain.Settled(Arg.Any<CancellationToken>()).Returns(WorkflowRunSettling.Finished);
+        var unread = new TimeoutException("the row");
+        store.FindAsync(runId, Arg.Any<CancellationToken>()).ThrowsAsync(unread);
+
+        var call = () => CallAsync();
+
+        var lost = (await call.Should().ThrowAsync<WorkflowOutcomeLostException>()).Which;
+        lost.ExecutionId.Should().Be(runId);
+        lost.InnerException.Should().BeSameAs(unread);
+    }
+
+    [Fact]
+    public async Task A_wait_and_a_row_read_that_both_fail_say_the_outcome_is_lost_with_both_faults()
+    {
+        await StartedAsync();
+        var fault = new TimeoutException("the wait");
+        var unread = new TimeoutException("the row");
+        runGrain.Settled(Arg.Any<CancellationToken>()).ThrowsAsync(fault);
+        store.FindAsync(runId, Arg.Any<CancellationToken>()).ThrowsAsync(unread);
+
+        var call = () => CallAsync();
+
+        var lost = (await call.Should().ThrowAsync<WorkflowOutcomeLostException>()).Which;
+        lost.InnerException.Should().BeOfType<AggregateException>()
+            .Which.InnerExceptions.Should().Equal(fault, unread);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_caller_that_goes_away_while_admit_fails_cancels_the_run_only_when_the_call_says_so(bool cancelsRun)
+    {
+        using var caller = new CancellationTokenSource();
+        starts.StartWithProgramAsync(Arg.Any<WorkflowStartCommand>(), Arg.Any<CancellationToken>())
+            .Returns<Task<WorkflowStartedProgram>>(async _ =>
+            {
+                await caller.CancelAsync();
+                throw WorkflowStartUnansweredException.AdmitFailed(workflowId, runId, new TimeoutException());
+            });
+
+        var call = () => CallAsync(cancelsRun, caller.Token);
+
+        await call.Should().ThrowAsync<OperationCanceledException>();
+        await workflowGrain.Received(cancelsRun ? 1 : 0).Cancel(runId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_caller_that_goes_away_while_the_run_is_queued_cancels_it_only_when_the_call_says_so(bool cancelsRun)
+    {
+        await StartedAsync(new WorkflowStartResult.Queued(runId));
+        using var caller = new CancellationTokenSource();
+        workflowGrain.Placed(runId, Arg.Any<CancellationToken>())
+            .Returns<Task<WorkflowStartAnswer>>(async _ =>
+            {
+                await caller.CancelAsync();
+                throw new OperationCanceledException(caller.Token);
+            });
+
+        var call = () => CallAsync(cancelsRun, caller.Token);
+
+        await call.Should().ThrowAsync<OperationCanceledException>();
+        await workflowGrain.Received(cancelsRun ? 1 : 0).Cancel(runId);
+    }
+
+    [Fact]
+    public async Task A_queued_run_the_workflow_no_longer_holds_is_gone()
+    {
+        await StartedAsync(new WorkflowStartResult.Queued(runId));
+        workflowGrain.Placed(runId, Arg.Any<CancellationToken>()).Returns(new WorkflowStartAnswer.Missing());
+
+        var call = () => CallAsync();
+
+        var gone = (await call.Should().ThrowAsync<WorkflowStartUnansweredException>()).Which;
+        gone.Kind.Should().Be(WorkflowStartUnansweredKind.RunGone);
+        gone.ExecutionId.Should().Be(runId);
+    }
+
+    private async Task StartedAsync(WorkflowStartResult? result = null)
     {
         var blocks = new RegisteredWorkflowBlocks([new RecordingBlock(new RecordingLedger(), idempotent: true)]);
         var linked = await MachineCompiledWorkflow
@@ -101,7 +184,7 @@ public sealed class WorkflowCallsFaultTests
                 new MachineLinkStartChecks(blocks, new WorkflowGraphExecutorOptions(), TimeProvider.System.GetUtcNow()),
                 CancellationToken.None);
         starts.StartWithProgramAsync(Arg.Any<WorkflowStartCommand>(), Arg.Any<CancellationToken>())
-            .Returns(new WorkflowStartedProgram(new WorkflowStartResult.Started(runId), linked.Program));
+            .Returns(new WorkflowStartedProgram(result ?? new WorkflowStartResult.Started(runId), linked.Program));
     }
 
     private void Stored(MachineRunState state, MachineRunOutcome? outcome) =>

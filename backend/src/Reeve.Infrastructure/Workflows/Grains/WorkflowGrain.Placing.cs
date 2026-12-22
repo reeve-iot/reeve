@@ -48,14 +48,17 @@ internal sealed partial class WorkflowGrain
 
     private void AnswerIfStopping()
     {
-        if (!stop.Stopping)
+        if (stop.Stopping)
         {
-            return;
+            FailPlaced(new WorkflowWaitSiloStoppingException());
         }
+    }
 
+    private void FailPlaced(Exception fault)
+    {
         foreach (var executionId in placements.Keys)
         {
-            placements.Fail(executionId, new WorkflowWaitSiloStoppingException());
+            placements.Fail(executionId, fault);
         }
     }
 }

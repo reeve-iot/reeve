@@ -190,6 +190,7 @@ public sealed class WorkflowCallsTests : IAsyncDisposable
         var hold = world.Board.HoldFirst("a", honorsCancellation: false);
         var call = CallOnOtherSiloAsync();
         var victim = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
+        var rerun = world.Board.HoldFirst("a", honorsCancellation: false);
         var id = await OnlyRunAsync();
 
         await world.Cluster.KillAsync(victim);
@@ -198,6 +199,7 @@ public sealed class WorkflowCallsTests : IAsyncDisposable
             .Should().ThrowAsync<WorkflowOutcomeLostException>()).Which;
         lost.WorkflowId.Should().Be(world.WorkflowId);
         lost.ExecutionId.Should().Be(id);
+        rerun.Release();
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
     }
 
@@ -224,12 +226,14 @@ public sealed class WorkflowCallsTests : IAsyncDisposable
         var hold = world.Board.HoldFirst("a", honorsCancellation: true);
         var call = CallOnOtherSiloAsync();
         var victim = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
+        var rerun = world.Board.HoldFirst("a", honorsCancellation: false);
         var id = await OnlyRunAsync();
         await world.Arrivals.OfAsync(id);
 
         await world.Cluster.StopAsync(victim).WaitAsync(WorkflowRunWorld.Generous);
 
         await LostAsync(call, id);
+        rerun.Release();
         (await FinishedWithTimePassingAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         world.Board.Executions[^1].Silo.Should().NotBe(victim.Name);
     }

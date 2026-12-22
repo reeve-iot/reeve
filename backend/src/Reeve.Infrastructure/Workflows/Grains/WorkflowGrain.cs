@@ -75,7 +75,17 @@ internal sealed partial class WorkflowGrain(
 
     public async Task<WorkflowCancelAnswer> Cancel(Guid executionId)
     {
-        var cancellation = await Kernel().CancelAsync(executionId, CancellationToken.None);
+        MachineWorkflowCancel cancellation;
+        try
+        {
+            cancellation = await Kernel().CancelAsync(executionId, CancellationToken.None);
+        }
+        catch (Exception fault)
+        {
+            placements.Fail(executionId, fault);
+            throw;
+        }
+
         switch (cancellation)
         {
             case MachineWorkflowCancel.Cancelled:
@@ -109,6 +119,19 @@ internal sealed partial class WorkflowGrain(
         new(this.GetPrimaryKey(), new MachineWorkflowKernelServices(store, clock.Time));
 
     private async Task<MachineWorkflowActions> ReconcileCoreAsync()
+    {
+        try
+        {
+            return await ReconcileRunsAsync();
+        }
+        catch (Exception fault)
+        {
+            FailPlaced(fault);
+            throw;
+        }
+    }
+
+    private async Task<MachineWorkflowActions> ReconcileRunsAsync()
     {
         var workflowId = this.GetPrimaryKey();
         await ArmAsync();

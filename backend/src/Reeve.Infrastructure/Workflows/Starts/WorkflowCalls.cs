@@ -112,14 +112,30 @@ internal sealed partial class WorkflowCalls(
 
         return settling switch
         {
-            WorkflowRunSettling.Finished => await store.FindAsync(executionId, cancellationToken) is
-                { Row.State: MachineRunState.Finished } snapshot
-                ? OutcomeOf(program, snapshot)
-                : throw new WorkflowOutcomeLostException(workflowId, executionId, null),
+            WorkflowRunSettling.Finished =>
+                await FinishedOutcomeAsync(workflowId, executionId, program, cancellationToken),
             WorkflowRunSettling.Parked => new WorkflowCallResult.Parked(executionId),
             WorkflowRunSettling.Missing => throw new WorkflowOutcomeLostException(workflowId, executionId, null),
             _ => throw new InvalidOperationException($"Unknown run settling {settling}."),
         };
+    }
+
+    private async Task<WorkflowCallResult> FinishedOutcomeAsync(
+        Guid workflowId, Guid executionId, MachineProgram program, CancellationToken cancellationToken)
+    {
+        MachineRunSnapshot? snapshot;
+        try
+        {
+            snapshot = await store.FindAsync(executionId, cancellationToken);
+        }
+        catch (Exception unread) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new WorkflowOutcomeLostException(workflowId, executionId, unread);
+        }
+
+        return snapshot is { Row.State: MachineRunState.Finished }
+            ? OutcomeOf(program, snapshot)
+            : throw new WorkflowOutcomeLostException(workflowId, executionId, null);
     }
 
     private async Task<WorkflowCallResult> AfterFaultAsync(
