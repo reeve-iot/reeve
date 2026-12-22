@@ -47,7 +47,7 @@ docker compose up -d     # TimescaleDB, Redis, backend, frontend
 ```
 
 The stack runs no plugin pool, so no native plugin runs yet. A pool is a Reeve application that the workload provider
-runs ([plugin pools](../operations/plugin-pools.md)), and it must be the backend's own build, so a development stack
+runs ([plugin pools](../operations/plugin-pools.md)), and it should run the backend's own build, so a development stack
 deploys a pool built from the same checkout:
 
 1. Add `docker-compose.docker-workloads.yml` as [the Docker socket](../operations/deployment.md#the-docker-socket)

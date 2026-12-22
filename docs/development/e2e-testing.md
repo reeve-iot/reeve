@@ -136,9 +136,9 @@ deploy runs the backend's own build. Skipping any of them leaves a stack that re
 every device-bound or pool spec in setup. `up.sh` then starts every service but `default-pool`, waits for
 `/api/auth/login-options` to answer, seeds the row of the pool `default` through the test-only
 endpoint `POST /api/test/plugins/pools/default` (the row holds the hash of the stack's pool token, is the default pool
-and holds every native type the backend loaded), starts `default-pool`, and waits for its healthcheck, which is the
-file the pool writes while its Orleans silo is active. The pool starts only after its row exists, as a pool
-Reeve deploys does: a pool whose token no row holds ends with exit code 5. Every native plugin type runs in that pool, and a start
+and holds every native type the backend loaded), starts `default-pool`, and waits for its healthcheck, which
+asks the pool's health endpoint and passes while its Orleans silo is active. The pool starts only after its row
+exists, as a pool Reeve deploys does: a pool whose token no row holds ends with exit code 5. Every native plugin type runs in that pool, and a start
 fails at once while it is away. A reset of the database keeps the pool rows and their placements, the applications
 (`core.workload_applications` and `core.workload_application_releases`) and the workload rows they own, and
 `resetDatabase` of the specs calls the seed endpoint after every reset. A reset of every table (`scope=all`) keeps the
@@ -376,11 +376,10 @@ its workload as an operator of the Manual provider does: it reveals the pool's e
 not hold exactly one `REEVE_POOL_TOKEN` of the token's form, writes its variables to an environment file only its user
 can read, and starts the stack's `roll-pool` service with that file and the pool image of the build that rendered it.
 The pool keeps its build while any replica runs it. Once no replica does, the harness reveals the env artifact again on a
-replica of the build every replica runs and starts the pool on that build's image. Every replica is a client of the pool
-whatever its build, but a call between two builds may fail
+replica of the build every replica runs and starts the pool on that build's image. Every replica is a client of the pool,
+but calls between two builds may fail
 ([builds that meet in a pool](../architecture/plugins.md#builds-that-meet-in-a-pool)). The harness therefore waits until
-the pool list of each replica of the pool's build shows the pool connected, and sends the fixture's endpoint call to the
-first of them.
+each replica of the pool's build lists the pool as connected, and sends the fixture's endpoint call to the first of them.
 
 The fixtures are native plugins in `tools/roll-harness/plugins/`, built against the SDK packages of
 `Directory.Packages.props`, declared with `reeve-plugindev declare` and pushed unsigned with `oras` to the stack's
