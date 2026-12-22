@@ -181,8 +181,8 @@ event and listed in the device's history for 90 days. Basic shows it as "Turned 
 The plugin reports source health. A device that reports on a cadence, such as a sensor, turns degraded once a reading is
 older than its window. A device that reports on change, such as a light, switch, outlet or camera, stays reachable while
 its driver says Online, and becomes unreachable when the driver says Offline or the plugin instance is down. A session
-plugin (Virtual Devices, Bluetooth, Matter) whose adapter session has been absent for 180 seconds has its devices
-marked Offline. During those 180 seconds its devices stay Online and their REST reads say `stale` instead of `fresh`.
+plugin (Virtual Devices, Bluetooth, Matter) whose adapter session has been absent for 90 seconds has its devices
+marked Offline. During those 90 seconds its devices stay Online and their REST reads say `stale` instead of `fresh`.
 
 Basic shows a sensor silent for 24 hours as Unavailable and counts it in no summary
 (`Automations:Freshness:SilentAfterSeconds`). The advanced pages mark it "Not reporting".

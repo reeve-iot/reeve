@@ -1,14 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Reeve.Adapters.Protocol.Session.Client;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Workloads.Abstractions;
 
-namespace Reeve.Infrastructure.Workloads.Gateway.Cluster;
+namespace Reeve.Infrastructure.Workloads.Gateway.Outage;
 
 public interface IPluginInstanceRoster
 {
@@ -32,13 +30,11 @@ public sealed class SessionOutagePass(
     IServiceScopeFactory scopes,
     IWorkloadClock clock,
     ISystemClock systemClock,
-    IOptions<WorkloadGatewayOptions> options,
     ILogger<SessionOutagePass> logger) : ISessionOutagePass
 {
-    private readonly SessionOutageStreaks _streaks = new(GraceFor(options.Value));
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(90);
 
-    internal static TimeSpan GraceFor(WorkloadGatewayOptions gateway) =>
-        gateway.InstallFenceMaxHold + ReconnectBackoff.DefaultMaxDelay + gateway.PresenceSweepInterval;
+    private readonly SessionOutageStreaks _streaks = new(Grace);
 
     public void Reset() => _streaks.Reset();
 

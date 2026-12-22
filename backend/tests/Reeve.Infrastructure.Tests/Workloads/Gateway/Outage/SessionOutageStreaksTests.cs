@@ -1,12 +1,12 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway.Outage;
 
-namespace Reeve.Infrastructure.Tests.Plugins.Workloads;
+namespace Reeve.Infrastructure.Tests.Workloads.Gateway.Outage;
 
 public sealed class SessionOutageStreaksTests
 {
-    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(180);
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(90);
     private static readonly DateTimeOffset T0 = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid A = new("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static readonly Guid B = new("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Workloads.Gateway.Outage;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Cluster;
 

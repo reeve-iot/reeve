@@ -1,4 +1,4 @@
-namespace Reeve.Infrastructure.Workloads.Gateway.Cluster;
+namespace Reeve.Infrastructure.Workloads.Gateway.Outage;
 
 public readonly record struct SessionOutageDecision(bool Record, DateTimeOffset Since);
 
