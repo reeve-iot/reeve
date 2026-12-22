@@ -116,7 +116,7 @@ describe('useExecutionStream', () => {
 
       const closed = conn.onclose.mock.calls[0]![0] as () => void
       closed()
-      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_000) })
       await settle()
 
       expect(conn.start).toHaveBeenCalledTimes(2)
@@ -145,7 +145,7 @@ describe('useExecutionStream', () => {
       const closed = conn.onclose.mock.calls[0]![0] as () => void
 
       closed()
-      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_000) })
       expect(conn.start).toHaveBeenCalledTimes(2)
 
       closed()

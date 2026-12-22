@@ -1,6 +1,5 @@
 using System.Net;
 using Reeve.Infrastructure.RateLimiting;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
@@ -14,7 +13,6 @@ internal enum PendingAdmission
 internal sealed class PendingHandshakes(int listenerLimit, int sourceLimit)
 {
     private readonly Lock gate = new();
-    [SingleNodeState("The handshakes this process has accepted and not yet finished on its own listener. A restarted process starts with none because the connections ended with it.")]
     private readonly Dictionary<string, int> bySource = new(StringComparer.Ordinal);
     private int total;
 

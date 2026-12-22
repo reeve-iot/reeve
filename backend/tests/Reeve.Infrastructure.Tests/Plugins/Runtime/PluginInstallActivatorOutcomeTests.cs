@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -34,7 +33,6 @@ public sealed class PluginInstallActivatorOutcomeTests : IDisposable
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
         new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
-    private bool _safeMode;
     private readonly IPluginInstallationRecords _installations = Substitute.For<IPluginInstallationRecords>();
     private string _installedVersion = Target;
 
@@ -266,25 +264,6 @@ public sealed class PluginInstallActivatorOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task In_safe_mode_the_activation_registers_and_starts_or_reloads_nothing()
-    {
-        StageNative();
-        var running = Guid.NewGuid();
-        var notRunning = EnabledInstance(NativeType);
-        _manager.GetRunningInstanceIds(NativeType).Returns([running]);
-        _safeMode = true;
-
-        var outcome = await Activate(NativeType);
-
-        outcome.Calls.Should().Equal(
-            new ActivationCall(CallKind.Registration, new FaultSubject.Registration(NativeType), new CallResult.Ok(Target)),
-            new ActivationCall(CallKind.Reload, new FaultSubject.Instance(running), new CallResult.SkippedSafeMode()),
-            new ActivationCall(CallKind.Start, new FaultSubject.Instance(notRunning), new CallResult.SkippedSafeMode()));
-        await _manager.DidNotReceiveWithAnyArgs().ReloadPluginInstanceWithResultAsync(default, default);
-        await _manager.DidNotReceiveWithAnyArgs().StartInstanceWithResultAsync(default, default);
-    }
-
-    [Fact]
     public async Task A_bad_repository_id_did_not_run_and_is_not_ready()
     {
         var outcome = await Installer().EnsureLocalAndActivateAsync(
@@ -415,7 +394,7 @@ public sealed class PluginInstallActivatorOutcomeTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(_safeMode, _safeMode ? "test" : null), identity, membership,
+            _registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 }

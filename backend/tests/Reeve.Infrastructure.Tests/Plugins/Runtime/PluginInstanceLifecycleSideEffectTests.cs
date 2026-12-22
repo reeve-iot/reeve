@@ -7,6 +7,7 @@ using NSubstitute;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -24,7 +25,7 @@ public sealed class PluginInstanceLifecycleSideEffectTests : PluginInstanceManag
 
     public PluginInstanceLifecycleSideEffectTests()
     {
-        _rows.LoadForStartAsync(_instanceId, Arg.Any<Reeve.Cluster.IGeneration?>(), Arg.Any<CancellationToken>())
+        _rows.LoadForStartAsync(_instanceId, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>())
             .Returns(new PluginInstanceRow(TypeId, true, 1));
         AssemblyPathsOverride = _paths;
     }
@@ -156,7 +157,7 @@ public sealed class PluginInstanceLifecycleSideEffectTests : PluginInstanceManag
     [Fact]
     public async Task A_recovery_start_whose_row_is_gone_is_logged_as_ending_without_a_start()
     {
-        _rows.LoadForStartAsync(_instanceId, Arg.Any<Reeve.Cluster.IGeneration?>(), Arg.Any<CancellationToken>())
+        _rows.LoadForStartAsync(_instanceId, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>())
             .Returns((PluginInstanceRow?)null);
         _rows.LoadEnabledAsync(Arg.Any<CancellationToken>()).Returns([(_instanceId, TypeId)]);
         var ended = _logger.WaitFor($"Recovery start for plugin instance {_instanceId} ended without starting.");

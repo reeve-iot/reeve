@@ -1,11 +1,11 @@
 using System.Collections.Frozen;
 using System.Text.Json;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -43,16 +43,15 @@ public sealed class PoolReconnectTests
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
-        proxies = new PooledProxies(registry, () => callers, Substitute.For<IClusterGenerations>(), TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
         supervisors = new Supervisors(Running());
-        var generation = Substitute.For<IGeneration>();
-        generation.Head.Returns(5);
-        generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Returns(new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 1) }.ToFrozenDictionary()));
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).Returns(new PluginPoolAssignmentState(new Dictionary<string, string> { [Type] = PoolId }.ToFrozenDictionary()));
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty));
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty));
-        var generations = Substitute.For<IClusterGenerations>();
-        generations.Current.Returns(generation);
+        var generations = new FakePluginConfigView();
+        generations.Publish(
+            instances: new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 1) }.ToFrozenDictionary()),
+            assignments: new PluginPoolAssignmentState(new Dictionary<string, string> { [Type] = PoolId }.ToFrozenDictionary()),
+            types: new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty),
+            grants: new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),
+            number: 5);
         var phase = Substitute.For<IReplicaPhase>();
         phase.Current.Returns(ReplicaPhase.Serving);
         var builds = Substitute.For<IPooledTypeBuilds>();
@@ -62,7 +61,7 @@ public sealed class PoolReconnectTests
         registrations.WhenRegisteredAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         reconciler = new PoolInstanceReconciler(
             roster, supervisors, registrations, builds, generations, proxies, Substitute.For<IPoolObservationSink>(), NoLosses(), new PoolEnsureSignal(), new PoolBackoffResets(), NoReaping(), Substitute.For<IPoolHomes>(), Substitute.For<IPoolOperations>(),
-            phase, Substitute.For<ISafeModeState>(), new FakeTimeProvider(), NullLogger<PoolInstanceReconciler>.Instance);
+            phase, new FakeTimeProvider(), NullLogger<PoolInstanceReconciler>.Instance);
     }
 
     private static IPoolBindingReaper NoReaping()
@@ -105,7 +104,7 @@ public sealed class PoolReconnectTests
         new(5, "build", [new ObservedInstance(instance, 7, new InstanceState.Running(
             [],
             new InstanceBuild(Type, "sha", "digest", 1),
-            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
+            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(status, message, checkedAt ?? DateTimeOffset.UnixEpoch),
             7))], ObservationStamps.Fixed);
 

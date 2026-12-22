@@ -28,14 +28,13 @@ public sealed class RollMemoryTests
         IntentId = Intent,
         TargetVersion = "2.6.0",
         SelfId = Self,
-        SelfIncarnation = SelfInc,
         Stopping = false,
         Row = new PluginRollRow { IntentId = Intent, TurnId = Turn, TargetVersion = "2.6.0", SinceRelease = TimeSpan.FromSeconds(5) },
         Census = [new(Peer, PeerInc), new(Self, SelfInc)],
-        Own = new("zwave", ReplicaTypeState.LoadedAt, "2.5.0", SafeModeCause.Off, []),
+        Own = new("zwave", ReplicaTypeState.LoadedAt, "2.5.0", []),
         Reports = new Dictionary<string, ReplicaTypeReport?>
         {
-            [Peer] = new(Peer, "zwave", PeerInc, 10, ReplicaTypeState.LoadedAt, "2.5.0", SafeModeCause.Off, []),
+            [Peer] = new(Peer, "zwave", PeerInc, 10, ReplicaTypeState.LoadedAt, "2.5.0", []),
         },
         FaultWrite = RollFaultWriteResult.NothingToWrite,
         ActiveSilos = 2,

@@ -102,7 +102,6 @@ public sealed partial class WorkloadApplicationService(
     IAttachmentPinBuilder attachmentPins,
     IApplicationConsentEnforcer enforcer,
     IClusterMutexProvider mutexes,
-    IHostBuildConsensus hostBuilds,
     IAuthorizationService authorization,
     IDeploymentCapabilities capabilities,
     IAuditWriter auditWriter,
@@ -731,7 +730,6 @@ public sealed partial class WorkloadApplicationService(
             return null;
         }
 
-        await RefuseSplitBuildsAsync(cancellationToken).ConfigureAwait(false);
         var targets = new List<UpdateTarget>(applications.Count);
         foreach (var application in applications)
         {
@@ -1136,18 +1134,7 @@ public sealed partial class WorkloadApplicationService(
                 $"The application runs the manifest this build of Reeve has already (version {fromVersion}); there is nothing to update.");
         }
 
-        await RefuseSplitBuildsAsync(cancellationToken).ConfigureAwait(false);
         return await TargetOfAsync(application, type, fromVersion, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task RefuseSplitBuildsAsync(CancellationToken cancellationToken)
-    {
-        if (await hostBuilds.FindSplitAsync(cancellationToken).ConfigureAwait(false) is { } split)
-        {
-            throw new ApplicationRefusedException(
-                ApplicationRefusedException.Held,
-                $"{split.Description} An application is updated only while every replica runs one build of Reeve; update it then.");
-        }
     }
 
     private async Task<UpdateTarget> TargetOfAsync(

@@ -7,7 +7,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Auditing;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Cluster.Units;
@@ -60,7 +59,6 @@ public sealed class OAuthTokenRefreshOwnedUnitTests : IDisposable
             provider.GetRequiredService<IServiceScopeFactory>(),
             http,
             Options.Create(new PluginOAuthOptions { RefreshAheadSeconds = 300, MaxTransientRefreshFailures = 3, MinSecondsBetweenRefreshAttempts = 0 }),
-            new SafeModeState(false, null),
             new OAuthReauthAlert(Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), Substitute.For<IServiceScopeFactory>(), Substitute.For<ILogger<OAuthReauthAlert>>()),
             new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
             Substitute.For<ILogger<OAuthClientTokenRefreshRunner>>());

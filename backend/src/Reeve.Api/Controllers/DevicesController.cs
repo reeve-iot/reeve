@@ -167,9 +167,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommand(
         Guid id,
-        [FromBody] CanonicalDeviceCommandRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
-        CancellationToken cancellationToken)
+        [FromBody] CanonicalDeviceCommandRequest request)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -178,7 +176,8 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
 
         try
         {
-            return DeviceCommandResult(await deviceService.SendCanonicalCommandAsync(userId, id, request, cancellationToken, idempotencyKey));
+            return await AcceptedAction.RunAsync(HttpContext, async limit =>
+                DeviceCommandResult(await deviceService.SendCanonicalCommandAsync(userId, id, request, limit)));
         }
         catch (TypedCommandsNotSupportedException exception)
         {
@@ -213,9 +212,7 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommandByValue(
         Guid id,
-        [FromBody] CanonicalCommandByValueRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
-        CancellationToken cancellationToken)
+        [FromBody] CanonicalCommandByValueRequest request)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -224,7 +221,8 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
 
         try
         {
-            return DeviceCommandResult(await deviceService.SendCanonicalCommandFromValuesAsync(userId, id, request.Values, cancellationToken, idempotencyKey));
+            return await AcceptedAction.RunAsync(HttpContext, async limit =>
+                DeviceCommandResult(await deviceService.SendCanonicalCommandFromValuesAsync(userId, id, request.Values, limit)));
         }
         catch (TypedCommandsNotSupportedException exception)
         {
@@ -255,11 +253,10 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult<DeviceCommandResponse>> SetRawProperties(
         Guid id,
-        [FromBody] RawPropertyWriteRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
-        CancellationToken cancellationToken)
+        [FromBody] RawPropertyWriteRequest request)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -268,7 +265,8 @@ public sealed class DevicesController(IDeviceService deviceService, IHouseholdSe
 
         try
         {
-            return DeviceCommandResult(await deviceService.SetRawPropertiesAsync(userId, id, request.Properties, cancellationToken, idempotencyKey));
+            return await AcceptedAction.RunAsync(HttpContext, async limit =>
+                DeviceCommandResult(await deviceService.SetRawPropertiesAsync(userId, id, request.Properties, limit)));
         }
         catch (InvalidDeviceCommandException exception)
         {

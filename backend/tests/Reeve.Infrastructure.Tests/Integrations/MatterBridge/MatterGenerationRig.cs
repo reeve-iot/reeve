@@ -28,6 +28,10 @@ internal static class MatterGenerationRig
         (DeviceReconciler.Type, devices),
         (AccessReconciler.Type, new object()),
         (PluginGrantConvergence.AggregateType, grants),
+        (PluginInstanceConvergence.AggregateType, PluginInstanceState.Build([], null)),
+        (PluginPoolAssignmentState.AggregateType, PluginPoolAssignmentState.Build([], null)),
+        (PluginTypeCatchUp.AggregateType, PluginTypeState.Build([], [], null)),
+        (PluginPoolState.AggregateType, PluginPoolState.Build([], null)),
     ];
 
     public static PluginGrantState NoGrants() => PluginGrantState.Build([], null);

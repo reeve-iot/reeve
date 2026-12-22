@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -34,7 +33,7 @@ public sealed class BootWaitTests : IDisposable
 
     public BootWaitTests()
     {
-        _records = Records(safeMode: false);
+        _records = Records();
         _locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult<IClusterMutex?>(Substitute.For<IClusterMutex>()));
         _activator.EnsureLocalAndActivateAsync(default!, default).ReturnsForAnyArgs(Activated);
@@ -160,18 +159,6 @@ public sealed class BootWaitTests : IDisposable
     }
 
     [Fact]
-    public async Task In_safe_mode_boot_is_still_marked_finished()
-    {
-        var records = Records(safeMode: true);
-        var startup = new PluginStartupState();
-        startup.MarkSettled();
-
-        await Announcer(Substitute.For<IModuleSwapReporter>(), records, startup).StartAsync(CancellationToken.None);
-
-        await records.BootFinished.WaitAsync(Bound);
-    }
-
-    [Fact]
     public async Task Boot_is_marked_finished_before_the_announce()
     {
         var reporter = Substitute.For<IModuleSwapReporter>();
@@ -203,7 +190,7 @@ public sealed class BootWaitTests : IDisposable
     private static ModuleSwapBootAnnouncer Announcer(IModuleSwapReporter reporter, PluginRuntimeRecords records, PluginStartupState? startup = null) =>
         new(reporter, records, startup ?? new PluginStartupState(), NullLogger<ModuleSwapBootAnnouncer>.Instance);
 
-    private PluginRuntimeRecords Records(bool safeMode)
+    private PluginRuntimeRecords Records()
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-a");
@@ -211,7 +198,7 @@ public sealed class BootWaitTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(safeMode, safeMode ? "test" : null), identity, membership,
+            _registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 
