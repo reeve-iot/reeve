@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Automations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
@@ -137,7 +136,6 @@ public sealed class TriggerHostDeassignPartitionTests
                 registry,
                 Substitute.For<IWorkflowEngine>(),
                 TestTriggerSync.Reloader(),
-                new SafeModeState(false, null),
                 NullLogger<TriggerSyncRunner>.Instance, TestTriggerRunDispatcher.Unstarted(),
                 TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),

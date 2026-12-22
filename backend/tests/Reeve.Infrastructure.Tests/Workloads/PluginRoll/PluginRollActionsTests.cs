@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Application.Workloads;
+using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Workloads.Abstractions;
@@ -394,12 +395,15 @@ public sealed class PluginRollActionsTests
             .Should().BeTrue();
     }
 
+    private static string FaultKeyOf(string replica) =>
+        RollFaultKey.Of(new OccurrenceKey(replica, Guid.NewGuid(), new FaultSubject.Registration(Type), Target));
+
     private async Task<string> AddFaultAsync(string replica, long sequence)
     {
-        var key = RollFaultKey.SafeMode(replica, Guid.NewGuid(), Target);
+        var key = FaultKeyOf(replica);
         var read = (await RowAsync()).HaltId;
         var written = await _db.RecordFaultsAsync(
-            Type, _intent, read, new Dictionary<string, RollFaultEntry> { [key] = new(sequence, 1, "in safe mode", replica) },
+            Type, _intent, read, new Dictionary<string, RollFaultEntry> { [key] = new(sequence, 1, "boom", replica) },
             Guid.NewGuid(), $"{replica} failed at {Target}", replica, default);
         written.Should().NotBeNull();
         return key;
@@ -457,7 +461,7 @@ public sealed class PluginRollActionsTests
                 pluginTypeId, intent, read,
                 new Dictionary<string, RollFaultEntry>
                 {
-                    [RollFaultKey.SafeMode("replica-c", Guid.NewGuid(), Target)] = new(1, 1, "in safe mode", "replica-c"),
+                    [FaultKeyOf("replica-c")] = new(1, 1, "boom", "replica-c"),
                 },
                 Guid.NewGuid(), "replica-c failed", "replica-c", ct);
             return await db.RetryAsync(pluginTypeId, intentId, shownHaltId, actor, ct);

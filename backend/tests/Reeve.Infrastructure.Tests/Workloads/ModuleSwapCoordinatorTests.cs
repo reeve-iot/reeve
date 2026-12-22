@@ -67,11 +67,10 @@ public sealed class ModuleSwapCoordinatorTests
 
     private ModuleSwapAck Report(
         string replicaId, string version, long sequence, Guid? incarnation = null, DateTimeOffset? at = null,
-        string state = "loadedAt", string safeMode = "off", string plugin = Plugin) =>
+        string state = "loadedAt", string plugin = Plugin) =>
         new(replicaId, plugin, version, at ?? _clock.UtcNow)
         {
             State = state,
-            SafeMode = safeMode,
             Occurrences = [],
             Incarnation = incarnation ?? IncarnationOf(replicaId),
             Sequence = sequence,
@@ -167,7 +166,7 @@ public sealed class ModuleSwapCoordinatorTests
 
         await DeliverAsync(new ModuleSwapAck("replica-A", ModuleSwapAck.AnnounceNudgePluginType, string.Empty, _clock.UtcNow)
         {
-            State = "loadedAt", SafeMode = "off", Occurrences = [], Incarnation = IncarnationOf("replica-A"), Sequence = 1,
+            State = "loadedAt", Occurrences = [], Incarnation = IncarnationOf("replica-A"), Sequence = 1,
         });
 
         coord.ReadReport("replica-A", ModuleSwapAck.AnnounceNudgePluginType, IncarnationOf("replica-A")).Should().BeNull();

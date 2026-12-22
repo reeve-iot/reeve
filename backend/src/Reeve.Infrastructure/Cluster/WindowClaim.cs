@@ -3,13 +3,11 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Telemetry;
 using Reeve.Cluster;
 using Reeve.Cluster.Redis;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Cluster;
 
 public sealed class WindowClaim(IRedisClaims claims, DomainMetrics metrics, ILogger<WindowClaim> logger)
 {
-    [SingleNodeState("Log de-duplication only, never consulted for a claim decision. Each replica reporting its own view of a Redis fault is the desired behaviour.")]
     private readonly ConcurrentDictionary<string, byte> _warned = new(StringComparer.Ordinal);
 
     public async Task<bool> TryClaimAsync(string use, string key, TimeSpan window, string caller, CancellationToken cancellationToken)

@@ -57,12 +57,11 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
             new ModuleSwapAck("replica-A", "zwave", "2.6.0", At)
             {
                 State = "loadedAt",
-                SafeMode = "off",
                 Occurrences = [],
                 Incarnation = Guid.Empty,
                 Sequence = 1,
             },
-            ["replicaId", "pluginTypeId", "loadedVersion", "atUtc", "isAnnounceNudge", "state", "safeMode", "occurrences", "incarnation", "sequence", "blocks", "alertSubscribers", "retirement"]
+            ["replicaId", "pluginTypeId", "loadedVersion", "atUtc", "isAnnounceNudge", "state", "occurrences", "incarnation", "sequence", "blocks", "alertSubscribers", "retirement"]
         },
         {
             ClusterChannels.ObservationAppended,

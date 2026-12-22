@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Versioning;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
@@ -52,7 +51,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         _records = new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(false, null), identity, _process,
+            _registry, new NativeBootLedger(), identity, _process,
             Substitute.For<ISystemClock>(), lifetime);
     }
 
@@ -393,7 +392,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
     }
 
     [Fact]
-    public async Task A_publish_carries_the_state_the_safe_mode_the_incarnation_and_a_growing_sequence()
+    public async Task A_publish_carries_the_state_the_incarnation_and_a_growing_sequence()
     {
         var reporter = await BootedAsync(TypeId);
         Register(TypeId, V);
@@ -406,7 +405,6 @@ public sealed class ModuleSwapReporterTests : IDisposable
         first.ReplicaId.Should().Be(ReplicaId);
         first.LoadedVersion.Should().Be(V);
         first.State.Should().Be("loadedAt");
-        first.SafeMode.Should().Be("off");
         first.Incarnation.Should().Be(Incarnation);
         second.Sequence.Should().BeGreaterThan(first.Sequence!.Value);
     }
@@ -562,7 +560,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
     }
 
     private ModuleSwapAck ReportingAck() =>
-        new("replica-B", TypeId, V, Now) { State = "loadedAt", SafeMode = "off", Incarnation = Incarnation, Sequence = 1 };
+        new("replica-B", TypeId, V, Now) { State = "loadedAt", Incarnation = Incarnation, Sequence = 1 };
 
     [Fact]
     public void A_peer_report_with_the_restart_state_is_read()
@@ -579,7 +577,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
     {
         new ModuleSwapAck("replica-B", TypeId, V, Now).ToReport().Should().BeNull();
         Nudge().ToReport().Should().BeNull();
-        (Nudge() with { State = "loadedAt", SafeMode = "off", Incarnation = Incarnation, Sequence = 1 })
+        (Nudge() with { State = "loadedAt", Incarnation = Incarnation, Sequence = 1 })
             .ToReport().Should().BeNull("the nudge is a request, never a report");
     }
 
@@ -592,7 +590,7 @@ public sealed class ModuleSwapReporterTests : IDisposable
     [InlineData(ReplicaTypeState.Mixed, false)]
     [InlineData(ReplicaTypeState.NotRegistered, false)]
     public void Only_a_state_that_names_one_version_carries_it(ReplicaTypeState state, bool carries) =>
-        ModuleSwapReporter.VersionOf(new TypeRuntimeState(TypeId, state, V, SafeModeCause.Off, []))
+        ModuleSwapReporter.VersionOf(new TypeRuntimeState(TypeId, state, V, []))
             .Should().Be(carries ? V : null);
 
     [Fact]

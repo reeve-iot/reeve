@@ -9,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Auditing;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -21,7 +20,6 @@ public sealed class OAuthClientTokenRefreshRunner(
     IServiceScopeFactory scopeFactory,
     IHttpClientFactory httpClientFactory,
     IOptions<PluginOAuthOptions> options,
-    ISafeModeState safeModeState,
     OAuthReauthAlert reauthAlert,
     IRemoteOAuthRefreshContexts remoteContexts,
     ILogger<OAuthClientTokenRefreshRunner> logger)
@@ -38,12 +36,6 @@ public sealed class OAuthClientTokenRefreshRunner(
 
     public async Task RefreshDueTokensAsync(OwnedContext owner, CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            logger.LogInformation("Safe mode is active. OAuth token refresh is idle.");
-            return;
-        }
-
         await reauthAlert.RaiseOutstandingAsync(cancellationToken);
 
         var now = DateTimeOffset.UtcNow;

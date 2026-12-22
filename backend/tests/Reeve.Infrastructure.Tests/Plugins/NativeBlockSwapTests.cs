@@ -140,8 +140,6 @@ public sealed class NativeBlockSwapTests : IDisposable
 
     public static TheoryData<ActivationCall> InstanceCallsThatAllowTheSwap => new()
     {
-        Reload(new CallResult.SkippedSafeMode()),
-        Start(new CallResult.SkippedSafeMode()),
         Start(new CallResult.NotStarted(NotStartedReason.RowDisabled)),
         Start(new CallResult.NotStarted(NotStartedReason.RowGone)),
         Reload(new CallResult.NotStarted(NotStartedReason.RowGone)),
