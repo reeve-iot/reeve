@@ -61,7 +61,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(safeMode, safeMode ? "test" : null), identity, membership,
+            _registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 

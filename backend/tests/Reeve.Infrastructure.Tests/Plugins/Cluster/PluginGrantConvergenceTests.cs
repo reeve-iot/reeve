@@ -60,7 +60,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership,
+            _registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 

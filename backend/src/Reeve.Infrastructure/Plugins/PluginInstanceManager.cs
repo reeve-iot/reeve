@@ -1304,7 +1304,6 @@ public sealed partial class PluginInstanceManager(
 
 public sealed partial class PluginInstanceRecoveryHostedService(
     PluginInstanceManager pluginInstanceManager,
-    Reeve.Application.Bootstrap.ISafeModeState safeModeState,
     IOptions<PluginsOptions> options,
     TimeProvider time,
     ILogger<PluginInstanceRecoveryHostedService> logger) : BackgroundService
@@ -1317,11 +1316,6 @@ public sealed partial class PluginInstanceRecoveryHostedService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (safeModeState.IsActive)
-        {
-            return;
-        }
-
         var interval = options.Value.InstanceSweepInterval;
 
         try
@@ -1331,11 +1325,6 @@ public sealed partial class PluginInstanceRecoveryHostedService(
             using var timer = new PeriodicTimer(interval, time);
             do
             {
-                if (safeModeState.IsActive)
-                {
-                    continue;
-                }
-
                 try
                 {
                     var recovered = await pluginInstanceManager.RecoverEnabledInstancesAsync(stoppingToken).ConfigureAwait(false);
