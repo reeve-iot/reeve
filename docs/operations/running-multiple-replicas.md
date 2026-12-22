@@ -227,7 +227,7 @@ The workflow run lock is a cluster mutex. A `Single` or `Restart` run holds one 
 
 - A replica gets the lock only while it serves, at every replica count. A run that a trigger starts on a replica in its start-up, a fence or its drain is refused the lock or the run slot its mode needs, so it does not start. No other replica runs it instead.
 - A draining replica's lock reads invalid at the start of its drain. Its run ends at its next heartbeat (at most 10 s later plus its cancel time) and releases the key. A peer starts a run only after that release, so there is no overlap.
-- A fenced replica's run ends at its next heartbeat too. Its non-dispatch steps can therefore overlap a peer's run by up to 10 s after the fence's first step plus the step's cancel time. Dispatch is refused from fence step 4.
+- A fenced replica's run ends at its next heartbeat too. Its steps, device commands included, can therefore overlap a peer's run by up to 10 s after the fence's first step plus the step's cancel time.
 - A sweep already running when its lock is lost finishes its pass. A crashed replica's run lock frees after the mutex's 30 s time to live.
 
 ### Failover and overlap bounds
@@ -247,7 +247,7 @@ A readmitted replica takes new tenures. The units it held start again only if th
 
 - a unit with an effect outside the cluster: one call already past its ownership check
 - the workloads engine: it follows the backend cluster and not this fence, so it runs on until its grain leaves the replica
-- a `Single` workflow run: up to 10 s of non-dispatch steps after step 0, plus the step's cancel time
+- a `Single` workflow run: up to 10 s of steps after step 0, plus the step's cancel time
 - the workflow library's sweeps: the rest of one pass
 - a flow: nothing, because a step that finishes after its turn or its flow ended is not written
 

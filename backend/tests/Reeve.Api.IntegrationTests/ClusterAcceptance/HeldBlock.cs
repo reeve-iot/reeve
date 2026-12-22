@@ -16,7 +16,6 @@ internal sealed class HeldRun(string replicaId, Guid executionId, long enteredAt
 {
     private readonly object sync = new();
     private readonly List<long> ticks = [];
-    private readonly List<long> dispatches = [];
     private long cancelled;
     private long exited;
 
@@ -37,31 +36,16 @@ internal sealed class HeldRun(string replicaId, Guid executionId, long enteredAt
         }
     }
 
-    public IReadOnlyList<long> Dispatches
-    {
-        get
-        {
-            lock (sync)
-            {
-                return [.. dispatches];
-            }
-        }
-    }
-
     public long? CancelledAt => Read(ref cancelled);
 
     public long? ExitedAt => Read(ref exited);
 
-    internal void Tick(bool dispatched)
+    internal void Tick()
     {
         var at = Stopwatch.GetTimestamp();
         lock (sync)
         {
             ticks.Add(at);
-            if (dispatched)
-            {
-                dispatches.Add(at);
-            }
         }
     }
 
@@ -142,11 +126,7 @@ internal sealed class HeldBlockFactory(IServiceProvider host, string blockTypeId
 {
     private readonly string replicaId = host.GetRequiredService<IOptions<ClusterOptions>>().Value.ReplicaId!;
 
-    public Guid? DispatchTo { get; set; }
-
     internal RunJournal Journal => journal;
-
-    internal IServiceProvider Host => host;
 
     internal string ReplicaId => replicaId;
 
@@ -172,7 +152,6 @@ internal sealed class HeldBlockFactory(IServiceProvider host, string blockTypeId
             IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
         {
             var run = owner.Journal.Enter(owner.ReplicaId, context.ExecutionId);
-            var plugins = owner.Host.GetRequiredService<IPluginInstanceManager>();
             try
             {
                 while (!owner.Journal.Finishes(run))
@@ -183,14 +162,14 @@ internal sealed class HeldBlockFactory(IServiceProvider host, string blockTypeId
                         var stopAt = Stopwatch.GetTimestamp() + (long)(RunJournal.CancelTime.TotalSeconds * Stopwatch.Frequency);
                         while (owner.Journal.TeardownHeld ? !owner.Journal.Finishes(run) : Stopwatch.GetTimestamp() < stopAt)
                         {
-                            Step(run, plugins);
+                            run.Tick();
                             await Task.Delay(RunJournal.TickInterval, CancellationToken.None);
                         }
 
                         cancellationToken.ThrowIfCancellationRequested();
                     }
 
-                    Step(run, plugins);
+                    run.Tick();
                     await Task.Delay(RunJournal.TickInterval, CancellationToken.None);
                 }
 
@@ -202,8 +181,6 @@ internal sealed class HeldBlockFactory(IServiceProvider host, string blockTypeId
             }
         }
 
-        private void Step(HeldRun run, IPluginInstanceManager plugins) =>
-            run.Tick(owner.DispatchTo is { } instance && plugins.GetInputPlugin(instance) is not null);
     }
 }
 
@@ -234,12 +211,12 @@ internal sealed class HeldWorkflow : IDisposable
         host.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowEngineOptions>().RunHeartbeatInterval!.Value;
 
     public static async Task<HeldWorkflow> CreateAsync(
-        ClusterAcceptanceFactory factory, Guid? dispatchTo = null, string mode = "Single", int maxConcurrentRuns = 1)
+        ClusterAcceptanceFactory factory, string mode = "Single", int maxConcurrentRuns = 1)
     {
         var held = new HeldWorkflow($"acceptance.held.{Guid.NewGuid():N}", new RunJournal());
         foreach (var host in factory.Hosts)
         {
-            var block = new HeldBlockFactory(host, held.BlockTypeId, held.Journal) { DispatchTo = dispatchTo };
+            var block = new HeldBlockFactory(host, held.BlockTypeId, held.Journal);
             var registry = host.GetRequiredService<WorkflowBlockRegistry>();
             registry.ReplaceOwnedBlocks(block.BlockTypeId, [block]);
             held.registered.Add((registry, block));

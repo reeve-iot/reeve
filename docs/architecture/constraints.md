@@ -949,7 +949,7 @@ How each kind of holder learns of the loss:
 
 - A unit with an external effect calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
 - Idempotent units rely on the stop token.
-- Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
+- Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap a peer's run by 10 s of steps, device commands included.
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
 - A pooled plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
 - Plugin flows are not a tenure. A step holds a turn of the flow's dialog grain, and what it writes after the turn or the flow ended is refused.
