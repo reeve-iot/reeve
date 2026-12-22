@@ -172,9 +172,17 @@ mechanism:
 
 - An instance can briefly run on two silos at once, during a membership change and when a stop that fails on the leaving
   silo lets the instance run there while its successor starts on another.
-- The silo stop of a leaving replica has a budget of 18 s. A hand-over still in flight when it runs out is lost, and the
-  instance ends as after the death of its replica, and the sweep that the silo's departure starts, or the next ensure of
-  a backend replica, starts it again.
+- The silo stop of a leaving replica has a budget of 18 s, of which it waits at most 13 s for the moves. A hand-over
+  still in flight when the budget runs out is lost, the instance ends as after the death of its replica, and the sweep
+  that the silo's departure starts, or the next ensure of a backend replica, starts it again.
+- An instance that is still starting on a leaving replica when the last move ends is not moved; the same sweep or ensure
+  starts it again.
+- A start call can still reach the leaving replica just after the instance has left and break when that replica is gone:
+  one that a backend's ensure causes during the moves, or, in a pool of three or more replicas, one that the supervisor
+  sends on arrival from a replica that still has the instance's old address cached. The supervisor then stops the
+  instance and starts it again at once, with its drain kept.
+- A host call that still runs in a type scope after the silo has announced its stop, from a running flow step or from
+  plugin code while the scope is disposed, can lose its reply, and the stop then lasts until its 18 s run out.
 - A scale-down of several replicas at once can leave instances stopped until the departure of the replica they arrived
   on starts a sweep, because a replica that is also stopping can be chosen as the target of a move.
 - During a rolling update, a describe of a plugin type answered by a silo of the new build can land up to 10 s before the
@@ -184,7 +192,7 @@ mechanism:
   differently, and then the pooled instance stays Refused ("does not match its manifest") after the upgrade, until its
   next configuration write or a restart.
 
-Mitigation: none for the first three; the supervisor's sweep on a silo's death, or the backend's ensure, starts the
+Mitigation: none for the first six; the supervisor's sweep on a silo's death, or the backend's ensure, starts the
 instances again. For the last, restart the instance. Do not reinstall the plugin.
 
 ### Workflow scripts run with full trust

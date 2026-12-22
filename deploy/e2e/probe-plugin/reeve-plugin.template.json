@@ -1,0 +1,9 @@
+{
+  "pluginTypeId": "e2e.probe",
+  "displayName": "Placement probe",
+  "version": "1.0.0",
+  "dllAssetName": "E2e.Probe.dll",
+  "minSdkVersion": "__SDK__",
+  "sha256": "__SHA256__",
+  "permissions": []
+}
