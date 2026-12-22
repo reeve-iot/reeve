@@ -24,7 +24,7 @@ internal sealed partial class BackendSilo : IAsyncDisposable
 
     public static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(30);
 
-    private static readonly TimeSpan MembershipTablePeriod = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan MembershipTablePeriod = TimeSpan.FromSeconds(5);
 
     private readonly IHost host;
     private readonly BackendSiloPlan plan;
