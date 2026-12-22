@@ -4088,11 +4088,9 @@ another plugin does with an instance works from every replica the same way: devi
 plugin's HTTP endpoint, views, navigation, the action list, the start and the end of an action, diagnostics, onboarding,
 notification sinks, the camera's media origin and plane ingest, the WebRTC sessions of a viewer, the peer calls of a
 plugin, the reload of an instance, the telemetry, discovery and data frames of an adapter session, and the refresh of an
-OAuth token ([who drives the supervisor](#who-drives-the-supervisor)). The proxy a replica builds for an instance from
-the pool's observation is never in the instance manager's running set: `IsInstanceRunning`, `GetRunningInstanceIds`,
-`GetPluginIncarnation`, `GetLoadedPlugin` and `GetDeviceEventSink` do not know it, and it is never started, stopped or
-disposed into a pool. Which accessors answer one, and when, is in [the checked
-accessors](constraints.md#a-running-plugin-is-dispatched-to-through-the-checked-accessors).
+OAuth token ([who drives the supervisor](#who-drives-the-supervisor)). The proxy a replica builds for an
+instance from the pool's observation is what its instance manager answers. Which lookups answer one, and when, is in [the
+checked accessors](constraints.md#a-running-plugin-is-dispatched-to-through-the-checked-accessors).
 
 - **The start rule.** The pool's supervisor starts an instance on the instance's own desired set, and the reconciler of
   every replica sends the set it computes; a replica starts nothing itself.

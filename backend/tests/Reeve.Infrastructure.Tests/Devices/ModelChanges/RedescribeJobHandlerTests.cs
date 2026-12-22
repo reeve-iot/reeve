@@ -6,6 +6,7 @@ using Reeve.Application.Devices.ModelChanges;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -355,7 +356,7 @@ public sealed class RedescribeJobHandlerTests
             .Returns(Task.FromResult<DeviceModelGateResult?>(new DeviceModelGateResult(ModelChangePathKind.Structural, Guid.NewGuid(), descriptor,
                 new HashSet<string>(StringComparer.Ordinal))));
         var store = Substitute.For<IDeviceModelJobStore>();
-        var handler = new RedescribeJobHandler(resolver, plugins, hosts, store,
+        var handler = new RedescribeJobHandler(resolver, plugins, store, hosts,
             Options.Create(new DeviceModelOptions()), NullLogger<RedescribeJobHandler>.Instance);
         var job = NewJob(sourceId);
 
@@ -439,7 +440,7 @@ public sealed class RedescribeJobHandlerTests
         var plugins = Substitute.For<IPluginInstanceManager>();
         plugins.GetInputPlugin(source.PluginInstanceId).Returns(plugin);
         var store = Substitute.For<IDeviceModelJobStore>();
-        var handler = new RedescribeJobHandler(resolver, plugins, hosts ?? Substitute.For<IPooledInstanceHosts>(), store,
+        var handler = new RedescribeJobHandler(resolver, plugins, store, hosts ?? Substitute.For<IPooledInstanceHosts>(),
             Options.Create(new DeviceModelOptions { RedescribeCallTimeout = callTimeout ?? TimeSpan.FromSeconds(5) }),
             NullLogger<RedescribeJobHandler>.Instance);
         return new(handler, NewJob(Guid.NewGuid()), store);
@@ -450,14 +451,14 @@ public sealed class RedescribeJobHandlerTests
     {
         var resolver = Substitute.For<IDeviceModelRedescribeSourceResolver>();
         resolver.ResolveAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<DeviceModelRedescribeSource?>(source));
-        return new RedescribeJobHandler(resolver, manager, hosts, rig.Store,
+        return new RedescribeJobHandler(resolver, manager, rig.Store, hosts,
             Options.Create(new DeviceModelOptions { RedescribeCallTimeout = TimeSpan.FromSeconds(5) }),
             NullLogger<RedescribeJobHandler>.Instance);
     }
 
     private static IPooledInstanceHosts HostsOf(DeviceModelRedescribeSource source, IDeviceEventSink sink)
     {
-        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", source.PluginInstanceId, "replica-a", Substitute.For<IPluginHostServices>());
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", source.PluginInstanceId, PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
         var hosts = Substitute.For<IPooledInstanceHosts>();
         hosts.GetAsync(source.PluginInstanceId, null, Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(new PooledInstanceHost(binding, sink)));

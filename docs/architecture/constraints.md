@@ -138,33 +138,20 @@ plugin probes for a capability and degrades, and never catches an exception to d
 
 ### A running plugin is dispatched to through the checked accessors
 
-Code that passes a running plugin to a request or background work gets it from the instance manager's checked
-accessors (`GetPlugin`, `GetOutputPlugin(s)` and the peer-callable, discovery and HTTP-endpoint lookups). They
-refuse unless the pinned `plugin_instance` generation admits the instance. `GetLoadedPlugin` skips the check
-and is for the observation members of the data-frame router (the consumer, the incarnation and the version) and
-the observation follow set only: it answers a copy that runs in this process and never a remote object.
-`GetLoadedOrRemotePlugin` is the lookup of management listings, views, navigation, the action list and diagnostics,
-and of the data-frame router's telemetry and data-frame ingestors and its "is the owner running" question, so that a
-backend sends an adapter's frames to the one copy; it answers the local copy, else a
-proxy. A proxy stands for an
-instance that runs in a pool: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
-`GetOutputPlugin(s)`, `GetOnboardingProviders`, `GetRunningEndpointPlugin`, `GetPluginTypeId(Async)`,
-`GetPeerCallableInstances`) hand it out only
-while this replica serves the cluster, the instance does not run here and the pool in
-the entry is the pool this replica has the type assigned to. A local copy always wins, and one that is not admitted
-answers nothing and never a remote object. `GetDiscoveryProviders`, `GetOutputPluginsOf`, `GetDeviceEventSink`,
-`GetPluginIncarnation`, `IsInstanceRunning`, `GetRunningInstanceIds`, `IsPermissionGranted`, health and the repair flow
-factory are local only. A start registers its instance only
-through `IPluginGenerationGuard.TryRegister`. This is what makes an acknowledged disable, edit or grant change
-hold on every path that reaches a plugin.
+Code that passes a running plugin to a request or background work gets it from the lookups of the instance manager.
+Every plugin instance runs in a pool, so each of them answers a proxy, on every replica alike. A proxy is handed out only
+while this replica serves the cluster and the pool the instance was observed in is the pool this replica has the type
+assigned to. The event sink and the host services of an instance come from `IPooledInstanceHosts`, not from the manager. It
+compares the row and the grant again after it has assembled the spec for a start, and refuses the spec when they moved.
+This is what makes an acknowledged disable, edit or grant change hold on every path that reaches a plugin.
 
 ### A component is built from the configuration it begins against
 
 An instance start or reload, a trigger arm and an alert-subscriber build read the `plugin_instance`
-row, its configuration revision and the type's `plugin_grant` state from the `PluginConfig` that
-`IPluginGenerationGuard.BeginBuild` returns, not from PostgreSQL. A request that writes one of those rows does not start,
-restart or re-arm a component itself. The convergence that follows the write does, on every replica. A component
-is published only through `TryRegister` or `TryArm` with the `PluginConfig` it began on.
+row, its configuration revision and the type's `plugin_grant` state from the loaded `PluginConfig`, not from PostgreSQL. A request that writes one of those rows does not start,
+restart or re-arm a component itself. The convergence that follows the write does, on every replica. An
+alert subscriber is published only through `IPluginGenerationGuard.TryArm` with the `PluginConfig` it began on, and the spec
+of an instance only when its row and its grant are still the ones it was built from.
 
 ### No lock is held across a plugin's `StartAsync` or `StopAsync`
 

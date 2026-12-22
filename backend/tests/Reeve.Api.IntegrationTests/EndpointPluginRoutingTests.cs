@@ -144,7 +144,6 @@ public sealed class EndpointPluginRoutingTests : IDisposable
         public bool IsInstanceRunning(Guid instanceId) => false;
         public IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId) => [];
         public IInputPlugin? GetInputPlugin(Guid instanceId) => null;
-        public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
         public IOutputPlugin? GetOutputPlugin(Guid instanceId) => null;
         public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() => Array.Empty<(Guid, IOutputPlugin)>();
         public IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances() => [];

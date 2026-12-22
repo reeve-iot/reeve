@@ -22,7 +22,6 @@ public interface IPluginInstanceManager
 
     bool IsInstanceRunning(Guid instanceId);
     IInputPlugin? GetInputPlugin(Guid instanceId);
-    IDeviceEventSink? GetDeviceEventSink(Guid instanceId);
     IOutputPlugin? GetOutputPlugin(Guid instanceId);
     IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins();
 

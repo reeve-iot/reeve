@@ -15,8 +15,6 @@ internal sealed class PermissivePluginGenerationGuard : IPluginGenerationGuard
 
     public PluginConfig? BeginBuild() => null;
 
-    public bool TryRegister(Guid instanceId, PluginConfig? builtOn, Func<bool> publish) => publish();
-
     public bool TryArm(string pluginTypeId, PluginConfig? builtOn, Func<bool> publish) => publish();
 }
 

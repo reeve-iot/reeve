@@ -305,8 +305,6 @@ public sealed partial class PluginInstanceManager(
 
     public IInputPlugin? GetInputPlugin(Guid instanceId) => RemoteCapability<IInputPlugin>(instanceId);
 
-    public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
-
     public bool IsInstanceRunning(Guid instanceId) => pooledInstances.IsRunning(instanceId);
 
     public IOutputPlugin? GetOutputPlugin(Guid instanceId) => RemoteCapability<IOutputPlugin>(instanceId);
