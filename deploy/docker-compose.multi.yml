@@ -63,7 +63,7 @@ services:
   backend2:
     secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
-    stop_grace_period: 214s
+    stop_grace_period: 250s
     deploy:
       resources:
         limits:
@@ -71,7 +71,7 @@ services:
     environment:
       REPLICA_ID: reeve-backend-2
       ASPNETCORE_URLS: http://+:8080
-      Hosting__ShutdownTimeoutSeconds: "204"
+      Hosting__ShutdownTimeoutSeconds: "240"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
@@ -128,7 +128,7 @@ services:
   backend3:
     secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
-    stop_grace_period: 214s
+    stop_grace_period: 250s
     deploy:
       resources:
         limits:
@@ -136,7 +136,7 @@ services:
     environment:
       REPLICA_ID: reeve-backend-3
       ASPNETCORE_URLS: http://+:8080
-      Hosting__ShutdownTimeoutSeconds: "204"
+      Hosting__ShutdownTimeoutSeconds: "240"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
       Redis__ConnectionString: redis:6379,abortConnect=false

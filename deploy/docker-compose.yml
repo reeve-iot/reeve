@@ -66,14 +66,14 @@ services:
       context: ..
       dockerfile: backend/Dockerfile
     restart: unless-stopped
-    stop_grace_period: 214s
+    stop_grace_period: 250s
     deploy:
       resources:
         limits:
           memory: 1G
     environment:
       ASPNETCORE_URLS: http://+:8080
-      Hosting__ShutdownTimeoutSeconds: "204"
+      Hosting__ShutdownTimeoutSeconds: "240"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
       Redis__ConnectionString: redis:6379,abortConnect=false

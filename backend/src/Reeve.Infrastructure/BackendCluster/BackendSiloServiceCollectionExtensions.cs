@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Orleans.Hosting;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
@@ -39,6 +40,9 @@ public static class BackendSiloServiceCollectionExtensions
         services.AddSingleton<IHostedService, BackendSiloHost>();
         return services;
     }
+
+    internal static IServiceCollection AddBackendSiloExtension(this IServiceCollection services, Action<ISiloBuilder> apply) =>
+        services.AddSingleton(new BackendSiloExtension(apply));
 
     public static IServiceCollection AddBackendSiloService<TService>(this IServiceCollection services)
         where TService : class

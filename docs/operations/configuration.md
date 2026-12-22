@@ -209,7 +209,7 @@ whose clock is far off reads a fresh key as expired.
 | `--safe-mode` | off | Command-line flag forcing safe mode for the process lifetime. There is no runtime toggle |
 | `--migrate-only` | off | Applies migrations and exits without serving |
 | `Hosting:StartupTimeoutSeconds` | `300` | How long the host's start may take before the process exits 75 and the restart policy (Compose `unless-stopped`, the Kubernetes startup probe) starts it again. It bounds the Redis start-up wait and the cluster library's join and first full load, which retry without limit while nothing listens. Migrations run before the host starts and are not counted. Raise it with the chart's `startupProbe` when a large installation's first load takes longer. Overrides the host's own `startupTimeoutSeconds` key. 30-3600 |
-| `Hosting:ShutdownTimeoutSeconds` | `204` | One budget for the whole stop: hosted services stop one after another under it. A service that honours the cancellation token is cut off at the budget, but trigger-plugin stop and dispose are not, so the stop can run past this number and only the orchestrator's kill deadline bounds it. Keep the kill deadline at least 10 s above it. The chart pairs it with `terminationGracePeriodSeconds` from `backend.shutdown` and refuses a pair closer than that. Compose sets `stop_grace_period: 214s`. 5-600 |
+| `Hosting:ShutdownTimeoutSeconds` | `240` | One budget for the whole stop: hosted services stop one after another under it. A service that honours the cancellation token is cut off at the budget, but trigger-plugin stop and dispose are not, so the stop can run past this number and only the orchestrator's kill deadline bounds it. Keep the kill deadline at least 10 s above it. The chart pairs it with `terminationGracePeriodSeconds` from `backend.shutdown` and refuses a pair closer than that. Compose sets `stop_grace_period: 250s`. 5-600 |
 | `ThreadPool:MinWorkerThreads` | `16` | Worker threads the .NET pool starts without delay (1-1024). The runtime sizes its floor from the CPU limit, one on a one-CPU pod, and every blocking Redis condition check holds a thread until its reply. A higher floor the runtime already chose is kept. Read before the host is built |
 
 The backend checks the signing keys for presence and a minimum length of 32 characters, and the initial
@@ -288,8 +288,11 @@ at render time for this reason; a value passed through `backend.extraEnv` goes a
 **Budget the connections.** Every pool counts against the server's `max_connections` on every replica: the
 primary pool, the object-storage pool, the optional replica pool, and the cluster library's own pools (four
 bounded by `Database:Pool:MaxSize` for membership, member writes, acknowledgements and the owned store, a
-renewal pool of 8, a read-index pool of 16, and unpooled applier connections; real use is a handful, but
-budget for the caps). Keep each pool's maximum at most 80 percent of `max_connections`, less superuser slots,
+renewal pool of 8, a read-index pool of 16, and unpooled applier connections) and the two pools of the
+[cluster store](deployment.md#the-cluster-store), one for the silo of the backend cluster and one for the plugin
+pools' clusters. Each of those two is capped at 10 when the store is in the application's database; a
+`ConnectionStrings:ClusterStore` you write is taken as written, with Npgsql's `Maximum Pool Size` of 100 unless it
+names one. Real use is a handful, but budget for the caps. Keep each pool's maximum at most 80 percent of `max_connections`, less superuser slots,
 health probes and backup tooling. The Compose stack runs Postgres with `max_connections=100`; raise it
 together with both pools.
 
@@ -675,9 +678,10 @@ embedded inside a free-text value is not caught.
   releases are deleted, once per update, because the store is shared. A digest named by any installation record,
   a kept version or another release stays, because a restarting replica downloads the version its record names.
 - **Boot re-pull.** On a replica whose local plugin storage is empty, every repository-installed artifact that
-  has an installation record is pulled again before the on-disk scan. The step never aborts the start: an
-  unreachable source is retried later. A record that points at a deleted repository is refused for good; a
-  repository added again gets a new id and does not adopt the old record.
+  has an installation record is pulled again in the background, after the on-disk scan, and its type is registered
+  once its files are back. The step never aborts the start: an unreachable source is retried later. A record that
+  points at a deleted repository is refused for good; a repository added again gets a new id and does not adopt the old
+  record.
 - **Store reconciliation.** One replica stores missing artifacts in the
   background, not at boot, so readiness does not wait for downloads. An offline source is a normal condition of
   an old install.
@@ -956,7 +960,8 @@ storage and cost far more per run than a log row.
 |---|---|---|
 | `Workflow:Engine:ReplicaId` | none, required unless `REPLICA_ID` is set | The replica id, also stamped on execution rows. `REPLICA_ID` wins when both are set. On Kubernetes, set it from the pod name, which must be 100 characters or fewer; a longer one stops the replica starting. Unset, with no `REPLICA_ID`, the host refuses to start |
 | `Workflow:Engine:ResumeIntervalSeconds` | `30` | How often every replica's recovery sweep scans for runs a dead replica left behind. The claim is a compare-and-swap, so a row two sweeps see is taken by one. 1-3600 |
-| `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | Age, counted from the run's start, past which recovery stops retrying a replay that admission refuses (for example because a peer holds a `Single` workflow's place). A younger refused run returns to the next scan, about every five minutes. An older one ends `Failed` with `not_admitted`. A run already older than this when its replica dies gets exactly one admission attempt. 60-86400 |
+| `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | Age, counted from the run's start, past which recovery stops retrying a replay that admission refuses (for example because a peer holds a `Single` workflow's place). A younger refused run returns to the next scan, about every five minutes. An older one ends `Failed` with `not_admitted`. A run already older than this when its replica dies gets exactly one admission attempt. It is also how long the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain) waits for an unavailable block before it ends a run. 60-86400 |
+| `Workflow:Engine:RunImageWarningBytes` | `1048576` | A run image larger than this is logged as a Warning, once per activation of the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain), which no start uses. 65536-1073741824 |
 | `Workflow:Engine:ResumeMaxBatch` | `50` | Rows claimed per sweep. 1-1000 |
 | `Workflow:Engine:CancellationPollSeconds` | `5` | How often a sleeping `WaitForDuration` wakes to notice it was cancelled and renew its row. 1-3600 |
 | `Workflow:Engine:FireDedupWindowSeconds` | `5` | How long one physical event's fire stays claimed across replicas, long enough for every replica's copy of the event to arrive. A longer window lets a peer's repeat go unrun for longer when the claiming replica missed it, and swallows an identical repeat of a plugin trigger's fire. 1-300 |
@@ -1220,7 +1225,7 @@ Moving these values to a secret store is in [secrets](secrets.md).
 |---|---|
 | `timescaledb` | `timescale/timescaledb:2.32.1-pg18`. `PGDATA=/var/lib/postgresql/data/pgdata`, because PostgreSQL 18 refuses the volume root as its data directory. `max_connections=100` (raise it together with both pools) and `shared_buffers=128MB`. Memory limit 512 MiB, stop grace 1 minute |
 | `redis` | `redis:8.12.0-alpine`. RDB snapshots (`save 900 1`, `save 300 10`) and an append-only file synced every second; `maxmemory 256mb` with `noeviction`, which the backend requires |
-| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, `Plugins__CustomPluginsDirectory=/var/lib/reeve/plugins` on the `reeve-plugins` volume, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 214s`, which is `Hosting__ShutdownTimeoutSeconds` (204) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
+| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, `Plugins__CustomPluginsDirectory=/var/lib/reeve/plugins` on the `reeve-plugins` volume, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 250s`, which is `Hosting__ShutdownTimeoutSeconds` (240) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
 | `frontend` | Built from `frontend/`; nginx serves the application and proxies `/api` and `/hubs` to the backend (camera sockets live under `/api`). Health check `/healthz`, memory limit 64 MiB |
 
 Volumes: `postgres-data`, `redis-data` and `reeve-plugins`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
@@ -1510,8 +1515,8 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | `backend.extraVolumeMounts` | `[]` | Their mounts. Each must be read-only and must be in the same container that receives the `*_FILE` variable. |
 | `backend.environment` | `Production` | `ASPNETCORE_ENVIRONMENT` of the backend pods. Leave it unless a test image asks for another. `E2E` runs only on the end-to-end image: a production image does not carry the test assembly and refuses to start under it. Any value other than `Production` sends no `Strict-Transport-Security` header and keeps a diagnostics log buffer in memory, and `Development` also serves Swagger. |
 | `backend.strategy` | `Recreate` | The update strategy of the backend Deployment. `Recreate` stops every backend pod before the new ones start, so two builds never run side by side. `RollingUpdate` starts one extra pod and takes none away (`maxSurge: 1`, `maxUnavailable: 0`); use it only for a release without a migration. Any other value fails the render. See [updates of the backend](helm-values.md#updates-of-the-backend). |
-| `backend.shutdown.timeoutSeconds` | `199` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves, the stop of the backend cluster's silo, up to 30 s). Size it against the plugins and triggers you run. |
-| `backend.shutdown.gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops (a trigger plugin's dispose) do not observe the shutdown token, which is what the room between the two is for. |
+| `backend.shutdown.timeoutSeconds` | `235` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves, the stop of the backend cluster's silo, up to 30 s). Size it against the plugins and triggers you run. |
+| `backend.shutdown.gracePeriodSeconds` | `250` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops (a trigger plugin's dispose) do not observe the shutdown token, which is what the room between the two is for. |
 | `backend.shutdown.preStopSleepSeconds` | `5` | A native `preStop` sleep (0-60, the chart's bound; 0 renders none) before the backend gets SIGTERM. The native sleep action needs Kubernetes 1.30, the chart's minimum. The endpoint removal and the signal start together and the gateway learns of the removal later, so without it new requests reach a pod that has stopped accepting. The kubelet counts it inside the grace period. |
 | `backend.silo.port` | `11111` | The port of the backend cluster's silo (`BackendCluster__SiloPort`, with `BackendCluster__AdvertisedAddress` set to the pod address). It is the container port `silo`, reached pod to pod and not on the backend Service. It must not be 8080 or `backend.poolEgressProxy.port`, and `backend.extraEnv` may not set a `BackendCluster__*` variable |
 | `backend.poolEgressProxy.port` | `1080` | The port of the proxy a pool reaches the network through (`Plugins__Pools__EgressProxy__Port`). Every backend pod listens on it on every address and advertises its own pod address; the backend Service does not carry it. It must not be 8080. |
@@ -1519,11 +1524,13 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 
 Both shutdown values are set instead of the platform's 30 s on each side, where a save beginning at the host's
 deadline would land on the kill. The render requires the grace period less the preStop sleep to exceed the timeout
-by at least 10 s, and both to cover the cluster library's drain, which starts after the member-request drain (5/16
-of the timeout, rounded up): `cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x
-cluster.renewTimeoutSeconds` (131 s with the defaults) plus that share (63 s), 194 s in all. The chart's timeout is
-5 s below the compiled default of 204 s, the room the sleep takes, so the 214 s kill deadline the web
-application's retry window is sized for stays. A pod that finishes stopping exits at once, so a
+by at least 10 s, and both to cover three stops that run one after another: the member-request drain (5/16 of the
+timeout, rounded up), the cluster library's drain,
+`cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds` (131 s with the
+defaults), and the silo of the backend cluster (up to 30 s). With the chart's timeout that is 74 s + 131 s + 30 s,
+235 s in all. The chart's timeout is 5 s below the
+compiled default of 240 s, the room the sleep takes, so the kill deadline is 250 s with both, which the retry window
+of the web application and the companion is sized for. A pod that finishes stopping exits at once, so a
 long grace period costs a rollout nothing. A `Hosting__ShutdownTimeoutSeconds` in `backend.extraEnv` is not
 checked against the grace period.
 

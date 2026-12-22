@@ -906,8 +906,8 @@ cancellations (a sleep that recovery ends after its replica died). The gauge doe
 
 **A stopping replica has room to save.** Resumed runs on a stopping replica save `Cancelled`, or hand over, inside the
 host's shutdown timeout, so a pod stopped mid-run leaves its journal `Cancelled` or handed over, never `Running` for
-recovery to replay. `Hosting:ShutdownTimeoutSeconds` defaults to 204 s and the Helm chart's
-`backend.shutdown.gracePeriodSeconds` to 214 s. The chart refuses a render that leaves less than 10 s between them.
+recovery to replay. `Hosting:ShutdownTimeoutSeconds` defaults to 240 s and the Helm chart's
+`backend.shutdown.gracePeriodSeconds` to 250 s. The chart refuses a render that leaves less than 10 s between them.
 Raise both together if a deployment's runs are slower than that.
 
 **Turning it off.** An empty `Workflow:Engine:DurableSleepParkWhenAtLeastSeconds` disables new parking (in Helm,

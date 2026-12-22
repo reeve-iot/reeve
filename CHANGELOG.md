@@ -110,7 +110,10 @@ Upgrading:
     the host has started, never in safe mode, and a replica whose silo is down answers `/health/details` degraded
     (`backend-silo`) and serves what does not need it. The silo runs Orleans' distributed grain directory, so a replica
     that stops during a roll ends only the grains of its own silo and the replicas that stay keep theirs
-    ([the backend cluster](docs/architecture/cluster.md#the-backend-cluster)).
+    ([the backend cluster](docs/architecture/cluster.md#the-backend-cluster)). The silo's stop, up to 30 s, is part of
+    the shutdown budget: the chart's `backend.shutdown` defaults are 235 s and 250 s, Compose and the compiled default
+    of `Hosting:ShutdownTimeoutSeconds` use 240 s with a `stop_grace_period` of 250s, and a values file, a Compose
+    override or a custom manifest that sets its own numbers must add 30 s.
   - **A pool needs two ports.** `Reeve.PluginHost` requires `REEVE_POOL_SILO_PORT` and `REEVE_POOL_GATEWAY_PORT` and
     ends with exit code 2 without them. The `plugin-pool` workload sets them (11111 and 30000) and exposes both ports,
     so a pool Reeve deploys needs nothing more. Both ports speak mTLS with certificates the backend issues for the

@@ -106,7 +106,7 @@ A config or repair flow runs every submit on the replica that started it, becaus
 
 | Answer | Meaning | Client behaviour |
 |---|---|---|
-| `503` `FLOW_OWNER_BUSY` | The owning replica is stopping, fenced (it continues its flows once readmitted) or not yet serving relayed submits; it did not take the submit within 5 s (crashed inside its lease, or cut off from Redis); the cluster roster could not be read within 2 s; or a step finished on a replica after a peer adopted its flow, in which case the step is not written and does not end the flow. | The web application retries for 249 s, which covers the chart's default 214 s grace period (the longest a stop can last) and the 30 s lease of a replica killed before it wrote `draining`. The window does not grow if you raise the grace period. A start of a flow that answers this code is shown to the person and is not retried; only steps are. Only a `503` the receiving replica decides itself carries `Retry-After`. |
+| `503` `FLOW_OWNER_BUSY` | The owning replica is stopping, fenced (it continues its flows once readmitted) or not yet serving relayed submits; it did not take the submit within 5 s (crashed inside its lease, or cut off from Redis); the cluster roster could not be read within 2 s; or a step finished on a replica after a peer adopted its flow, in which case the step is not written and does not end the flow. | The web application retries for 285 s, which covers the chart's default 250 s grace period (the longest a stop can last) and the 30 s lease of a replica killed before it wrote `draining`. The window does not grow if you raise the grace period. A start of a flow that answers this code is shown to the person and is not retried; only steps are. Only a `503` the receiving replica decides itself carries `Retry-After`. |
 | `503` `PLUGIN_TYPE_NOT_LOADED` | The replica running the flow has not loaded its plugin type within `Plugins:TypeCatchUpTimeout`. The flow is kept. | Retried the same way. If it persists, that replica needs a restart. |
 | `504` `FLOW_OWNER_NO_ANSWER` | The owner took the submit and did not answer in time. It may still finish the step.. | Not repeated. |
 | `504` with no error code | From the proxy, for a step that ran past its 120 s. | Not retried. |
@@ -125,7 +125,7 @@ A config or repair flow runs every submit on the replica that started it, becaus
 | Forwarded hops | The balancer appends itself to `X-Forwarded-For`, so the replicas unwind two forwarded hops (the frontend's nginx and the balancer) from `TRUST_SUBNETS`. Unset, that trusts loopback and the private ranges, which also trusts every other container reachable on them (workload sidecars, the Docker gateway). Narrow it to the project network's own subnet if that matters. Every replica carries the same trust. |
 | No Docker workloads | No replica has the Docker socket, the `docker` group or the `reeve-workloads` network. The Docker workloads overlay is for a single backend, so leave it out. Workloads run on the Manual provider with the adapter on the host. |
 | Per-replica state | Each replica owns its plugin root, and the first backend keeps the base file's `reeve-plugins` volume. Every replica carries the same set of Android passkey origins (`AUTHENTICATION__WEBAUTHN__ANDROIDOWNBUILDORIGIN`, generated with `mobile/tools/apk-key-hash.sh`). |
-| Shutdown | Each peer sets `stop_grace_period: 214s` and `Hosting__ShutdownTimeoutSeconds: "204"`, 10 s apart as the chart's grace period is, so a stop that begins saving at the host's deadline finishes before the container is killed. |
+| Shutdown | Each peer sets `stop_grace_period: 250s` and `Hosting__ShutdownTimeoutSeconds: "240"`, 10 s apart as the chart's grace period is, so a stop that begins saving at the host's deadline finishes before the container is killed. |
 | Test intervals | The overlay shortens the observation-replication intervals (poll 100 ms, idle and hint intervals) and sets the followers to `Polling` for the multi-replica observation test. Do not copy these values. The product defaults are 250 ms and 60 s. |
 
 ### What trails a change made on another replica
@@ -328,7 +328,7 @@ A type whose load keeps failing keeps its replica in `Loading`. At start-up the 
 
 ### Timings
 
-The values are the same on every replica and sized for a Raspberry Pi 4. The chart renders them from its `cluster` block, and the code carries the same defaults for the `Cluster:*` options. The shutdown pair is set by the chart and the Compose files. The compiled `Hosting:ShutdownTimeoutSeconds` default is 204 s (valid range 5 to 600), so a deployment that sets neither only needs a grace period above it. Give every replica the same values, because one replica's wait covers its peers' budgets.
+The values are the same on every replica and sized for a Raspberry Pi 4. The chart renders them from its `cluster` block, and the code carries the same defaults for the `Cluster:*` options. The shutdown pair is set by the chart and the Compose files. The compiled `Hosting:ShutdownTimeoutSeconds` default is 240 s (valid range 5 to 600), so a deployment that sets neither only needs a grace period above it. Give every replica the same values, because one replica's wait covers its peers' budgets.
 
 | Option | Value | What it bounds |
 |---|---|---|
@@ -337,9 +337,9 @@ The values are the same on every replica and sized for a Raspberry Pi 4. The cha
 | `ApplyStallLimit`, `AckTimeout` | 30 s, 51 s (derived) | With `ReconcileTimeout`, how long an applier may stall before it fences (45 s), and the longest a write waits |
 | `Cluster:ProxyReadTimeout` | 120 s | The shortest read timeout of any proxy in front of a replica |
 | `Cluster:ActionTimeBudget` | 55 s | The longest a writing handler is declared to take (not enforced). `ReadIndexTimeout` + this + `AckTimeout` must stay below `ProxyReadTimeout`. |
-| `Hosting:ShutdownTimeoutSeconds`, grace period | 204 s, 214 s (Compose); 199 s after a 5 s preStop sleep, 214 s (chart) | Both must cover the member-request drain, 5/16 of the timeout (64 s), and then the library's drain, `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` = 131 s: 195 s in all |
+| `Hosting:ShutdownTimeoutSeconds`, grace period | 240 s, 250 s (Compose); 235 s after a 5 s preStop sleep, 250 s (chart) | Both must cover the member-request drain, 5/16 of the timeout (75 s with Compose), then the library's drain, `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` = 131 s, then the silo's stop (30 s): 236 s in all |
 
-**The shutdown budget must fit the drain.** The member-ask dispatcher drains first, for a quarter of the host shutdown timeout plus a sixteenth of cancel grace, and then the library drains. The host shutdown timeout is one budget shared by every hosted service, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must exceed it. The chart's render-time guard sizes the timeout and the grace period for both. Lowering either below those figures truncates the drain.
+**The shutdown budget must fit the drain.** The member-ask dispatcher drains first, for a quarter of the host shutdown timeout plus a sixteenth of cancel grace, then the library drains, and the silo of the backend cluster stops last, within 30 s. The host shutdown timeout is one budget shared by every hosted service, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must exceed it. The chart's render-time guard sizes the timeout and the grace period for all three. Lowering either below those figures truncates the drain.
 
 With a synchronous PostgreSQL standby a commit waits for the standby before it is acknowledged. With an asynchronous one it does not, and every replica logs a warning (readiness is not affected). See [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg). The proxy rules (skip a replica that accepts no connection, resend only a `503`, read for at least `ProxyReadTimeout`) are in [deployment](deployment.md#ingress). A release inside the build's window upgrades by a [rolling update](upgrading.md#upgrading-a-release-rolls-replica-by-replica). A full-stop release is a [full stop](upgrading.md#the-full-stop).
 
@@ -749,6 +749,7 @@ Budget PostgreSQL `max_connections` for every replica's pools, at their caps:
 | Application | `Database__Pool__MaxSize` |
 | Object-storage gate | `Database__ObjectStoragePool__MaxSize` (8) |
 | Cluster library | four pools capped at `Database__Pool__MaxSize`, a renewal pool of 8, a read-index pool of 16, and unpooled applier connections |
+| Cluster store | two pools, the backend cluster's silo and the plugin pools' clusters, capped at 10 each when the store is in the application's database; a `ConnectionStrings__ClusterStore` you write keeps its own `Maximum Pool Size` (100 unless it names one) |
 
 Real use is a handful of connections, but a burst can reach the caps.
 

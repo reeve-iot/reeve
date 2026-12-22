@@ -52,7 +52,7 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
     private static readonly HashSet<string> WebOnlyModes = new(StringComparer.Ordinal) { "Form", "OAuth2", "Validate" };
 
     private static readonly TimeSpan BusyRetryDelay = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan BusyRetryFor = TimeSpan.FromSeconds(249);
+    private static readonly TimeSpan BusyRetryFor = TimeSpan.FromSeconds(285);
 
     private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan MinimumPollInterval = TimeSpan.FromMilliseconds(500);

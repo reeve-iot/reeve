@@ -821,7 +821,7 @@ finish before peers adopt the replica's work registers after the library's (`Clu
 
 A grain of the backend cluster decides only when and where to call. Every transition of a run or a budget is a call into
 the workflow library's kernel or run store, whose tables stay the single truth, so a grain lost with its silo loses
-nothing the next activation cannot read again. A grain interface or serializable type carries `[Alias]` on itself and on
+nothing of a run or a budget that the next activation cannot read again. A workflow grain never awaits a run grain. A grain interface or serializable type carries `[Alias]` on itself and on
 every method, and changing a grain interface or the Orleans package is a full stop
 ([the backend cluster](cluster.md#what-a-grain-decides)).
 
@@ -931,6 +931,10 @@ How each kind of holder learns of the loss:
 The cluster library stops every unit kind at fence step 0, and every held mutex fires `Lost` there. Everything else that acts for the fleet observes the singleton `ReplicaEligibility`, which is turned off at fence step 4. That covers plugin dispatch, the flow submit router and its relayed handlers, the device-model job worker and the trigger fire path. While it is off the replica runs no flow step, adopts no flow, claims no job or trigger fire, and hands no running plugin instance to a caller. Only `ReplicaReadmissionHostedService` turns it on again, after a `Serving` read of the cluster phase taken after the latest fence. Readiness is not an input.
 
 A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
+
+The workflow run grain is the one exception: it reads the flag before each leaf, and a leaf that is running when the replica is fenced finishes. Every commit of a run is conditioned on the run's row, so a fenced replica cannot overwrite what another one wrote. The activation then moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)).
+
+The workflow grain and the two boot sweeps do not read the flag. Every decision of theirs is a transaction under the lock on the workflow's budget row and conditioned on the run's row, so a fenced replica decides nothing another one cannot see, and what they start is a run grain, which reads the flag.
 
 A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path.
 
@@ -1057,7 +1061,7 @@ Every hub client opens its WebSocket without a negotiate call, so any replica ca
 
 #### Proxies resend only a 503 and read for at least `ProxyReadTimeout`
 
-A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a committed write is cut off with no `202 write_unconfirmed`. The termination grace period exceeds `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s), and `Hosting:ShutdownTimeoutSeconds` (default 204, range 5 to 600) is at least that. The chart's render guards check these, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
+A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a committed write is cut off with no `202 write_unconfirmed`. A replica drains the member requests first (5/16 of `Hosting:ShutdownTimeoutSeconds`, rounded up), then the cluster library drains (`StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout`, 131 s), then the silo of the backend cluster stops (up to 30 s). The termination grace period exceeds the sum of the three, and `Hosting:ShutdownTimeoutSeconds` (default 240, range 5 to 600) is at least that sum. The chart's render guards check these, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
 
 #### Each replica owns its plugin install root
 

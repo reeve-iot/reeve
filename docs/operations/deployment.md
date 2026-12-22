@@ -285,7 +285,7 @@ pools with the Manual provider ([plugin pools](plugin-pools.md#with-the-manual-p
 
 ### Stopping the stack
 
-The backend's `stop_grace_period` is 214 s, 10 s past `Hosting:ShutdownTimeoutSeconds` (204 s, set beside
+The backend's `stop_grace_period` is 250 s, 10 s past `Hosting:ShutdownTimeoutSeconds` (240 s, set beside
 it). Docker's default of 10 s is shorter than the host's stop window, so a stack without it is killed
 part-way through stopping. A backend you add or a compose file you write keeps the pair together: a walk
 that starts saving at the host's deadline has to land before the container is killed.

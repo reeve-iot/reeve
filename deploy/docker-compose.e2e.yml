@@ -74,10 +74,10 @@ services:
     image: ${E2E_BACKEND_IMAGE:-reeve-e2e-backend:local}
     container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-backend
     restart: on-failure:3
-    stop_grace_period: 214s
+    stop_grace_period: 250s
     environment:
       - ASPNETCORE_ENVIRONMENT=E2E
-      - Hosting__ShutdownTimeoutSeconds=204
+      - Hosting__ShutdownTimeoutSeconds=240
       - REPLICA_ID=reeve-e2e-backend
       - ConnectionStrings__PrimaryDatabase=Host=timescaledb;Port=5432;Database=reeve_e2e;Username=reeve;Password=reeve
       - Authentication__Jwt__SigningKey=ReeveE2EJwtSigningKey-ChangeMe-AtLeast32Bytes

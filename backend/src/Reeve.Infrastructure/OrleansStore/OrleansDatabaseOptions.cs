@@ -13,10 +13,19 @@ public sealed class OrleansDatabaseOptions
 
     public const string SchemaName = "cluster";
 
+    public const int DerivedMaxPoolSize = 10;
+
     public string? ConnectionString { get; set; }
 
     public static string InSchema(string connectionString) =>
         new NpgsqlConnectionStringBuilder(connectionString) { SearchPath = SchemaName }.ConnectionString;
+
+    public static string DerivedFromPrimary(string connectionString)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(InSchema(connectionString)) { MaxPoolSize = DerivedMaxPoolSize };
+        builder.MinPoolSize = Math.Min(builder.MinPoolSize, DerivedMaxPoolSize);
+        return builder.ConnectionString;
+    }
 }
 
 public static class OrleansStoreServiceCollectionExtensions
@@ -26,11 +35,11 @@ public static class OrleansStoreServiceCollectionExtensions
         services.AddOptions<OrleansDatabaseOptions>()
             .Configure<IConfiguration>((options, configuration) =>
             {
-                var text = configuration.GetConnectionString(OrleansDatabaseOptions.ConnectionStringName) is { } own
-                    && !string.IsNullOrWhiteSpace(own)
-                    ? own
-                    : configuration.GetConnectionString(OrleansDatabaseOptions.PrimaryConnectionStringName);
-                options.ConnectionString = string.IsNullOrWhiteSpace(text) ? null : OrleansDatabaseOptions.InSchema(text);
+                var own = configuration.GetConnectionString(OrleansDatabaseOptions.ConnectionStringName);
+                var primary = configuration.GetConnectionString(OrleansDatabaseOptions.PrimaryConnectionStringName);
+                options.ConnectionString = !string.IsNullOrWhiteSpace(own)
+                    ? OrleansDatabaseOptions.InSchema(own)
+                    : string.IsNullOrWhiteSpace(primary) ? null : OrleansDatabaseOptions.DerivedFromPrimary(primary);
             });
         services.AddSingleton<LiveBackends>();
         services.AddSingleton<SchemaCheck>();

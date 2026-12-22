@@ -26,6 +26,7 @@ public sealed class DomainMetrics : IDisposable
     private readonly Counter<long> workflowSuspensionWakes;
     private Func<IReadOnlyDictionary<string, int>?>? suspensionCountProvider;
     private readonly Histogram<int> workflowRecoveryClaimedRows;
+    private readonly Histogram<long> workflowRunImageSize;
     private readonly Counter<long> workflowRecoveryEndings;
     private readonly Counter<long> clusterBusPublished;
     private readonly Counter<long> clusterBusReceived;
@@ -120,6 +121,15 @@ public sealed class DomainMetrics : IDisposable
                 HistogramBucketBoundaries = [0, 1, 5, 10, 25, 50, 100, 250, 500, 1000]
             });
 
+        workflowRunImageSize = meter.CreateHistogram<long>(
+            "reeve_workflow_run_image_size_bytes",
+            unit: "By",
+            description: "Size of the run image each commit of a workflow run wrote.",
+            advice: new InstrumentAdvice<long>
+            {
+                HistogramBucketBoundaries = [1_024, 4_096, 16_384, 65_536, 262_144, 1_048_576, 4_194_304, 16_777_216]
+            });
+
         workflowRecoveryEndings = meter.CreateCounter<long>(
             "reeve_workflow_recovery_endings_total",
             description: "Claimed runs recovery ended without re-entering them. Labels: reason.");
@@ -174,7 +184,14 @@ public sealed class DomainMetrics : IDisposable
 
     public void RecordWorkflowExecutionCompleted(string status, double durationSeconds, string? triggerType = null)
     {
-        activeWorkflows.Add(-1);
+        RecordWorkflowExecutionStopped();
+        RecordWorkflowExecutionEnded(status, durationSeconds, triggerType);
+    }
+
+    public void RecordWorkflowExecutionStopped() => activeWorkflows.Add(-1);
+
+    public void RecordWorkflowExecutionEnded(string status, double durationSeconds, string? triggerType = null)
+    {
         if (triggerType is not null)
         {
             var tags = new KeyValuePair<string, object?>[]
@@ -200,6 +217,8 @@ public sealed class DomainMetrics : IDisposable
             new KeyValuePair<string, object?>("caught", caught),
             new KeyValuePair<string, object?>("exception_type", exceptionType));
     }
+
+    public void RecordWorkflowRunImageSize(long bytes) => workflowRunImageSize.Record(bytes);
 
     public void RecordDeviceCommand(string plugin, string result)
     {

@@ -606,7 +606,7 @@ done
 docker compose -f … up -d            # the frontend, the balancer and anything else whose image changed
 ```
 
-`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 214 s, so the requests it was serving finish first. Replace the next replica only once the new one is `active`, which means it has joined, passed the start-up window check and serves.
+`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 250 s, so the requests it was serving finish first. Replace the next replica only once the new one is `active`, which means it has joined, passed the start-up window check and serves.
 
 The final `up -d` also replaces the database container when a release moves the pinned TimescaleDB image. The database keeps the extension version it was created with, because the image still carries the libraries of older versions. After a backup, bring it to the image's version with `ALTER EXTENSION timescaledb UPDATE;` as the first command of a fresh session:
 
@@ -628,7 +628,7 @@ A restore needs the backup's TimescaleDB version on the target server ([backup a
 - Open tabs keep the web app they loaded, and the API keeps the shape the previous app expects.
 - A tab whose lazy chunk a deploy removed reloads once. A repeat within its guard window is left to the error boundary, so a missing chunk cannot loop.
 - An older backend inside the window may answer 404 without an error code, which the client reads as "the row is gone". An enum value the client does not know renders as its raw token.
-- A configuration-flow submit that lands while another replica takes the flow over, or while its plugin type is still loading, is retried for a window that outlasts a replica stop: the chart's 214 s grace period, a 30 s lease that outlives a kill, and 5 s to spare. A deployment that shortens those values shortens that guarantee.
+- A configuration-flow submit that lands while another replica takes the flow over, or while its plugin type is still loading, is retried for a window that outlasts a replica stop: the chart's 250 s grace period, a 30 s lease that outlives a kill, and 5 s to spare. A deployment that shortens those values shortens that guarantee.
 - A cluster refusal at admission is retried once after its `Retry-After` (5 s).
 - The mobile app's HTTP timeout is 130 s, and long actions such as an action-flow submit wait past the host's 180 s polling-submit budget, so the client never gives up first.
 
@@ -718,12 +718,12 @@ and the clients connect to its silo once that image runs ([updating the pools](p
 
 ```bash
 kubectl scale statefulset/<fullname>-backend --replicas=0
-kubectl wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=backend --timeout=240s
+kubectl wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=backend --timeout=270s
 # wait for Cluster:LeaseTtl, then apply the new chart or image tag
 kubectl scale statefulset/<fullname>-backend --replicas=<replicaCount>
 ```
 
-The wait's timeout must exceed the pod's 214 s grace period. With the migration Job on, this is the only full stop. With the Job off, deleting every backend pod at once after the chart is applied is a full stop too. `podManagementPolicy: Parallel` re-creates each pod as soon as its predecessor is gone, and a new pod that meets an old one still draining refuses (exit 76) until the old ones have gone.
+The wait's timeout must exceed the pod's 250 s grace period. With the migration Job on, this is the only full stop. With the Job off, deleting every backend pod at once after the chart is applied is a full stop too. `podManagementPolicy: Parallel` re-creates each pod as soon as its predecessor is gone, and a new pod that meets an old one still draining refuses (exit 76) until the old ones have gone.
 
 **Switching the flag.** Turning `cluster.fullStopUpgrade` on or off applies with no patch, under a client-side apply (Helm 3) and a server-side apply (Argo CD with `ServerSideApply=true`, Helm 4) alike. The rolling render owns the `rollingUpdate` fields the API server can default (`partition` and `maxUnavailable`), so the apply that switches to `OnDelete` removes them.
 
@@ -753,10 +753,10 @@ A GitOps application that ignores `.spec.updateStrategy` hides the StatefulSet's
 
 | Deployment | Stop sequence |
 |---|---|
-| Compose | The backend stops within 204 s (`Hosting:ShutdownTimeoutSeconds`). The container is killed at 214 s. |
-| Chart | `preStop` sleeps 5 s first, so the gateway stops routing to the pod before it stops accepting. The backend then stops within 199 s, and the pod is killed at 214 s, counted from the start of the sleep. |
+| Compose | The backend stops within 240 s (`Hosting:ShutdownTimeoutSeconds`). The container is killed at 250 s. |
+| Chart | `preStop` sleeps 5 s first, so the gateway stops routing to the pod before it stops accepting. The backend then stops within 235 s, and the pod is killed at 250 s, counted from the start of the sleep. |
 
-A stopping replica first finishes the requests it took from peers (5/16 of the timeout), then the cluster library drains. A custom manifest needs a grace period above the sum of 5/16 of the timeout plus `StopBudget` + `ProxyReadTimeout` + 2 x `RenewTimeout` (131 s with the defaults), and a shutdown timeout of at least that sum. The compiled default is 204 s, so only the grace period needs setting. A chart `backend.shutdown` pair below the sum does not render. With the defaults, 191 and 206 are the least that render, and the grace period is checked less the preStop sleep.
+A stopping replica first finishes the requests it took from peers (5/16 of the timeout), then the cluster library drains, then its silo of the backend cluster stops (up to 30 s). A custom manifest needs a grace period above the sum of 30 s, 5/16 of the timeout and `StopBudget` + `ProxyReadTimeout` + 2 x `RenewTimeout` (131 s with the defaults), and a shutdown timeout of at least that sum. The compiled default is 240 s, so only the grace period needs setting. A chart `backend.shutdown` pair below the sum does not render. With the defaults, 235 and 250 are the least that render, and the grace period is checked less the preStop sleep.
 
 ### The published chart
 

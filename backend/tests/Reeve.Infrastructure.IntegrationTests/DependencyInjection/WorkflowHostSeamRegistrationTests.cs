@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using Reeve.Contracts.Household;
 using Reeve.Contracts.Devices;
 using System.Diagnostics.Metrics;
@@ -12,6 +14,7 @@ using NSubstitute;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
+using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
@@ -50,6 +53,7 @@ public sealed class WorkflowHostSeamRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
+        services.AddPoolClusterStore();
         services.AddClusterCapture(configuration);
         services.AddClusterLibraryStandIns();
         return services;
@@ -60,6 +64,44 @@ public sealed class WorkflowHostSeamRegistrationTests
     private static ServiceDescriptor Effective(IServiceCollection services, Type seam) =>
         services.LastOrDefault(d => d.ServiceType == seam)
         ?? throw new InvalidOperationException($"Nothing at all is registered for {seam.Name}.");
+
+    [Fact]
+    public async Task Every_service_forwarded_to_the_backend_silo_resolves_from_the_host()
+    {
+        await using var provider = Container();
+
+        var forwards = provider.GetServices<Reeve.Infrastructure.BackendCluster.BackendSiloForward>()
+            .Select(forward => forward.ServiceType)
+            .ToList();
+
+        forwards.Should().Contain(
+        [
+            typeof(IMachineRunStore), typeof(Reeve.Infrastructure.Workflows.Grains.WorkflowAdmissionRecorder),
+            typeof(Reeve.Infrastructure.Workflows.Grains.IWorkflowRunKernels),
+        ]);
+        forwards.Select(provider.GetRequiredService).Should().NotContainNulls();
+    }
+
+    [Fact]
+    public async Task The_run_grain_compiles_its_programs_from_the_stored_versions_of_the_production_composition()
+    {
+        await using var provider = Container();
+
+        provider.GetRequiredService<ReeveWorkflow.Machine.Kernel.IMachineProgramSource>()
+            .Should().BeOfType<Reeve.Infrastructure.Workflows.Grains.WorkflowRunProgramSource>();
+        provider.GetRequiredService<Reeve.Infrastructure.Workflows.Grains.WorkflowPrograms>().Should().NotBeNull();
+        provider.GetRequiredService<ReeveWorkflow.Machine.MachineLeafRunner>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task The_front_door_resolves_in_the_production_composition_and_captures_no_scoped_service()
+    {
+        var services = Collection();
+        services.AddSingleton(Substitute.For<Reeve.Infrastructure.BackendCluster.IBackendCluster>());
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        provider.GetRequiredService<Reeve.Infrastructure.Workflows.Starts.IWorkflowStarts>().Should().NotBeNull();
+    }
 
     [Theory]
     [InlineData(typeof(IWorkflowMetrics), typeof(ReeveWorkflowMetrics), ServiceLifetime.Singleton)]

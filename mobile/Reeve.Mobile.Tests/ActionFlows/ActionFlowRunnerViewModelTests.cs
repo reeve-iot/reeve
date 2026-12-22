@@ -118,7 +118,7 @@ public sealed class ActionFlowRunnerViewModelTests
         var run = vm.RunAsync(Entry());
         await WhenAsync(vm, ActionFlowPhase.Info);
         vm.ContinueCommand.Execute(null);
-        for (var delays = 1; delays <= 249; delays++)
+        for (var delays = 1; delays <= 285; delays++)
         {
             await clock.WaitForTimersAsync(delays);
             clock.Advance(TimeSpan.FromSeconds(1));
@@ -128,7 +128,7 @@ public sealed class ActionFlowRunnerViewModelTests
 
         vm.Phase.Should().Be(ActionFlowPhase.Failed);
         vm.Message.Should().Be("busy");
-        api.Submits.Count.Should().BeInRange(249, 251, "one attempt a second for the retry window");
+        api.Submits.Count.Should().BeInRange(285, 287, "one attempt a second for the retry window");
     }
 
     [Fact]

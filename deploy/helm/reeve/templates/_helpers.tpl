@@ -158,12 +158,13 @@ present at all, whatever it holds.
 {{- $library := add (include "reeve.cluster.seconds" (dict "root" . "key" "stopBudgetSeconds") | int) (include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int) (mul 2 (include "reeve.cluster.seconds" (dict "root" . "key" "renewTimeoutSeconds") | int)) -}}
 {{- /* The host's member-request dispatcher drains first, for 5/16 of the timeout (a quarter, then a sixteenth to cancel), rounded up. */ -}}
 {{- $dispatcher := div (add (mul 5 (int $timeout)) 15) 16 -}}
-{{- $drain := add $library $dispatcher -}}
+{{- $siloStop := 30 -}}
+{{- $drain := add $siloStop $library $dispatcher -}}
 {{- if le $grace $drain -}}
-{{- fail (printf "backend.shutdown.gracePeriodSeconds less backend.shutdown.preStopSleepSeconds (%d) must exceed cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of backend.shutdown.timeoutSeconds (%d), %d in all: a replica that is stopping first finishes the requests it took from peers and then answers the requests it holds, and the kubelet would kill it first. Raise gracePeriodSeconds." $grace $library $dispatcher $drain) -}}
+{{- fail (printf "backend.shutdown.gracePeriodSeconds less backend.shutdown.preStopSleepSeconds (%d) must exceed the stop of the backend cluster's silo (%d) plus cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of backend.shutdown.timeoutSeconds (%d), %d in all: a replica that is stopping first finishes the requests it took from peers, then answers the requests it holds and then stops its silo, and the kubelet would kill it first. Raise gracePeriodSeconds." $grace $siloStop $library $dispatcher $drain) -}}
 {{- end -}}
 {{- if lt (int $timeout) (int $drain) -}}
-{{- fail (printf "backend.shutdown.timeoutSeconds (%d) must be at least cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of itself (%d), %d in all: the host would stop before the drain does. Raise timeoutSeconds." $timeout $library $dispatcher $drain) -}}
+{{- fail (printf "backend.shutdown.timeoutSeconds (%d) must be at least the stop of the backend cluster's silo (%d) plus cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x cluster.renewTimeoutSeconds (%d) plus the member-request drain, 5/16 of itself (%d), %d in all: the host would stop before the drain does. Raise timeoutSeconds." $timeout $siloStop $library $dispatcher $drain) -}}
 {{- end -}}
 {{- end }}
 

@@ -439,9 +439,11 @@ type and no code ([automation reference](../reference/automation-and-workflows.m
 
 ### Plugin storage at boot
 
-- On a replica with per-replica plugin storage a fresh pod boots with an empty install root. Before the on-disk scan, start-up re-pulls the installed custom-plugin set into it. This is fail-open: it never aborts
-  start-up. Disable a plugin that breaks the boot from the Cluster
-  tab of a healthy replica, or through the recovery endpoints, before the next boot.
+- On a replica with per-replica plugin storage a fresh pod boots with an empty install root. The on-disk scan finds no
+  installed plugin there. The replica restores the installed custom-plugin set in the background and registers each
+  type once its files are back, so for a while after the start those plugins, their workflow blocks included, are
+  missing on that replica. A plugin that cannot be restored never aborts the start. Disable a plugin that
+  breaks the boot from the Cluster tab of a healthy replica, or through the recovery endpoints, before the next boot.
 - A plugin type found in a separate install root without an installation record is refused at boot and its version
   directories are deleted, so nothing is loaded on a guess. The image's own plugin directory is exempt.
 - A reporter logs install-root plugin directories that have no installation record, and never deletes them: an absent
