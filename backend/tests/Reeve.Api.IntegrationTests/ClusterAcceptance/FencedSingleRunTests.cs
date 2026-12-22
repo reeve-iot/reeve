@@ -23,6 +23,11 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         ["Cluster:RejoinBackoff"] = "00:00:05",
     };
 
+    private static readonly IReadOnlyDictionary<string, string> RejoinAfterTheRunEnded = new Dictionary<string, string>
+    {
+        ["Cluster:RejoinBackoff"] = "00:01:00",
+    };
+
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
 
     public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
@@ -35,6 +40,7 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         await factory.PeersAsync();
         await factory.AssertAllServingAsync(ServingBound);
         await AcceptanceSupport.AdministratorAsync(factory, "fenced-run");
+        var replica = await factory.StartReplicaAsync("fenced-run", settings: RejoinAfterTheRunEnded);
         var instance = await factory.CreatePluginInstanceAsync("virtual-devices", "Dispatch target");
         await factory.PublishPluginInstancesAsync();
         await Waits.UntilAsync(
@@ -49,9 +55,9 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         Exception? failure = null;
         try
         {
-            _ = held.TriggerOnEach(factory.Hosts);
-            var old = await held.Journal.FirstAsync(_ => true, "one host runs the Single workflow");
-            var holder = FenceSteps.HostOf(factory, old.ReplicaId);
+            var holder = replica.Services;
+            _ = held.TriggerOn(holder);
+            var old = await held.Journal.FirstAsync(run => run.ReplicaId == replica.ReplicaId, "the replica runs the Single workflow");
             await Waits.UntilAsync(() => old.Dispatches.Count > 0, "the run dispatches while its host serves");
             var oldLock = factory.Mutexes.Of(held.BudgetKey).Single(tenure => tenure.ReplicaId == old.ReplicaId);
             var step0 = FenceSteps.LeavesServingAsync(holder);
@@ -96,6 +102,7 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         {
             await held.EndAsync(Overrun);
             held.Dispose();
+            await factory.StopReplicaAsync(replica);
             await factory.RestoreFleetAsync(failure);
         }
     }
