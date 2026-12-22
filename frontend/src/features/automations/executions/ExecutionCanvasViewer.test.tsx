@@ -5,8 +5,10 @@ import { WORKFLOW_INPUT_NODE_ID } from '@reeve-iot/workflow-core'
 import { useAuthStore } from '../../auth/authStore'
 import { buildUser } from '../../../test/fixtures'
 import { ExecutionCanvasViewer } from './ExecutionCanvasViewer'
+import { useExecutionStream } from './useExecutionStream'
 import type { WorkflowExecutionDetailResponse, WorkflowResponse } from '../../../contracts/automationContracts'
 import { apiClient } from '../../../lib/api'
+import { setupUser } from '../../../test/userEvent'
 
 vi.mock('./useExecutionStream', () => ({
   useExecutionStream: vi.fn().mockReturnValue({ highlights: [] })
@@ -75,6 +77,30 @@ describe('ExecutionCanvasViewer', () => {
 
     const slider = screen.getByRole('slider')
     expect(slider).toBeInTheDocument()
+  })
+
+  it('replays only the blocks of the workflow on the canvas', async () => {
+    const replayed = { status: 'Succeeded', inputsJson: null, outputsJson: null }
+    vi.spyOn(apiClient.workflows, 'getExecutionReplay').mockResolvedValueOnce([
+      { ...replayed, id: 'step1', nodeId: 'n1', nodeType: 'CalledBlock', callStackJson: '[{"node":"c","workflowId":"wf-2","versionId":"v"}]' },
+      { ...replayed, id: 'step2', nodeId: 'n1', nodeType: 'RootBlock', callStackJson: null },
+    ] as never)
+    const user = setupUser()
+
+    render(<ExecutionCanvasViewer execution={{ ...mockExecution, status: 'Succeeded' }} />)
+
+    expect(await screen.findByText('Step: 0 / 1')).toBeInTheDocument()
+    await user.click(screen.getByTestId('SkipNextIcon').closest('button')!)
+
+    expect(screen.getByText('Step: 1 / 1 (RootBlock)')).toBeInTheDocument()
+  })
+
+  it('follows the live events of the opened execution', async () => {
+    render(<ExecutionCanvasViewer execution={mockExecution} />)
+
+    await screen.findByRole('switch', { name: /Live tracking/i })
+
+    expect(useExecutionStream).toHaveBeenLastCalledWith('wf-1', 'exec-1', true)
   })
 
   it('says why the canvas is empty when the workflow cannot be drawn', async () => {
