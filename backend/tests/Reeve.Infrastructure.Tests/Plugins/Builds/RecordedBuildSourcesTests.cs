@@ -125,8 +125,7 @@ public sealed class RecordedBuildSourcesTests : IDisposable
             new GitLabPluginProvider(http, hosts, Options.Create(options), NullLogger<GitLabPluginProvider>.Instance),
             oci,
             new TestPluginArtifactStore(),
-            Options.Create(options),
-            NullLogger<RecordedRelease>.Instance);
+            Options.Create(options));
         return await release.DownloadAsync(
             new PluginBuildRef.Artifact(TypeId, Digest, repositoryId, Version, "Acme.dll", EntryDigest), CancellationToken.None);
     }

@@ -20,8 +20,7 @@ internal sealed class TrustedSigningKeyAdministration(
     IAuthorizationService authorizationService,
     IAuditWriter auditWriter,
     ISystemClock clock,
-    ILogger<PluginRepositoryService> logger,
-    ITrustedKeysRevalidationSignal trustedKeysRevalidation)
+    ILogger<PluginRepositoryService> logger)
 {
     public async Task<IReadOnlyCollection<TrustedSigningKeyDto>> ListTrustedSigningKeysAsync(
         Guid actorUserId, CancellationToken cancellationToken = default)
@@ -136,7 +135,6 @@ internal sealed class TrustedSigningKeyAdministration(
     {
         try
         {
-            trustedKeysRevalidation.Request();
         }
         catch (Exception exception)
         {

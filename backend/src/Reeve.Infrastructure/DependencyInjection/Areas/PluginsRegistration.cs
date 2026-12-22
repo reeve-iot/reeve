@@ -99,10 +99,8 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IPluginFaultSnapshot>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginStartupState>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IOutputPluginsByType>(sp => sp.GetRequiredService<PluginInstanceManager>());
-        services.AddSingleton<Reeve.Infrastructure.Plugins.PluginArtifactBootReconciler>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstallationRecords,
             Reeve.Infrastructure.Plugins.EfPluginInstallationRecords>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.PluginOrphanArtifactBootReporter>();
         services.AddSingleton<PluginGrantReconciler>();
         services.AddSingleton<IPluginInstanceRowStore, GenerationPluginInstanceRowStore>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard, Reeve.Infrastructure.Plugins.Cluster.PluginGenerationGuard>();

@@ -40,7 +40,7 @@ public sealed class AutoUpdateRolloutLedgerTests
     }
 
     private static InstallPluginFromRepositoryResponse Response(Guid? intentId)
-        => new(Type, Candidate, "/p", WorkloadUpdateIntentId: intentId);
+        => new(Type, Candidate, WorkloadUpdateIntentId: intentId);
 
     private void Outcome(PluginUpdateOutcomeState state, string? detail = null, string version = Candidate)
         => updates.RolloutOutcomeAsync(Type, version, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())

@@ -6,6 +6,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Application.Secrets;
+using Reeve.Application.Versioning;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -30,7 +31,6 @@ internal sealed class PluginInstallAdmission(
     IDeploymentCapabilities capabilities,
     IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions,
     ILogger<PluginRepositoryService> logger,
-    PluginsOptions options,
     PluginArtifactDownloader downloader,
     PluginInstallWorkloadGates workloadGates)
 {
@@ -76,7 +76,7 @@ internal sealed class PluginInstallAdmission(
             attempt.EffectiveParameters, attempt.IsAutoUpdate, cancellationToken);
         await workloadGates.EnforceDeploymentFeasibilityGateAsync(
             attempt.ActorUserId, attempt.Repo, attempt.Release, attempt.Manifest, attempt.IsAutoUpdate, cancellationToken);
-        await ResolveTargetPathAsync(attempt, cancellationToken);
+        await ResolveEntryAsync(attempt, cancellationToken);
     }
 
     public async Task<PluginInstallAttempt> OpenAsync(
@@ -520,31 +520,21 @@ internal sealed class PluginInstallAdmission(
         throw new PluginRequiredPermissionsMissingException(missingRequired);
     }
 
-    private async Task ResolveTargetPathAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    private async Task ResolveEntryAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
-        var (repo, release) = (attempt.Repo, attempt.Release);
-        var targetDir = Path.Combine(PluginInstalledArtifacts.ResolveInstallRoot(options), repo.Id.ToString("D"), release.Version);
-        attempt.TargetDir = targetDir;
-        attempt.TargetPath = targetDir;
         if (attempt.IsList)
             return;
 
-        if (!PluginEntryPath.TryIn(release.ManifestJson, targetDir, hostRuntime, out var targetPath))
+        var release = attempt.Release;
+        if (PluginEntryResolver.ResolveManifest(release.ManifestJson, hostRuntime).Entry is PluginEntry.Resolved entry)
         {
-            await auditWriter.WriteAsync(
-                attempt.Failed(new { repo.Slug, release.Version, reason = PluginRepositoryService.InvalidManifestCode }),
-                cancellationToken);
-            throw new PluginInstallFailedException(PluginRepositoryService.InvalidManifestCode, "The plugin manifest names no usable entry.");
+            attempt.EntryFileName = Path.GetFileName(entry.EntryPath);
+            return;
         }
 
-        attempt.TargetPath = targetPath;
-        var fullTarget = Path.GetFullPath(targetPath);
-        var fullDir = Path.GetFullPath(targetDir);
-        if (fullTarget.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            || fullTarget.StartsWith(fullDir + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
-            return;
-
-        await auditWriter.WriteAsync(attempt.Failed(new { repo.Slug, release.Version, reason = "invalid_asset_name" }), cancellationToken);
-        throw new PluginInstallFailedException("invalid_asset_name", "Resolved DLL path escapes the plugin install root.");
+        await auditWriter.WriteAsync(
+            attempt.Failed(new { attempt.Repo.Slug, release.Version, reason = PluginRepositoryService.InvalidManifestCode }),
+            cancellationToken);
+        throw new PluginInstallFailedException(PluginRepositoryService.InvalidManifestCode, "The plugin manifest names no usable entry.");
     }
 }

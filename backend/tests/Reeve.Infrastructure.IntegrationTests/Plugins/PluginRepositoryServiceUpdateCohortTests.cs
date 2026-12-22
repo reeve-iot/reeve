@@ -48,7 +48,6 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
     private readonly Guid siblingInstanceId = Guid.NewGuid();
     private readonly Guid instanceWithoutWorkloadsId = Guid.NewGuid();
     private readonly Guid clickedIntentId = Guid.NewGuid();
-    private readonly string pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-cohort-" + Guid.NewGuid().ToString("N"));
 
     private static readonly string ManifestJson = $$"""
     {
@@ -131,7 +130,6 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         var puller = Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
         puller.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(BuildTarWithRealAssembly()));
-        Directory.CreateDirectory(pluginsRoot);
 
         var response = await Service(db, initiator, consent, rows: rows, requirements: requirements, ociClient: puller,
             attachmentEvaluator: evaluator, attachmentEnumeration: enumeration, approver: true).InstallAsync(
@@ -176,7 +174,6 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         var puller = Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
         puller.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(BuildTarWithRealAssembly()));
-        Directory.CreateDirectory(pluginsRoot);
         ((IWorkloadUpdateCohortInitiator)initiator).InitiateCohortAsync(
                 Arg.Any<WorkloadUpdateCohortInitiationRequest>(), Arg.Any<CancellationToken>())
             .Returns(new WorkloadUpdateCohortInitiationResult
@@ -380,7 +377,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService? attachmentEnumeration = null,
         bool approver = false)
     {
-        var pluginOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
+        var pluginOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["registry.example"] }));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
         var authz = Substitute.For<IAuthorizationService>();
@@ -409,14 +406,12 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             attachmentEnumeration ?? Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(), new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            Substitute.For<IActivePluginUpdates>(), new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(), null, requirements, null, null,
+            Substitute.For<IActivePluginUpdates>(), null, requirements, null, null,
             NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());

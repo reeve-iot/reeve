@@ -168,36 +168,19 @@ public sealed class PluginUninstallTypeTests
     }
 
     [Fact]
-    public async Task It_deletes_the_artifact_of_a_NATIVE_type()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        db.PluginInstallations.Add(NewInstallation(PluginTypeId));
-        await db.SaveChangesAsync();
-
-        var artifactDeleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var service = CreateService(db, artifactDeleter: artifactDeleter);
-
-        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
-
-        artifactDeleter.Received(1).TryDeleteInstalledArtifact(PluginTypeId);
-    }
-
-    [Fact]
     public async Task It_refuses_a_type_that_was_never_installed()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         db.PluginInstallations.Add(NewInstallation(OtherPluginTypeId));
         await db.SaveChangesAsync();
 
-        var artifactDeleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var service = CreateService(db, artifactDeleter: artifactDeleter);
+        var service = CreateService(db);
 
         var act = () => service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
         await act.Should().ThrowAsync<PluginTypeNotFoundException>(
             "a removal that silently succeeds for a type nobody installed tells the operator it removed "
             + "something, and a bundled plugin would read as uninstalled while still shipping in the image");
-        artifactDeleter.DidNotReceive().TryDeleteInstalledArtifact(Arg.Any<string>());
 
         db.ChangeTracker.Clear();
         (await db.PluginInstallations.CountAsync()).Should().Be(1,
@@ -309,7 +292,6 @@ public sealed class PluginUninstallTypeTests
         ReeveDbContext db,
         PluginRegistry? pluginRegistry = null,
         IDeploymentConsentStore? consentStore = null,
-        IPluginInstalledArtifactDeleter? artifactDeleter = null,
         IReplicaIdentity? replicaIdentity = null,
         PluginRuntimeRecords? runtimeRecords = null,
         NativeBlockRetirements? blockRetirements = null,
@@ -338,7 +320,6 @@ public sealed class PluginUninstallTypeTests
             HostModuleStore.InstanceRepository(db),
             HostModuleStore.Context(db),
             replicaIdentity: replicaIdentity ?? new ReplicaIdentity(envReplicaId: "test-replica", configuredReplicaId: null),
-            artifactDeleter: artifactDeleter,
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),

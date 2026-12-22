@@ -1056,9 +1056,9 @@ Every hub client opens its WebSocket without a negotiate call, so any replica ca
 
 A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a committed write is cut off with no `202 write_unconfirmed`. The termination grace period exceeds `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s), and `Hosting:ShutdownTimeoutSeconds` (default 204, range 5 to 600) is at least that. The chart's render guards check these, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
 
-#### Each replica owns its plugin install root
+#### A replica keeps no plugin files
 
-The directory `Plugins:CustomPluginsDirectory` names belongs to one replica, and no other process reads or writes it. A deployment gives each replica its own volume (a per-pod PVC or an `emptyDir`). The host does not coordinate disk writes between replicas. What every replica needs of an installed plugin is in the database and in object storage.
+What every replica needs of an installed plugin is in the database and in object storage. A replica unpacks a build into a private directory below the system's temporary directory, and may lose it at any time. No other process reads or writes that directory, and nothing decides what is installed by looking at a disk.
 
 ## Rolling upgrades
 

@@ -39,8 +39,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.RejectedOciTagMemo>();
         services.AddScoped<PluginRepositoryService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginRepositoryService>(sp => sp.GetRequiredService<PluginRepositoryService>());
-        services.AddScoped<Reeve.Infrastructure.Plugins.IPluginInstalledArtifactDeleter>(
-            sp => sp.GetRequiredService<PluginRepositoryService>());
     }
 
     private static void RegisterPluginInstall(IServiceCollection services)
@@ -52,14 +50,6 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.PluginPoolCheck>>()));
         services.AddSingleton<Reeve.Infrastructure.Workloads.WorkloadManifestParseMemo>();
 
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginArtifactRePull>(
-            sp => new Reeve.Infrastructure.Plugins.ScopedArtifactRePull(sp.GetRequiredService<IServiceScopeFactory>()));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstallGate,
-            Reeve.Infrastructure.Plugins.PluginInstallInFlight>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.PluginTypeActivationGate>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.PluginDirectoriesInUse>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginVersionPruner,
-            Reeve.Infrastructure.Plugins.PluginVersionPruner>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginArtifactRetention,
             Reeve.Infrastructure.Plugins.PluginArtifactRetention>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IInstalledPluginTypeResolver,

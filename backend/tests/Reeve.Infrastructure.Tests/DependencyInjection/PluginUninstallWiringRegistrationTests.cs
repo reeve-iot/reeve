@@ -46,20 +46,6 @@ public sealed class PluginUninstallWiringRegistrationTests
     }
 
     [Fact]
-    public async Task The_artifact_deleter_uninstall_deletes_through_is_registered_and_is_the_repository_service()
-    {
-        Registered().Should().ContainSingle(d =>
-            d.ServiceType == typeof(IPluginInstalledArtifactDeleter) && d.Lifetime == ServiceLifetime.Scoped);
-
-        await using var provider = Registered().BuildServiceProvider();
-        using var scope = provider.CreateScope();
-
-        var deleter = scope.ServiceProvider.GetRequiredService<IPluginInstalledArtifactDeleter>();
-        deleter.Should().BeSameAs(scope.ServiceProvider.GetRequiredService<PluginRepositoryService>(),
-            "the deleter resolves this replica's own plugins root, so a second instance would answer for another one");
-    }
-
-    [Fact]
     public async Task The_holder_calls_resolve_with_their_lookup_reading_the_cluster_slots_the_host_adds()
     {
         var services = Registered();

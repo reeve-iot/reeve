@@ -41,8 +41,6 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
 
     private readonly ReeveDbContext db;
     private readonly BuildDirectories builds = new();
-    private readonly Reeve.Infrastructure.Tests.Cluster.FakeClusterBus bus = new();
-    private readonly ITrustedKeysRevalidationSignal signal;
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
     private readonly string pluginsRoot;
     private readonly Guid actorId = Guid.NewGuid();
@@ -52,7 +50,6 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
 
     public TrustedSigningKeyServiceTests()
     {
-        signal = new TrustedKeysRevalidationSignal(bus);
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
@@ -122,12 +119,12 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         (await db.PluginInstallations.AsNoTracking().SingleAsync(i => i.PluginTypeId == pluginTypeId)).SignatureStatus;
 
     private PluginRepositoryService CreateService(
-        bool managed = false, Exception? permissionFailure = null, ITrustedKeysSource? source = null, ITrustedKeysRevalidationSignal? wake = null)
+        bool managed = false, Exception? permissionFailure = null, ITrustedKeysSource? source = null)
     {
         var authz = Substitute.For<IAuthorizationService>();
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(permissionFailure is null ? Task.CompletedTask : Task.FromException(permissionFailure));
-        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
+        var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions()));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
 
@@ -160,18 +157,15 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
-            typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: wake ?? signal,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
@@ -210,22 +204,11 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_change_of_the_list_is_announced_to_the_peers_once()
+    public async Task Trusting_and_revoking_a_key_are_audited()
     {
-        await CreateService().TrustSigningKeyAsync(actorId, new TrustSigningKeyRequest(publicKeyBase64, "reeve", null), default);
-
-        bus.Published.Should().ContainSingle(sent => sent.Channel == ClusterChannels.TrustedKeysRevalidationRequested);
-    }
-
-    [Fact]
-    public async Task A_failed_announcement_does_not_fail_the_write_and_the_audit_entry_exists()
-    {
-        var wake = Substitute.For<ITrustedKeysRevalidationSignal>();
-        wake.When(s => s.Request()).Do(_ => throw new InvalidOperationException("bus down"));
-
-        var trusted = await CreateService(wake: wake).TrustSigningKeyAsync(
+        var trusted = await CreateService().TrustSigningKeyAsync(
             actorId, new TrustSigningKeyRequest(publicKeyBase64, "reeve", null), default);
-        await CreateService(wake: wake).RevokeTrustedSigningKeyAsync(actorId, trusted.Id, default);
+        await CreateService().RevokeTrustedSigningKeyAsync(actorId, trusted.Id, default);
 
         await audit.Received(1).WriteAsync(
             Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.signing_key.trusted"), Arg.Any<CancellationToken>());
@@ -455,7 +438,7 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
 
     private PluginRepositoryService CreateServiceWith(IAuthorizationService authz)
     {
-        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
+        var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions()));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
 
@@ -488,18 +471,15 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
-            typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: signal,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());

@@ -65,7 +65,7 @@ Build arguments:
 
 Npgsql loads `libgssapi_krb5.so.2` by name, and the `aspnet` image does not ship it. Without it the process logs
 `Cannot load library libgssapi_krb5.so.2` and fails to connect when the first connection opens, not at build time.
-`backend/docker/runtime-deps.sh` installs the library and creates `/var/lib/reeve/plugins`, owned by the application
+`backend/docker/runtime-deps.sh` installs the library and creates `/var/lib/reeve`, owned by the application
 user, and the build fails if the library is missing from the finished image.
 
 ### One .NET release per image

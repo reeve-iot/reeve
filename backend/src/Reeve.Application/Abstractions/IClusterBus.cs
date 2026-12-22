@@ -45,8 +45,6 @@ public static class ClusterChannels
 
     public const string MatterBridgeButtonPress = "matter_bridge_button_press";
 
-    public const string TrustedKeysRevalidationRequested = "trusted_keys_revalidation_requested";
-
     public static readonly IReadOnlyList<string> All = new[]
     {
         SecretRefreshRequested,
@@ -71,7 +69,6 @@ public static class ClusterChannels
         DeviceIngestViewChanged,
         DeviceHistorySweepRequested,
         MatterBridgeButtonPress,
-        TrustedKeysRevalidationRequested,
     };
 }
 

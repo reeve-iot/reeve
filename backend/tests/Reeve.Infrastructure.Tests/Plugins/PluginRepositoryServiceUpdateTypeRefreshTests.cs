@@ -49,7 +49,6 @@ public sealed class PluginRepositoryServiceUpdateTypeRefreshTests : IDisposable
     private readonly Guid actorId = Guid.NewGuid();
     private readonly Guid repoId = Guid.NewGuid();
     private readonly Guid instanceId = Guid.NewGuid();
-    private readonly string pluginsRoot;
 
     private static readonly string ManifestJson = $$"""
     {
@@ -71,14 +70,10 @@ public sealed class PluginRepositoryServiceUpdateTypeRefreshTests : IDisposable
         db = new ReeveDbContext(options);
         TestPoolRows.AddDefault(db);
 
-        pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-hotreload-gate-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(pluginsRoot);
-
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { PermissionCodes.IntegrationsManage }));
-
 
         ociClient.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(BuildTarWithRealAssembly()));
@@ -87,7 +82,6 @@ public sealed class PluginRepositoryServiceUpdateTypeRefreshTests : IDisposable
     public void Dispose()
     {
         db.Dispose();
-        try { Directory.Delete(pluginsRoot, recursive: true); } catch (IOException) { }
     }
 
     private static byte[] BuildTarWithRealAssembly()
@@ -132,8 +126,6 @@ public sealed class PluginRepositoryServiceUpdateTypeRefreshTests : IDisposable
         instanceManager.IsInstanceRunning(instanceId).Returns(true);
     }
 
-    private readonly Reeve.Infrastructure.Plugins.PluginTypeActivationGate activationGate = new();
-
     private PluginRepositoryService CreateService(
         PluginRegistry? registry = null,
         IIntegrationSettingsStore? pluginFacingStore = null,
@@ -141,7 +133,7 @@ public sealed class PluginRepositoryServiceUpdateTypeRefreshTests : IDisposable
         bool requireReferences = false,
         Microsoft.Extensions.Logging.ILogger<PluginRepositoryService>? logger = null)
     {
-        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
+        var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
         {
             AllowedHosts = [OciHost],
@@ -183,7 +175,6 @@ public sealed class PluginRepositoryServiceUpdateTypeRefreshTests : IDisposable
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
-            typeActivationGate: activationGate,
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
@@ -191,11 +182,9 @@ public sealed class PluginRepositoryServiceUpdateTypeRefreshTests : IDisposable
             configWriteCoordinator: new Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator(db),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
             secretReferenceOptions: SecretReferenceOptions(requireReferences),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
@@ -436,22 +425,6 @@ public sealed class PluginRepositoryServiceUpdateTypeRefreshTests : IDisposable
         await audit.DidNotReceive().WriteAsync(
             Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "secrets.unbind" || entry.Action == "secrets.bind"), Arg.Any<CancellationToken>());
         await authz.DidNotReceive().EnsurePermissionAsync(actorId, PermissionCodes.SecretsBind, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task An_install_refreshes_nothing_while_an_activation_of_its_type_holds_the_gate()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        var inFlight = await activationGate.EnterAsync(PluginTypeId, CancellationToken.None);
-
-        var install = CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-        await Spin.UntilAsync(() => activationGate.EntrantsFor(PluginTypeId) == 2 || install.IsCompleted);
-
-        install.IsCompleted.Should().BeFalse("the install queues behind the activation in flight");
-        await types.DidNotReceive().RefreshAsync(Arg.Any<CancellationToken>());
-        inFlight.Dispose();
-        await install;
-        await types.Received(1).RefreshAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

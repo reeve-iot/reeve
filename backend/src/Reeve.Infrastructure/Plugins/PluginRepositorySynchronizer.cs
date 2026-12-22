@@ -25,6 +25,8 @@ internal sealed partial class PluginRepositorySynchronizer(
     PluginArtifactDownloader downloader,
     PluginAutoUpdateProcessor autoUpdates)
 {
+    private static readonly TimeSpan LockPollInterval = TimeSpan.FromMilliseconds(250);
+
     public async Task SyncWithLockAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken, bool waitForLock = false)
     {
         var lockKey = $"plugin-repo-sync:{repositoryId}";
@@ -48,7 +50,7 @@ internal sealed partial class PluginRepositorySynchronizer(
                     logged = true;
                 }
 
-                await Task.Delay(PluginInstallLocks.InstallLockPollInterval, time, cancellationToken);
+                await Task.Delay(LockPollInterval, time, cancellationToken);
                 handle = await lockProvider.TryAcquireAsync(lockKey, cancellationToken);
             }
 

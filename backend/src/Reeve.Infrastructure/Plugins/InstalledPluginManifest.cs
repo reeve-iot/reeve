@@ -180,17 +180,14 @@ public sealed partial record InstalledPluginManifest(
             required.Add(code);
     }
 
-    public static IReadOnlyList<InstalledPluginManifest> ScanInstallRoot(
+    public static IReadOnlyList<InstalledPluginManifest> ScanDirectory(
         string root, Action<string>? onInvalidManifest = null)
     {
         if (!Directory.Exists(root))
             return [];
 
         var result = new List<InstalledPluginManifest>();
-        var found = Directory.GetFiles(root, FileName, SearchOption.AllDirectories)
-            .Where(path => !PluginLayerStaging.IsStaging(root, path))
-            .ToList();
-        foreach (var manifestPath in WithoutNested(found))
+        foreach (var manifestPath in WithoutNested(Directory.GetFiles(root, FileName, SearchOption.AllDirectories)))
         {
             var manifest = TryRead(Path.GetDirectoryName(manifestPath)!);
             if (manifest is null)

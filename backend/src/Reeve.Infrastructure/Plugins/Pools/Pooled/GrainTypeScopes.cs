@@ -31,15 +31,13 @@ internal sealed class GrainTypeScopes(
     PoolFailures failures,
     string backendReplicaId,
     string backendIncarnation,
-    ILogger<GrainTypeScopes> logger) : ITypeScopes, IOpenScopePaths
+    ILogger<GrainTypeScopes> logger) : ITypeScopes
 {
     private readonly PooledWorkPlaces places = new();
 
     private readonly ConcurrentDictionary<Guid, PluginBuildRef> held = new();
 
     private readonly ConcurrentDictionary<string, bool> judged = new(StringComparer.Ordinal);
-
-    public IReadOnlyCollection<string> OpenAssemblyPaths() => [.. held.Values.OfType<PluginBuildRef.InDirectory>().Select(build => build.EntryPath)];
 
     public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
     {

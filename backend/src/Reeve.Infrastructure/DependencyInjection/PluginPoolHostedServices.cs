@@ -11,7 +11,6 @@ internal static class PluginPoolHostedServices
     {
         services.AddSingleton<PooledBindings>();
         services.AddSingleton<HostEndpoints>();
-        services.AddSingleton<IOpenScopePaths>(sp => sp.GetRequiredService<GrainTypeScopes>());
         services.AddSingleton<ITypeScopes>(sp => sp.GetRequiredService<GrainTypeScopes>());
         services.AddSingleton(sp => new GrainTypeScopes(
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Builds.IPluginBuilds>(),

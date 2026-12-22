@@ -56,7 +56,6 @@ public sealed class PluginManagementServiceTests
     private (PluginManagementService Service, ReeveDbContext DbContext) CreateService(
         string testName,
         IReadOnlyDictionary<string, IPluginFactory>? factories = null,
-        IPluginInstalledArtifactDeleter? artifactDeleter = null,
         IReadOnlySet<string>? instancelessPluginTypeIds = null,
         bool freshDatabase = true,
         IEnumerable<Reeve.Application.Secrets.ISecretProvider>? secretProviders = null,
@@ -89,7 +88,6 @@ public sealed class PluginManagementServiceTests
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(dbContext),
             Reeve.Workloads.Testing.HostModuleStore.InstanceRepository(dbContext),
             Reeve.Workloads.Testing.HostModuleStore.Context(dbContext),
-            artifactDeleter: artifactDeleter,
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
@@ -1216,56 +1214,23 @@ public sealed class PluginManagementServiceTests
         dbContext.LogicalDevices.Any(d => d.Id == deviceId).Should().BeFalse();
     }
 
-    private sealed class RealDirectoryArtifactDeleter(string directoryPath) : IPluginInstalledArtifactDeleter
-    {
-        public int TryDeleteInstalledArtifact(string pluginTypeId)
-        {
-            if (!Directory.Exists(directoryPath))
-                return 0;
-            Directory.Delete(directoryPath, recursive: true);
-            return 1;
-        }
-
-        public int TryDeleteInstalledArtifactsBefore(string pluginTypeId, DateTimeOffset firstStrikeUtc)
-        {
-            if (!Directory.Exists(directoryPath)
-                || Directory.GetLastWriteTimeUtc(directoryPath) > firstStrikeUtc.UtcDateTime)
-                return -1;
-            Directory.Delete(directoryPath, recursive: true);
-            return 1;
-        }
-    }
-
     [Fact]
-    public async Task Deleting_the_last_instance_leaves_the_installation_and_the_artifact_alone()
+    public async Task Deleting_the_last_instance_leaves_the_installation_alone()
     {
-        var artifactDirectory = Directory.CreateTempSubdirectory("plugin-artifact-alone-").FullName;
-        try
-        {
-            var deleter = new RealDirectoryArtifactDeleter(artifactDirectory);
-            var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
-            var (service, dbContext) = CreateService(
-                nameof(Deleting_the_last_instance_leaves_the_installation_and_the_artifact_alone),
-                factories, deleter,
-                instancelessPluginTypeIds: new HashSet<string> { "plugin.test" });
-            var instance = new PluginInstance(Guid.NewGuid(), "plugin.test", "Only", true, DateTimeOffset.UnixEpoch);
-            dbContext.PluginInstances.Add(instance);
-            dbContext.PluginInstallations.Add(new PluginInstallation(
-                Guid.NewGuid(), "plugin.test", "1.4.2", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
-            await dbContext.SaveChangesAsync();
+        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
+        var (service, dbContext) = CreateService(
+            nameof(Deleting_the_last_instance_leaves_the_installation_alone),
+            factories,
+            instancelessPluginTypeIds: new HashSet<string> { "plugin.test" });
+        var instance = new PluginInstance(Guid.NewGuid(), "plugin.test", "Only", true, DateTimeOffset.UnixEpoch);
+        dbContext.PluginInstances.Add(instance);
+        dbContext.PluginInstallations.Add(new PluginInstallation(
+            Guid.NewGuid(), "plugin.test", "1.4.2", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
+        await dbContext.SaveChangesAsync();
 
-            await service.DeleteInstanceAsync(actorUserId, instance.Id, CancellationToken.None);
+        await service.DeleteInstanceAsync(actorUserId, instance.Id, CancellationToken.None);
 
-            (await dbContext.PluginInstallations.CountAsync()).Should().Be(1,
-                "deleting the last instance is not an uninstall");
-            Directory.Exists(artifactDirectory).Should().BeTrue(
-                "the on-disk artifact must survive a last-instance delete until a real uninstall exists");
-        }
-        finally
-        {
-            if (Directory.Exists(artifactDirectory))
-                Directory.Delete(artifactDirectory, recursive: true);
-        }
+        (await dbContext.PluginInstallations.CountAsync()).Should().Be(1, "deleting the last instance is not an uninstall");
     }
 
     [Fact]

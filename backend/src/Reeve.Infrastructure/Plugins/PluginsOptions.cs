@@ -20,8 +20,6 @@ public sealed class PluginsOptions
 
     public string PluginsDirectory { get; set; } = string.Empty;
 
-    public string? CustomPluginsDirectory { get; set; }
-
     public TimeSpan RuntimePublishWindow { get; set; } = TimeSpan.FromMilliseconds(250);
 
     public bool RequireSignature { get; set; } = false;
@@ -45,14 +43,6 @@ internal sealed class PluginsOptionsValidator(Func<bool>? mlDsaSupported = null)
 
         if (options.CacheMaxEntries < 1)
             return ValidateOptionsResult.Fail($"Plugins:CacheMaxEntries must be at least 1. Got '{options.CacheMaxEntries}'.");
-
-        if (PluginInstalledArtifacts.ResolveDevelopmentDirectory(options) is { } development
-            && PluginOrphanArtifactBootReporter.IsSameOrNested(development, PluginInstalledArtifacts.ResolveInstallRoot(options)))
-        {
-            return ValidateOptionsResult.Fail(
-                $"Plugins:PluginsDirectory '{options.PluginsDirectory}' contains the directory that installed plugins are written to. "
-                + "It names a directory of development builds, which win over installed plugins. Leave it empty, or name a directory that holds only development builds.");
-        }
 
         return ValidateOptionsResult.Success;
     }

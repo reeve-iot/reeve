@@ -691,8 +691,7 @@ securityContext:
 ```
 
 The root filesystem is read-only. The chart mounts `emptyDir` volumes at the paths that must be writable: `/tmp` on
-the backend (ASP.NET Core temporary files) and `/var/lib/reeve/plugins` ([plugin files](#plugin-files)), and `/tmp`
-(the PID file) and `/var/cache/nginx` (the cache and the server configuration the image renders at start) on the
+the backend (ASP.NET Core temporary files and unpacked [plugin files](#plugin-files)), and `/tmp` (the PID file) and `/var/cache/nginx` (the cache and the server configuration the image renders at start) on the
 frontend. The frontend container listens on port 8080; the frontend Service keeps its own `service.frontend.port`.
 
 The backend pod sets `automountServiceAccountToken: false`, and the backend container mounts what the platform's
@@ -788,9 +787,9 @@ through the proxy cannot reach it there.
 ## Plugin files
 
 No plugin ships in the image. Installed plugins live in the cluster's object storage, and the database records what is
-installed, so the chart has no volume for them. Each backend pod gets an empty directory at `/var/lib/reeve/plugins` for
-downloads and copies. A replica that finds no usable copy in object storage downloads the plugin from its source again, and
-an unreachable source never blocks the boot ([where an installed artifact
+installed, so the chart has no volume for them. A backend pod unpacks what it needs of a plugin below `/tmp`. A replica
+that finds no usable copy in object storage downloads the plugin from its source again, and an unreachable source never
+blocks the boot ([where an installed artifact
 lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)).
 
 ## Database migration

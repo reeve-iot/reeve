@@ -390,10 +390,6 @@ public sealed class WorkloadNetworkAttachmentInstallGateApiTests : IDisposable
             .Should().Be(expectedInstances, "no instance was created by the refused install");
         (await db.Workloads().WorkloadInstances.CountAsync())
             .Should().Be(expectedWorkloadRows, "no workload row was created by the refused install");
-
-        var options = scope.ServiceProvider.GetRequiredService<IOptions<PluginsOptions>>().Value;
-        var repoDir = Path.Combine(PluginRepositoryService.ResolveInstallRoot(options), repoId.ToString("D"));
-        Directory.Exists(repoDir).Should().BeFalse("the refusal precedes any on-disk write");
     }
 
     private async Task AssertRefusalAuditedAsync(Guid repoId)

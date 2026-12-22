@@ -17,12 +17,8 @@ internal sealed class PluginReleaseInstaller(
     IAuthorizationService authorizationService,
     IAuditWriter auditWriter,
     ILogger<PluginRepositoryService> logger,
-    PluginTypeActivationGate typeActivationGate,
     IDeploymentCapabilities capabilities,
-    IPluginVersionPruner? versionPruner,
     IPluginArtifactRetention? artifactRetention,
-    PluginsOptions options,
-    IPluginInstallGate installGate,
     IPluginOperations operations,
     PluginPoolCheck poolCheck,
     TimeProvider time,
@@ -135,8 +131,6 @@ internal sealed class PluginReleaseInstaller(
         }
 
         var (repositoryId, typeId, version) = (attempt.Repo.Id, response.PluginTypeId, response.Version);
-        if (versionPruner is not null)
-            await versionPruner.PruneAsync(repositoryId, typeId, version, attempt.VersionBefore, CancellationToken.None);
         if (artifactRetention is not null)
             await artifactRetention.ReclaimAsync(repositoryId, typeId, version, attempt.VersionBefore, CancellationToken.None);
     }
@@ -146,23 +140,15 @@ internal sealed class PluginReleaseInstaller(
         await admission.AdmitAsync(attempt, cancellationToken);
         var (repo, release, manifest) = (attempt.Repo, attempt.Release, attempt.Manifest);
 
-        using var exclusiveActivation = attempt.InterceptForWorkloadUpdate
-            ? null
-            : await typeActivationGate.EnterAsync(manifest.PluginTypeId, cancellationToken).ConfigureAwait(false);
-        using var inFlightInstall = await installGate.EnterAsync(manifest.PluginTypeId, cancellationToken).ConfigureAwait(false);
-        using var layerStaging = PluginLayerStaging.Create(PluginLayerStaging.ResolveRoot(options));
+        using var layerStaging = new PluginLayerStaging();
 
         var staged = await staging.StageAsync(attempt, layerStaging, cancellationToken);
         await AuditRefusalAsync(attempt, () => downloader.PutInstalledArtifactAsync(release, staged.StagedPath, staged.OciLayerBlob, cancellationToken));
         await operations.EnterPoolAsync(attempt.OperationId, cancellationToken);
         await AuditRefusalAsync(attempt, () => poolCheck.EnsureAcceptedAsync(attempt, cancellationToken));
 
-        var committed = await configMerge.SaveAsync(attempt, async token =>
-        {
-            layerStaging.Promote(attempt.TargetDir);
-            PluginInstalledArtifacts.TrySetRestrictivePosixPermissions(attempt.TargetDir, logger);
-            return await grantCommit.CommitAsync(attempt, staged.Signature, token);
-        }, cancellationToken);
+        var committed = await configMerge.SaveAsync(
+            attempt, token => grantCommit.CommitAsync(attempt, staged.Signature, token), cancellationToken);
 
         cancellationToken = CancellationToken.None;
 
@@ -181,7 +167,6 @@ internal sealed class PluginReleaseInstaller(
                 repo.Slug,
                 release.Version,
                 manifest.PluginTypeId,
-                assemblyPath = attempt.TargetPath,
             }),
             cancellationToken);
 

@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins.Providers;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
@@ -12,8 +11,7 @@ internal sealed class PluginArtifactDownloader(
     Providers.GitLabPluginProvider gitLabProvider,
     Reeve.Application.Repositories.IOciArtifactClient ociClient,
     IPluginArtifactStore artifactStore,
-    PluginsOptions options,
-    ILogger logger)
+    PluginsOptions options)
 {
     internal const string Sha256Prefix = "sha256:";
 
@@ -118,33 +116,20 @@ internal sealed class PluginArtifactDownloader(
 
         var buffer = new byte[64 * 1024];
         long total = 0;
-        try
+        int read;
+        while ((read = await network.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)) > 0)
         {
-            int read;
-            while ((read = await network.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)) > 0)
-            {
-                total += read;
-                if (RefuseOversizedAsset(total, options.MaxAssetSizeBytes, storeCap, expectedSha256Lower) is { } refusal)
-                    throw refusal;
+            total += read;
+            if (RefuseOversizedAsset(total, options.MaxAssetSizeBytes, storeCap, expectedSha256Lower) is { } refusal)
+                throw refusal;
 
-                hasher.AppendData(buffer, 0, read);
-                await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-            }
-            await file.FlushAsync(cancellationToken);
+            hasher.AppendData(buffer, 0, read);
+            await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
         }
-        catch
-        {
-            PluginInstalledArtifacts.TryClose(file, logger);
-            PluginInstalledArtifacts.TryDelete(targetPath, logger);
-            throw;
-        }
+        await file.FlushAsync(cancellationToken);
 
         var actual = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
         if (!string.Equals(actual, expectedSha256Lower, StringComparison.Ordinal))
-        {
-            PluginInstalledArtifacts.TryClose(file, logger);
-            PluginInstalledArtifacts.TryDelete(targetPath, logger);
             throw new PluginInstallFailedException("sha256_mismatch", $"DLL sha256 mismatch: expected {expectedSha256Lower}, actual {actual}.");
-        }
     }
 }

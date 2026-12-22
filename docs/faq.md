@@ -56,11 +56,6 @@ outcome](architecture/plugins.md#an-install-reports-why-its-version-is-not-offer
 
 ## Installing and container images
 
-### Plugin install fails with "Access to the path is denied"
-
-The plugins directory must be writable by the application user. The shipped image creates `/var/lib/reeve/plugins`
-owned by that user. If you mount a volume of your own there, make it writable by the application user.
-
 ### Npgsql fails with "Cannot load library libgssapi_krb5.so.2"
 
 The runtime image needs the `libgssapi-krb5-2` package, which `backend/docker/runtime-deps.sh` installs. When you build
@@ -198,7 +193,7 @@ Fix: upgrade the backend; the next sync releases the hold and installs the relea
 Cause: the plugin was built and signed before the plugin SDK moved to its own repository. Its manifest declares no
 `minSdkVersion` (it names `minBackendVersion`, or nothing), which reads `sdk_floor_missing`, or it carries an Ed25519
 signature, which reads `signature_retired`. A manifest with both reads `signature_retired`. Reeve refuses such a release
-at install, at load and on a replica that restores it, whatever `Plugins:RequireSignature` and
+at install and at load, whatever `Plugins:RequireSignature` and
 `Repositories:CompatibilityEnforcement` say. The instances read `Faulted`, and the installation record, grant and
 consent stay.
 

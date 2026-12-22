@@ -298,14 +298,13 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
         result.Should().NotBeNull();
         result!.PluginTypeId.Should().Be(fixturePluginTypeId);
         result.Version.Should().Be(version);
-        result.AssemblyPath.Should().EndWith(HelloWorldManifest.DllAssetName);
-
-        File.Exists(result.AssemblyPath).Should().BeTrue();
-        var written = await File.ReadAllBytesAsync(result.AssemblyPath);
-        written.Should().BeEquivalentTo(dllBytes);
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+
+        var installed = await db.PluginInstallations.AsNoTracking().SingleAsync(row => row.PluginTypeId == fixturePluginTypeId);
+        (await scope.ServiceProvider.GetRequiredService<IPluginArtifactStore>().GetAsync(installed.ArtifactSha256!))
+            .Should().Equal(dllBytes);
 
         (await db.PluginInstances.AsNoTracking().AnyAsync(p => p.PluginTypeId == fixturePluginTypeId))
             .Should().BeFalse("install leaves the installation record, not a running instance");
@@ -463,7 +462,7 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
     }
 
     [Fact]
-    public async Task InstallRepository_WritesManifestFileIntoInstallDirectory()
+    public async Task InstallRepository_records_the_manifest_of_the_installed_release()
     {
         await SeedAdministratorAsync();
 
@@ -476,13 +475,10 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
                 AcknowledgedAnomalies: new[] { "unsigned_install" }));
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        var result = await response.Content.ReadFromJsonAsync<InstallPluginFromRepositoryResponse>();
-
-        var manifestPath = Path.Combine(
-            Path.GetDirectoryName(result!.AssemblyPath)!, "reeve-plugin.json");
-        File.Exists(manifestPath).Should().BeTrue();
-
-        using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath));
+        using var scope = factory.Services.CreateScope();
+        var installed = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginInstallations.AsNoTracking()
+            .SingleAsync(row => row.PluginTypeId == fixturePluginTypeId);
+        using var doc = JsonDocument.Parse(installed.ArtifactManifestJson!);
         doc.RootElement.GetProperty("pluginTypeId").GetString().Should().Be(fixturePluginTypeId);
         doc.RootElement.GetProperty("dllAssetName").GetString().Should().Be(HelloWorldManifest.DllAssetName);
     }

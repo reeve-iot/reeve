@@ -31,16 +31,13 @@ public sealed class PluginUninstallTypeTests
     public async Task It_refuses_a_platform_owned_type_without_removing_anything(string requestedTypeId)
     {
         await using var db = ModelOnlyContext();
-        var artifactDeleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var service = CreateService(db, artifactDeleter);
+        var service = CreateService(db);
 
         var act = () => service.UninstallTypeAsync(Guid.NewGuid(), requestedTypeId, CancellationToken.None);
 
         await act.Should().ThrowAsync<PluginTypeNotFoundException>(
             "its seeded instance only makes the refusal a dead end: the operator is told to delete an instance "
             + "that the instance endpoint then reports as absent");
-        artifactDeleter.DidNotReceive().TryDeleteInstalledArtifact(Arg.Any<string>());
-
         db.ChangeTracker.Entries().Should().BeEmpty(
             "the platform owns this instance, so nothing about a refused uninstall may touch it");
     }
@@ -58,7 +55,7 @@ public sealed class PluginUninstallTypeTests
         });
         var (auditWriter, written) = RecordingAuditWriter();
         await using var db = EmptyInMemoryContext();
-        var service = CreateService(db, Substitute.For<IPluginInstalledArtifactDeleter>(), auditWriter, artifactStore);
+        var service = CreateService(db, auditWriter, artifactStore);
 
         await service.DeleteFreedArtifactObjectsAsync(
             Guid.NewGuid(),
@@ -79,7 +76,7 @@ public sealed class PluginUninstallTypeTests
             .Returns(Task.FromException<bool>(new OperationCanceledException("a storage client timeout")));
         var (auditWriter, written) = RecordingAuditWriter();
         await using var db = EmptyInMemoryContext();
-        var service = CreateService(db, Substitute.For<IPluginInstalledArtifactDeleter>(), auditWriter, artifactStore);
+        var service = CreateService(db, auditWriter, artifactStore);
 
         await service.DeleteFreedArtifactObjectsAsync(
             Guid.NewGuid(), [("sha256:faulted", Guid.NewGuid(), "acme.faulted")], deadline.Token);
@@ -119,7 +116,6 @@ public sealed class PluginUninstallTypeTests
 
     private static PluginManagementService CreateService(
         ReeveDbContext db,
-        IPluginInstalledArtifactDeleter artifactDeleter,
         IAuditWriter? auditWriter = null,
         IPluginArtifactStore? artifactStore = null)
     {
@@ -146,7 +142,6 @@ public sealed class PluginUninstallTypeTests
             Substitute.For<IWorkloadInstanceRepository>(),
             new WorkloadsDbContext(
                 new DbContextOptionsBuilder<WorkloadsDbContext>().UseNpgsql(ModelOnly).Options, new WorkloadsStoreOptions()),
-            artifactDeleter: artifactDeleter,
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: null,
