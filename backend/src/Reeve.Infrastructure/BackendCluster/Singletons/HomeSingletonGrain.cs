@@ -35,6 +35,7 @@ public abstract partial class HomeSingletonGrain(IApplicationClock clock, ILogge
         }
 
         await OnStoppingAsync(reason, cancellationToken);
+        stopping.Dispose();
     }
 
     public Task EnsureRunning()
@@ -44,7 +45,7 @@ public abstract partial class HomeSingletonGrain(IApplicationClock clock, ILogge
             throw new InvalidOperationException($"{GetType().Name} does not stay here: its replica is stopping.");
         }
 
-        return this.RegisterOrUpdateReminder(AliveReminder, AlivePeriod, AlivePeriod);
+        return this.RegisterOrUpdateReminder(AliveReminder, AlivePeriod, AlivePeriod, stopping.Token);
     }
 
     public Task<IReadOnlyList<HomeSingletonWork>> Report() =>

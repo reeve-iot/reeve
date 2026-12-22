@@ -179,8 +179,8 @@ connection, polls it, and self-fences when it is lost. A probe failure counts as
 same lease from its pool, which grants it for the run of the instance, with no cluster mutex behind it. Only two things
 bound an overlap of two copies of a pooled instance: the backend does not start an instance in a pool while the pool it
 left may hold a copy ([the move of a type](plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)), and a
-pool process that was declared dead ends itself. The differences are listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader
-election on the broker or the distributed cache.
+pool process whose silo was declared dead stops that silo with its instances and starts a new one. The differences are
+listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader election on the broker or the distributed cache.
 
 ### Plugin-derived state keeps the plugin id, never the plugin
 

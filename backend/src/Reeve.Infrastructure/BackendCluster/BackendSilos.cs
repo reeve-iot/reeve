@@ -11,7 +11,7 @@ internal sealed class BackendSilos(IBackendCluster cluster, TimeProvider time) :
         using var call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, bound.Token);
         try
         {
-            var hosts = await cluster.Grains.GetGrain<IManagementGrain>(0).GetHosts(onlyActive: true)
+            var hosts = await cluster.Grains.GetGrain<IManagementGrain>(0).GetHosts(onlyActive: true, call.Token)
                 .WaitAsync(call.Token).ConfigureAwait(false);
             return hosts.Count;
         }

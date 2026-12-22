@@ -43,7 +43,6 @@ internal sealed class FakeGateway : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await stop.CancelAsync();
-        listener.Stop();
         try
         {
             await loop;
@@ -52,6 +51,7 @@ internal sealed class FakeGateway : IAsyncDisposable
         {
         }
 
+        listener.Stop();
         stop.Dispose();
     }
 
