@@ -3,11 +3,12 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Protocol;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Api.Hubs;
 using Reeve.Api.Realtime;
+using Reeve.Application.Notifications;
 using Reeve.Contracts.Automations;
-using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Api.Tests.Realtime;
 
@@ -25,10 +26,8 @@ public class AutomationNotificationFrameTests
         var hubContext = Substitute.For<IHubContext<DeviceUpdatesHub>>();
         hubContext.Clients.Returns(clients);
 
-        var plugins = Substitute.For<IPluginInstanceManager>();
-        plugins.GetOutputPlugins().Returns([]);
-
-        return (new AutomationNotificationService(hubContext, plugins), proxy);
+        return (new AutomationNotificationService(hubContext, Substitute.For<IUserNotificationStore>(), Substitute.For<IOutboxKick>(),
+            NullLogger<AutomationNotificationService>.Instance), proxy);
     }
 
     private static AutomationNotificationEvent SentFrame(IClientProxy proxy)
@@ -85,7 +84,7 @@ public class AutomationNotificationFrameTests
     {
         OnTheWire(new CameraNotificationMedia(Owner, Detection, CameraNotificationMediaKind.Snapshot))
             .EnumerateObject().Select(property => property.Name)
-            .Should().BeEquivalentTo("title", "message", "level", "timestamp", "cameraMedia");
+            .Should().BeEquivalentTo("title", "message", "level", "timestamp", "cameraMedia", "id");
     }
 
     [Theory]

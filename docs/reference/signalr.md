@@ -128,6 +128,9 @@ See [operations: observability](../operations/observability.md) for the full ins
 ## Delivery mechanics
 
 - The per-user group is the cross-replica delivery path: it travels over the Redis backplane, and automation notifications reach the user's backgrounded phones through it.
+- The `notification` frame announces a message the server has already stored. Its `id` is the one `GET /api/notifications`
+  returns, so a client that shows a frame keeps that id and asks only for what came after it. A frame that is lost is not
+  sent again; the client reads the message when it connects again.
 - **State ingest does not wait for its pushes.** The pushes a plugin instance raises for its devices are queued once
   the write commits and sent in commit order by one task per instance. A failed send is skipped and logged. The queue
   is bounded by bytes (`DeviceIngest:SinkQueueByteBudget`, at most 10 000 pushes, and the process-wide
