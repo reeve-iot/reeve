@@ -28,8 +28,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<DiscoveryService>();
         services.AddHostedService(sp => sp.GetRequiredService<DiscoveryService>());
 
-        services.AddReeveJob<DiscoveryCleanupJob>(DiscoveryCleanupJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
-
         services.AddScoped<Reeve.Application.Discovery.INodeHardwareInventoryStore,
             Reeve.Infrastructure.Discovery.NodeHardwareInventoryStore>();
         services.AddScoped<Reeve.Infrastructure.Discovery.HardwareInventoryIngestor>();

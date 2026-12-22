@@ -613,7 +613,6 @@ declares, and containing that is network policy's job.
 |---|---|---|
 | `Repositories:AllowedHosts__<n>` | `github.com`, `gitlab.com`, `raw.githubusercontent.com`, `ghcr.io` | Hosts a plugin, widget or blueprint repository may be added from. The built-in hosts are always kept; entries add to them, so a self-hosted registry or Git server is listed here. An OCI slug's `host:port` must match an entry whole |
 | `Repositories:PlainHttpRegistries__<n>` | empty | OCI registries reached over plain HTTP, such as a registry on your LAN (`192.0.2.10:5000`, also listed in `Repositories:AllowedHosts`), written `host:port`. The registry credential never crosses plain HTTP. It goes only to an HTTPS token realm, and the registry sees only the short-lived token the realm mints. For a plain-HTTP registry, the realm's host must be the registry's own host or be on `Repositories:AllowedHosts`. Any other realm gets no credential, a Warning names its host, and the registry's 401 stands |
-| `Repositories:IndexSyncIntervalHours` | `6` | How often repository indexes are synced in the background |
 | `Repositories:CompatibilityEnforcement` | `Enforce` | Refuses to install or load a plugin, widget or blueprint declaring a host range this backend is outside, checked at install before any bytes are fetched. `Warn` installs and loads it anyway, audited, for an operator's own install; an update that then cannot hot-reload reports a required backend upgrade, never a restart. Auto-update never takes such a version in either mode and holds the subscription instead |
 
 ## TLS trust
@@ -642,7 +641,6 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:RequireSignature` | `false` | On, an unverified install is refused, the partial artifact removed and no instance row created. Off, the install proceeds and the status is recorded and badged. Plugins from the official index are signed with the official publisher key, which the host trusts by default, so they install verified |
 | `Plugins:VerifiedPublicKeys__<n>` | empty | Publisher keys you trust, globally, each an ML-DSA-65 public key (2604 base64 characters); an Ed25519 entry never matches. Read fresh per query, so rotation needs no restart. The badge also counts the built-in official publisher key, so a first-party plugin that verified against it earns the badge with nothing configured; once that key is revoked the plugin is no longer verified and the badge goes. See [plugin trust](../architecture/security/plugin-trust.md) |
 | `Plugins:CacheMaxEntries` | `10000` | Entries each in-memory cache of a plugin may hold: one cache per plugin instance and, for a plugin that runs in a pool, one per open scope of a type, each with the full limit. A pooled plugin receives the value with its grant. An entry past the limit is not stored and the cache compacts in the background; the plugin sees a miss, never an error. Refused at start-up below 1 |
-| `Plugins:SyncIntervalHours` | `6` | Background repository sync, run by the one replica that owns `plugin-repository-sync`, under a per-repository distributed lock shared with the manual sync. It starts 20 s into the tenure, and a replica in safe mode is not offered it |
 | `Plugins:MaxReleasesPerRepo` | `50` | Releases kept per repository from one sync |
 | `Plugins:MaxAssetSizeBytes` | `52428800` | Artifact size cap, enforced while streaming |
 | `Plugins:PluginsDirectory` | `plugins` | The bundled plugin directory inside the image, relative to the application |
@@ -777,13 +775,10 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Blueprints:SyncIntervalHours` | `6` | Background blueprint repository sync |
 | `Blueprints:MaxManifestSizeBytes` | `2097152` | Largest blueprint manifest accepted |
-| `Blueprints:ValidationHourOfDay` | `3` | Hour of the daily re-validation of installed blueprints |
 | `Blueprints:Marketplace:KeepLastVersions` | `5` | Versions kept per marketplace blueprint |
 | `Blueprints:Marketplace:MarketplacePageSize` | `30` | Page size of the marketplace listing |
 | `Blueprints:Marketplace:RecentUpdatesDays` | `30` | Window of the recent-updates view |
-| `Widgets:SyncIntervalHours` | `6` | Background widget repository sync |
 | `Widgets:GalleryPageSize` | `30` | Page size of the widget gallery. Range 1-200. |
 | `Widgets:PreviewSessionTtlMinutes` | `15` | Lifetime of a widget preview session (stored in Redis). Range 1-120. |
 | `Widgets:MaxPreviewSessionsPerUser` | `5` | Open preview sessions per user. Range 1-50. |
@@ -837,7 +832,6 @@ maintenance sweeps.
 | `Onboarding:Session:CommissioningHardDeadlineMinutes` | `30` | Hard ceiling of a commissioning, after which it fails for good |
 | `Onboarding:Session:CorrelationWaitMinutes` | `15` | How long, once a node is commissioned, the service waits to match it to a device before failing the session for good |
 | `Onboarding:Session:TerminalRetentionMinutes` | `10080` | How long finished sessions are kept |
-| `Onboarding:Session:SweepIntervalSeconds` | `60` | Cadence of the maintenance sweeps |
 | `Onboarding:Service:ProviderContextTimeout` | `00:00:05` | Bound on a provider's context call |
 | `Onboarding:Service:ProviderCommissionTimeout` | `00:02:00` | Bound on a provider's commission call, independent of the provider's own cancellation |
 
@@ -902,7 +896,7 @@ alert catalogue.
 | `DeviceModel:RedescribeCallTimeout` | `00:02:00` | Longest one plugin redescribe call may take |
 | `DeviceModel:LeaseDuration` | `00:02:00` | Lease of a claimed model job. Must be at least `RedescribeCallTimeout`, or start-up refuses the configuration |
 | `DeviceModel:LeaseRenewalInterval` | `00:00:30` | Lease renewal cadence; shorter than the lease |
-| `DeviceModel:ErrorBackoff` | `00:00:05` | Delay before retrying a failed worker or retention iteration; the worker doubles it on each consecutive failure up to 30 s and keeps retrying |
+| `DeviceModel:ErrorBackoff` | `00:00:05` | Delay before retrying a failed worker iteration; the worker doubles it on each consecutive failure up to 30 s and keeps retrying |
 | `Workflow:Retention:MaxVersionsPerWorkflow` | `50` | 1-10000. Superseded versions kept per workflow, newest first |
 | `Workflow:Retention:RetentionDays` | `365` | 1-36500. How long an older superseded version stays restorable |
 | `Workflow:ExecutionHistory:RetentionDays` | `90` | 1-3650. How long a finished automation run stays readable |

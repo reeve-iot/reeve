@@ -37,7 +37,7 @@ public sealed class LogicalDeviceServiceTests
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { "devices.view", "devices.control", "devices.manage" }));
     }
 
-    private LogicalDeviceService CreateService(ReeveDbContext dbContext, ILogicalDeviceRealtimeNotifier? notifier = null, Reeve.Infrastructure.Devices.IDeviceHistorySweepSignal? historySweep = null,
+    private LogicalDeviceService CreateService(ReeveDbContext dbContext, ILogicalDeviceRealtimeNotifier? notifier = null,
         Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts? deviceAlerts = null,
         Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null)
     {
@@ -50,7 +50,7 @@ public sealed class LogicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            historySweep: historySweep ?? new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
+            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
     }
 
     [Fact]
@@ -800,7 +800,6 @@ public sealed class LogicalDeviceServiceTests
         services.AddSingleton<ICurrentUserAccessor>(_currentUserAccessor);
         services.AddSingleton<IAuthorizationService>(_authorizationService);
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
-        services.AddSingleton<Reeve.Infrastructure.Devices.IDeviceHistorySweepSignal>(new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()));
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>());
         Reeve.Infrastructure.IntegrationTests.Devices.GateTestKit.AddGate(services);
@@ -934,21 +933,6 @@ public sealed class LogicalDeviceServiceTests
         using var freshContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
         (await freshContext.DeviceModelEvents.CountAsync(e => e.DeviceId == id)).Should().Be(0);
         (await freshContext.DeviceModelJobs.CountAsync(j => j.DeviceId == id)).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task RemoveAsync_asks_the_history_sweep_to_run_once_the_device_is_gone()
-    {
-        var sweep = Substitute.For<Reeve.Infrastructure.Devices.IDeviceHistorySweepSignal>();
-        using var dbContext = TestDbContextFactory.Create(nameof(RemoveAsync_asks_the_history_sweep_to_run_once_the_device_is_gone));
-        var service = CreateService(dbContext, historySweep: sweep);
-        var id = Guid.NewGuid();
-        dbContext.LogicalDevices.Add(new LogicalDevice(id, "Light", "Bulb", null, CreateSource("ext-1"), _now));
-        await dbContext.SaveChangesAsync();
-
-        await service.RemoveAsync(id);
-
-        sweep.Received(1).Request();
     }
 
     [Fact]

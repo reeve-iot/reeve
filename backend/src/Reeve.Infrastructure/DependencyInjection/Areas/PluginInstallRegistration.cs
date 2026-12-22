@@ -109,9 +109,4 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<PluginMarketplaceService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginPermissionsService, Reeve.Infrastructure.Plugins.PluginPermissionsService>();
     }
-
-    private static void RegisterPluginRepositorySync(IServiceCollection services)
-    {
-        services.AddReeveJob<PluginRepositorySyncJob>(PluginRepositorySyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-    }
 }

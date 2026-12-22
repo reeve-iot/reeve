@@ -627,8 +627,8 @@ untouched. The recorded commit advances only after the swap and blob promotion, 
 catalogue as it was, and a failure during blob promotion is healed by the next sync.
 
 Background sync and the daily binding re-validation each run on the one replica owning that kind and write one audit
-row. A manual "Sync now" runs the same cycle on the replica that serves it. Every sync of a repository holds that
-repository's cluster mutex, and a sync whose lease is lost stops where it is.
+row. A manual "Sync now" runs the same cycle. Every sync of a repository runs in that repository's sync grain, one after
+another ([cluster](cluster.md#one-grain-syncs-a-repository)).
 
 Re-validation resolves entities with the entity-level validator, because a schema-only check never notices that a
 device is gone. A stale installation flips to `BindingError`, and its workflow, when it was on, is switched off. A

@@ -492,12 +492,13 @@ type and no code ([automation reference](../reference/automation-and-workflows.m
 
 The orphaned-workload sweep removes workload rows whose owner, a plugin instance or an application, is gone; the
 workloads schema has no foreign key back to either, so nothing else notices one. A pass is refused while there is
-no plugin instance and no application at all, since every row would then read as orphaned. It runs on the leader only, every
-`Workloads:OrphanSweep:Interval` (5 minutes), and tears a row down only when it sees the same row on two consecutive
+no plugin instance and no application at all, since every row would then read as orphaned. It runs on one replica at a
+time, every `Workloads:OrphanSweep:Interval` (5 minutes), and tears a row down only when it sees the same row on two consecutive
 passes, so an orphan survives about two intervals and a restore caught mid-flight is not mistaken for a leak. When
 more than `Workloads:OrphanSweep:MaxOrphansPerPass` (5) rows qualify in one pass, it reports them and acts on none:
 a leak produces one row, and a fleet of orphans means a half-restored or wrong database. A refused pass forgets what
-it saw. A leadership hand-off costs one more pass. Set `Workloads:OrphanSweep:Enabled=false` to be told instead.
+it saw. A move to another replica costs one more pass. A pass that could not tear a row down fails and names the
+workload. Set `Workloads:OrphanSweep:Enabled=false` to switch the sweep off.
 
 Uninstalling a plugin type keeps its workload volumes; the uninstall dialog says where the retained data lives. A
 retained volume is bound again at install through an `existingClaim.<volumeId>` restore binding. Uninstalling a type

@@ -8,6 +8,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Workloads.Abstractions;
@@ -247,7 +248,7 @@ public sealed class WorkloadOrphanSweepTests
         var second = await sweep.SweepAsync(CancellationToken.None);
 
         second.TornDown.Should().Equal(secondWorkloadId);
-        second.Failed.Should().Equal(workloadInstanceId);
+        second.Failed.Select(failure => failure.WorkloadInstanceId).Should().Equal(workloadInstanceId);
         lifecycle.UninstalledInstances.Should().BeEquivalentTo(new[] { faultingOwnerId, secondOwnerId });
     }
 
@@ -266,7 +267,60 @@ public sealed class WorkloadOrphanSweepTests
         var second = await sweep.SweepAsync(CancellationToken.None);
 
         second.TornDown.Should().Equal(secondWorkloadId);
-        second.Failed.Should().Equal(workloadInstanceId);
+        second.Failed.Select(failure => failure.WorkloadInstanceId).Should().Equal(workloadInstanceId);
+    }
+
+    [Fact]
+    public async Task An_application_that_appears_after_the_pass_read_the_owners_keeps_its_workload()
+    {
+        var testName = nameof(An_application_that_appears_after_the_pass_read_the_owners_keeps_its_workload);
+        var (sweep, dbContext, workloadInstanceId) = await ArrangeAsync(testName);
+        var firstOwnerId = await OwnerOfAsync(dbContext, workloadInstanceId);
+        var secondOwnerId = Guid.NewGuid();
+        dbContext.Workloads().WorkloadInstances.Add(HealthyWorkload(Guid.NewGuid(), secondOwnerId, "second"));
+        await dbContext.SaveAllAsync();
+        await sweep.SweepAsync(CancellationToken.None);
+        await using var peer = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false, ensureCreated: false);
+        lifecycle.BeforeFirstUninstallWrite = async ownerBeingRemoved =>
+        {
+            peer.WorkloadApplications.Add(Application(ownerBeingRemoved == firstOwnerId ? secondOwnerId : firstOwnerId));
+            await peer.SaveChangesAsync();
+        };
+
+        var second = await sweep.SweepAsync(CancellationToken.None);
+
+        second.Observed.Should().HaveCount(2);
+        second.TornDown.Should().ContainSingle();
+        second.Failed.Should().BeEmpty();
+        lifecycle.UninstalledInstances.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task The_step_names_the_workload_it_could_not_tear_down_after_the_others_went()
+    {
+        var (sweep, dbContext, workloadInstanceId) = await ArrangeAsync(
+            nameof(The_step_names_the_workload_it_could_not_tear_down_after_the_others_went));
+        lifecycle.FailFor = await OwnerOfAsync(dbContext, workloadInstanceId);
+        dbContext.Workloads().WorkloadInstances.Add(HealthyWorkload(Guid.NewGuid(), Guid.NewGuid(), "second"));
+        await dbContext.SaveAllAsync();
+        var step = new WorkloadOrphansStep(sweep);
+
+        (await step.RunAsync(CancellationToken.None)).Should().Be(new StepOutcome.Done());
+        var run = () => step.RunAsync(CancellationToken.None);
+
+        (await run.Should().ThrowAsync<AggregateException>()).Which.Message.Should()
+            .Contain($"camera of {PluginTypeId} ({workloadInstanceId}): workload provider unreachable").And.NotContain("second");
+        lifecycle.UninstalledInstances.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_refused_pass_is_done_and_says_why_nothing_was_removed()
+    {
+        var (sweep, _, _) = await ArrangeAsync(
+            nameof(A_refused_pass_is_done_and_says_why_nothing_was_removed), orphanCap: 0);
+
+        (await new WorkloadOrphansStep(sweep).RunAsync(CancellationToken.None))
+            .Should().BeOfType<StepOutcome.Done>().Which.Detail.Should().Contain("nothing was removed");
     }
 
     private async Task<(WorkloadOrphanSweep Sweep, ReeveDbContext DbContext, Guid WorkloadInstanceId)> ArrangeAsync(

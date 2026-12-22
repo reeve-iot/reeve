@@ -39,14 +39,12 @@ public sealed class ManagedIndexesLiveTests : IDisposable
     }
 
     [Fact]
-    public async Task An_index_added_to_the_file_and_one_removed_take_effect_without_a_restart_and_wake_the_sync_job()
+    public async Task An_index_added_to_the_file_and_one_removed_take_effect_without_a_restart()
     {
         await BootAsync(Document(Item("acme")));
-        var woken = harness.IndexesSignal.Next;
 
         harness.Write("indexes.json", Document(Item("acme"), Item("globex")));
         harness.Poll();
-        woken.IsCompleted.Should().BeTrue();
         Keys().Should().BeEquivalentTo("acme", "globex");
 
         harness.Write("indexes.json", Document(Item("globex")));
