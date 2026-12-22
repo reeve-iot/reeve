@@ -184,6 +184,15 @@ A change of a grain interface or of the Orleans package changes what two builds 
 ([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)). Every grain interface, method and
 serializable type carries an `[Alias]`.
 
+### One grain syncs a repository
+
+Every plugin, blueprint and widget repository and every resource index has one sync grain, keyed by kind and id. The
+grain is not reentrant, so a second sync of a repository waits for the first. A sync ends after ten minutes or when the
+replica that runs it stops, and its row records that it did not finish.
+
+Calls go one way: an index sync calls the sync grains of the repositories the index names, and a plugin repository's sync
+installs plugin updates. The install side never calls a sync grain. A call back would wait for the sync that made it.
+
 ### A stopping replica leaves the others' grains alone
 
 The backend silo runs Orleans' distributed grain directory (`AddDistributedGrainDirectory`), not the default local one.
@@ -256,14 +265,13 @@ The unit host retries a start that threw, with a backoff growing from 1 s to 30 
 placement pass after it serves. The kinds a replica holds are in its `reeve` status section and on the Cluster tab. The
 list is advisory, because a kind can show on two replicas for a moment while it moves.
 
-Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
-triggers only), the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator and the
-workload presence, orphan and observation sweeps.
+Singleton work placed this way includes the trigger host (which arms the leader-owned and feed triggers only), the
+Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator and the workload
+presence and observation sweeps.
 
 ### Each single-runner job is a unit kind of its own
 
-Every job that needs a single runner (alert maintenance and delivery, command cleanup, device-model retention, discovery
-cleanup, resource-index sync, object-storage migration, the device-history orphan sweep and similar) is its own unit kind,
+Every job that needs a single runner (alert maintenance and delivery, object-storage migration and similar) is its own unit kind,
 run only while its replica owns the kind. One kind per job lets the placer spread jobs over the fleet and hand each over on
 its own.
 
@@ -282,14 +290,12 @@ after 30 s ([constraint](constraints.md#a-per-key-mutex-is-a-held-slot-that-its-
 
 ### Plugin operations hold mutexes; the boot steps keep a session lock
 
-The plugin install, update-start, sync, retention and broadcaster-apply locks are `ClusterMutex` keys. These operations
+The plugin install, update-start, retention and broadcaster-apply locks are `ClusterMutex` keys. These operations
 check the mutex's `Lost` token between steps and stop at the next one, so a draining or fenced replica stops installing
 while a peer takes over.
 
-- A sync walk saves once, so an abandoned one leaves nothing and the next trigger redoes it.
 - An install that stops before its record commits answers `409 install_in_progress`. After the record commits, it runs
   its tail.
-- A sync that fails after losing its lock records no error, because a peer may hold the key.
 - Instance create and delete take the update-start mutex for one commit and carry no `Lost` check.
 
 The database initialiser and the demo seed run before the replica serves, when every cluster primitive refuses an acquire.
@@ -325,7 +331,8 @@ run, and drops a fire queued while it is not serving. The host's claim is the on
 `IPluginOAuthGrain`, one activation per plugin instance, refreshes the instance's OAuth tokens. Nothing scans for tokens that
 run out: a plugin that asks for its token gets the stored one while more than `Plugins:OAuth:RefreshAheadSeconds` are left,
 and otherwise the replica that serves the call asks the grain and reads the row again. The grain runs one refresh at a
-time, so replicas that ask together spend the refresh token once.
+time, so replicas that ask together spend the refresh token once. A daily maintenance step asks the grain to renew the
+sign-in of every enabled instance whose tokens were not renewed for 7 days, so a sign-in nobody uses does not lapse.
 
 The client secret an instance's plugin set lives in the instance, in its pool. The grain reads the refresh context with
 `plugin.oauth.refresh-context.read` (5 s limit) and then asks the provider (10 s limit). A stop of the process before the
@@ -371,7 +378,7 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Device ingest view changed | The view's absolute time to live |
 | Gateway presence events | The shared presence store |
 | Session frame nudge (`reauth`) | The next sweep |
-| Device-history sweep requested, observation appended | The owner's or reader's own timer |
+| Observation appended | The reader's own timer |
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
 full-stop release ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-full-stop-release)), or a mixed-build
@@ -462,7 +469,7 @@ replica as soon as it reloads the file, with no change entry.
 
 ### Saves are captured where they commit
 
-`ReeveDbContext`, `ObjectStorageGateDbContext` and `WorkflowDbContext` carry the cluster capture, added after their DI
+`ReeveDbContext` and `WorkflowDbContext` carry the cluster capture, added after their DI
 interceptors ([constraint](constraints.md#configuration-saves-are-captured-into-the-change-log)), so the entries land in the
 transaction that commits. The workloads context has no capture. The host registers the cluster library and the capture
 mapping itself, not through `AddInfrastructure`. A context built without them throws, so a hand-built test container that

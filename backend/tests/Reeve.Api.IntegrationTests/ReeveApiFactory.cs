@@ -142,6 +142,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Cameras:MediaPlane:IngestAddress", IngestAddress);
         builder.UseSetting("Cameras:Media:ParameterSetGraceSeconds", "2");
         builder.UseSetting("Authentication:WebAuthn:RpId", "localhost");
+        builder.UseSetting("Workloads:OrphanSweep:Enabled", "false");
         builder.UseSetting("Workloads:ProductImages:Components:plugin-pool:Digest", "sha256:" + new string('0', 64));
         builder.UseSetting("Authentication:WebAuthn:RpName", "Reeve Integration Tests");
         builder.UseSetting("Authentication:WebAuthn:AllowedOrigins:0", "http://localhost");
@@ -218,6 +219,9 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             {
                 services.Remove(siloHost);
             }
+
+            services.RemoveAll<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>();
+            services.AddSingleton<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs, InProcessRepositorySyncs>();
 
             services.Configure<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckServiceOptions>(options =>
             {
@@ -1608,7 +1612,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     internal static readonly IReadOnlySet<string> UnitsThisSuiteMustNotRun = new HashSet<string>(StringComparer.Ordinal)
     {
-        Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key,
         Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit.Key,
         Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key,
     };

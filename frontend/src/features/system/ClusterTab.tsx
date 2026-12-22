@@ -13,6 +13,7 @@ import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../.
 import { useAuthStore, useIsCapabilityOn } from '../auth/authStore'
 import { alertsOfReplica, unclaimedByReplicas } from './alertClaims'
 import { AlertRows, AlertsLink } from './AlertRows'
+import { BackgroundWorkBox } from './BackgroundWorkBox'
 import { ClusterLogs } from './ClusterLogs'
 import { LoadFailure } from './LoadFailure'
 import { NativeAlertMarks } from './NativeAlertMarks'
@@ -274,6 +275,7 @@ export function ClusterTab() {
     <Stack spacing={2.5}>
       {alertsCard}
       <ReplicasBox replicas={detail.replicas} alerts={alerts.data?.items ?? []} recovery={recovery.data} />
+      <BackgroundWorkBox />
       <ClusterLogs replicas={detail.replicas.filter(isRunning)} />
       {safeModeActive ? <SafeModePlugins /> : null}
     </Stack>

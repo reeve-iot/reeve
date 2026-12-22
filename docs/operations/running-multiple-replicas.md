@@ -32,7 +32,7 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 | Redis reachable, and the same `RateLimiting:KeyPrefix` on every replica | Every rate-limit budget counts in Redis. Replicas on different prefixes or Redis instances each grant the full budget. Redis is mandatory on every deployment, a single replica included ([Redis in a cluster](#redis-in-a-cluster)). |
 | `ForwardedHeaders:Enabled=true` (the chart's default), the ingress inside the trusted networks (the private ranges unless `forwardedHeaders.trustedNetworks` is set), and every proxy in front of the ingress counted in `forwardedHeaders.forwardLimit`, trusted and passing the client address on | Otherwise the per-address sign-in and 2FA limits and the failed-login lock see the ingress's address for every client. One client can then spend every user's budget, and one person's wrong passwords block everyone. Every replica must carry the same trust configuration, or the lock counts differently on each. See [configuration](configuration.md#redis-rate-limiting-and-shedding). |
 | Migrations applied once | Leave boot migration on and rely on the initializer lock, or set `Database:Startup:RunMigrationsOnStartup=false` on the serving replicas and run one migrate-only job. |
-| Session-affine routes for both database pools | Object-storage admission uses session-level advisory locks on the dedicated gate pool, outside caller transactions, and on the application pool inside joined transactions. A statement error can leave a lock on that physical session, so a transaction-pooling proxy must not reassign either session without clearing advisory locks. Use direct PostgreSQL or session pooling for `Database:ObjectStoragePool` and `Database:Pool`. |
+| A session-affine route for the database pool | Start-up takes session-level advisory locks on it, so a transaction-pooling proxy must not reassign the session without clearing advisory locks. Use direct PostgreSQL or session pooling for `Database:Pool`. |
 | `transaction_timeout` and `statement_timeout` at 0 | The cluster library refuses connections where either is non-zero ([database session settings](#database-session-settings)). |
 | The same shutdown timings on every replica | One replica's wait covers its peers' budgets ([timings](#timings)). |
 | A fixed replica count | The plugin roll waits for as many live replicas as the backend cluster has active silos. The chart ships no autoscaler ([a plugin update reloads one replica at a time](#a-plugin-update-reloads-one-replica-at-a-time)). |
@@ -174,7 +174,7 @@ PostgreSQL arbitrates ownership, liveness and held slots, so a partition collaps
 
 Locks that guard owned work (plugin operations, plugin connections, workflow runs, the workloads engine) are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
 
-Session advisory locks remain only for the boot steps (`BootLock`: the database initializer and the demo seed) and the object-storage admission gate. These run before the replica serves or outside its fence. They need a database session that belongs to their client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
+Session advisory locks remain only for the boot steps (`BootLock`: the database initializer and the demo seed). These run before the replica serves or outside its fence. They need a database session that belongs to their client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
 
 The database initializer creates the first data-protection key before any replica loads its key ring, under a transaction-scoped advisory lock. Serving replicas also run this check at boot when migrations are disabled. The lock makes concurrent replicas create at most one replacement when all stored keys have expired or been revoked. A serving replica that cannot reach PostgreSQL fails through the counted boot-failure path rather than starting with a private key ring.
 
@@ -186,14 +186,13 @@ These unit kinds are registered on every replica and placed by the cluster libra
 
 | Group | Kinds |
 |---|---|
-| Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the observation sweep, the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
-| Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync` |
+| Workloads and devices | the presence sweep (which also keeps the session-outage streaks) and the observation sweep |
+| Plugins and repositories | the plugin artifact store repair |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
 | Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
 | Alerts and status (leader jobs) | `alert-maintenance`, `alert-delivery`, `cluster-workload-alert`, `replica-status-alert`, `replica-id-conflict-alert` |
-| Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `command-cleanup`, `device-model-retention`, `onboarding-session-maintenance`, `plugin-grant-restore`, `trusted-keys-revalidation` |
-| Periodic (leader jobs) | `discovery-cleanup`, `blueprint-validation`, `media-plane-path-sweep` |
+| Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `plugin-grant-restore`, `trusted-keys-revalidation` |
 | Storage | `object-storage-migration` |
 | Configuration (leader jobs) | `applied-snapshots`, `applied-snapshot-retention` |
 
@@ -201,23 +200,16 @@ The library also places three convergent units of its own: `reeve.once-sweeper`,
 
 The placer assigns a kind to one serving replica, moves it when that replica drains, and starts it again elsewhere within the library's failover bound after a crash. A unit whose feature is off is still placed and does nothing. A start that throws is logged and retried with a growing backoff (1 s up to 30 s) until the replica loses the kind. The kinds a replica holds are in its `reeve` status section (`HeldUnitKinds`), refreshed every 3 s, and the Cluster tab lists them under each replica ("Runs ..."). The list is advisory: during a hand-over a kind can appear on two replicas for a moment. A replica in safe mode is offered none of the kinds that need a plugin or skip in safe mode (see [a replica in safe mode](#a-replica-in-safe-mode)).
 
-**Leader jobs.** Each alert, status, maintenance and periodic kind has one owner that runs its loop. A single node starts them one placement pass after it serves, and the replica-id conflict alert is registered on every node (at one replica it finds no conflict). Every replica still writes its own buffered alert raises every 10 s and at shutdown. Only the snooze expiry and the purge belong to `alert-maintenance`.
+**Leader jobs.** Each alert, status and maintenance kind has one owner that runs its loop. A single node starts them one placement pass after it serves, and the replica-id conflict alert is registered on every node (at one replica it finds no conflict). Every replica still writes its own buffered alert raises every 10 s and at shutdown. Only the snooze expiry and the purge belong to `alert-maintenance`.
 
-Each job asks the library whether the replica still owns the kind immediately before an effect outside the cluster (a send, an announcement, a delete, a validation, a fetch of an index, a call to the media plane). A replica whose stop has begun therefore does none of them, but a pass already past that check finishes. A pause longer than the member lease between that check and the effect can still produce one stale effect. A delivery row the old owner had claimed keeps its claim until it expires and is then sent by the new owner.
+Each job asks the library whether the replica still owns the kind immediately before an effect outside the cluster (a send, an announcement, a delete). A replica whose stop has begun therefore does none of them, but a pass already past that check finishes. A pause longer than the member lease between that check and the effect can still produce one stale effect. A delivery row the old owner had claimed keeps its claim until it expires and is then sent by the new owner.
 
 | Job | Schedule |
 |---|---|
-| `config-flow-reconciliation`, `onboarding-session-maintenance` | One interval after the owner takes the kind, then every interval |
-| `command-cleanup`, `device-model-retention` | Once at the start of the tenure, then every minute |
+| `config-flow-reconciliation` | One interval after the owner takes the kind, then every interval |
 | `plugin-grant-restore` | Once at the start of the tenure, then every 15 seconds |
 | `trusted-keys-revalidation` | Once at the start of the tenure, then every 30 seconds. It revalidates the installed signatures only when the hash of the trusted and revoked keys differs from the last one it revalidated, and is the only writer of that hash. A key write through the API wakes it (a hint on the cluster bus), so the recorded verdicts follow within seconds. A failing pass is retried on the same list after 30 seconds, then after twice as long, to at most 15 minutes, and a changed list runs at once. |
-| `discovery-cleanup` (daily), `media-plane-path-sweep` (hourly) | Once at the start of the tenure, then on the interval. The media-plane sweep also wakes when its owner applies a `media_plane` change. |
-| `resource-index-sync` | 25 s after the tenure starts, then on the interval |
-| `plugin-repository-sync` | 20 s after the tenure starts, then every `Plugins:SyncIntervalHours` (6 h) |
-| `device-history-orphan-sweep` | One minute after the tenure starts, then on the interval. A device removal on any replica publishes a hint on the cluster bus. |
-| `blueprint-validation` | At its configured hour of the day, so a hand-over does not repeat it |
 | `plugin-pool-follower` | Once at the start of the tenure, then every minute. It starts the plugin pools' update when it widens nothing ([updating the pools](plugin-pools.md#updating-the-pools)) |
-| `workload-storage-class-seed` | Once per tenure. It offers `workloads.defaultStorageClassName` to the workload settings, which take it only while they have never been saved. |
 
 **Secret reference refresh.** The step `secret-references` runs once in the home, on its interval and on `POST /api/secrets/references/refresh` on any replica. It asks every replica to read the referenced secrets again and restarts each affected plugin instance once, after all of them did.
 
@@ -655,7 +647,7 @@ Read-only is not replica-safe. Token revocation, one-time-code replay protection
 
 ## Readiness and degradation
 
-`/health/live` answers while the process runs. `/health/ready` reflects hard dependencies and the replica's own phase: the primary database, the cluster library's check (the replica has joined and is serving) and the `safe-mode` check. Redis, discovery and the read replica are degraded-tagged. They appear in `/health/details` for alerting and never pull a pod out of rotation. An outage of one of them degrades parts of the product, and taking the pod out of the load balancer would turn a partial outage into a total one. Multi-replica correctness needs Redis, but that is enforced at start-up, not by the readiness probe. See [observability](observability.md#health-checks).
+`/health/live` answers while the process runs. `/health/ready` reflects hard dependencies and the replica's own phase: the primary database, the cluster library's check (the replica has joined and is serving) and the `safe-mode` check. Redis and the read replica are degraded-tagged. They appear in `/health/details` for alerting and never pull a pod out of rotation. An outage of one of them degrades parts of the product, and taking the pod out of the load balancer would turn a partial outage into a total one. Multi-replica correctness needs Redis, but that is enforced at start-up, not by the readiness probe. See [observability](observability.md#health-checks).
 
 A replica that is not serving, fenced or behind answers API requests with a problem document whose top-level `errorCode` is `replica_not_serving`, `replica_fenced` or `replica_behind`, plus `Retry-After`. A write whose commit is refused mid-request answers `503` `write_refused`, or `202` `write_unconfirmed` once entries were appended. The refusal is logged and carries `Retry-After` and the security headers.
 
@@ -680,7 +672,7 @@ A replica in safe mode is fenced on the host side. `/health/ready` answers 503, 
 
 - It does not take the workloads-engine mutex. It advertises the `safe-mode` capability before it joins, and the placer
   gives it no kind that forbids it. The trigger host, alert delivery, the secret rotation, the
-  blueprint, widget and resource-index syncs, the artifact-store repair, the Matter bridge link, the config-flow
+  artifact-store repair, the Matter bridge link, the config-flow
   reconciliation, the baby monitor and `plugin-pool-follower` run on a peer. A lone replica in safe mode leaves those unowned and keeps running
   the database-only kinds.
 - It runs no plugins, so a request that needs a plugin type loaded (starting a flow, creating an instance) is refused.
@@ -728,12 +720,12 @@ The sequence around it, a full stop, is in [upgrading](upgrading.md#rolling-back
 
 ### Object-storage backend switch
 
-An object-storage backend switch holds on any number of replicas. Every storage call reads the active backend and the migration state from the database, so a write on any replica is refused from the moment the switch is accepted, and every replica reads and writes the new backend from the moment the cutover commits. It is safe to purge the old backend as soon as the admin page shows the migration done. Do not switch backends during a rolling update, since a replica still on an older release does not take part. The provider list is a change-log aggregate (`object-storage`): adding, editing or removing a provider reaches every replica through the change log without polling.
+An object-storage backend switch holds on any number of replicas. Every replica keeps the active backend and the open switch in memory, reads both from the database before its first storage call, and reads them again when a peer announces a change and at least once a minute. Before anything is copied, every active replica is asked to read that state again and, for a filesystem target, to read a file the running replica just wrote there. A replica that cannot, or does not answer within 10 seconds, fails the switch, and the error names it. Purge the old backend a minute after the admin page shows the migration done, when no replica reads it any more. Do not switch backends during a rolling update, since a replica still on an older release does not take part. The provider list is a change-log aggregate (`object-storage`): adding, editing or removing a provider reaches every replica through the change log without polling.
 
-- The claim takes write admission exclusively, then drains in-flight write leases. Cutover closes general admission and drains all leases. Each admission hold is capped at half `ObjectStorage:Gate:SharedWaitTimeout` (5 s with the 10 s default), and new calls wait or retry while it is held.
-- If a drain is postponed, the owner of `object-storage-migration` releases its locks and scans again after 3, 6, 12, 24, then 48 s, capped at 60 s. A completed attempt resets the delay to 3 s. A replica whose host is gone releases its share within about half a minute, unless a connection pooler sits between it and PostgreSQL.
-- While a migration runs, object-storage writes are blocked, so an install refuses with `artifact_store_migrating` and a `503` until it finishes. A read is refused only while a claim or cutover step holds the barrier. Otherwise it reaches the source backend, so a cold replica can still boot from a stored artifact throughout the copy.
-- The pre-download size gate of an install reads the replica's own hint of the active backend's cap, which an idle replica refreshes on its next storage call or poll, up to a minute later. Between a cutover and that refresh, the same artifact can refuse with `artifact_too_large` on one replica and install on another. The write itself is always checked against the cap of the backend it lands on.
+- From the moment every replica answered, writes are refused everywhere. The copy starts 30 seconds later, so a write that was already running ends first and is part of what is copied. A write that still lands afterwards makes the final comparison fail the switch and name the object.
+- A switch whose replica stops keeps its place: the next owner of `object-storage-migration` starts the copy again from the beginning, and what the target holds in excess is deleted before the switch ends.
+- While a migration runs, object-storage writes are blocked, so an install refuses with `artifact_store_migrating` and a `503` until it finishes. Reads reach the source backend throughout, so a cold replica can still boot from a stored artifact.
+- A replica that missed the announcement of the end keeps reading the old backend and refusing writes for up to a minute.
 
 ### Connection pools
 
@@ -742,7 +734,6 @@ Budget PostgreSQL `max_connections` for every replica's pools, at their caps:
 | Pool | Cap |
 |---|---|
 | Application | `Database__Pool__MaxSize` |
-| Object-storage gate | `Database__ObjectStoragePool__MaxSize` (8) |
 | Cluster library | four pools capped at `Database__Pool__MaxSize`, a renewal pool of 8, a read-index pool of 16, and unpooled applier connections |
 
 Real use is a handful of connections, but a burst can reach the caps.

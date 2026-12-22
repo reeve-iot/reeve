@@ -103,7 +103,7 @@ function OrphanPaths({ paths }: { paths: string[] }) {
               </Typography>
               <Typography variant="caption" color="textSecondary">
                 {isOurPath(path)
-                  ? 'Registered by this backend for a camera that is gone. The hourly sweep drops it; nothing here needs doing.'
+                  ? 'Registered by this backend for a camera that is gone. A sweep drops it within minutes; nothing here needs doing.'
                   : 'Not this backend’s — the plane’s own paths and hand-written ones look like this. The sweep never removes it, so it stays until whoever wrote it takes it out.'}
               </Typography>
             </Box>

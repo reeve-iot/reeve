@@ -32,6 +32,7 @@ Severities are Info, Warning, Error and Critical.
 | `cluster.replica_id_conflict` | cluster | Error | condition | `home.manage` | Two processes use the same `REPLICA_ID`. Give each replica a unique id. |
 | `cluster.boot_failing` | cluster | Error | condition | `home.manage` | A replica failed to boot repeatedly. Read the reason on the Cluster tab and the replica's logs. |
 | `cluster.start_refused` | cluster | Warning | condition | `home.manage` | A replica was refused at start-up by the version window. See [the full stop](../operations/upgrading.md#the-full-stop). |
+| `background.step_failing` | cluster | Warning | condition | `home.manage` | A piece of background work has failed for more than an hour without a success. The message gives its last error; the box Background work on the Cluster tab shows every piece of work with its last success. The alert clears after the next successful run. |
 | `configuration.invalid` | cluster | Error | condition | `home.manage` | A replica refused a managed configuration change. See [managed configuration](../operations/managed-configuration.md). |
 | `configuration.pending` | cluster | Warning | condition | `home.manage` | A declared configuration is not applied yet. See [applied snapshots](../operations/managed-configuration.md#applied-snapshots). |
 | `automation.disabled` | automations | Error | condition | `automations.manage` | An automation was switched off because something it depends on changed. Repair it and enable it. |

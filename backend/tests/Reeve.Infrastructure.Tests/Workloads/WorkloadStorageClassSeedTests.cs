@@ -12,7 +12,6 @@ using Reeve.Application.Configuration;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
-using Reeve.Cluster;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Providers.Kubernetes;
 using Xunit;
@@ -27,7 +26,7 @@ public sealed class WorkloadStorageClassSeedTests
         var writer = Substitute.For<IWorkloadOrchestratorSettingsWriter>();
         writer.SeedIfNeverSavedAsync(Arg.Any<WorkloadOrchestratorSettings>(), Arg.Any<CancellationToken>()).Returns(true);
 
-        await Job(writer, " longhorn ").RunAsync(new TestOwnedContext(WorkloadStorageClassSeedJob.Key), CancellationToken.None);
+        await Step(writer, " longhorn ").RunAsync(CancellationToken.None);
 
         await writer.Received(1).SeedIfNeverSavedAsync(
             Arg.Is<WorkloadOrchestratorSettings>(settings =>
@@ -45,21 +44,8 @@ public sealed class WorkloadStorageClassSeedTests
     {
         var writer = Substitute.For<IWorkloadOrchestratorSettingsWriter>();
 
-        await Job(writer, configured).RunAsync(new TestOwnedContext(WorkloadStorageClassSeedJob.Key), CancellationToken.None);
+        await Step(writer, configured).RunAsync(CancellationToken.None);
 
-        writer.ReceivedCalls().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_replica_that_lost_the_kind_offers_nothing()
-    {
-        var writer = Substitute.For<IWorkloadOrchestratorSettingsWriter>();
-        var context = new TestOwnedContext(WorkloadStorageClassSeedJob.Key);
-        context.Revoke();
-
-        var run = () => Job(writer, "longhorn").RunAsync(context, CancellationToken.None);
-
-        await run.Should().ThrowAsync<OwnershipLostException>();
         writer.ReceivedCalls().Should().BeEmpty();
     }
 
@@ -94,23 +80,20 @@ public sealed class WorkloadStorageClassSeedTests
     {
         var writer = Substitute.For<IWorkloadOrchestratorSettingsWriter>();
 
-        await Job(writer, "longhorn", providersManaged: true).RunAsync(new TestOwnedContext(WorkloadStorageClassSeedJob.Key), CancellationToken.None);
+        await Step(writer, "longhorn", providersManaged: true).RunAsync(CancellationToken.None);
 
         writer.ReceivedCalls().Should().BeEmpty();
     }
 
-    private static WorkloadStorageClassSeedJob Job(IWorkloadOrchestratorSettingsWriter writer, string? configured, bool providersManaged = false)
+    private static WorkloadStorageClassSeedStep Step(IWorkloadOrchestratorSettingsWriter writer, string? configured, bool providersManaged = false)
     {
         var providers = Substitute.For<IFeatureConfig<WorkloadProvidersConfig>>();
         providers.IsManaged.Returns(providersManaged);
-        var services = new ServiceCollection();
-        services.AddSingleton(writer);
-        var provider = services.BuildServiceProvider();
-        return new WorkloadStorageClassSeedJob(
-            provider.GetRequiredService<IServiceScopeFactory>(),
+        return new WorkloadStorageClassSeedStep(
+            writer,
             Options.Create(new WorkloadStorageClassSeedOptions { DefaultStorageClassName = configured }),
             providers,
-            NullLogger<WorkloadStorageClassSeedJob>.Instance);
+            NullLogger<WorkloadStorageClassSeedStep>.Instance);
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

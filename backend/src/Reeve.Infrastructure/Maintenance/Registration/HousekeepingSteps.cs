@@ -1,9 +1,39 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Auditing;
+using Reeve.Infrastructure.Blueprints;
+using Reeve.Infrastructure.Discovery;
+using Reeve.Infrastructure.Plugins.OAuth;
+using Reeve.Infrastructure.Plugins.Workloads;
+using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Workloads.HostBootstrap;
 
 namespace Reeve.Infrastructure.Maintenance.Registration;
 
 internal static class HousekeepingSteps
 {
-    public static IServiceCollection AddHousekeepingSteps(this IServiceCollection services, IConfiguration configuration) => services;
+    private static readonly TimeSpan Daily = TimeSpan.FromDays(1);
+
+    public static IServiceCollection AddHousekeepingSteps(this IServiceCollection services, IConfiguration configuration) => services
+        .AddWorkloadOrphans(configuration)
+        .AddMaintenanceStep<WorkloadStorageClassSeedStep>("storage-class-seed", Daily)
+        .AddMaintenanceStep<BlueprintValidationStep>("blueprint-validation", Daily, TimeSpan.FromMinutes(10))
+        .AddMaintenanceStep<DiscoveryCleanUpStep>("discovery-clean-up", Daily, TimeSpan.FromMinutes(10))
+        .AddMaintenanceStep<AuditRetentionStep>("audit-retention", Daily)
+        .AddMaintenanceStep<BlockedEgressRetentionStep>("blocked-egress-retention", Daily)
+        .AddMaintenanceStep<IdleSignInsStep>("idle-sign-ins", Daily, TimeSpan.FromMinutes(10));
+
+    private static IServiceCollection AddWorkloadOrphans(this IServiceCollection services, IConfiguration configuration)
+    {
+        var sweep = configuration.GetSection(WorkloadOrphanSweepOptions.SectionName).Get<WorkloadOrphanSweepOptions>() ?? new();
+        if (!sweep.Enabled)
+        {
+            return services;
+        }
+
+        return sweep.Interval > TimeSpan.Zero
+            ? services.AddMaintenanceStep<WorkloadOrphansStep>("workload-orphans", sweep.Interval)
+            : throw new InvalidOperationException(
+                $"{WorkloadOrphanSweepOptions.SectionName}:{nameof(sweep.Interval)} must be longer than zero. To switch the sweep off, set {WorkloadOrphanSweepOptions.SectionName}:{nameof(sweep.Enabled)} to false.");
+    }
 }

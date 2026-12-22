@@ -181,15 +181,11 @@ public static partial class ServiceCollectionExtensions
     {
         services.Configure<Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedOptions>(
             configuration.GetSection(Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedOptions.SectionName));
-        services.AddReeveJob<Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedJob>(
-            Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
 
         services.Configure<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOptions>(
             configuration.GetSection(Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOptions.SectionName));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepState>();
         services.AddScoped<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweep>();
-        services.AddReeveUnit<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit>(
-            Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
         services.AddHostedService<Reeve.Infrastructure.Workloads.Gateway.Cluster.WorkloadPresenceReconcileBridge>();
     }
 

@@ -22,13 +22,8 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Discovery.SessionDiscoveryCandidateProvider>();
         services.AddSingleton<Reeve.Infrastructure.Workloads.Gateway.IWorkloadDiscoveryCandidateSink>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Discovery.SessionDiscoveryCandidateProvider>());
-        services.AddSingleton<IDiscoveryProvider>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Discovery.SessionDiscoveryCandidateProvider>());
-
-        services.AddSingleton<DiscoveryService>();
-        services.AddHostedService(sp => sp.GetRequiredService<DiscoveryService>());
-
-        services.AddReeveJob<DiscoveryCleanupJob>(DiscoveryCleanupJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
+        services.AddHostedService(sp => sp.GetRequiredService<SessionDiscoveryCandidateProvider>());
+        services.AddScoped<DiscoveryCandidateWriter>();
 
         services.AddScoped<Reeve.Application.Discovery.INodeHardwareInventoryStore,
             Reeve.Infrastructure.Discovery.NodeHardwareInventoryStore>();

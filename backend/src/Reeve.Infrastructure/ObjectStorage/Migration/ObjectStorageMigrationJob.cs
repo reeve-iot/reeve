@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Persistence;
@@ -9,136 +10,77 @@ namespace Reeve.Infrastructure.ObjectStorage.Migration;
 
 internal sealed class ObjectStorageMigrationJob(
     IServiceScopeFactory scopeFactory,
-    MigrationStatusCache statusCache,
     ObjectStorageMigrationEngine engine,
-    TimeProvider time,
-    ILogger<ObjectStorageMigrationJob> logger) : IOwnedJob
+    IClusterBus bus,
+    ILogger<ObjectStorageMigrationJob> logger) : IOwnedJob, IStorageSwitchStarter
 {
     public const string Key = "object-storage-migration";
 
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(60);
 
     private readonly SemaphoreSlim trigger = new(initialCount: 0, maxCount: 1);
-    private TimeSpan postponedRetryDelay = InitialRetryDelay;
 
-    internal bool HasPendingTrigger => trigger.CurrentCount > 0;
-
-    internal bool TryConsumePendingTrigger() => trigger.Wait(0);
-
-    public void Trigger()
+    public Task StartAsync(CancellationToken ct)
     {
-        try
-        {
-            if (trigger.CurrentCount == 0)
-            {
-                trigger.Release();
-            }
-        }
-        catch (SemaphoreFullException)
-        {
-        }
+        Trigger();
+        return Task.CompletedTask;
     }
 
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
-        try
-        {
-            while (!stop.IsCancellationRequested)
+        using var subscription = bus.Subscribe<ClusterSignal>(
+            ClusterChannels.ObjectStorageStateChanged,
+            (_, _) =>
             {
-                try
-                {
-                    await RunPassAsync(context, stop).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OutOfMemoryException
-                    && (exception is not OperationCanceledException || !stop.IsCancellationRequested))
-                {
-                    logger.LogError(exception, "An object-storage migration pass failed; the next one retries.");
-                }
-
-                await trigger.WaitAsync(PollInterval, stop).ConfigureAwait(false);
+                Trigger();
+                return Task.CompletedTask;
+            });
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                await RunOpenSwitchAsync(stop).ConfigureAwait(false);
             }
-        }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested)
-        {
+            catch (Exception exception) when (!stop.IsCancellationRequested)
+            {
+                logger.LogError(exception, "An object-storage switch could not be run; the next pass tries again.");
+            }
+
+            await trigger.WaitAsync(PollInterval, stop).ConfigureAwait(false);
         }
     }
 
-    internal async Task RunPassAsync(OwnedContext context, CancellationToken ct)
-    {
-        var retry = await DrivePendingAsync(context, ct).ConfigureAwait(false);
-        if (retry)
-        {
-            await RetryAfterPostponementAsync(ct).ConfigureAwait(false);
-        }
-        else
-        {
-            postponedRetryDelay = InitialRetryDelay;
-        }
-    }
-
-    private async Task RetryAfterPostponementAsync(CancellationToken ct)
-    {
-        var delay = postponedRetryDelay;
-        await Task.Delay(delay, time, ct).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
-        postponedRetryDelay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, MaxRetryDelay.Ticks));
-        Trigger();
-    }
-
-    private async Task<bool> DrivePendingAsync(OwnedContext context, CancellationToken ct)
+    private async Task RunOpenSwitchAsync(CancellationToken stop)
     {
         Guid id;
-        try
+        await using (var scope = scopeFactory.CreateAsyncScope())
         {
-            using var scope = scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-
-            var pending = await db.ObjectStorageMigrations
+            var open = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ObjectStorageMigrations
                 .AsNoTracking()
-                .Where(m => m.Status != ObjectStorageMigrationStatus.Done
-                         && m.Status != ObjectStorageMigrationStatus.Failed)
+                .Where(m => m.Status == ObjectStorageMigrationStatus.Pending || m.Status == ObjectStorageMigrationStatus.Copying)
                 .OrderBy(m => m.Sequence)
-                .Select(m => new { m.Id, m.Status })
-                .FirstOrDefaultAsync(ct)
+                .Select(m => (Guid?)m.Id)
+                .FirstOrDefaultAsync(stop)
                 .ConfigureAwait(false);
-
-            if (pending is null)
+            if (open is null)
             {
-                return false;
+                return;
             }
 
-            id = pending.Id;
-            statusCache.UpdateMigrationStatus(pending.Id, pending.Status);
-        }
-        catch (Exception ex)
-        {
-            if (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-
-            logger.LogError(ex, "Failed to scan for pending migrations.");
-            return false;
+            id = open.Value;
         }
 
-        var outcome = await engine.RunAsync(id, context, ct).ConfigureAwait(false);
+        await engine.RunAsync(id, stop).ConfigureAwait(false);
+    }
 
+    private void Trigger()
+    {
         try
         {
-            await statusCache.RefreshAsync(ct).ConfigureAwait(false);
+            trigger.Release();
         }
-        catch (Exception ex)
+        catch (SemaphoreFullException)
         {
-            if (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-
-            logger.LogError(ex, "Failed to refresh MigrationStatusCache after migration {MigrationId}.", id);
         }
-
-        return outcome == ObjectStorageMigrationRunOutcome.Postponed;
     }
 }

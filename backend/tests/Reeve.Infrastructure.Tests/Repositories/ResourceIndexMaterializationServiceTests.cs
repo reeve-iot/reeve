@@ -529,7 +529,7 @@ public sealed class ResourceIndexMaterializationServiceTests : IDisposable
     }
 
     private ResourceIndexService IndexService() => new(
-        db, hostPolicy: null!, syncService: null!, materialization: Service(), auditWriter: Substitute.For<IAuditWriter>(),
+        db, hostPolicy: null!, repositorySyncs: null!, materialization: Service(), auditWriter: Substitute.For<IAuditWriter>(),
         ssrfGuard: null!, blockedEgressRecorder: null!, clock: new FixedClock(DateTimeOffset.UnixEpoch), indexesConfig: new IndexesConfigFromRows(db),
         managedRows: new ManagedIndexRows(db, new IndexesConfigFromRows(db), Service(), new FixedClock(DateTimeOffset.UnixEpoch)));
 

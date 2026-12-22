@@ -323,6 +323,7 @@ import {
   recoveryStatusResponseSchema,
   repairFlowStartResponseSchema,
   repairFlowSubmitResponseSchema,
+  systemBackgroundWorkResponseSchema,
   systemReplicaLogsResponseSchema,
 } from '../contracts/generated/ops'
 import { systemStatusResponseSchema } from '../contracts/systemStatusContracts'
@@ -482,6 +483,8 @@ export const apiClient = {
   },
   system: {
     getStatus: (signal?: AbortSignal) => apiRequest({ method: 'GET', url: '/api/system/status' }, systemStatusResponseSchema, signal),
+    getBackgroundWork: (signal?: AbortSignal) =>
+      apiRequest({ method: 'GET', url: '/api/system/background-work' }, systemBackgroundWorkResponseSchema, signal),
     removeReplica: (replicaId: string) =>
       apiRequest({ method: 'DELETE', url: `/api/system/replicas/${encodeURIComponent(replicaId)}` }, z.undefined()),
     getReplicaLogs: (replicaId: string, count: number, signal?: AbortSignal) =>

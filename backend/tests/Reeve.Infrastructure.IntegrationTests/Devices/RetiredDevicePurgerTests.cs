@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
@@ -12,6 +13,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
@@ -132,34 +134,15 @@ public sealed class RetiredDevicePurgerTests
     }
 
     [Fact]
-    public async Task Referenced_old_devices_do_not_starve_the_ones_behind_them()
+    public async Task One_run_reaches_the_candidates_behind_a_full_window_of_kept_ones()
     {
         var now = DateTimeOffset.UtcNow;
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Referenced_old_devices_do_not_starve_the_ones_behind_them)}-{Guid.NewGuid():N}");
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(One_run_reaches_the_candidates_behind_a_full_window_of_kept_ones)}-{Guid.NewGuid():N}");
         var referenced = new HashSet<Guid>();
-        for (var i = 0; i < 101; i++) referenced.Add(AddRetiredDevice(db, now.AddDays(-60 - i)).Id);
+        for (var i = 0; i < 200; i++) referenced.Add(AddRetiredDevice(db, now.AddDays(-60 - i)).Id);
         var free = AddRetiredDevice(db, now.AddDays(-35));
         await db.SaveChangesAsync();
-        var referenceSource = Substitute.For<IDeviceReferenceSource>();
-        referenceSource.ObjectType.Returns("scene");
-        referenceSource.ReadForDeviceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
-            Task.FromResult<IReadOnlyList<DeviceReference>>(referenced.Contains((Guid)call[0])
-                ? [new DeviceReference("scene", Guid.NewGuid(), "action:one", (Guid)call[0], "light.isOn", null, null, DeviceReferenceKind.Write)]
-                : []));
-
-        (await CreatePurger(db, [referenceSource]).PurgeAsync(TimeSpan.FromDays(30), now, CancellationToken.None)).Should().Be(1);
-        (await db.LogicalDevices.AnyAsync(device => device.Id == free.Id)).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_tick_examines_a_bounded_window_and_the_cursor_reaches_the_devices_behind_it()
-    {
-        var now = DateTimeOffset.UtcNow;
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(A_tick_examines_a_bounded_window_and_the_cursor_reaches_the_devices_behind_it)}-{Guid.NewGuid():N}");
-        var referenced = new HashSet<Guid>();
-        for (var i = 0; i < 5; i++) referenced.Add(AddRetiredDevice(db, now.AddDays(-60 - i)).Id);
-        var free = AddRetiredDevice(db, now.AddDays(-35));
-        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
         var examined = new List<Guid>();
         var referenceSource = Substitute.For<IDeviceReferenceSource>();
         referenceSource.ObjectType.Returns("scene");
@@ -170,41 +153,30 @@ public sealed class RetiredDevicePurgerTests
                 ? [new DeviceReference("scene", Guid.NewGuid(), "action:one", (Guid)call[0], "light.isOn", null, null, DeviceReferenceKind.Write)]
                 : []);
         });
-        var purger = CreatePurger(db, [referenceSource]);
-        var cursor = new RetiredDevicePurgeCursor();
 
-        (await purger.PurgeAsync(TimeSpan.FromDays(30), now, CancellationToken.None, maxExamined: 2, cursor: cursor)).Should().Be(0);
-        examined.Should().HaveCount(2);
-        (await purger.PurgeAsync(TimeSpan.FromDays(30), now, CancellationToken.None, maxExamined: 2, cursor: cursor)).Should().Be(0);
-        examined.Should().HaveCount(4).And.OnlyHaveUniqueItems();
-        (await purger.PurgeAsync(TimeSpan.FromDays(30), now, CancellationToken.None, maxExamined: 2, cursor: cursor)).Should().Be(1);
+        var outcome = await RetentionStep(db, CreatePurger(db, [referenceSource])).RunAsync(CancellationToken.None);
 
+        outcome.Should().BeOfType<StepOutcome.Done>();
+        examined.Should().HaveCount(201).And.OnlyHaveUniqueItems();
         (await db.LogicalDevices.AnyAsync(device => device.Id == free.Id)).Should().BeFalse();
-        (await db.LogicalDevices.CountAsync(device => referenced.Contains(device.Id))).Should().Be(5);
+        (await RetiredCountAsync(db)).Should().Be(200);
     }
 
     [Fact]
-    public async Task The_cursor_wraps_to_the_start_once_the_window_runs_past_the_last_candidate()
+    public async Task A_run_that_removed_the_most_it_may_asks_to_run_again_and_the_next_one_finishes()
     {
         var now = DateTimeOffset.UtcNow;
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(The_cursor_wraps_to_the_start_once_the_window_runs_past_the_last_candidate)}-{Guid.NewGuid():N}");
-        var first = AddRetiredDevice(db, now.AddDays(-60));
-        AddRetiredDevice(db, now.AddDays(-50));
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(A_run_that_removed_the_most_it_may_asks_to_run_again_and_the_next_one_finishes)}-{Guid.NewGuid():N}");
+        for (var i = 0; i < 101; i++) AddRetiredDevice(db, now.AddDays(-60 - i));
         await db.SaveChangesAsync();
-        var releaseFirst = false;
-        var referenceSource = Substitute.For<IDeviceReferenceSource>();
-        referenceSource.ObjectType.Returns("scene");
-        referenceSource.ReadForDeviceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
-            Task.FromResult<IReadOnlyList<DeviceReference>>(!releaseFirst || (Guid)call[0] != first.Id
-                ? [new DeviceReference("scene", Guid.NewGuid(), "action:one", (Guid)call[0], "light.isOn", null, null, DeviceReferenceKind.Write)]
-                : []));
-        var purger = CreatePurger(db, [referenceSource]);
-        var cursor = new RetiredDevicePurgeCursor();
+        db.ChangeTracker.Clear();
+        var step = RetentionStep(db, CreatePurger(db, []));
 
-        (await purger.PurgeAsync(TimeSpan.FromDays(30), now, CancellationToken.None, maxExamined: 5, cursor: cursor)).Should().Be(0);
-        releaseFirst = true;
-        (await purger.PurgeAsync(TimeSpan.FromDays(30), now, CancellationToken.None, maxExamined: 5, cursor: cursor)).Should().Be(1);
-        (await db.LogicalDevices.AnyAsync(device => device.Id == first.Id)).Should().BeFalse();
+        (await step.RunAsync(CancellationToken.None)).Should().BeOfType<StepOutcome.MoreToDo>();
+        (await RetiredCountAsync(db)).Should().Be(1);
+
+        (await step.RunAsync(CancellationToken.None)).Should().BeOfType<StepOutcome.Done>();
+        (await RetiredCountAsync(db)).Should().Be(0);
     }
 
     [Fact]
@@ -248,7 +220,7 @@ public sealed class RetiredDevicePurgerTests
                 await real.LockForModelChangeAsync((IReadOnlyCollection<Guid>)call[0], (IReadOnlyCollection<Guid>)call[1], (CancellationToken)call[2]);
             });
         var purger = new RetiredDevicePurger(db, gate, [], Substitute.For<ILogicalDeviceRealtimeNotifier>(),
-            Substitute.For<IDeviceHistorySweepSignal>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NullLogger<RetiredDevicePurger>.Instance);
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NullLogger<RetiredDevicePurger>.Instance);
 
         (await purger.PurgeAsync(TimeSpan.FromDays(30), now, CancellationToken.None)).Should().Be(0);
         await using var verify = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
@@ -330,9 +302,15 @@ public sealed class RetiredDevicePurgerTests
         var signal = new DeviceModelJobSignal();
         var gate = GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal);
         return new RetiredDevicePurger(db, gate, sources,
-            Substitute.For<ILogicalDeviceRealtimeNotifier>(), Substitute.For<IDeviceHistorySweepSignal>(),
+            Substitute.For<ILogicalDeviceRealtimeNotifier>(),
             alerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), logger ?? NullLogger<RetiredDevicePurger>.Instance);
     }
+
+    private static Task<int> RetiredCountAsync(ReeveDbContext db) => db.LogicalDevices.CountAsync(device => device.RetiredAtUtc != null);
+
+    private static DeviceModelRetentionStep RetentionStep(ReeveDbContext db, RetiredDevicePurger purger) =>
+        new(new EfDeviceModelJobStore(db, new DeviceModelJobSignal(), TimeProvider.System), purger,
+            Options.Create(new DeviceModelOptions()), TimeProvider.System, NullLogger<DeviceModelRetentionStep>.Instance);
 
     private sealed class WarningCounter : ILogger<RetiredDevicePurger>
     {

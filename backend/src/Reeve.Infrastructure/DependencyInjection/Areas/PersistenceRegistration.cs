@@ -66,8 +66,7 @@ public static partial class ServiceCollectionExtensions
     {
         var connectionString = configuration.GetConnectionString("PrimaryDatabase")
             ?? throw new InvalidOperationException("Connection string 'PrimaryDatabase' is not configured.");
-        var npgsqlBuilder = Persistence.PrimaryConnectionString.Bound(configuration, connectionString);
-        var boundConnectionString = npgsqlBuilder.ConnectionString;
+        var boundConnectionString = Persistence.PrimaryConnectionString.Bound(configuration, connectionString).ConnectionString;
 
         void ConfigurePrimaryContext(IServiceProvider serviceProvider, DbContextOptionsBuilder options, string connection)
         {
@@ -90,15 +89,6 @@ public static partial class ServiceCollectionExtensions
 
         services.AddDbContextPool<ReeveDbContext>((serviceProvider, options) =>
             ConfigurePrimaryContext(serviceProvider, options, boundConnectionString));
-
-        var objectStoragePool = new NpgsqlConnectionStringBuilder(boundConnectionString)
-        {
-            MaxPoolSize = configuration.GetValue<int?>("Database:ObjectStoragePool:MaxSize") ?? 8,
-            ApplicationName = (string.IsNullOrEmpty(npgsqlBuilder.ApplicationName) ? "reeve" : npgsqlBuilder.ApplicationName)
-                + "-object-storage",
-        };
-        services.AddPooledDbContextFactory<ObjectStorageGateDbContext>((serviceProvider, options) =>
-            ConfigurePrimaryContext(serviceProvider, options, objectStoragePool.ConnectionString));
 
         return boundConnectionString;
     }

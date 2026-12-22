@@ -40,9 +40,8 @@ Fix: nothing. Wait for the replica to come back and reload.
 
 ### Why does a discovery scan report success but miss a device whose plugin runs on another replica?
 
-A scan covers the providers and plugin instances running on the replica that executes it. A plugin loaded only on a
-peer contributes nothing to that scan, which still reports success. Results are stored and every replica runs its own
-scans, so the inventory converges within one scan interval.
+The home runs one scan at a time, on one replica, and it covers the providers and plugin instances running there. A
+plugin loaded only on a peer contributes nothing to that scan, which still reports success.
 
 ### A request for a just-installed plugin answers 503, or the plugin shows "restart required"
 
