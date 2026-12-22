@@ -46,6 +46,8 @@ Added:
   ([spreading the plugins](docs/operations/plugin-pools.md#spreading-the-plugins-over-the-replicas)).
 - **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
   ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
+- **The alert `configuration.not_loaded`** names a part of the configuration that a replica cannot load from the
+  database. The replica works on with the last state it loaded and tries again every 5 seconds.
 
 Changed:
 
@@ -53,6 +55,11 @@ Changed:
   evaluated on the replica that receives them, and one clock runs the schedules and moves to another replica when its own
   stops ([when a replica dies](docs/operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
 - **The minimum interval of a camera trigger holds across a restart and a Redis outage.** It is stored in PostgreSQL.
+- **A saved setting takes effect at once on the replica that took it, and on the others within moments.** A save no
+  longer waits for the other replicas and is no longer refused because one of them is behind.
+- **Declared workload settings are written into the ordinary workload settings.** Changed values apply without a restart,
+  and a declaration that cannot be applied raises `configuration.pending` at once
+  ([managed workload settings](docs/operations/workloads-configuration.md#managed-workload-settings)).
 
 Fixed:
 
@@ -81,6 +88,14 @@ Fixed:
 
 Upgrading:
 
+- **If you declare `Managed:WorkloadProviders` or `Managed:WorkloadOrchestrator`, act before this upgrade**
+  ([steps](docs/operations/upgrading.md#declared-workload-settings-become-ordinary-settings)).
+- **Allow for up to 4 more database connections per replica**, which load the configuration. Lists on configuration
+  screens read the primary database instead of the read replica.
+- **Gone with the configuration change log:** the command `--cluster-skip`, the routes `/api/admin/cluster/skips`, the
+  setting `Authorization:Cache:AccessContextTtl`, the error codes `replica_fenced`, `replica_behind`, `write_refused`,
+  `write_unconfirmed` and `managed_settings_not_served`, and the fields `appliedSnapshots`, `declaredSha`,
+  `declarationError`, `active` and `notServedReason` of the system status and the workload state.
 - **Stop every replica before this upgrade.** From this release a migration needs every replica stopped; a release
   without one may replace the replicas one at a time. A build that has to migrate waits up to 2 minutes for the others to
   stop, then exits and names them. An older build does not start on a newer database: going back is a restore.

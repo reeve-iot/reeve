@@ -235,6 +235,15 @@ Replicas send each other no requests over Redis, so the setting `Cluster:Redis:A
 - Helm: remove the `cluster.ask` block before the upgrade, because the chart refuses it. Helm deletes the Secret
   `<fullname>-cluster-ask` it generated; delete a Secret you created for the key yourself.
 
+### Declared workload settings become ordinary settings
+
+This concerns a deployment that declares `Managed:WorkloadProviders` or `Managed:WorkloadOrchestrator`. The migration drops
+the tables that held the applied versions, so copy the values in force into the ordinary settings first:
+
+1. On the old release, restart every replica once without these sections.
+2. Check the workload settings and their secrets in the panel.
+3. Upgrade, and put the sections back.
+
 ### Installed plugins need no volume
 
 The installed plugins are in the database and in object storage, and no replica keeps plugin files on a volume. The
@@ -821,7 +830,7 @@ The script exits 0 on success, 64 on a usage error, 65 when `helm` or `kubectl` 
 2. Delete the controllers, services and secrets while retaining the data volumes.
 3. Audit the nodes that ran privileged workloads.
 
-**Workload settings.** They live in `integration.workload_settings`, and the pause lives in `core.runtime_settings`. They can also be declared as `Managed:WorkloadProviders` and `Managed:WorkloadOrchestrator` ([workload settings (managed)](workloads-configuration.md#managed-workload-settings)). While either feature is managed (or held by its applied version after a refused hand-back), no workload settings write happens, the pause included. To go back to the rows, restart the replicas without the sections, which copies the active versions into the rows.
+**Workload settings.** They live in `integration.workload_settings`, and the pause lives in `core.runtime_settings`. They can also be declared as `Managed:WorkloadProviders` and `Managed:WorkloadOrchestrator` ([workload settings (managed)](workloads-configuration.md#managed-workload-settings)). While either feature is managed, nobody can change the workload settings in the panel, the pause included. To go back to the panel, restart the replicas without the sections; the settings stay as declared.
 
 ## Changes that cost the operator something
 
