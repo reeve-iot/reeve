@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -40,7 +39,6 @@ public sealed class PoolInstanceReconcilerTests
     private readonly PoolBackoffResets resets = new();
     private readonly PoolEnsureSignal signal = new();
     private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
-    private readonly ISafeModeState safeMode = Substitute.For<ISafeModeState>();
     private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
     private readonly FakeBuilds builds = new();
     private readonly PluginRegistry registry = new(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]));
@@ -50,7 +48,6 @@ public sealed class PoolInstanceReconcilerTests
     {
         proxies = new PooledProxies(registry, () => throw new InvalidOperationException(), generations, TimeProvider.System);
         phase.Current.Returns(ReplicaPhase.Serving);
-        safeMode.IsActive.Returns(false);
         builds.Loaded[Type] = new PooledTypeLoad.Loaded("1.0.0");
         Reaped();
         operations.OperateAsync(Arg.Any<Guid>(), Arg.Any<PoolOperationKind>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<PoolOperation>(new PoolOperation.Accepted()));
@@ -58,7 +55,7 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     private PoolInstanceReconciler Reconciler() =>
-        new(roster, supervisors, registrations, builds, generations, proxies, sink, lossAlerts, signal, resets, reaper, homes, operations, phase, safeMode, clock, log);
+        new(roster, supervisors, registrations, builds, generations, proxies, sink, lossAlerts, signal, resets, reaper, homes, operations, phase, clock, log);
 
     private void Reaped(params ReapedInstance[] instances) =>
         reaper.PassAsync(Arg.Any<IReadOnlySet<string>>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<ReapedInstance>>(instances));
@@ -387,13 +384,10 @@ public sealed class PoolInstanceReconcilerTests
         sink.Applied.Should().ContainSingle();
     }
 
-    [Theory]
-    [InlineData(ReplicaPhase.Fenced, false)]
-    [InlineData(ReplicaPhase.Serving, true)]
-    public async Task A_replica_that_is_fenced_or_in_safe_mode_sends_nothing(ReplicaPhase replicaPhase, bool inSafeMode)
+    [Fact]
+    public async Task A_replica_that_is_fenced_sends_nothing()
     {
-        phase.Current.Returns(replicaPhase);
-        safeMode.IsActive.Returns(inSafeMode);
+        phase.Current.Returns(ReplicaPhase.Fenced);
 
         await Reconciler().PassAsync(CancellationToken.None);
 
