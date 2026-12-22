@@ -251,6 +251,7 @@ The realtime client is the consumer of the device hub. See [signalr.md](../refer
 - It invokes no hub method. The connection receives every device its user may see, and a push is applied only to what the cache holds.
 - `deviceStateChanged` patches the typed and physical caches and, per source, the Last seen of the logical device detail (a source that is not Online refetches it). Paged logical lists show no timestamp and are not patched. A `logicalDeviceChanged` push invalidates them, and a reconnect refetches them once.
 - After a reconnect or a restart following a drop, missed pushes are not replayed. The hook invalidates the cached device-detail queries at once. It refetches the typed, physical and paged logical lists and the scene forms' bulk device read once, at a random moment within five seconds.
+- Notifications are the exception. `features/notifications` asks `GET /api/notifications` for the newest 50 after the last one it knows, on load and after each reconnect or restart (`reeve:realtime-reconnected`). The first visit only stores the starting point. That point moves only with a successful answer, is kept per user in localStorage and is cleared by Sign out. A frame with an id counts as seen. A failed request, or a 404 from an older server, waits for the next reconnect.
 - A `logicalDeviceChanged` push patches the physical list from its snapshot. It refetches the list only when the snapshot adds, drops or moves a source, changes the room, or brings an Offline source back. Those refetches are throttled to one per two seconds.
 
 ## Theming
