@@ -62,8 +62,9 @@ library tracks every hub connection, and `ReeveFenceSink` aborts them when the r
 
 A hub call the cluster refuses rejects with a `HubException` carrying `replica_not_serving`, `replica_fenced`,
 `replica_behind` or `write_refused`. The web application stops that connection (`stopOnClusterRefusal`) and its
-restart loop (`createRestartLoop`) reconnects, normally to another replica. The device, workflow and
-workflow-debug hubs use that loop.
+restart loop (`createRestartLoop`) reconnects, normally to another replica. The device, admin, workflow and
+workflow-debug hubs use that loop. It starts a closed connection every 5 s plus up to 1 s of random delay, at once
+when the browser comes back online, and never gives up.
 
 ## Delivery
 
@@ -86,13 +87,13 @@ sends nothing, and so does a replica that does not serve a configuration generat
 
 ## Client rules
 
-- **On a reconnect or a restart after a drop, invalidate the device-detail queries currently in the cache at once,
-  one per visible device, and refetch each device list once, at a random moment within five seconds.** Pushes
-  missed during the gap are not replayed, and a list query does not refetch by itself when its stale time
+- **On a reconnect or a restart after a drop, invalidate the device-detail queries currently in the cache at
+  once, one per visible device, and refetch each device list once, at a random moment within five seconds.**
+  Pushes missed during the gap are not replayed, and a list query does not refetch by itself when its stale time
   expires, so the lists (typed devices, physical devices, the paged logical lists, the scene forms' bulk device
-  read) are read again once. The random delay spreads the clients that reconnect together after a backend
-  restart; a list refetch per device or per push is a thundering herd on a large inventory. The first connection
-  refetches no list.
+  read) are read again once, together with every query on screen whose last read failed. The random delay
+  spreads the clients that reconnect together after a backend restart; a list refetch per device or per push is
+  a thundering herd on a large inventory. The first connection refetches no list.
 - **A push is written to the cache again once a fetch of the same entry that was in flight when it landed
   settles.** A command's follow-up read can reach the database just before the device's state frame is ingested
   and still be answered after the push, which would put the older state over the newer one. The push is the newer

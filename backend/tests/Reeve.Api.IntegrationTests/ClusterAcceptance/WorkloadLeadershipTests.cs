@@ -1,4 +1,3 @@
-using Reeve.Application.Bootstrap;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using AwesomeAssertions;
@@ -28,7 +27,7 @@ public sealed class WorkloadLeadershipTests(ClusterAcceptanceFactory factory) : 
     }
 
     private static IWorkloadLeaderElection ElectionOf(IServiceProvider services) =>
-        new WorkloadLeaderElection(services.GetRequiredService<IClusterMutexProvider>(), services.GetRequiredService<ISafeModeState>());
+        new WorkloadLeaderElection(services.GetRequiredService<IClusterMutexProvider>());
 
     [Fact]
     public async Task One_engine_leads_across_hosts_and_the_next_leads_after_the_resignation()

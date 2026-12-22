@@ -173,7 +173,7 @@ internal sealed class FeedingInstanceRuntime(FeedHandler handler, TimeProvider c
             feeds[spec.InstanceId] = new PoolStateFeeds(spec.InstanceId, clock, NullLogger.Instance);
         }
 
-        return Task.FromResult(new InstanceCapabilities(["input"], new InstanceFacts(null, null, null, null, null, "1.0.0")));
+        return Task.FromResult(new InstanceCapabilities(["input"], new InstanceFacts(null, null, null, "1.0.0")));
     }
 
     public Task<PluginHealthReport> StartAsync(Guid instanceId, CancellationToken cancellationToken)

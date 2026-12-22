@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
@@ -25,7 +24,7 @@ public sealed class GrantPassRequestTests
         var registry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new DiscoveryMatcherIndex([]));
         var identity = Substitute.For<IReplicaIdentity>(); identity.ReplicaId.Returns("replica-A");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
-        var records = new PluginRuntimeRecords(registry, new NativeBootLedger(), new SafeModeState(false, null),
+        var records = new PluginRuntimeRecords(registry, new NativeBootLedger(),
             identity, membership, Substitute.For<ISystemClock>(), Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
         records.MarkBootFinished();
         return new PluginGrantReconciler(instances, NoSubscribers.Instance, logger);

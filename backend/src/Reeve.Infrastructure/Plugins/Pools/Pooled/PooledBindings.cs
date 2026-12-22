@@ -3,7 +3,6 @@ using System.Collections.Immutable;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -52,10 +51,8 @@ internal sealed partial class PooledBindings
 {
     private readonly Lock gate = new();
 
-    [SingleNodeState("The bindings this process holds in its own pool replica. A peer replica binds its own in its own process, and a restarted process starts with none and binds them again when it starts them.")]
     private readonly ConcurrentDictionary<Guid, PooledBinding> bindings = new();
 
-    [SingleNodeState("The Instance binding of each plugin instance this process runs in its own pool replica, beside the bindings table.")]
     private readonly ConcurrentDictionary<Guid, PooledBinding> instanceBindings = new();
 
     private readonly IPooledBindingCleanup[] cleanups;

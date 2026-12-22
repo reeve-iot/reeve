@@ -127,12 +127,11 @@ refused.
 
 ### Motion is the camera's counted stretch at the motion gate
 
-The evaluator reads the motion gate's Redis key for each camera, once per tick and only while a profile with a camera is
-active: a counted stretch is motion; a masked stretch (a pan-tilt-zoom move), an absent key or a value the gate did not
-write is no motion. Motion does not require the camera to be available, because a counted stretch already proves that a
+The evaluator asks the motion grain of each camera, once per tick and only while a profile with a camera is active: a
+counted stretch is motion; a masked stretch (a pan-tilt-zoom move) or none is no motion. Motion does not require the camera to be available, because a counted stretch already proves that a
 source vouches for it. A stretch outlives the movement by the reporter's off-delay plus 4 to 6 seconds, so a new
-profile's default minimum motion duration is 25 seconds, about 15 seconds of real movement. While Redis does not answer,
-motion is unknown and the tick otherwise runs on database facts. The gate is described in
+profile's default minimum motion duration is 25 seconds, about 15 seconds of real movement. While the grain does not
+answer, motion is unknown and the tick otherwise runs on database facts. The gate is described in
 [camera-media.md](camera-media.md#motion).
 
 ### Sound is claimed once across replicas, and the claim degrades open
@@ -169,7 +168,7 @@ falsely whenever the plugin cannot negotiate for a camera that is healthy.
 A replica holds every enabled instance, running or as a remote object of the instance in its pool, so an enabled plugin that
 is not running is still starting or broken. The probe gives
 no verdict for it until `PictureProbeWarmupSeconds` (180) have passed since the probe loop started or the plugin was last
-re-enabled, and `Failing` after that; in safe mode it never gives one. The warm-up keeps a rollout from posting a notice
+re-enabled, and `Failing` after that. The warm-up keeps a rollout from posting a notice
 to every parent, and a crashed plugin that never reports its own health is otherwise silent. A camera whose plugin stays
 down is listed 60 seconds after the warm-up ends.
 
