@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -18,7 +17,6 @@ internal sealed partial class PluginPoolAssignmentConvergence(
     IPoolTypeReleases releases,
     IPooledPartsPlacement parts,
     PluginRuntimeRecords runtimeRecords,
-    ISafeModeState safeMode,
     IOptions<PluginsOptions> options,
     TimeProvider timeProvider,
     ILogger<PluginPoolAssignmentConvergence> logger,
@@ -28,12 +26,6 @@ internal sealed partial class PluginPoolAssignmentConvergence(
 
     public async Task RunAsync(CancellationToken superseded)
     {
-        if (safeMode.IsActive)
-        {
-            LogSafeModeNothingMoved(logger);
-            return;
-        }
-
         try
         {
             using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
@@ -72,9 +64,6 @@ internal sealed partial class PluginPoolAssignmentConvergence(
             return true;
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin pool assignment convergence: safe mode is active, so nothing is moved.")]
-    private static partial void LogSafeModeNothingMoved(ILogger logger);
 
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin pool assignment convergence: moving the plugin instances onto the pools of their types failed; trying again later.")]
