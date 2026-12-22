@@ -8,8 +8,6 @@ namespace Reeve.Application.Abstractions;
 public static class ClusterChannels
 {
     public const string PluginInstall = "plugin_install_events";
-    public const string SecretRefreshRequested = "secret_refresh_requested";
-    public const string SecretRefreshCandidates = "secret_refresh_candidates";
     public const string UserLocationUpdates = "user_location_updates";
     public const string WorkflowRestartCancel = "workflow_restart_cancel";
     public const string WorkflowDebugCommands = "workflow_debug_commands";
@@ -53,8 +51,6 @@ public static class ClusterChannels
     public static readonly IReadOnlyList<string> All = new[]
     {
         PluginInstall,
-        SecretRefreshRequested,
-        SecretRefreshCandidates,
         UserLocationUpdates,
         WorkflowRestartCancel,
         WorkflowDebugCommands,
@@ -81,7 +77,6 @@ public static class ClusterChannels
 }
 
 public sealed record ClusterSignal;
-public sealed record SecretRefreshCandidateMessage(IReadOnlyList<string> References, string OriginReplicaId);
 
 public interface IClusterBus
 {

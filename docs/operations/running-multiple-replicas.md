@@ -192,7 +192,7 @@ These unit kinds are registered on every replica and placed by the cluster libra
 | Matter | the Matter bridge link (`matter-bridge-link`) |
 | Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
 | Alerts and status (leader jobs) | `alert-maintenance`, `alert-delivery`, `cluster-workload-alert`, `replica-status-alert`, `replica-id-conflict-alert` |
-| Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `command-cleanup`, `device-model-retention`, `onboarding-session-maintenance`, `plugin-grant-restore`, `secret-reference-refresh`, `trusted-keys-revalidation` |
+| Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `command-cleanup`, `device-model-retention`, `onboarding-session-maintenance`, `plugin-grant-restore`, `trusted-keys-revalidation` |
 | Periodic (leader jobs) | `discovery-cleanup`, `blueprint-validation`, `media-plane-path-sweep` |
 | Storage | `object-storage-migration` |
 | Configuration (leader jobs) | `applied-snapshots`, `applied-snapshot-retention` |
@@ -203,7 +203,7 @@ The placer assigns a kind to one serving replica, moves it when that replica dra
 
 **Leader jobs.** Each alert, status, maintenance and periodic kind has one owner that runs its loop. A single node starts them one placement pass after it serves, and the replica-id conflict alert is registered on every node (at one replica it finds no conflict). Every replica still writes its own buffered alert raises every 10 s and at shutdown. Only the snooze expiry and the purge belong to `alert-maintenance`.
 
-Each job asks the library whether the replica still owns the kind immediately before an effect outside the cluster (a send, an announcement, a delete, a validation, a fetch of an index, a call to the media plane, a fetch from the secret store). A replica whose stop has begun therefore does none of them, but a pass already past that check finishes. A pause longer than the member lease between that check and the effect can still produce one stale effect. A delivery row the old owner had claimed keeps its claim until it expires and is then sent by the new owner.
+Each job asks the library whether the replica still owns the kind immediately before an effect outside the cluster (a send, an announcement, a delete, a validation, a fetch of an index, a call to the media plane). A replica whose stop has begun therefore does none of them, but a pass already past that check finishes. A pause longer than the member lease between that check and the effect can still produce one stale effect. A delivery row the old owner had claimed keeps its claim until it expires and is then sent by the new owner.
 
 | Job | Schedule |
 |---|---|
@@ -211,7 +211,6 @@ Each job asks the library whether the replica still owns the kind immediately be
 | `command-cleanup`, `device-model-retention` | Once at the start of the tenure, then every minute |
 | `plugin-grant-restore` | Once at the start of the tenure, then every 15 seconds |
 | `trusted-keys-revalidation` | Once at the start of the tenure, then every 30 seconds. It revalidates the installed signatures only when the hash of the trusted and revoked keys differs from the last one it revalidated, and is the only writer of that hash. A key write through the API wakes it (a hint on the cluster bus), so the recorded verdicts follow within seconds. A failing pass is retried on the same list after 30 seconds, then after twice as long, to at most 15 minutes, and a changed list runs at once. |
-| `secret-reference-refresh` | One pass when the owner takes the kind, then its interval pass and every requested pass |
 | `discovery-cleanup` (daily), `media-plane-path-sweep` (hourly) | Once at the start of the tenure, then on the interval. The media-plane sweep also wakes when its owner applies a `media_plane` change. |
 | `resource-index-sync` | 25 s after the tenure starts, then on the interval |
 | `plugin-repository-sync` | 20 s after the tenure starts, then every `Plugins:SyncIntervalHours` (6 h) |
@@ -220,12 +219,10 @@ Each job asks the library whether the replica still owns the kind immediately be
 | `plugin-pool-follower` | Once at the start of the tenure, then every minute. It starts the plugin pools' update when it widens nothing ([updating the pools](plugin-pools.md#updating-the-pools)) |
 | `workload-storage-class-seed` | Once per tenure. It offers `workloads.defaultStorageClassName` to the workload settings, which take it only while they have never been saved. |
 
-**Secret reference refresh on demand.** `POST /api/secrets/references/refresh` on any replica is run by the owner.
+**Secret reference refresh.** The step `secret-references` runs once in the home, on its interval and on `POST /api/secrets/references/refresh` on any replica. It asks every replica to read the referenced secrets again and restarts each affected plugin instance once, after all of them did.
 
-- On the owner, the call waits for the pass that serves it and answers `503` if the kind is lost before that pass finishes. On any other replica it answers `202` once the request is published.
-- A request that reaches the owner while a pass runs is served by one more pass after it, so a call can be held for up to two passes. Past the proxy read timeout of 120 s the browser sees a `504` while the refresh still completes.
-- If no replica owns the kind at that moment, the request is lost and the new owner's first pass refreshes.
-- Every replica also refreshes its own cache of the references it holds when the owner publishes changed candidates and when its bus connection is restored, and restarts its local instances that use a rotated secret.
+- The call waits for the pass and answers `202`, or `503` with the reason when the pass failed. A request during a pass is served by one more pass after it. Past the proxy read timeout of 120 s the browser sees a `504` while the refresh still completes.
+- A replica that does not answer within 60 s is named in the log, and the pass goes on without it. If it was the only one that held the old value, restart the plugins that use the secret.
 
 Demo content is seeded by one run at a time for the whole installation, not inside the request that asks for it. A start while a run is active answers that run. Any replica answers the state of the last run. When the replica that carries the run stops, the run fails with "The run was interrupted by a restart. Start it again.", and a new run reuses what it left. The devices count as synced only when they appear in the database within 30 s. When the plugin instance cannot run, the outcome says why.
 

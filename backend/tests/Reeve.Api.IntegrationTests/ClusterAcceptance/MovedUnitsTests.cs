@@ -16,7 +16,6 @@ using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Onboarding;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
-using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
@@ -48,7 +47,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         CommandCleanupJob.Key,
         DeviceModelRetentionJob.Key,
         OnboardingSessionMaintenanceJob.Key,
-        SecretReferenceRefreshService.Key,
         ObjectStorageMigrationJob.Key,
         DiscoveryCleanupJob.Key,
         BlueprintValidationJob.Key,
