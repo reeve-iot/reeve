@@ -20,6 +20,8 @@ internal abstract record InstanceEvent
 
     public sealed record OperatorReload : InstanceEvent;
 
+    public sealed record Moved(long Incarnation) : InstanceEvent;
+
     public sealed record StartSettled(InstanceState Result) : InstanceEvent;
 
     public sealed record StopSettled(Fault? Failure) : InstanceEvent;
