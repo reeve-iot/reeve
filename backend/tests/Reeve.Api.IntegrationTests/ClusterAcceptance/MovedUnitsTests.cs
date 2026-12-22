@@ -38,7 +38,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         WidgetRepositorySyncOwnedUnit.Key,
         TriggerHostOwnedUnit.Key,
         BabyMonitorEvaluatorOwnedUnit.Key,
-        OAuthTokenRefreshOwnedUnit.Key,
         MatterBridgeLinkOwnedUnit.Key,
         AlertMaintenanceJob.Key,
         AlertDeliveryJob.Key,

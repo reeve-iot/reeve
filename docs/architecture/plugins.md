@@ -3242,10 +3242,11 @@ A plugin registers its OAuth refresh context with `OAuthRefreshContextRegistry.R
 task it started there. In the pool the registration is kept in the instance itself: the pool holds the context its plugin registered, and
 `Remove` clears it. The backend keeps no copy. The context is answered only while the instance runs, so a stopped or
 disposed instance, and a pool that restarted, leave no context behind until the plugin registers it again. Registering
-for another instance is refused in the pool. The replica that owns the token refresh reads the context of a pooled
-instance with `plugin.oauth.refresh-context.read`, a call on the instance's grain (body: the instance; answer: an object
-that holds the refresh context, or none), whichever replica it runs on; any outcome but an answer that holds a context,
-the instance not running included, skips the instance for that pass without counting a refresh failure.
+for another instance is refused in the pool. The backend's sign-in grain of the instance
+([on demand](cluster.md#a-plugins-sign-in-is-refreshed-on-demand-by-one-grain)) reads the context with
+`plugin.oauth.refresh-context.read`, a call on the instance's grain in the pool (body: the instance; answer: an object
+that holds the refresh context, or none); any outcome but an answer that holds a context counts as an instance that is
+not running, never as a refused sign-in.
 
 ### A pooled plugin's HTTP egress
 

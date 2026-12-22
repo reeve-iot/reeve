@@ -774,9 +774,7 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 | `ConfigFlow:SweepBatchSize` | `200` | Overdue flows the reconciliation sweep ends per pass. Range 1-10000. |
 | `Plugins:OAuth:PublicBaseUrl` | unset | The external URL OAuth-based flows build their redirect address from. Behind a proxy it must be the external URL. Set up an OAuth plugin from the web app opened on this same origin: the callback page announces completion only to its own origin |
 | `Plugins:OAuth:StateTtlSeconds` | `900` | Lifetime of an OAuth hand-off |
-| `Plugins:OAuth:RefreshAheadSeconds` | `300` | How long before expiry a plugin's OAuth token is refreshed |
-| `Plugins:OAuth:MaxTransientRefreshFailures` | `3` | Transient refresh failures tolerated before the connection is marked broken |
-| `Plugins:OAuth:MinSecondsBetweenRefreshAttempts` | `60` | Minimum gap between refresh attempts |
+| `Plugins:OAuth:RefreshAheadSeconds` | `300` | How long before expiry a plugin's OAuth token is refreshed when the plugin asks for it |
 | `Plugins:OAuth:AllowNonPkcePluginTypes__<n>` | empty | Plugin types allowed to run an OAuth flow without PKCE |
 
 ### Blueprints and widgets
