@@ -1,7 +1,6 @@
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Generations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -14,7 +13,6 @@ public sealed partial class PoolClientSupervisor(
     PoolClusterStores stores,
     IReplicaPhase phase,
     IConfigView<PluginConfig> config,
-    ISafeModeState safeMode,
     TimeProvider clock,
     ILogger<PoolClientSupervisor> logger) : BackgroundService, IPoolClientIntake
 {
@@ -55,7 +53,7 @@ public sealed partial class PoolClientSupervisor(
         try
         {
             var hashes = CurrentTokenHashes();
-            await clients.ApplyAsync(PoolClientDemand.Of(seen, safeMode.IsActive, hashes ?? new Dictionary<string, string>()), stoppingToken).ConfigureAwait(false);
+            await clients.ApplyAsync(PoolClientDemand.Of(seen, hashes ?? new Dictionary<string, string>()), stoppingToken).ConfigureAwait(false);
             if (hashes is not null)
             {
                 stores.Retain(hashes.Keys.ToHashSet(StringComparer.Ordinal));

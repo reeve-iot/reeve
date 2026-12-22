@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Cluster;
@@ -34,7 +33,6 @@ internal sealed partial class PluginTypeCatchUp(
     IConfigView<PluginConfig> view,
     PluginRegistry registry,
     PluginRuntimeRecords runtimeRecords,
-    ISafeModeState safeMode,
     IPluginTypeApplier applier,
     IPluginTypeUpdateProbe updateProbe,
     PluginTypeActivationGate activationGate,
@@ -49,12 +47,6 @@ internal sealed partial class PluginTypeCatchUp(
 
     public async Task RunAsync(PluginConfig config, CancellationToken superseded)
     {
-        if (safeMode.IsActive)
-        {
-            LogPluginTypeCatchUpSafeMode(logger, config.Number);
-            return;
-        }
-
         try
         {
             using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
@@ -246,8 +238,6 @@ internal sealed partial class PluginTypeCatchUp(
         && built.Types.TryGetValue(key, out var mine)
         && ReferenceEquals(current.Types.Types.GetValueOrDefault(key), mine);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: safe mode is active, so configuration {Head} is not applied.")]
-    private static partial void LogPluginTypeCatchUpSafeMode(ILogger logger, long head);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin type catch-up: walking the configuration {Head}: {Installed} installed, {Uninstalled} uninstalled type(s).")]
     private static partial void LogPluginTypeCatchUpWalking(ILogger logger, long head, int installed, int uninstalled);

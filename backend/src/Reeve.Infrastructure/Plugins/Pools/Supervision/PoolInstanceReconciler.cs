@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Generations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
@@ -10,7 +9,6 @@ using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Supervision;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
@@ -29,7 +27,6 @@ internal sealed partial class PoolInstanceReconciler(
     IPoolHomes homes,
     IPoolOperations operations,
     IReplicaPhase phase,
-    ISafeModeState safeMode,
     TimeProvider clock,
     ILogger<PoolInstanceReconciler> logger) : BackgroundService
 {
@@ -45,10 +42,8 @@ internal sealed partial class PoolInstanceReconciler(
     private IReadOnlySet<string> lostPools = new HashSet<string>();
     private readonly ConcurrentDictionary<Guid, string> held = new();
 
-    [SingleNodeState("What this process last said about each pool it stayed silent for or could not reach, so that a repeated reason is logged once. A peer replica keeps its own, and a restarted process logs again.")]
     private readonly ConcurrentDictionary<string, string> reported = new(StringComparer.Ordinal);
 
-    [SingleNodeState("The desired set this process last sent each pool, so that a set it sends again unchanged is not logged again. A peer replica keeps its own, and a restarted process logs again.")]
     private readonly ConcurrentDictionary<string, DesiredInstances> sent = new(StringComparer.Ordinal);
 
     public async Task PassAsync(CancellationToken cancellationToken)
@@ -56,7 +51,7 @@ internal sealed partial class PoolInstanceReconciler(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var config = PoolClientDemand.Serves(phase.Current, safeMode.IsActive) ? view.TryGet() : null;
+            var config = PoolClientDemand.Serves(phase.Current) ? view.TryGet() : null;
             if (config is null)
             {
                 return;
@@ -87,7 +82,7 @@ internal sealed partial class PoolInstanceReconciler(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!PoolClientDemand.Serves(phase.Current, safeMode.IsActive) || view.TryGet() is null)
+            if (!PoolClientDemand.Serves(phase.Current) || view.TryGet() is null)
             {
                 return;
             }

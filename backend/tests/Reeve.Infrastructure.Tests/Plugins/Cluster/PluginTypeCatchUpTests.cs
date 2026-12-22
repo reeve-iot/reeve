@@ -43,7 +43,7 @@ public sealed class PluginTypeCatchUpTests : IDisposable
 
     public PluginTypeCatchUpTests()
     {
-        _records = Records(safeMode: false);
+        _records = Records();
         _records.MarkBootFinished();
         _records.TargetableMayHaveChanged += () => _signals++;
         _updates.HasOpenUpdateAsync(default!, default).ReturnsForAnyArgs(Task.FromResult(false));
@@ -156,22 +156,9 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     }
 
     [Fact]
-    public async Task Safe_mode_applies_nothing()
-    {
-        _records = Records(safeMode: true);
-        _records.MarkBootFinished();
-        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
-
-        await Catch(safeMode: true).RunAsync(g, _store.Superseded).WaitAsync(Bound);
-
-        _applier.PrepareStarts.Should().BeEmpty();
-        _applier.Orphans.Should().BeNull();
-    }
-
-    [Fact]
     public async Task Nothing_runs_before_boot_finished()
     {
-        _records = Records(safeMode: false);
+        _records = Records();
         var g = _store.Publish(types: State(null, (Type, "1.0.0")));
 
         var run = Catch().RunAsync(g, _store.Superseded);
@@ -491,14 +478,14 @@ public sealed class PluginTypeCatchUpTests : IDisposable
         _log.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
     }
 
-    private PluginTypeCatchUp Catch(bool safeMode = false)
+    private PluginTypeCatchUp Catch()
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("this-replica");
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginTypeCatchUp(
-            _store, _registry, _records, new SafeModeState(safeMode, safeMode ? "test" : null), _applier, _updates, _gate,
+            _store, _registry, _records, _applier, _updates, _gate,
             _pruner, identity,
             Options.Create(new PluginsOptions
             {
@@ -509,7 +496,7 @@ public sealed class PluginTypeCatchUpTests : IDisposable
             _time, _log, lifetime);
     }
 
-    private PluginRuntimeRecords Records(bool safeMode)
+    private PluginRuntimeRecords Records()
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("this-replica");
@@ -517,7 +504,7 @@ public sealed class PluginTypeCatchUpTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(safeMode, safeMode ? "test" : null), identity, membership,
+            _registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 
