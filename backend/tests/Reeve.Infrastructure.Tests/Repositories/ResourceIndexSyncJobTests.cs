@@ -16,6 +16,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Repositories;
+using Reeve.Infrastructure.Repositories.Sync;
 using Reeve.Infrastructure.Tests.Cluster.Units;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -127,7 +128,7 @@ public sealed class ResourceIndexSyncJobTests : IDisposable
         var indexes = config ?? new IndexesConfigFromRows(db);
         var provider = Substitute.For<IServiceProvider>();
         provider.GetService(typeof(ReeveDbContext)).Returns(db);
-        provider.GetService(typeof(ResourceIndexSyncService)).Returns(sync);
+        provider.GetService(typeof(IRepositorySyncs)).Returns(new DirectRepositorySyncs(() => sync));
         provider.GetService(typeof(IPluginSystemUserResolver)).Returns(creatorResolver);
         provider.GetService(typeof(ManagedIndexRows)).Returns(new ManagedIndexRows(db, indexes, materialization, clock));
         var scope = Substitute.For<IServiceScope>();
@@ -404,7 +405,7 @@ public sealed class ResourceIndexSyncJobTests : IDisposable
                 Substitute.For<Reeve.Application.Widgets.IWidgetRepositoryService>(),
                 clock, NullLogger<ResourceIndexSyncService>.Instance);
             var provider = Substitute.For<IServiceProvider>();
-            provider.GetService(typeof(ResourceIndexSyncService)).Returns(sync);
+            provider.GetService(typeof(IRepositorySyncs)).Returns(new DirectRepositorySyncs(() => sync));
             var scope = Substitute.For<IServiceScope>();
             scope.ServiceProvider.Returns(provider);
             return scope;

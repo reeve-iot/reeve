@@ -113,7 +113,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         IPluginInstallGate pluginInstallGate,
         Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
         ITrustedKeysRevalidationSignal trustedKeysRevalidation,
-        Reeve.Cluster.IReplicaPhase replicaPhase,
+        Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs repositorySyncs,
         IFeatureConfig<IndexesConfig> indexesConfig,
         Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
         IDeploymentCapabilities capabilities,
@@ -122,12 +122,10 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         PluginRegistry? pluginRegistry = null,
         IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions = null,
         IPluginVersionPruner? versionPruner = null,
-        IPluginArtifactRetention? artifactRetention = null,
-        TimeProvider? timeProvider = null)
+        IPluginArtifactRetention? artifactRetention = null)
     {
         this.logger = logger;
         options = pluginsOptions.Value;
-        var time = timeProvider ?? TimeProvider.System;
         var installGate = pluginInstallGate;
         InstallGate = pluginInstallGate;
         signatureRevalidation = new InstalledSignatureRevalidation(
@@ -161,9 +159,9 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         autoUpdates = new PluginAutoUpdateProcessor(
             db, auditWriter, clock, logger, hostBuilds, activeUpdates, hostRuntime, options, installer, snapshots, stager);
         synchronizer = new PluginRepositorySynchronizer(
-            db, auditWriter, lockProvider, clock, ociClient, credentialStore, logger, rejectedOciTags, replicaPhase, options, time, downloader, autoUpdates);
+            db, auditWriter, clock, ociClient, credentialStore, logger, rejectedOciTags, options, downloader, autoUpdates);
         repositories = new PluginRepositoryAdministration(
-            db, trustedKeysSource, authorizationService, auditWriter, clock, hostPolicy, activeUpdates, indexesConfig, capabilities, signatureRevalidation, synchronizer);
+            db, trustedKeysSource, authorizationService, auditWriter, clock, hostPolicy, activeUpdates, indexesConfig, capabilities, signatureRevalidation, repositorySyncs);
         trustedKeys = new TrustedSigningKeyAdministration(
             db, trustedKeysSource, trustedKeysConfig, authorizationService, auditWriter, clock, logger, trustedKeysRevalidation, signatureRevalidation);
         rePuller = new PluginArtifactRePuller(
@@ -225,12 +223,8 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         PluginRepository repo, CancellationToken cancellationToken, TrustedKeysConfig? trustedKeys = null)
         => signatureRevalidation.RevalidateInstalledSignaturesAsync(repo, cancellationToken, trustedKeys);
 
-    public Task SyncWithLockAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken, bool waitForLock = false)
-        => synchronizer.SyncWithLockAsync(repositoryId, actorUserId, cancellationToken, waitForLock);
-
-    public Task SyncInternalAsync(
-        Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken, CancellationToken syncLockLost = default)
-        => synchronizer.SyncInternalAsync(repositoryId, actorUserId, cancellationToken, syncLockLost);
+    internal Task SyncInternalAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken)
+        => synchronizer.SyncAsync(repositoryId, actorUserId, cancellationToken);
 
     public Task ProcessAutoUpdateSubscriptionsAsync(
         Guid repositoryId, CancellationToken cancellationToken, CancellationToken syncLockLost = default)

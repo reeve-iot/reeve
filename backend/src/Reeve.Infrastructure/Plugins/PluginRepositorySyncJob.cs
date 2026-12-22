@@ -79,8 +79,7 @@ public sealed partial class PluginRepositorySyncJob(
             try
             {
                 using var scope = scopeFactory.CreateScope();
-                var service = scope.ServiceProvider.GetRequiredService<PluginRepositoryService>();
-                await service.SyncWithLockAsync(repoId, actorUserId: null, cancellationToken);
+                await scope.ServiceProvider.GetRequiredService<PluginRepositoryService>().SyncRepositorySystemAsync(repoId, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

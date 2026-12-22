@@ -183,6 +183,15 @@ A change of a grain interface or of the Orleans package changes what two builds 
 ([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)). Every grain interface, method and
 serializable type carries an `[Alias]`.
 
+### One grain syncs a repository
+
+Every plugin, blueprint and widget repository and every resource index has one sync grain, keyed by kind and id. The
+grain is not reentrant, so a second sync of a repository waits for the first. A sync ends after ten minutes or when the
+replica that runs it stops, and its row records that it did not finish.
+
+Calls go one way: an index sync calls the sync grains of the repositories the index names, and a plugin repository's sync
+installs plugin updates. The install side never calls a sync grain. A call back would wait for the sync that made it.
+
 ### A stopping replica leaves the others' grains alone
 
 The backend silo runs Orleans' distributed grain directory (`AddDistributedGrainDirectory`), not the default local one.
@@ -282,14 +291,12 @@ after 30 s ([constraint](constraints.md#a-per-key-mutex-is-a-held-slot-that-its-
 
 ### Plugin operations hold mutexes; the boot steps keep a session lock
 
-The plugin install, update-start, sync, retention and broadcaster-apply locks are `ClusterMutex` keys. These operations
+The plugin install, update-start, retention and broadcaster-apply locks are `ClusterMutex` keys. These operations
 check the mutex's `Lost` token between steps and stop at the next one, so a draining or fenced replica stops installing
 while a peer takes over.
 
-- A sync walk saves once, so an abandoned one leaves nothing and the next trigger redoes it.
 - An install that stops before its record commits answers `409 install_in_progress`. After the record commits, it runs
   its tail.
-- A sync that fails after losing its lock records no error, because a peer may hold the key.
 - Instance create and delete take the update-start mutex for one commit and carry no `Lost` check.
 
 The database initialiser and the demo seed run before the replica serves, when every cluster primitive refuses an acquire.

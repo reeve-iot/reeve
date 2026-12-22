@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
+using Reeve.Infrastructure.Repositories.Sync;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -32,8 +33,7 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
-    private readonly IClusterMutexProvider lockProvider = Substitute.For<IClusterMutexProvider>();
-    private readonly Reeve.Cluster.IReplicaPhase replicaPhase = Substitute.For<Reeve.Cluster.IReplicaPhase>();
+    private readonly IRepositorySyncs repositorySyncs = Substitute.For<IRepositorySyncs>();
     private readonly Guid actorId = Guid.NewGuid();
     private readonly Guid customRepoId = Guid.NewGuid();
     private readonly Guid indexRepoId = Guid.NewGuid();
@@ -45,8 +45,7 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
             .Options);
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
-        replicaPhase.Current.Returns(Reeve.Cluster.ReplicaPhase.Draining);
-        lockProvider.TryAcquireAsync(default!, default).ReturnsForAnyArgs((IClusterMutex?)null);
+        repositorySyncs.SyncAsync(default, default, default, default, default).ReturnsForAnyArgs(new RepositorySyncResult.Synced());
 
         db.PluginRepositories.Add(new PluginRepository(
             customRepoId, Slug, "Custom", null, true, PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch));
@@ -128,7 +127,7 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
 
         await AssertSwitchedOffAsync(() => service.SyncRepositoryAsync(actorId, customRepoId));
 
-        await lockProvider.DidNotReceiveWithAnyArgs().TryAcquireAsync(default!, default);
+        await repositorySyncs.DidNotReceiveWithAnyArgs().SyncAsync(default, default, default, default, default);
     }
 
     [Fact]
@@ -136,11 +135,10 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
     {
         var service = CreateService(DeploymentCapabilities.All);
 
-        var act = () => service.SyncRepositoryAsync(actorId, customRepoId);
+        await service.SyncRepositoryAsync(actorId, customRepoId);
 
-        (await act.Should().ThrowAsync<PluginInstallFailedException>())
-            .Which.Reason.Should().Be(PluginInstallFailedException.ReplicaNotServingReason);
-        await lockProvider.Received(1).TryAcquireAsync($"plugin-repo-sync:{customRepoId}", Arg.Any<CancellationToken>());
+        await repositorySyncs.Received(1).SyncAsync(
+            RepositorySyncKind.Plugin, customRepoId, actorId, RepositorySyncTrigger.Requested, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -148,11 +146,10 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
     {
         var service = CreateService(Off);
 
-        var act = () => service.SyncRepositoryAsync(actorId, indexRepoId);
+        await service.SyncRepositoryAsync(actorId, indexRepoId);
 
-        (await act.Should().ThrowAsync<PluginInstallFailedException>())
-            .Which.Reason.Should().Be(PluginInstallFailedException.ReplicaNotServingReason);
-        await lockProvider.Received(1).TryAcquireAsync($"plugin-repo-sync:{indexRepoId}", Arg.Any<CancellationToken>());
+        await repositorySyncs.Received(1).SyncAsync(
+            RepositorySyncKind.Plugin, indexRepoId, actorId, RepositorySyncTrigger.Requested, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -163,8 +160,31 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
         await service.SyncRepositorySystemAsync(customRepoId);
         await service.SyncRepositorySystemAsync(indexRepoId);
 
-        await lockProvider.Received(1).TryAcquireAsync($"plugin-repo-sync:{customRepoId}", Arg.Any<CancellationToken>());
-        await lockProvider.Received(1).TryAcquireAsync($"plugin-repo-sync:{indexRepoId}", Arg.Any<CancellationToken>());
+        await repositorySyncs.Received(1).SyncAsync(
+            RepositorySyncKind.Plugin, customRepoId, null, RepositorySyncTrigger.Requested, Arg.Any<CancellationToken>());
+        await repositorySyncs.Received(1).SyncAsync(
+            RepositorySyncKind.Plugin, indexRepoId, null, RepositorySyncTrigger.Requested, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_sync_that_did_not_succeed_reaches_the_caller_as_the_refusal_it_was()
+    {
+        var service = CreateService(DeploymentCapabilities.All);
+        async Task<Exception?> OutcomeAsync(RepositorySyncResult result)
+        {
+            repositorySyncs.SyncAsync(default, default, default, default, default).ReturnsForAnyArgs(result);
+            return await Record.ExceptionAsync(() => service.SyncRepositoryAsync(actorId, customRepoId));
+        }
+
+        (await OutcomeAsync(new RepositorySyncResult.NotFound())).Should().BeOfType<PluginInstallFailedException>()
+            .Which.Reason.Should().Be(PluginRepositoryService.RepositoryNotFoundCode);
+        var refused = (await OutcomeAsync(new RepositorySyncResult.Refused("host_not_allowed", "Not that host."))).Should().BeOfType<PluginInstallFailedException>().Which;
+        refused.Reason.Should().Be("host_not_allowed");
+        refused.Message.Should().Be("Not that host.");
+        (await OutcomeAsync(new RepositorySyncResult.Failed("The registry is down."))).Should().BeOfType<PluginInstallFailedException>()
+            .Which.Message.Should().Be("The registry is down.");
+        (await OutcomeAsync(new RepositorySyncResult.Refused(RepositorySyncFailure.DatabaseFaultCode, RepositorySyncFailure.DatabaseFaultMessage)))
+            .Should().BeOfType<InvalidOperationException>("a database fault is no refusal of the repository");
     }
 
     [Theory]
@@ -235,7 +255,7 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            lockProvider,
+            Substitute.For<IClusterMutexProvider>(),
             pluginsOptions,
             new FixedClock(Now),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -271,7 +291,7 @@ public sealed class PluginRepositoryServiceCustomRepositoriesTests : IDisposable
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
-            replicaPhase: replicaPhase,
+            repositorySyncs: repositorySyncs,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             capabilities: capabilities, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }

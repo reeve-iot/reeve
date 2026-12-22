@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Blueprints;
 using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories.Sync;
 
 namespace Reeve.Infrastructure.Blueprints;
 
@@ -22,7 +23,7 @@ public sealed partial class BlueprintRepositorySyncRunner(
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var syncService = scope.ServiceProvider.GetRequiredService<BlueprintRepositoryService>();
+        var repositorySyncs = scope.ServiceProvider.GetRequiredService<IRepositorySyncs>();
 
         var repos = await db.BlueprintRepositories
             .AsNoTracking()
@@ -35,30 +36,18 @@ public sealed partial class BlueprintRepositorySyncRunner(
         {
             try
             {
-                await syncService.SyncRepositoryStagedAsync(repo.Id, fetchWhenRevisionUnknown: false, cancellationToken);
+                var result = await repositorySyncs.SyncAsync(
+                    RepositorySyncKind.Blueprint, repo.Id, actorUserId: null, RepositorySyncTrigger.Scheduled, cancellationToken);
+                result.ThrowIfNotSynced(() => new BlueprintRepositoryNotFoundException(repo.Id));
                 LogBlueprintRepoSynced(logger, repo.Id, repo.Name);
             }
-            catch (BlueprintRepositorySyncInProgressException)
+            catch (BlueprintRepositoryNotFoundException)
             {
-                LogBlueprintRepoSyncSkipped(logger, repo.Id, repo.Name);
+                LogRepoRemovedDuringSync(logger, repo.Id, repo.Name);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                bool recorded;
-                try
-                {
-                    recorded = await syncService.RecordSyncFailureAsync(repo.Id, ex, cancellationToken);
-                }
-                catch (Exception saveEx)
-                {
-                    logger.LogError(saveEx, "Error saving sync error state for repository {RepoId}.", repo.Id);
-                    recorded = true;
-                }
-
-                if (recorded)
-                    logger.LogError(ex, "Error syncing blueprint repository {RepoId} ({Name}).", repo.Id, repo.Name);
-                else
-                    LogRepoRemovedDuringSync(logger, repo.Id, repo.Name);
+                logger.LogError(ex, "Error syncing blueprint repository {RepoId} ({Name}).", repo.Id, repo.Name);
             }
         }
     }
@@ -68,9 +57,6 @@ public sealed partial class BlueprintRepositorySyncRunner(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint repo {RepoId} ({Name}) synced successfully (atomic).")]
     private static partial void LogBlueprintRepoSynced(ILogger logger, Guid repoId, string name);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint repo {RepoId} ({Name}) is being synced elsewhere; skipped this cycle.")]
-    private static partial void LogBlueprintRepoSyncSkipped(ILogger logger, Guid repoId, string name);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Blueprint repo {RepoId} ({Name}) was removed during its sync; nothing recorded.")]
     private static partial void LogRepoRemovedDuringSync(ILogger logger, Guid repoId, string name);

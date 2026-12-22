@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Bootstrap;
+using Reeve.Application.Widgets;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories.Sync;
 
 namespace Reeve.Infrastructure.Widgets;
 
@@ -21,9 +23,10 @@ public sealed partial class WidgetRepositorySyncRunner(
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var syncService = scope.ServiceProvider.GetRequiredService<WidgetRepositoryService>();
+        var repositorySyncs = scope.ServiceProvider.GetRequiredService<IRepositorySyncs>();
 
         var repos = await db.WidgetRepositories
+            .AsNoTracking()
             .Where(r => r.Enabled)
             .ToListAsync(cancellationToken);
 
@@ -33,21 +36,14 @@ public sealed partial class WidgetRepositorySyncRunner(
         {
             try
             {
-                await syncService.SyncRepositoryInternalAsync(repo, cancellationToken);
-                await db.SaveChangesAsync(cancellationToken);
+                var result = await repositorySyncs.SyncAsync(
+                    RepositorySyncKind.Widget, repo.Id, actorUserId: null, RepositorySyncTrigger.Scheduled, cancellationToken);
+                result.ThrowIfNotSynced(() => new WidgetRepositoryNotFoundException(repo.Id));
                 LogWidgetRepoSynced(logger, repo.Id, repo.Name);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 logger.LogError(ex, "Error syncing widget repository {RepoId} ({Name}).", repo.Id, repo.Name);
-                try
-                {
-                    await db.SaveChangesAsync(cancellationToken);
-                }
-                catch (Exception saveEx)
-                {
-                    logger.LogError(saveEx, "Error saving sync error state for repository {RepoId}.", repo.Id);
-                }
             }
         }
     }

@@ -57,7 +57,7 @@ public sealed class WidgetRepositoryServiceCustomRepositoriesTests : IDisposable
         ssrfGuard: TestEgressAllowlistProvider.GuardWith(new TestAllowlist { AllowedHosts = ["allowed.example.com"] }),
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
-        capabilities: capabilities);
+        capabilities: capabilities, repositorySyncs: new DirectRepositorySyncs(() => CreateService(capabilities)));
 
     private static async Task AssertSwitchedOffAsync(Func<Task> act) =>
         (await act.Should().ThrowAsync<CapabilitySwitchedOffException>())
@@ -142,7 +142,7 @@ public sealed class WidgetRepositoryServiceCustomRepositoriesTests : IDisposable
     {
         var act = () => CreateService(DeploymentCapabilities.All).SyncRepositoryAsync(actorId, customRepoId);
 
-        await act.Should().ThrowAsync<InvalidWidgetManifestException>();
+        await act.Should().ThrowAsync<RepositorySyncFailedException>();
     }
 
     [Theory]
@@ -156,7 +156,7 @@ public sealed class WidgetRepositoryServiceCustomRepositoriesTests : IDisposable
             ? service.SyncRepositoryAsync(null, indexRepoId, caller: CapabilityCaller.System)
             : service.SyncRepositoryAsync(actorId, indexRepoId);
 
-        await act.Should().ThrowAsync<InvalidWidgetManifestException>();
+        await act.Should().ThrowAsync<RepositorySyncFailedException>();
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class WidgetRepositoryServiceCustomRepositoriesTests : IDisposable
     {
         var act = () => CreateService(Off).SyncRepositoryAsync(null, customRepoId, caller: CapabilityCaller.System);
 
-        await act.Should().ThrowAsync<InvalidWidgetManifestException>();
+        await act.Should().ThrowAsync<RepositorySyncFailedException>();
     }
 
     [Fact]

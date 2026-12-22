@@ -6,6 +6,7 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories.Sync;
 
 namespace Reeve.Infrastructure.Repositories;
 
@@ -33,7 +34,7 @@ internal sealed partial class ResourceIndexSyncService(
 
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(failure is null ? cancellationToken : CancellationToken.None);
         }
         catch (DbUpdateException saveFailure) when (saveFailure.InnerException is Npgsql.PostgresException { SqlState: var state }
                                                     && (state.StartsWith("22", StringComparison.Ordinal) || state.StartsWith("23", StringComparison.Ordinal)))
@@ -171,7 +172,7 @@ internal sealed partial class ResourceIndexSyncService(
         }
         catch (Exception ex)
         {
-            index.MarkSyncError(ex.Message, clock.UtcNow);
+            index.MarkSyncError(RepositorySyncFailure.Describe(ex, cancellationToken), clock.UtcNow);
             throw;
         }
     }

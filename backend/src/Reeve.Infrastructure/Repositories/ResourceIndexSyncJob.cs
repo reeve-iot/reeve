@@ -4,9 +4,11 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
+using Reeve.Application.Repositories;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Repositories.Sync;
 
 namespace Reeve.Infrastructure.Repositories;
 
@@ -87,7 +89,9 @@ internal sealed class ResourceIndexSyncJob(
             {
                 context.EnsureOwner();
                 using var indexScope = scopeFactory.CreateScope();
-                await indexScope.ServiceProvider.GetRequiredService<ResourceIndexSyncService>().SyncAsync(id, cancellationToken).ConfigureAwait(false);
+                var result = await indexScope.ServiceProvider.GetRequiredService<IRepositorySyncs>()
+                    .SyncAsync(RepositorySyncKind.Index, id, actorUserId: null, RepositorySyncTrigger.Scheduled, cancellationToken).ConfigureAwait(false);
+                result.ThrowIfNotSynced(() => new ResourceIndexNotFoundException(id));
             }
             catch (Exception ex) when (ex is not OwnershipLostException && !cancellationToken.IsCancellationRequested)
             {

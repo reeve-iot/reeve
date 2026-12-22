@@ -33,10 +33,10 @@ public sealed class RepositoryHostRefusalTests
         db: null!, auditWriter: null!, clock: null!, httpClientFactory: null!, objectStorageProvider: null!,
         hostPolicy: HostPolicy(), credentialStore: null!, ociClient: null!, ssrfGuard: Egress(egressHosts),
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-        indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All);
+        indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: null!);
 
     private static ResourceIndexService Indexes(params string[] egressHosts) => new(
-        db: null!, hostPolicy: HostPolicy(), syncService: null!, materialization: null!, auditWriter: null!,
+        db: null!, hostPolicy: HostPolicy(), repositorySyncs: null!, materialization: null!, auditWriter: null!,
         ssrfGuard: Egress(egressHosts), blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(), clock: null!,
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), managedRows: null!);
 

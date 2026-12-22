@@ -19,6 +19,7 @@ using Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Repositories;
+using Reeve.Infrastructure.Repositories.Sync;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Xunit;
@@ -553,9 +554,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
             ? unitDb => ProviderOver(unitDb, backendDecorator)
             : _ => sharedProvider;
 
-        var service = BuildService(db, provider, handler, unitStorage);
-
-        var scopeFactory = ScopeFactoryFor(db, service, provider);
+        var scopeFactory = ScopeFactoryFor(db, SyncsFor(db, handler, unitStorage));
         var safeMode = Substitute.For<ISafeModeState>();
         safeMode.IsActive.Returns(false);
 
@@ -601,20 +600,22 @@ public sealed class BlueprintRepositorySyncRunnerTests
             WorkflowContextForTests.TransactionFor(db),
             workflowService: null!, draftPublisher: null!, compiler: null!, workflowSecrets: null!, audit, clock, httpClientFactory, bindingValidator,
             options, provider, authorizationService, hostPolicy, credentialStore, ssrfGuard,
-            Substitute.For<IBlockedEgressRecorder>(), BlueprintAuditScopeFactory.ServingWriter(audit, () =>
-            {
-                var unitDb = OpenSecondContext(db);
-                return BuildService(unitDb, unitStorage(unitDb), handler, unitStorage);
-            }), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            Substitute.For<IBlockedEgressRecorder>(), BlueprintAuditScopeFactory.ServingWriter(audit), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), repositorySyncs: SyncsFor(db, handler, unitStorage), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
     }
 
-    private static IServiceScopeFactory ScopeFactoryFor(
-        ReeveDbContext db, BlueprintRepositoryService service, IObjectStorageProvider provider)
+    private static DirectRepositorySyncs SyncsFor(
+        ReeveDbContext db, FakeUpstreamHandler handler, Func<ReeveDbContext, IObjectStorageProvider> unitStorage) =>
+        new(() =>
+        {
+            var unitDb = OpenSecondContext(db);
+            return BuildService(unitDb, unitStorage(unitDb), handler, unitStorage);
+        });
+
+    private static IServiceScopeFactory ScopeFactoryFor(ReeveDbContext db, IRepositorySyncs repositorySyncs)
     {
         var sp = Substitute.For<IServiceProvider>();
         WorkflowContextForTests.ServedBy(sp, db);
-        sp.GetService(typeof(BlueprintRepositoryService)).Returns(service);
-        sp.GetService(typeof(IObjectStorageProvider)).Returns(provider);
+        sp.GetService(typeof(IRepositorySyncs)).Returns(repositorySyncs);
 
         var scope = Substitute.For<IServiceScope>();
         scope.ServiceProvider.Returns(sp);

@@ -59,7 +59,7 @@ public sealed class BlueprintRepositoryServiceAuditTests : IDisposable
             scopeFactory: null!, changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
             indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
             capabilities: DeploymentCapabilities.All, blockRegistry: null!,
-            syncLocks: Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            repositorySyncs: Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             marketplaceOptions: Options.Create(new BlueprintMarketplaceOptions()),
             logger: loggerFactory.CreateLogger<BlueprintRepositoryService>());
     }
