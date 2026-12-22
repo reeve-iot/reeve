@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -21,7 +22,7 @@ public sealed class ObjectStorageAdministrationHostOperationsTests
         var follower = new ObjectStorageStateFollower(
             TestObjectStorageHelpers.StateOf(), new FakeClusterBus(), TimeProvider.System, NullLogger<ObjectStorageStateFollower>.Instance);
         return new ObjectStorageAdministrationService(
-            scopes, follower, Substitute.For<IStorageSwitchStarter>(), capabilities, NullLogger<ObjectStorageAdministrationService>.Instance);
+            scopes, follower, Substitute.For<IBackendCluster>(), capabilities, NullLogger<ObjectStorageAdministrationService>.Instance);
     }
 
     [Fact]

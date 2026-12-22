@@ -271,7 +271,7 @@ presence and observation sweeps.
 
 ### Each single-runner job is a unit kind of its own
 
-Every job that needs a single runner (alert maintenance and delivery, object-storage migration and similar) is its own unit kind,
+Every job that needs a single runner (alert maintenance and delivery and similar) is its own unit kind,
 run only while its replica owns the kind. One kind per job lets the placer spread jobs over the fleet and hand each over on
 its own.
 

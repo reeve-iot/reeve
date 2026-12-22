@@ -193,7 +193,6 @@ These unit kinds are registered on every replica and placed by the cluster libra
 | Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
 | Alerts and status (leader jobs) | `alert-maintenance`, `alert-delivery`, `cluster-workload-alert`, `replica-status-alert`, `replica-id-conflict-alert` |
 | Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `plugin-grant-restore`, `secret-reference-refresh`, `trusted-keys-revalidation` |
-| Storage | `object-storage-migration` |
 | Configuration (leader jobs) | `applied-snapshots`, `applied-snapshot-retention` |
 
 The library also places three convergent units of its own: `reeve.once-sweeper`, `reeve.command-sweep` and `reeve.primitive-retention` (which deletes slot rows 24 h after they end).
@@ -221,14 +220,12 @@ Each job asks the library whether the replica still owns the kind immediately be
 
 Demo content is seeded by one run at a time for the whole installation, not inside the request that asks for it. A start while a run is active answers that run. Any replica answers the state of the last run. When the replica that carries the run stops, the run fails with "The run was interrupted by a restart. Start it again.", and a new run reuses what it left. The devices count as synced only when they appear in the database within 30 s. When the plugin instance cannot run, the outcome says why.
 
-The object-storage migration runs on the owner of `object-storage-migration`, and a backend switch asked of any
-replica wakes that owner's loop. A new owner resumes whatever the former one left, and a snapshot interrupted midway
-is rebuilt from its first statement. The owner's writes are fenced: each chunk (5000 rows of the snapshot's delete,
-500-row batches, every progress save of 100 objects, every status save) is a transaction the database refuses once
-another replica has taken the kind, and a refused pass ends quietly. The claim and the cutover hold the storage drain
-for up to 30 s, which does not fit a fenced transaction (limited to 5 s), so they are ordinary transactions guarded by
-a compare-and-set on the migration's status. An abort asked of any replica marks the migration failed directly, and
-the owner's next status or progress save finds the row finished and ends its pass without writing.
+An object-storage backend switch is run by the maintenance step `storage-switch`, which runs once in the home and has no
+time limit. A switch asked of any replica starts the step at once; if that request does not reach it, the step takes the
+switch up within a minute. When the replica that copies stops, the switch stays open and the next run copies again from
+the start. A switch that fails is shown on the Object storage page and does not run again by itself. An abort asked of
+any replica marks the switch failed directly, and the run ends at its next progress save. A replica in safe mode runs no
+maintenance steps, so a switch waits while every replica is in safe mode.
 
 The trigger host stops firing its schedule-driven and inbound triggers when the stop begins and disarms them when it loses the kind. Triggers fed by a per-replica ingest feed stay armed on every replica.
 
@@ -726,7 +723,7 @@ The sequence around it, a full stop, is in [upgrading](upgrading.md#rolling-back
 An object-storage backend switch holds on any number of replicas. Every replica keeps the active backend and the open switch in memory, reads both from the database before its first storage call, and reads them again when a peer announces a change and at least once a minute. Before anything is copied, every active replica is asked to read that state again and, for a filesystem target, to read a file the running replica just wrote there. A replica that cannot, or does not answer within 10 seconds, fails the switch, and the error names it. Purge the old backend a minute after the admin page shows the migration done, when no replica reads it any more. Do not switch backends during a rolling update, since a replica still on an older release does not take part. The provider list is a change-log aggregate (`object-storage`): adding, editing or removing a provider reaches every replica through the change log without polling.
 
 - From the moment every replica answered, writes are refused everywhere. The copy starts 30 seconds later, so a write that was already running ends first and is part of what is copied. A write that still lands afterwards makes the final comparison fail the switch and name the object.
-- A switch whose replica stops keeps its place: the next owner of `object-storage-migration` starts the copy again from the beginning, and what the target holds in excess is deleted before the switch ends.
+- A switch whose replica stops keeps its place: the next run of the maintenance step `storage-switch` starts the copy again from the beginning, and what the target holds in excess is deleted before the switch ends.
 - While a migration runs, object-storage writes are blocked, so an install refuses with `artifact_store_migrating` and a `503` until it finishes. Reads reach the source backend throughout, so a cold replica can still boot from a stored artifact.
 - A replica that missed the announcement of the end keeps reading the old backend and refusing writes for up to a minute.
 

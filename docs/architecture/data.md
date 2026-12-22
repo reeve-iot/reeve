@@ -655,9 +655,9 @@ backend is retained until an operator explicitly purges it.
   switch, claiming it and purging share a mutex, so a purge never runs beside a new copy.
 - Each migrated object has a progress row holding its captured sensitive flag and plaintext size, so a non-sensitive
   object streams. Migration rows carry a database identity sequence, independent of replica clocks.
-- The job drives the oldest unfinished migration on the owning replica, and a new owner resumes from the status it
-  finds. A hosted service on every replica polls (up to 60 seconds) to warm the hint, invalidates the three per-replica
-  configuration readers when the backend changed (a stale S3 reader misbehaves), and relays triggers to the owner.
+- The maintenance step `storage-switch` runs the open switch, once in the home. A hosted service on every replica polls
+  (up to 60 seconds) to warm the hint and invalidates the three per-replica configuration readers when the backend
+  changed (a stale S3 reader misbehaves).
 
 What stays relational: structured per-field integration configuration surfaced in the admin interface, live workflow
 execution state (it needs transactional guarantees with other tables), helper configuration whose dependency tracking is

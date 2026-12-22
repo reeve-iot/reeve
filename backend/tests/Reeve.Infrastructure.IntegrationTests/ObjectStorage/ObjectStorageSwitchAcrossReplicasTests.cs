@@ -261,30 +261,6 @@ public sealed class ObjectStorageSwitchAcrossReplicasTests : IDisposable
     }
 
     [Fact]
-    public async Task The_owner_of_the_job_runs_a_switch_that_was_started_on_another_replica()
-    {
-        using var db = await TestDbContextFactory.CreateAsync(nameof(The_owner_of_the_job_runs_a_switch_that_was_started_on_another_replica));
-        await using var owner = ObjectStorageReplica.Build(db, _fsRoot);
-        await using var other = ObjectStorageReplica.Build(db, _fsRoot);
-        await other.PutAsync("before", Payload);
-        using var stop = new CancellationTokenSource();
-        var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        owner.Time.DuringWait = () =>
-        {
-            announced.TrySetResult();
-            return Task.CompletedTask;
-        };
-        var tenure = owner.Services.GetRequiredService<ObjectStorageMigrationJob>().RunAsync(new TestOwnedContext(), stop.Token);
-
-        await other.StartSwitchAsync("fs");
-        await owner.Bus.DeliverAsync(ClusterChannels.ObjectStorageStateChanged, new ClusterSignal());
-
-        await announced.Task.WaitAsync(Limit);
-        await stop.CancelAsync();
-        await ((Func<Task>)(() => tenure)).Should().ThrowAsync<OperationCanceledException>();
-    }
-
-    [Fact]
     public async Task Purge_refuses_when_a_stale_history_row_names_the_active_backend_as_source()
     {
         using var db = await TestDbContextFactory.CreateAsync(nameof(Purge_refuses_when_a_stale_history_row_names_the_active_backend_as_source));

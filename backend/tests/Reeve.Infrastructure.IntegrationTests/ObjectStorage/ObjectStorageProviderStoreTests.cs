@@ -7,6 +7,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
@@ -59,7 +60,7 @@ public sealed class ObjectStorageProviderStoreTests
         services.AddScoped<IObjectStorageAdministrationService>(sp => new ObjectStorageAdministrationService(
             sp.GetRequiredService<IServiceScopeFactory>(),
             ActivatorUtilities.CreateInstance<ObjectStorageStateFollower>(sp, new FakeClusterBus()),
-            Substitute.For<IStorageSwitchStarter>(),
+            Substitute.For<IBackendCluster>(),
             DeploymentCapabilities.All, NullLogger<ObjectStorageAdministrationService>.Instance));
         var provider = services.BuildServiceProvider();
         if (managed is not null)

@@ -36,11 +36,11 @@ import { isFeatureManagedCode } from '../../lib/apiErrors'
 import { pluralize } from '../../lib/plural'
 import {
   objectStorageProviderNamePattern,
+  type ObjectStorageMigrationState,
   type SaveObjectStorageProviderRequest,
 } from '../../contracts/storageContracts'
 import {
   type ObjectStorageBackendState,
-  type ObjectStorageMigrationState,
   type ObjectStorageProvider,
 } from '../../contracts/generated/identity'
 
@@ -131,11 +131,18 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-function isActiveMigrationStatus(status: string | null | undefined): boolean {
-  return Boolean(status && status !== 'done' && status !== 'failed')
+type MigrationStatus = ObjectStorageMigrationState['status']
+
+function isActiveMigrationStatus(status: MigrationStatus | undefined): boolean {
+  return status === 'pending' || status === 'copying'
 }
 
-function migrationChipColor(status: string | null): 'success' | 'error' | 'primary' {
+function migrationErrorOf(migration: ObjectStorageMigrationState): string | null {
+  if (migration.error) return migration.error
+  return migration.status === 'failed' ? 'The migration did not finish. Start it again.' : null
+}
+
+function migrationChipColor(status: MigrationStatus): 'success' | 'error' | 'primary' {
   if (status === 'done') return 'success'
   if (status === 'failed') return 'error'
   return 'primary'
@@ -425,6 +432,7 @@ function renderMigrationBody(
   context: MigrationBodyContext,
 ) {
   const { isMigrationActive, canPurge, hostOperationsOn, abortPending, purgeMutation } = context
+  const error = migrationErrorOf(migration)
   return (
     <Stack spacing={2}>
       <Box>
@@ -439,7 +447,7 @@ function renderMigrationBody(
         </Typography>
       </Box>
       {renderMigrationProgress(migration)}
-      {migration.error ? <Alert severity="error">{migration.error}</Alert> : null}
+      {error ? <Alert severity="error">{error}</Alert> : null}
       {isMigrationActive ? (
         <Box>
           <Button
@@ -600,6 +608,8 @@ export function StoragePage() {
     migration.sourceBackend !== null &&
     migration.sourceBackend !== migration.targetBackend
   const adding = dialog?.mode === 'add'
+  const switchesToFolder =
+    backend?.providers.find((provider) => provider.name === switchTarget)?.kind === 'filesystem'
 
   return (
     <Box sx={{ p: 3 }}>
@@ -719,8 +729,17 @@ export function StoragePage() {
         <DialogContent>
           <Typography variant="body2" gutterBottom>
             Objects are copied to the new provider and the active provider changes when the copy is
-            verified. Writes are blocked while it runs.
+            verified.
           </Typography>
+          <Alert severity="warning" sx={{ my: 1 }}>
+            While files are copied, new files cannot be saved: plugin installs, repository syncs and
+            plugins that store files get an error. Reading works.
+          </Alert>
+          {switchesToFolder ? (
+            <Alert severity="info" sx={{ my: 1 }}>
+              Every replica must see the same folder.
+            </Alert>
+          ) : null}
           <FormControlLabel
             control={
               <Switch

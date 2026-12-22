@@ -5,8 +5,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using NSubstitute;
 using Reeve.Application.Configuration;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -40,6 +42,7 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
     public FakeClusterBus Bus => Services.GetRequiredService<FakeClusterBus>();
     public StorageSwitchTime Time => Services.GetRequiredService<StorageSwitchTime>();
     public StorageSwitchPeers Peers => Services.GetRequiredService<StorageSwitchPeers>();
+    public IBackendCluster Cluster => Services.GetRequiredService<IBackendCluster>();
     public FilesystemObjectStorageBackend Fs => Services.GetRequiredService<FilesystemObjectStorageBackend>();
 
     public static ObjectStorageReplica Build(
@@ -93,8 +96,8 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
             new RegisteredBackendCapProvider(sp.GetRequiredService<BackendCapReader>(), new[] { "db", "fs" }));
         services.AddScoped<IObjectStorageProvider, ObjectStorageProvider>();
         services.AddStorageSwitch(name);
-        services.AddSingleton<ObjectStorageMigrationJob>();
-        services.AddSingleton<IStorageSwitchStarter>(sp => sp.GetRequiredService<ObjectStorageMigrationJob>());
+        services.AddScoped<StorageSwitchStep>();
+        services.AddSingleton(Substitute.For<IBackendCluster>());
         var feature = Substitute.For<IFeatureConfig<ObjectStorageConfig>>();
         feature.IsManaged.Returns(managed);
         services.AddSingleton(feature);
@@ -158,6 +161,12 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
         var result = await scope.ServiceProvider.GetRequiredService<IObjectStorageAdministrationService>()
             .StartSwitchAsync(new SwitchBackendRequest(target, MigrateExistingData: true));
         return result.MigrationId;
+    }
+
+    public async Task<StepOutcome> RunStepAsync(CancellationToken stop = default)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<StorageSwitchStep>().RunAsync(stop);
     }
 
     public async Task AbortAsync()

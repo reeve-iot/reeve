@@ -717,7 +717,7 @@ FROM core.alert_delivery_outbox WHERE state = 'Failed' ORDER BY completed_at_utc
 | A metric never appears in the hourly aggregate | The aggregate filters to rows with a numeric value; text and boolean metrics are excluded by design | Query the raw table for that metric |
 | Long-range statistics come back empty for spread, median or percentiles | Wide windows read the hourly aggregate, which cannot recompute them from buckets | Narrow the window so the query routes to raw rows |
 | The aggregate refresh job keeps failing | A long-running insert holds the chunk lock past the job's runtime budget | Raise the job's maximum runtime, or reduce the refresh cadence |
-| An object storage migration stays at one step and writes keep failing as migrating | The owner of `object-storage-migration` is stuck on the source or the target, for example an S3 endpoint that stopped answering | Choose **Abort migration** on the Object storage page (`POST api/admin/storage/migration/abort`, permission `home.manage`; refused while `HostOperations` is switched off). The migration turns `failed`, writes resume on the current provider and the abort is audited. Fix the provider, then switch again |
+| An object storage migration stays at one step and writes keep failing as migrating | The replica that runs the maintenance step `storage-switch` is stuck on the source or the target, for example an S3 endpoint that stopped answering | Choose **Abort migration** on the Object storage page (`POST api/admin/storage/migration/abort`, permission `home.manage`; refused while `HostOperations` is switched off). The migration turns `failed`, writes resume on the current provider and the abort is audited. Fix the provider, then switch again |
 
 ## Web and phone clients
 

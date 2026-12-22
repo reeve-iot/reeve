@@ -43,7 +43,6 @@ import {
   adminRevokeAllTokensResponseSchema,
   type CreatePersonalAccessTokenRequest,
   objectStorageBackendStateSchema,
-  objectStorageMigrationStateSchema,
   objectStorageProviderSchema,
   switchBackendResultSchema,
   purgeResultSchema,
@@ -355,6 +354,7 @@ import type {
   UpsertTariffVariableRequest,
 } from '../contracts/utilityContracts'
 import {
+  objectStorageMigrationStateSchema,
   saveObjectStorageProviderRequestSchema,
   type SaveObjectStorageProviderRequest,
 } from '../contracts/storageContracts'

@@ -9,6 +9,8 @@ using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Auditing;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
@@ -26,7 +28,7 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ObjectStorageStateFollower _follower;
-    private readonly IStorageSwitchStarter _starter;
+    private readonly IBackendCluster _cluster;
     private readonly IDeploymentCapabilities _capabilities;
     private readonly ILogger<ObjectStorageAdministrationService> _logger;
     private readonly TimeProvider _timeProvider;
@@ -34,14 +36,14 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
     public ObjectStorageAdministrationService(
         IServiceScopeFactory scopeFactory,
         ObjectStorageStateFollower follower,
-        IStorageSwitchStarter starter,
+        IBackendCluster cluster,
         IDeploymentCapabilities capabilities,
         ILogger<ObjectStorageAdministrationService> logger,
         TimeProvider? timeProvider = null)
     {
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _follower = follower ?? throw new ArgumentNullException(nameof(follower));
-        _starter = starter ?? throw new ArgumentNullException(nameof(starter));
+        _cluster = cluster ?? throw new ArgumentNullException(nameof(cluster));
         _capabilities = capabilities ?? throw new ArgumentNullException(nameof(capabilities));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -254,11 +256,22 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
         await _follower.AnnounceAsync().ConfigureAwait(false);
-        await _starter.StartAsync(ct).ConfigureAwait(false);
-
         LogBackendSwitchInitiated(_logger, source, target.Name, id);
+        await AskForRunAsync(id).ConfigureAwait(false);
 
         return new SwitchBackendResult(id, ObjectStorageMigrationStatus.Pending);
+    }
+
+    private async Task AskForRunAsync(Guid switchId)
+    {
+        try
+        {
+            await _cluster.Grains.GetGrain<IMaintenanceGrain>(0).StartNowAsync(StorageSwitchStep.Name).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogRunNotAsked(_logger, exception, switchId);
+        }
     }
 
     private static async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> BeginExclusiveAsync(
@@ -572,6 +585,9 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Backend switch initiated: {Source} -> {Target}, migration {MigrationId}.")]
     private static partial void LogBackendSwitchInitiated(ILogger logger, string source, string target, Guid migrationId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The run of the object-storage switch {MigrationId} could not be asked for. The switch is saved, and the maintenance step takes it up within a minute once a replica runs it.")]
+    private static partial void LogRunNotAsked(ILogger logger, Exception exception, Guid migrationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Purged {Count} objects from backend '{Backend}' after migration {MigrationId}.")]
     private static partial void LogBackendPurged(ILogger logger, long count, string backend, Guid migrationId);
