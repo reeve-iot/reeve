@@ -145,7 +145,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     private readonly Reeve.Infrastructure.Plugins.PluginTypeActivationGate activationGate = new();
 
     private PluginRepositoryService CreateService(
-        Reeve.Application.Bootstrap.ISafeModeState? safeMode = null,
         Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords? runtimeRecords = null,
         PluginRegistry? registry = null,
         IIntegrationSettingsStore? pluginFacingStore = null,
@@ -194,14 +193,12 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             typeActivationGate: activationGate,
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
-            safeModeState: safeMode ?? new Reeve.Application.Bootstrap.SafeModeState(false, null),
             runtimeRecords: runtimeRecords ?? Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             pluginRegistry: registry,
             configWriteCoordinator: new Reeve.Infrastructure.Tests.Fakes.InMemoryInstanceConfigWriteCoordinator(db),
@@ -589,21 +586,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     }
 
     [Fact]
-    public async Task In_safe_mode_an_install_reloads_nothing_and_needs_no_restart()
-    {
-        SeedRunningInstanceAwaitingUpdate();
-        var safeMode = Substitute.For<Reeve.Application.Bootstrap.ISafeModeState>();
-        safeMode.IsActive.Returns(true);
-
-        var response = await CreateService(safeMode).InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
-
-        await instanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-        await instanceManager.DidNotReceive().StartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-        response.RequiresRestart.Should().BeFalse();
-        instanceManager.DidNotReceive().MarkRequiresRestart(Arg.Any<Guid>(), Arg.Any<string>());
-    }
-
-    [Fact]
     public async Task A_registered_type_and_a_reload_at_the_new_version_need_no_restart()
     {
         SeedRunningInstanceAwaitingUpdate();
@@ -686,21 +668,21 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     }
 
     [Fact]
-    public async Task A_stopping_replica_in_safe_mode_does_not_report_the_install_as_active()
+    public async Task A_stopping_replica_that_starts_no_instance_does_not_report_the_install_as_active()
     {
         SeedRunningInstanceAwaitingUpdate();
-        var safeMode = Substitute.For<Reeve.Application.Bootstrap.ISafeModeState>();
-        safeMode.IsActive.Returns(true);
+        instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
+            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.NotStarted(Reeve.Infrastructure.Plugins.Runtime.NotStartedReason.RowGone));
         var lifetime = Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(new CancellationToken(canceled: true));
         var records = new Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords(
             new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
-            new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), safeMode,
+            new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(),
             Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()), Substitute.For<ISystemClock>(), lifetime);
         records.IsStopping.Should().BeTrue();
 
-        var response = await CreateService(safeMode, records).InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+        var response = await CreateService(records).InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         response.RequiresRestart.Should().BeTrue();
     }

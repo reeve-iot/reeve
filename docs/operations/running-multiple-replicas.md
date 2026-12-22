@@ -119,7 +119,7 @@ A config or repair flow runs every submit on the replica that started it, becaus
 | Topic | Behaviour |
 |---|---|
 | Balancing | The balancer (`deploy/balancer/nginx.conf`) is plain round-robin with no affinity, so one browser's consecutive requests land on different replicas, as behind an affinity-free ingress. The frontend's nginx proxies to the name `backend`, which the overlay links to the balancer for the frontend alone. Docker's embedded DNS is re-read every 5 s, so a recreated replica is found on its new address. The `X-Reeve-Upstream` header carries the address of the replica that answered. |
-| Retries | A `503` of an idempotent method (a GET) is resent to another replica, up to three tries. A POST or PATCH is never resent, and a timeout is not retried. When every replica answers 503, the client sees that 503. A 503 never ejects a replica from rotation (`max_fails=0`), or a fleet-wide 503 would answer 502. `deploy/scripts/balancer-retry-check.sh` runs the real balancer configuration against stub replicas to check this. |
+| Retries | A replica that does not accept a connection within 2 s is skipped, whatever the method, because nothing was sent yet. A `503` of an idempotent method (a GET) is resent to another replica, and one of a POST or PATCH is not. There are up to three tries, and nothing is resent once 5 s have passed, so a slow request reaches one replica only. When every replica answers 503, the client sees that 503. A 503 never ejects a replica from rotation (`max_fails=0`), or a fleet-wide 503 would answer 502. `deploy/scripts/balancer-retry-check.sh` runs the real balancer configuration against stub replicas to check this. |
 | Readiness | nginx open source counts only connect errors and timeouts as failures, so a replica that listens but fails `/health/ready` stays in rotation. The client then sees the replica's own refusal (`replica_not_serving`). |
 | Timeouts | `/api/` and `/` are read for 120 s, the budget the cluster library sizes its action and acknowledgement timeouts inside. `/hubs/` and `/ws/` stay open for an hour. The balancer adds no request-size limit of its own. The frontend's nginx enforces them. |
 | Forwarded hops | The balancer appends itself to `X-Forwarded-For`, so the replicas unwind two forwarded hops (the frontend's nginx and the balancer) from `TRUST_SUBNETS`. Unset, that trusts loopback and the private ranges, which also trusts every other container reachable on them (workload sidecars, the Docker gateway). Narrow it to the project network's own subnet if that matters. Every replica carries the same trust. |
@@ -187,7 +187,7 @@ These unit kinds are registered on every replica and placed by the cluster libra
 | Group | Kinds |
 |---|---|
 | Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the observation sweep, the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
-| Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
+| Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync` |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
 | Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
@@ -227,7 +227,7 @@ Each job asks the library whether the replica still owns the kind immediately be
 - If no replica owns the kind at that moment, the request is lost and the new owner's first pass refreshes.
 - Every replica also refreshes its own cache of the references it holds when the owner publishes changed candidates and when its bus connection is restored, and restarts its local instances that use a rotated secret.
 
-Demo content is seeded by a durable cluster command of the kind `demo-content-seed`, not inside the request that asks for it. Any replica writes the command row and the kind's owner runs it. A run interrupted by the owner's loss is run again by the next owner, and every step resumes from what the previous attempt left. The run goes on once the plugin instance runs on the owner, and its devices count as synced only when they appear in the database within 30 s. When the instance cannot run there, the outcome says why. Any replica answers a run's progress from the same row, long-polling up to 2 s, and the row is kept for the library's command retention (24 hours).
+Demo content is seeded by one run at a time for the whole installation, not inside the request that asks for it. A start while a run is active answers that run. Any replica answers the state of the last run. When the replica that carries the run stops, the run fails with "The run was interrupted by a restart. Start it again.", and a new run reuses what it left. The devices count as synced only when they appear in the database within 30 s. When the plugin instance cannot run, the outcome says why.
 
 The object-storage migration runs on the owner of `object-storage-migration`, and a backend switch asked of any
 replica wakes that owner's loop. A new owner resumes whatever the former one left, and a snapshot interrupted midway
@@ -237,8 +237,6 @@ another replica has taken the kind, and a refused pass ends quietly. The claim a
 for up to 30 s, which does not fit a fenced transaction (limited to 5 s), so they are ordinary transactions guarded by
 a compare-and-set on the migration's status. An abort asked of any replica marks the migration failed directly, and
 the owner's next status or progress save finds the row finished and ends its pass without writing.
-
-The OAuth token refresh checks ownership immediately before every refresh request. A refresh rotates the refresh token at the identity provider. Once the request is sent, the send, the read of the answer and the save of the rotated token proceed even if the stop begins meanwhile, because aborting would lose the token. The client's 10 s timeout bounds this, so the hand-over may overrun the stop budget by that long.
 
 The trigger host stops firing its schedule-driven and inbound triggers when the stop begins and disarms them when it loses the kind. Triggers fed by a per-replica ingest feed stay armed on every replica.
 
@@ -280,7 +278,7 @@ A readmitted replica takes new tenures. The units it held start again only if th
 
 **What can overlap a peer after a fence.** A peer can start once fence step 3 has passed. Work on the fenced replica that has not stopped by then overlaps it:
 
-- a unit with an effect outside the cluster (the Matter bridge link, the OAuth refresh, alert delivery, the recovery override announcement, the secret fetch): one call already past its ownership check
+- a unit with an effect outside the cluster (the Matter bridge link, alert delivery, the recovery override announcement, the secret fetch): one call already past its ownership check
 - the workloads engine: its units' stop time beyond step 3, with the container actions and workload row writes of the passes in flight
 - the workload lock: the rest of one provider switch
 - a plugin connection: its close time when it observes `Lost`, or its poll interval plus its close time when it polls `IsStillOwnedAsync`
@@ -341,7 +339,7 @@ The values are the same on every replica and sized for a Raspberry Pi 4. The cha
 
 **The shutdown budget must fit the drain.** The member-ask dispatcher drains first, for a quarter of the host shutdown timeout plus a sixteenth of cancel grace, and then the library drains. The host shutdown timeout is one budget shared by every hosted service, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must exceed it. The chart's render-time guard sizes the timeout and the grace period for both. Lowering either below those figures truncates the drain.
 
-With a PostgreSQL standby, the library waits for synchronous replication before it acknowledges. When the standby is asynchronous, every replica logs a warning (readiness is not affected). See [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg). The proxy rules (resend only a `503`, read for at least `ProxyReadTimeout`) are in [deployment](deployment.md#ingress). A release inside the build's window upgrades by a [rolling update](upgrading.md#upgrading-a-release-rolls-replica-by-replica). A full-stop release is a [full stop](upgrading.md#the-full-stop).
+With a synchronous PostgreSQL standby a commit waits for the standby before it is acknowledged. With an asynchronous one it does not, and every replica logs a warning (readiness is not affected). See [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg). The proxy rules (skip a replica that accepts no connection, resend only a `503`, read for at least `ProxyReadTimeout`) are in [deployment](deployment.md#ingress). A release inside the build's window upgrades by a [rolling update](upgrading.md#upgrading-a-release-rolls-replica-by-replica). A full-stop release is a [full stop](upgrading.md#the-full-stop).
 
 ## What changes when you scale out
 
@@ -685,7 +683,7 @@ running.
 A replica in safe mode is fenced on the host side. `/health/ready` answers 503, so on Kubernetes the Service drops it, and a middleware refuses every request outside the fenced-member exemptions with 503 `replica_not_serving`. Compose's balancer ignores readiness, so there only the refusal applies. It stays `Serving` in the cluster library, so a peer's Cluster tab lists it and restarts it over the member ask. A lone replica is not reachable through the Service until it restarts. See [troubleshooting](troubleshooting.md#a-single-replica-in-safe-mode-on-kubernetes).
 
 - It does not take the workloads-engine mutex. It advertises the `safe-mode` capability before it joins, and the placer
-  gives it no kind that forbids it. The trigger host, alert delivery, the OAuth refresh, the secret rotation, the
+  gives it no kind that forbids it. The trigger host, alert delivery, the secret rotation, the
   blueprint, widget and resource-index syncs, the artifact-store repair, the Matter bridge link, the config-flow
   reconciliation, the baby monitor and `plugin-pool-follower` run on a peer. A lone replica in safe mode leaves those unowned and keeps running
   the database-only kinds.

@@ -51,8 +51,6 @@ internal sealed class PooledExposure
     public PooledPlaneIngestSource? PlaneIngest { get; private init; }
     public PooledTelemetryIngestor? Telemetry { get; private init; }
     public PooledDataFrameIngestor? DataFrames { get; private init; }
-    public PooledObservationConsumer? Observation { get; private init; }
-    public PooledCheckpointSource? Checkpoints { get; private init; }
     public PooledDrainable? Drain { get; private init; }
     public IReadOnlySet<string> Contracts { get; }
     public InstanceFacts Facts { get; }
@@ -67,8 +65,6 @@ internal sealed class PooledExposure
             PoolCallLimits.CutMessage(capabilities.Facts.DiscoveryProviderType),
             PoolCallLimits.CutMessage(capabilities.Facts.OnboardingKind),
             PoolCallLimits.CutMessage(capabilities.Facts.OnboardingDisplayName),
-            capabilities.Facts.ObservedDataKinds,
-            capabilities.Facts.ObservedTelemetry,
             PoolCallLimits.CutMessage(capabilities.Facts.PluginVersion));
         var sink = contracts.Contains(InstanceContracts.NotificationSink) ? new PooledNotificationSink(owner) : null;
         return new PooledExposure(
@@ -92,8 +88,6 @@ internal sealed class PooledExposure
             PlaneIngest = When(contracts, InstanceContracts.CameraPlaneIngest, owner, static self => new PooledPlaneIngestSource(self)),
             Telemetry = When(contracts, InstanceContracts.AdapterTelemetry, owner, static self => new PooledTelemetryIngestor(self)),
             DataFrames = When(contracts, InstanceContracts.AdapterDataFrames, owner, static self => new PooledDataFrameIngestor(self)),
-            Observation = contracts.Contains(InstanceContracts.Observation) ? new PooledObservationConsumer(owner, facts) : null,
-            Checkpoints = When(contracts, InstanceContracts.ObservationCheckpoints, owner, static self => new PooledCheckpointSource(self)),
             Drain = When(contracts, InstanceContracts.Drain, owner, static self => new PooledDrainable(self)),
         };
     }
@@ -222,18 +216,6 @@ internal sealed class PooledExposure
         if (typeof(T) == typeof(IAdapterDataFrameIngestor))
         {
             capability = DataFrames;
-            return;
-        }
-
-        if (typeof(T) == typeof(IAdapterObservationConsumer))
-        {
-            capability = Observation;
-            return;
-        }
-
-        if (typeof(T) == typeof(IAdapterObservationCheckpointSource))
-        {
-            capability = Checkpoints;
             return;
         }
 

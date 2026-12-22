@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Workflows;
 using Reeve.Domain.Entities;
@@ -158,7 +157,7 @@ public sealed class TriggerStartCancellationTests
         await dispatcher.StartAsync(CancellationToken.None);
         logger ??= new RecordingLogger<TriggerSyncRunner>();
         var runner = new TriggerSyncRunner(scopes, new TriggerPluginRegistry([factory], []),
-            Substitute.For<IWorkflowEngine>(), TestTriggerSync.Reloader(), new SafeModeState(false, null),
+            Substitute.For<IWorkflowEngine>(), TestTriggerSync.Reloader(),
             logger, dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving());

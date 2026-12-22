@@ -6,9 +6,9 @@ public enum MonitorLifecycle { Off, Starting, Running }
 
 public enum MonitorPhase { Off, Starting, Active, Alarming, ConnectionLost }
 
-public enum RingKind { Episode, Test }
+public enum RingKind { Episode, Test, Lost }
 
-public enum LossKind { NoServer, SignInRequired, EvaluatorStale, CameraHealth }
+public enum LossKind { NoServer, SignInRequired, EvaluatorStale, CameraOffline, NotListening, NoPicture, CameraHealth }
 
 public enum StopReason { User, AutoStop, SignOut, OwnerChanged, Disabled, Revoked, SessionLimit, Orphaned }
 
@@ -61,12 +61,13 @@ public sealed record MonitorSession
     public MonitorLoss? Loss { get; init; }
     public IReadOnlyList<LossKind> LossLatch { get; init; } = [];
     public TimeSpan? LossClearSince { get; init; }
+    public bool LossRung { get; init; }
     public MonitorRing? Ring { get; init; }
 
     public MonitorPhase Phase => Lifecycle switch
     {
         MonitorLifecycle.Off => MonitorPhase.Off,
-        _ when Ring is not null => MonitorPhase.Alarming,
+        _ when Ring is { Kind: not RingKind.Lost } => MonitorPhase.Alarming,
         _ when Loss is not null => MonitorPhase.ConnectionLost,
         MonitorLifecycle.Starting => MonitorPhase.Starting,
         _ => MonitorPhase.Active,
@@ -95,6 +96,12 @@ public sealed record MonitorTimings(
     public TimeSpan AnswerWindow { get; init; } = TimeSpan.FromSeconds(30);
 
     public TimeSpan ProblemLatchClearAfter { get; init; } = TimeSpan.FromMinutes(10);
+
+    public TimeSpan? LossRingAfter { get; init; } = TimeSpan.FromMinutes(5);
+
+    public TimeSpan LossRingCap { get; init; } = TimeSpan.FromSeconds(20);
+
+    public TimeSpan CapOf(RingKind kind) => kind == RingKind.Lost ? LossRingCap : RingCap;
 
     public TimeSpan IntervalFor(int serverIntervalSeconds, int sessionTtlSeconds)
     {

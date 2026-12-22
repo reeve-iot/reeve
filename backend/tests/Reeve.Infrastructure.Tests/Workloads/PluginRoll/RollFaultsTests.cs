@@ -26,15 +26,15 @@ public sealed class RollFaultsTests
     private static FaultSubject Instance(Guid id) => new FaultSubject.Instance(id);
 
     private static ReplicaTypeReport Report(
-        string replica, Guid incarnation, SafeModeCause safeMode, params FaultOccurrences[] occurrences) =>
-        new(replica, "zwave", incarnation, 1, ReplicaTypeState.LoadedAt, V, safeMode, occurrences);
+        string replica, Guid incarnation, params FaultOccurrences[] occurrences) =>
+        new(replica, "zwave", incarnation, 1, ReplicaTypeState.LoadedAt, V, occurrences);
 
-    private static TypeRuntimeState Own(SafeModeCause safeMode = SafeModeCause.Off, params FaultOccurrences[] occurrences) =>
-        new("zwave", ReplicaTypeState.LoadedAt, V, safeMode, occurrences);
+    private static TypeRuntimeState Own(params FaultOccurrences[] occurrences) =>
+        new("zwave", ReplicaTypeState.LoadedAt, V, occurrences);
 
     private static IReadOnlyDictionary<string, RollFaultEntry> Faults(
         IReadOnlyList<ReplicaTypeReport> census, TypeRuntimeState? own = null, IReadOnlyDictionary<string, long>? acknowledged = null) =>
-        RollFaults.Unacknowledged(V, census, own ?? Own(), Me, MyIncarnation, acknowledged ?? NothingAcknowledged);
+        RollFaults.Unacknowledged(V, census, own ?? Own(), acknowledged ?? NothingAcknowledged);
 
     private static Dictionary<string, long> Acknowledged(string key, long sequence) => new() { [key] = sequence };
 
@@ -43,7 +43,7 @@ public sealed class RollFaultsTests
     {
         var occurrence = Occurrence(Peer, PeerIncarnation, Instance(InstanceA), V, sequence: 7, count: 2, reason: "boom");
 
-        var faults = Faults([Report(Peer, PeerIncarnation, SafeModeCause.Off, occurrence)]);
+        var faults = Faults([Report(Peer, PeerIncarnation, occurrence)]);
 
         faults.Should().Equal(new Dictionary<string, RollFaultEntry>
         {
@@ -56,7 +56,7 @@ public sealed class RollFaultsTests
     {
         var occurrence = Occurrence(Me, MyIncarnation, Instance(InstanceA), V, sequence: 3, reason: "restore threw");
 
-        var faults = Faults([], Own(SafeModeCause.Off, occurrence));
+        var faults = Faults([], Own(occurrence));
 
         faults.Should().Equal(new Dictionary<string, RollFaultEntry>
         {
@@ -70,7 +70,7 @@ public sealed class RollFaultsTests
         var elsewhere = Occurrence(Peer, PeerIncarnation, Instance(InstanceA), "2.5.0", sequence: 4);
         var unversioned = Occurrence(Me, MyIncarnation, Instance(InstanceB), null, sequence: 5);
 
-        Faults([Report(Peer, PeerIncarnation, SafeModeCause.Off, elsewhere)], Own(SafeModeCause.Off, unversioned))
+        Faults([Report(Peer, PeerIncarnation, elsewhere)], Own(unversioned))
             .Should().BeEmpty();
     }
 
@@ -79,7 +79,7 @@ public sealed class RollFaultsTests
     {
         var occurrence = Occurrence(Peer, PeerIncarnation, Instance(InstanceA), V, sequence: 5);
         var key = RollFaultKey.Of(occurrence.Key);
-        var census = new[] { Report(Peer, PeerIncarnation, SafeModeCause.Off, occurrence) };
+        var census = new[] { Report(Peer, PeerIncarnation, occurrence) };
 
         RollFaults.IsUnacknowledged(key, 5, NothingAcknowledged).Should().BeTrue();
         RollFaults.IsUnacknowledged(key, 5, Acknowledged(key, 5)).Should().BeFalse();
@@ -94,41 +94,8 @@ public sealed class RollFaultsTests
         var key = RollFaultKey.Of(occurrence.Key);
 
         RollFaults.IsUnacknowledged(key, 6, Acknowledged(key, 5)).Should().BeTrue();
-        Faults([Report(Peer, PeerIncarnation, SafeModeCause.Off, occurrence)], acknowledged: Acknowledged(key, 5))
+        Faults([Report(Peer, PeerIncarnation, occurrence)], acknowledged: Acknowledged(key, 5))
             .Should().ContainKey(key).WhoseValue.LatestSequence.Should().Be(6);
-    }
-
-    [Fact]
-    public void Auto_safe_mode_is_a_fault_keyed_by_replica_incarnation_and_the_target_at_sequence_zero()
-    {
-        var faults = Faults(
-            [Report(Peer, PeerIncarnation, SafeModeCause.AutoAfterBootFailures)], Own(SafeModeCause.AutoAfterBootFailures));
-
-        var peerKey = RollFaultKey.SafeMode(Peer, PeerIncarnation, V);
-        var myKey = RollFaultKey.SafeMode(Me, MyIncarnation, V);
-        faults.Keys.Should().BeEquivalentTo([peerKey, myKey]);
-        faults[peerKey].Should().Match<RollFaultEntry>(e => e.LatestSequence == 0 && e.ReplicaId == Peer);
-        faults[myKey].Should().Match<RollFaultEntry>(e => e.LatestSequence == 0 && e.ReplicaId == Me);
-        JsonSerializer.Deserialize<string?[]>(peerKey).Should()
-            .Equal(Peer, PeerIncarnation.ToString("N"), "safe-mode", V);
-        RollFaultKey.SafeMode(Peer, PeerIncarnation, "2.7.0").Should().NotBe(peerKey);
-
-        Faults([Report(Peer, PeerIncarnation, SafeModeCause.AutoAfterBootFailures)], acknowledged: Acknowledged(peerKey, 0))
-            .Should().BeEmpty("a Retry acknowledges the safe mode it was shown");
-    }
-
-    [Fact]
-    public void Manual_safe_mode_is_not_a_fault() =>
-        Faults([Report(Peer, PeerIncarnation, SafeModeCause.Manual)], Own(SafeModeCause.Manual)).Should().BeEmpty();
-
-    [Fact]
-    public void A_new_incarnation_in_auto_safe_mode_is_a_new_key()
-    {
-        var next = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
-        var acknowledged = Acknowledged(RollFaultKey.SafeMode(Peer, PeerIncarnation, V), 0);
-
-        Faults([Report(Peer, next, SafeModeCause.AutoAfterBootFailures)], acknowledged: acknowledged)
-            .Keys.Should().Equal(RollFaultKey.SafeMode(Peer, next, V));
     }
 
     [Fact]
@@ -137,7 +104,7 @@ public sealed class RollFaultsTests
         var published = Occurrence(Me, MyIncarnation, new FaultSubject.Registration(" ZWave "), V, sequence: 3);
         var live = Occurrence(Me, MyIncarnation, new FaultSubject.Registration("zwave"), V, sequence: 4, count: 2);
 
-        var faults = Faults([Report(Me, MyIncarnation, SafeModeCause.Off, published)], Own(SafeModeCause.Off, live));
+        var faults = Faults([Report(Me, MyIncarnation, published)], Own(live));
 
         RollFaultKey.Of(published.Key).Should().Be(RollFaultKey.Of(live.Key));
         faults.Should().ContainSingle().Which.Value.Should().Be(new RollFaultEntry(4, 2, "boom", Me));
@@ -150,11 +117,11 @@ public sealed class RollFaultsTests
 
         var faults = Faults(
         [
-            Report(Peer, PeerIncarnation, SafeModeCause.Off,
+            Report(Peer, PeerIncarnation,
                 Occurrence(Peer, PeerIncarnation, Instance(InstanceA), V, 1),
                 Occurrence(Peer, PeerIncarnation, Instance(InstanceB), V, 2),
                 Occurrence(Peer, PeerIncarnation, new FaultSubject.Registration("zwave"), V, 3)),
-            Report(Peer, otherIncarnation, SafeModeCause.Off,
+            Report(Peer, otherIncarnation,
                 Occurrence(Peer, otherIncarnation, Instance(InstanceA), V, 1)),
         ]);
 
@@ -179,7 +146,7 @@ public sealed class RollFaultsTests
     {
         var reason = new string('x', 2000);
 
-        var entry = Faults([], Own(SafeModeCause.Off, Occurrence(Me, MyIncarnation, Instance(InstanceA), V, 1, reason: reason)))
+        var entry = Faults([], Own(Occurrence(Me, MyIncarnation, Instance(InstanceA), V, 1, reason: reason)))
             .Values.Single();
 
         entry.Reason.Length.Should().BeLessThan(reason.Length).And.BeGreaterThan(0);
@@ -246,7 +213,7 @@ public sealed class RollFaultsTests
         var faults = new Dictionary<string, RollFaultEntry>
         {
             [RollFaultKey.Of(new OccurrenceKey(Peer, PeerIncarnation, Instance(InstanceA), V))] = new(12, 2, "boom", Peer),
-            [RollFaultKey.SafeMode(Me, MyIncarnation, V)] = new(0, 1, "safe mode", Me),
+            [RollFaultKey.Of(new OccurrenceKey(Me, MyIncarnation, new FaultSubject.Registration("zwave"), V))] = new(3, 1, "factory threw", Me),
         };
 
         RollFaults.DecodeFaults(RollFaults.EncodeFaults(faults)).Should().Equal(faults);

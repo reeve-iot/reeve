@@ -43,9 +43,9 @@ a special case in a feature.
 Build-time tests check both reference rules. Details are in
 [docs/architecture/constraints.md](docs/architecture/constraints.md).
 
-Replicas of different builds run side by side over one database and one Redis during an upgrade, so a change to the
-schema or to a surface the replicas share is judged against every build in the window, not only the previous one. See
-[the rule](docs/architecture/constraints.md#a-change-is-measured-against-every-build-in-the-window).
+A release with a migration needs every replica stopped. A release without one may roll, so replicas of two builds then
+run side by side over one database, and a change of a message between replicas stays additive or ships with an empty
+migration.
 
 ## Coding conventions
 
@@ -237,10 +237,8 @@ and through a pull request against the release branch for every later tag of tha
 1. Optionally keep `<Version>` in `backend/Directory.Build.props` and `version` and `appVersion` in
    `deploy/helm/reeve/Chart.yaml` in step with the release. The release workflow takes the version from the tag and
    does not read them.
-2. Set `ReeveRollFrom` in `backend/Directory.Build.props` (a `<ReeveRollFrom>` property next to `<Version>`) to the oldest
-   host build the release may run beside, or leave it unset when only the exact build may run (a release that sets it
-   states the value in its CHANGELOG section). A prerelease of a full-stop release (`ReeveRollFrom` at its own core) is
-   built with an empty window. See [upgrading](docs/operations/upgrading.md#the-window-reeverollfrom).
+2. Check what changed since the last release. A release with a migration needs every replica stopped. A change of a
+   message between replicas stays additive, or ships with an empty migration so that builds do not run side by side.
 3. Add a `## [X.Y.Z] - <date>` section to [CHANGELOG.md](CHANGELOG.md). A prerelease tag such as `v1.1.0-rc.1` needs
    its own `## [1.1.0-rc.1]` section, or the release notes build fails and nothing is published.
 4. Push the tag `vX.Y.Z` on the release branch of its line (see below).

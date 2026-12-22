@@ -578,7 +578,7 @@ existing releases, is silent. `plugin.signature.verified` / `unsigned` / `reject
 verification found a different status than the one stored, in either direction. A successful peer call and a routine OAuth token
 refresh are not audited; a refused, failed or cancelled peer call is. A token refresh writes a row only when
 it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or clears that flag
-(`plugin.oauth.reauth_cleared`); failures inside the retry budget write nothing. Browsing the marketplace is not audited either.
+(`plugin.oauth.reauth_cleared`); any other failure writes nothing. Browsing the marketplace is not audited either.
 
 ## Install failure reasons
 

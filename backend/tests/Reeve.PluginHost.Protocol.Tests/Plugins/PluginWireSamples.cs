@@ -68,7 +68,7 @@ internal static class PluginWireSamples
         Add("populated", new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null), json.ScopeGrant);
         Add("fetched", new ScopeGrant("reeve.demo", "lib/net11.0/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, "digest"), json.ScopeGrant);
         Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), json.CreateInstanceRequest);
-        var facts = new InstanceFacts("mdns", "matter", "Matter", ["alpha", "beta"], 5, "1.2.3");
+        var facts = new InstanceFacts("mdns", "matter", "Matter", "1.2.3");
         var menu = new InstanceMenu(
             [new PluginViewDescriptor("status", "Status")],
             [new MenuNavEntry("Status", "status", "chart")],
@@ -78,7 +78,7 @@ internal static class PluginWireSamples
 
         Add("populated", new CreateInstanceResponse(new InstanceCapabilities([InstanceContracts.Input, InstanceContracts.Views, InstanceContracts.Onboarding], facts)), json.CreateInstanceResponse);
         Add("populated", new InstanceCapabilities([InstanceContracts.Discovery], facts), json.InstanceCapabilities);
-        Add("none", new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)), json.InstanceCapabilities);
+        Add("none", new InstanceCapabilities([], new InstanceFacts(null, null, null, null)), json.InstanceCapabilities);
         Add("populated", facts, json.InstanceFacts);
         Add("populated", new StartInstanceResponse(health, menu), json.StartInstanceResponse);
         Add("populated", menu, json.InstanceMenu);
@@ -122,10 +122,6 @@ internal static class PluginWireSamples
         Add("populated", new BlockSecretRevealRequest(InstanceId, InstanceId, "Headers"), json.BlockSecretRevealRequest);
         Add("populated", new BlockSecretRevealResponse(new Dictionary<string, string> { ["Authorization"] = "plain" }), json.BlockSecretRevealResponse);
         Add("unchanged", new BlockSecretRevealResponse(null), json.BlockSecretRevealResponse);
-        Add("populated", new TriggerArmRequest("reeve.demo.trigger", InstanceId, new Dictionary<string, string> { ["host"] = "x" }), json.TriggerArmRequest);
-        Add("unconfigured", new TriggerArmRequest("reeve.demo.trigger", InstanceId, new Dictionary<string, string>()), json.TriggerArmRequest);
-        Add("populated", new TriggerFireRequest(InstanceId, "event:cam|obs:1", blockInputs), json.TriggerFireRequest);
-        Add("bare", new TriggerFireRequest(InstanceId, null, null), json.TriggerFireRequest);
         Add("populated", new AlertActivateRequest("Demo.AlertSubscriber"), json.AlertActivateRequest);
         Add("populated", new AlertDeliveryRequest(new RepairsIssueRaisedEvent(InstanceId, InstanceId, "code", "Warning", "message", "hint", "flow", At)), json.AlertDeliveryRequest);
         Add("minimal", new AlertDeliveryRequest(new RepairsIssueRaisedEvent(InstanceId, InstanceId, "code", "Info", "message", null, null, At)), json.AlertDeliveryRequest);

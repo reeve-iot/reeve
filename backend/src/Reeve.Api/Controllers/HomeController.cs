@@ -82,7 +82,7 @@ public sealed class HomeController(IHouseholdService householdService, IOnboardi
     }
 
     /// <summary>Starts a background demo-content run (rooms/scenes/automations/dashboards) and answers at once with
-    /// its id, the recovery path when onboarding's run failed. Each call is a new run; <c>home.manage</c>.</summary>
+    /// its id, the recovery path when onboarding's run failed. A call while a run is active answers that run; <c>home.manage</c>.</summary>
     [HttpPost("demo-content")]
     [Authorize(Policy = PermissionCodes.HomeManage)]
     [ProducesResponseType<DemoContentSeedStatusResponse>(StatusCodes.Status200OK)]
@@ -99,7 +99,7 @@ public sealed class HomeController(IHouseholdService householdService, IOnboardi
     }
 
     /// <summary>The household's newest demo-content run, whoever started it, so every admin sees one state; "none"
-    /// when there is none. Answers within about two seconds, sooner when a running run ends.</summary>
+    /// when none started in the last 24 hours.</summary>
     [HttpGet("demo-content/latest")]
     [Authorize(Policy = PermissionCodes.HomeManage)]
     [ProducesResponseType<DemoContentSeedStatusResponse>(StatusCodes.Status200OK)]

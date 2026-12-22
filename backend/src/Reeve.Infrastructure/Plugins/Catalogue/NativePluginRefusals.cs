@@ -32,13 +32,13 @@ internal static class NativePluginRefusals
         $"The entry assembly '{System.IO.Path.GetFileName(entryPath)}' of the plugin {Named(pluginTypeId, version)} is missing. Reinstall the plugin.";
 
     public static string NothingDeclaredProblem(string pluginTypeId) =>
-        $"The plugin '{pluginTypeId}' declares no plugin type, block, trigger or alert subscriber.";
+        $"The plugin '{pluginTypeId}' declares no plugin type, block or alert subscriber.";
 
     public static string BlockDeclarationRefusedProblem(string pluginTypeId, string? version, IEnumerable<(string BlockTypeId, string Reason)> blocks) =>
         $"The plugin {Named(pluginTypeId, version)} declares the workflow block(s) [{string.Join("; ", blocks.Select(block => $"{block.BlockTypeId} ({block.Reason})"))}], which this host's workflow library refuses. Ask its author for a build against this host's workflow library.";
 
     public static string PartsRefusedProblem(string pluginTypeId, string? version, IEnumerable<string> refusals) =>
-        $"The plugin {Named(pluginTypeId, version)} declares a trigger type or alert subscriber that this host refuses [{string.Join("; ", refusals)}]. Ask its author for a build that declares them correctly.";
+        $"The plugin {Named(pluginTypeId, version)} declares an alert subscriber that this host refuses [{string.Join("; ", refusals)}]. Ask its author for a build that declares them correctly.";
 
     public static string NoFactoryDeclaredProblem(string pluginTypeId, string? version) =>
         $"The plugin {Named(pluginTypeId, version)} declares no plugin type that runs instances.";

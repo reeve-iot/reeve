@@ -367,7 +367,7 @@ public sealed class WorkloadParameterEditNetworkGateApiTests : IAsyncLifetime
                 services.AddSingleton<ISecretProviderRegistry>(new TestSecretProviderRegistry());
             }
 
-            UnitKinds.Remove(services, kind => kind != DemoContentSeedRuns.Kind);
+            UnitKinds.Remove(services, _ => true);
         }));
         derivedFactories.Add(derived);
 

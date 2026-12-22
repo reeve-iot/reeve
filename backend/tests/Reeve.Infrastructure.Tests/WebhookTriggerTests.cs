@@ -88,7 +88,6 @@ public sealed class WebhookTriggerTests : IDisposable
             new TriggerPluginRegistry([], []),
             _workflowEngine,
             TestTriggerSync.Reloader(),
-            new Reeve.Application.Bootstrap.SafeModeState(false, null),
             runnerLogger,
             _dispatcher,
             wakeSource,
