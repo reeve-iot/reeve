@@ -1,30 +1,36 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers.Reconciling;
 
 namespace Reeve.Infrastructure.Helpers;
 
-public sealed class HelperGraphs(IHelperEvaluationQueue queue, ISystemClock clock, ILogger<HelperGraphs> logger)
+public sealed class HelperGraphs(
+    IConfigView<HelperState> helpers,
+    IConfigView<DeviceState> devices,
+    IHelperEvaluationQueue queue,
+    ISystemClock clock,
+    ILogger<HelperGraphs> logger)
 {
-    private readonly StateIdentityMemo<HelperState, DeviceState, HelperGraph> memo = new(HelperGraph.Build);
-    private HelperGraph? lastBuilt;
+    private readonly Lock gate = new();
+    private Built? last;
 
-    internal HelperGraph Of(IGeneration generation)
+    public HelperGraph? TryGet()
     {
-        var graph = memo.Get(generation.Get<HelperState>(HelperReconciler.Type), generation.Get<DeviceState>(DeviceReconciler.Type));
-        var previous = Volatile.Read(ref lastBuilt);
-        if (ReferenceEquals(previous, graph)) return graph;
-        var observed = Interlocked.CompareExchange(ref lastBuilt, graph, previous);
-        if (ReferenceEquals(observed, previous)) Replaced(previous, graph);
-        return graph;
+        if (helpers.TryGet() is not { } helperState || devices.TryGet() is not { } deviceState) return null;
+        if (Volatile.Read(ref last) is { } built && built.IsOf(helperState, deviceState)) return built.Graph;
+        lock (gate)
+        {
+            var previous = last;
+            if (previous is not null && previous.IsOf(helperState, deviceState)) return previous.Graph;
+            var graph = HelperGraph.Build(helperState, deviceState);
+            Volatile.Write(ref last, new Built(helperState, deviceState, graph));
+            Replaced(previous?.Graph, graph);
+            return graph;
+        }
     }
-
-    internal HelperGraph OfForSkip(IGeneration generation) =>
-        memo.Get(generation.Get<HelperState>(HelperReconciler.Type), generation.Get<DeviceState>(DeviceReconciler.Type));
 
     private void Replaced(HelperGraph? previous, HelperGraph graph)
     {
@@ -38,5 +44,11 @@ public sealed class HelperGraphs(IHelperEvaluationQueue queue, ISystemClock cloc
         foreach (var released in previousCycles.SelectMany(cycle => cycle.HelperIds).Distinct()
                      .Where(id => !graph.IsCycleMember(id) && graph.ContainsHelper(id)))
             queue.Enqueue(new HelperEvaluationRequest(released, "cycle-released", clock.UtcNow));
+    }
+
+    private sealed record Built(HelperState Helpers, DeviceState Devices, HelperGraph Graph)
+    {
+        public bool IsOf(HelperState helpers, DeviceState devices) =>
+            ReferenceEquals(Helpers, helpers) && ReferenceEquals(Devices, devices);
     }
 }

@@ -26,8 +26,8 @@ using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations.Clock;
 
@@ -40,7 +40,8 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     private readonly ConcurrentQueue<(string Silo, AutomationFire Fire)> fired = new();
     private readonly ConcurrentQueue<Guid> evaluated = new();
     private readonly ChangeableAutomations automations = new();
-    private readonly FakeGenerationStore generations = new();
+    private readonly FakeConfigView<HelperState> helpers = new();
+    private readonly FakeConfigView<DeviceState> devices = new();
 
     private ReeveDbContext db = null!;
     private BackendTestCluster cluster = null!;
@@ -96,11 +97,10 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         await TickedAsync();
         evaluated.Should().BeEmpty("the configuration is not loaded yet");
         var dependent = Guid.NewGuid();
-        generations.Publish(
-            (HelperReconciler.Type, HelperState.Load(
-                [new HelperRow(dependent, "status", null), new HelperRow(Guid.NewGuid(), "alone", null)],
-                [(dependent, "device:Lamp:Light:state")])),
-            (DeviceReconciler.Type, DeviceState.Load([], 1, 0)));
+        devices.Publish(DeviceState.Load([]));
+        helpers.Publish(HelperState.Load(
+            [new HelperRow(dependent, "status", null), new HelperRow(Guid.NewGuid(), "alone", null)],
+            [(dependent, "device:Lamp:Light:state")]));
         await Spin.UntilAsync(() => evaluated.Count == 1, Generous, "the start did not evaluate the helper");
         var holder = await HolderAsync();
         var leaving = cluster.Silos.First(silo => silo != holder);
@@ -114,8 +114,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     private void Compose(IServiceCollection services)
     {
         var connectionString = db.Database.GetConnectionString()!;
-        var home = new HomeConfigProvider();
-        home.Install(new HomeConfig("Home", 52.23, 21.01, 100, "UTC", null, null));
+        var home = HomeConfigs.Provider(new HomeConfig("Home", 52.23, 21.01, 100, "UTC", null, null));
         var queue = Substitute.For<IHelperEvaluationQueue>();
         queue.When(target => target.Enqueue(Arg.Any<HelperEvaluationRequest>()))
             .Do(call => evaluated.Enqueue(call.Arg<HelperEvaluationRequest>().HelperId));
@@ -128,10 +127,9 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         services.AddSingleton<IAutomationFires>(provider => new RecordedFires(provider.GetRequiredService<BackendSiloName>().Format(), fired));
         services.AddSingleton(home);
         services.AddSingleton<IConfigView<AutomationState>>(automations);
-        services.AddSingleton<IConfigActionRunner>(new InlineRunner());
         services.AddSingleton(queue);
-        services.AddSingleton(new HelperGraphView(
-            generations, new HelperGraphs(queue, Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance)));
+        services.AddSingleton(new HelperGraphs(
+            helpers, devices, queue, Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance));
         services.AddSingleton(Options.Create(new HelpersOptions { TimeTickIntervalSeconds = 0 }));
         services.AddSingleton(new TriggerArmAlerts(
             Substitute.For<ITriggerArmAlertFacts>(), Substitute.For<IAlertRegistry>(), openAlerts, Substitute.For<ISystemClock>(),
@@ -185,14 +183,5 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         public AutomationState? TryGet() => null;
 
         public void Change() => Changed?.Invoke();
-    }
-
-    private sealed class InlineRunner : IConfigActionRunner
-    {
-        public async Task<bool> TryRunAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken)
-        {
-            await action(cancellationToken);
-            return true;
-        }
     }
 }

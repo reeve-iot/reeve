@@ -6,7 +6,6 @@ using System.Data.Common;
 using Npgsql;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools;
 using Xunit;
@@ -14,7 +13,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginPoolDefaultTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>
+public sealed class PluginPoolDefaultTests(PluginPoolWorld world) : IClassFixture<PluginPoolWorld>
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
@@ -46,7 +45,7 @@ public sealed class PluginPoolDefaultTests(ClusterCaptureWorld world) : IClassFi
     }
 
     [Fact]
-    public async Task Making_a_pool_the_default_moves_the_flag_and_appends_no_change_log_entry()
+    public async Task Making_a_pool_the_default_moves_the_flag_and_announces_nothing()
     {
         var first = NewPoolId();
         var second = NewPoolId();
@@ -59,14 +58,14 @@ public sealed class PluginPoolDefaultTests(ClusterCaptureWorld world) : IClassFi
                 await db.SaveChangesAsync();
             }
 
-            var captured = await world.CapturedAsync(async db =>
+            var announced = await world.AnnouncedAsync(async db =>
             {
                 var service = PoolServiceRig.Create(db, new FixedClock());
                 await service.SetDefaultAsync(Guid.NewGuid(), first);
                 await service.SetDefaultAsync(Guid.NewGuid(), second);
             });
 
-            captured.Should().BeEmpty("the default flag is not configuration the replicas keep in memory");
+            announced.Should().BeEmpty("the default flag is not configuration the replicas keep in memory");
             (await DefaultsAsync(first, second)).Should().Equal(second);
         }
         finally

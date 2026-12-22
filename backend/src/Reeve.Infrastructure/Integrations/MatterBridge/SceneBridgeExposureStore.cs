@@ -11,7 +11,6 @@ internal static class SceneBridgeExposureStore
     {
         try
         {
-            // The caller appends matter_bridge in the same transaction
             await db.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO integration.scene_bridge_exposure (scene_id, is_exposed)

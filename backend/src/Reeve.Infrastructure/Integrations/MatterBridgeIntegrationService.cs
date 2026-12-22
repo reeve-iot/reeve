@@ -35,7 +35,6 @@ public sealed partial class MatterBridgeIntegrationService(
     IApplicationWorkloadLocator workloads,
     MatterBridgeLinkRequestHandler linkActions,
     IReplicaRequests replicaRequests,
-    IConfigChangeWriter configWriter,
     ILogger<MatterBridgeIntegrationService> logger) : IMatterBridgeIntegrationService
 {
     private static readonly TimeSpan HolderAnswerTime = TimeSpan.FromSeconds(10);
@@ -457,10 +456,7 @@ public sealed partial class MatterBridgeIntegrationService(
             .FirstOrDefaultAsync(s => s.Id == sceneId, cancellationToken)
             ?? throw new Reeve.Application.Scenes.SceneNotFoundException(sceneId);
 
-        await configWriter.WriteAsync(
-            [new ChangeEntry("matter_bridge")],
-            () => SceneBridgeExposureStore.UpsertAsync(dbContext, sceneId, request.IsExposed, cancellationToken),
-            cancellationToken);
+        await SceneBridgeExposureStore.UpsertAsync(dbContext, sceneId, request.IsExposed, cancellationToken);
 
         await UpdateAuditOnlyAsync(
             actorUserId,
@@ -483,10 +479,7 @@ public sealed partial class MatterBridgeIntegrationService(
     }
 
     private Task SaveOptionsAsync(MatterBridgeOptions options, CancellationToken cancellationToken) =>
-        configWriter.WriteAsync(
-            [new ChangeEntry("matter_bridge")],
-            () => settingsStore.SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey, "config", options, systemClock.UtcNow, cancellationToken),
-            cancellationToken);
+        settingsStore.SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey, "config", options, systemClock.UtcNow, cancellationToken);
 
     private async Task<MatterBridgeCommissioningState?> RunLinkActionAsync(MatterBridgeLinkRequest request, CancellationToken cancellationToken)
     {

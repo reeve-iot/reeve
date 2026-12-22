@@ -1,10 +1,9 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
-using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Infrastructure.Workloads.HostSettings;
+using Reeve.Tests.Shared;
 using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Kubernetes;
 using Xunit;
@@ -14,35 +13,22 @@ namespace Reeve.Infrastructure.Tests.Workloads.HostSettings;
 
 public sealed class WorkloadSettingsFeatureConfigTests
 {
-    private readonly IWorkloadSettingsStore store = Substitute.For<IWorkloadSettingsStore>();
-    private readonly DatabaseWorkloadSettingsSource source;
-    private readonly Reeve.Infrastructure.Workloads.Managed.ManagedWorkloadSettingsSource served;
+    private readonly FakeConfigView<WorkloadSettingsSnapshot> settings = new();
     private readonly IFeatureConfig<WorkloadProvidersConfig> providers;
     private readonly IFeatureConfig<WorkloadOrchestratorConfig> orchestrator;
 
     public WorkloadSettingsFeatureConfigTests()
     {
-        var services = new ServiceCollection();
-        services.AddScoped(_ => store);
-        source = new DatabaseWorkloadSettingsSource(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
-        var active = Substitute.For<Reeve.Infrastructure.Configuration.Snapshots.IAppliedSnapshotActiveReader>();
-        active.ReadAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotState(new Dictionary<string, Reeve.Infrastructure.Configuration.Snapshots.InstalledSnapshot>()));
-        var unmanage = new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotUnmanageProgress();
-        unmanage.MarkEnded();
-        served = new Reeve.Infrastructure.Workloads.Managed.ManagedWorkloadSettingsSource(source, () => new Reeve.Infrastructure.Tests.Configuration.Snapshots.AppliedSnapshotView(), active, unmanage, false, false);
         providers = new WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>(
-            FeatureKeys.WorkloadProviders, served, false, WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>.Providers);
+            FeatureKeys.WorkloadProviders, settings, false, WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>.Providers);
         orchestrator = new WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>(
-            FeatureKeys.WorkloadOrchestrator, served, false, WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>.Orchestrator);
+            FeatureKeys.WorkloadOrchestrator, settings, false, WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>.Orchestrator);
     }
 
     [Fact]
-    public async Task Both_features_read_the_database_rows_and_are_never_managed()
+    public void Both_features_read_the_database_rows_and_are_never_managed()
     {
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(
-            GatewayUrlsInDocument.With(Installation(), new GatewaySettingsRow("ws://docker", null, null, null)));
-        await served.GetAsync();
+        settings.Publish(new WorkloadSettingsSnapshot(Installation(), new GatewaySettingsRow("ws://docker", null, null, null)));
 
         var entries = providers.TryGet()!.Providers;
         var selection = orchestrator.TryGet()!;
@@ -65,21 +51,28 @@ public sealed class WorkloadSettingsFeatureConfigTests
     }
 
     [Fact]
-    public async Task Settings_never_saved_answer_the_defaults()
+    public void Settings_never_saved_answer_the_defaults()
     {
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns((Reeve.Workloads.Abstractions.Contracts.WorkloadOrchestratorSettings?)null);
-        await served.GetAsync();
+        settings.Publish(new WorkloadSettingsSnapshot(WorkloadSettingsDefaults.Initial(), GatewaySettingsRow.Empty));
 
         providers.TryGet()!.Providers.Should().BeEmpty();
         orchestrator.TryGet().Should().BeEquivalentTo(new WorkloadOrchestratorConfig());
     }
 
     [Fact]
-    public async Task Writing_is_never_refused()
+    public void A_declared_feature_refuses_the_panel_by_name()
     {
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(Installation());
-        await source.RefreshAsync();
+        var declared = new WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>(
+            FeatureKeys.WorkloadProviders, settings, true, WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>.Providers);
 
+        var act = declared.EnsureWritable;
+
+        act.Should().Throw<FeatureManagedException>().Which.Feature.Should().Be("workload-providers");
+    }
+
+    [Fact]
+    public void A_feature_that_is_not_declared_is_writable()
+    {
         var act = () => { providers.EnsureWritable(); orchestrator.EnsureWritable(); };
 
         act.Should().NotThrow();

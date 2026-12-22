@@ -36,6 +36,7 @@ public sealed class WorkflowBlockSeamRegistrationTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
         services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddEmptyDatabaseConfigViews();
         services.AddPermissivePluginGenerationGuard();
         return services.BuildServiceProvider();
     }

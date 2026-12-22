@@ -21,7 +21,6 @@ using Reeve.Workloads.DependencyInjection;
 StartFailure.EndsProcessOnFault();
 
 var sweepReport = args.Contains(CompilationSweepCommand.Flag) ? CompilationSweepCommand.ClaimStandardOutput() : null;
-var skipOutput = ClusterSkipCommand.IsRequested(args) ? CompilationSweepCommand.ClaimStandardOutput() : null;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(builder.Configuration.AddManagedDirectory());
@@ -55,7 +54,7 @@ builder.Services.AddSingleton(diagnosticsLogBuffer);
 
 var primaryConnectionString = builder.Configuration.GetConnectionString("PrimaryDatabase");
 var postgresWait = PostgresStartupWait.ReadWait(builder.Configuration);
-if (!string.IsNullOrWhiteSpace(primaryConnectionString) && skipOutput is null && sweepReport is null)
+if (!string.IsNullOrWhiteSpace(primaryConnectionString) && sweepReport is null)
 {
     await PostgresStartupWait.WaitAsync(primaryConnectionString, postgresWait, Console.Error, TimeProvider.System);
 }
@@ -86,19 +85,6 @@ var allowedOrigins = builder.Services.AddReeveCors(builder.Configuration);
 builder.Services.AddReeveHealth(builder.Configuration);
 
 var app = builder.Build();
-
-if (ClusterSkipCommand.IsRequested(args))
-{
-    var skipScope = app.Services.CreateScope();
-    using var skipTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-    Environment.Exit(await ClusterSkipCommand.RunAsync(
-        args,
-        () => skipScope.ServiceProvider.GetRequiredService<IChangeSkip>(),
-        () => skipScope.ServiceProvider.GetRequiredService<IClusterStatus>(),
-        skipOutput!,
-        Console.Error,
-        skipTimeout.Token));
-}
 
 if (sweepReport is not null)
 {

@@ -98,7 +98,7 @@ public sealed class SocketAccessRecheckServiceTests : IAsyncLifetime
         State([(userId, status)], codes.Select(code => (userId, code)).ToArray());
 
     private static AccessState State((Guid, UserStatus)[] users, params (Guid, string)[] codes) =>
-        AccessState.Build(new AccessRows(users, codes, [], [], []), 1);
+        AccessState.Build(new AccessRows(users, codes, [], [], []));
 
     private sealed class SwitchableAccess : IConfigView<AccessState>
     {

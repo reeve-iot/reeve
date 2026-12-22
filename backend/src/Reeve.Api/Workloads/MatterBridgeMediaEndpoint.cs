@@ -27,7 +27,6 @@ public static partial class MatterBridgeMediaEndpoint
     {
         app.MapGet(Route, HandleAsync)
             .AllowAnonymous()
-            .AcknowledgeWrites()
             .DisableRateLimiting()
             .WithName("MatterBridgeMediaStream");
     }

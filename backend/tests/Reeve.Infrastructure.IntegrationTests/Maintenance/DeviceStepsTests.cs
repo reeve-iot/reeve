@@ -1,13 +1,12 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Maintenance;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Maintenance;
 
 [Collection("InfrastructureIntegration")]
-public sealed class DeviceStepsTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>
+public sealed class DeviceStepsTests(MaintenanceStepWorld world) : IClassFixture<MaintenanceStepWorld>
 {
     [Theory]
     [InlineData("command-clean-up")]

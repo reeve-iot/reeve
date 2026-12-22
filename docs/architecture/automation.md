@@ -124,7 +124,7 @@ validation is refused with the diagnostics a publish would answer. Drafts of a h
 the commit, callee first, and a refused publish leaves a draft.
 
 A workflow's folder is the `folderId` key of its host metadata (the only key accepted), a GUID in `D` form. A workflow
-with a live execution refuses deletion with 409. Each replica's `workflow` reconciler cancels the runs it held for a
+with a live execution refuses deletion with 409. After the deletion each replica cancels the runs it held for the
 deleted workflow and writes one `automation.run.cancelled_by_delete` audit entry per run.
 
 ## Automations and save-time validation
@@ -189,7 +189,7 @@ the validation at save and the protection of secrets read it. A plugin contribut
 ### Matching holds no state
 
 An index of the enabled triggers by device and by helper is built from the automation configuration the replica has
-applied, and is built again when that configuration changes. The matchers are functions of the trigger's configuration and
+loaded, and is built again when that configuration changes. The matchers are functions of the trigger's configuration and
 the event. Nothing is started or stopped when an automation changes, and nothing has to be restored after a restart.
 
 A handler on a feed does no I/O: it matches and queues the fire, because the ingest of a device waits for it. A trigger
@@ -493,7 +493,7 @@ Expressions are parsed and size-checked at write time.
 - Every pass takes a per-helper PostgreSQL advisory lock before it reads the helper, its inputs and its stored value,
   because every replica runs a dispatcher and a worker. The change event is emitted after the commit, and the value is
   written only when it changed.
-- The dispatcher dispatches only when a helper in the current generation's graph depends on the device or the event
+- The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper, and never on a replica that is not serving. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.
 - Counter increments are debounced per replica (200 ms) and flushed under a per-helper cluster-wide advisory lock, so

@@ -310,7 +310,7 @@ public sealed class WorkflowEngineWiringTests
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         services.AddClusterLibraryStandIns();
         return services;
     }

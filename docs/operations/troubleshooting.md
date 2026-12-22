@@ -60,12 +60,12 @@ A start refused by the managed configuration ends with a `[managed]` line and co
 | 0 | A requested stop: a stop of the container, or a restart from the Cluster tab |
 | 75 | The start failed, or the running process ended through a fault; the reason is in the last line |
 | 78 | A refusal of the deployment's own configuration at start: an invalid managed section, an unreadable or unparsable `Managed:Directory`, or an object storage provider that has no definition or has moved |
-| other | An operator command (`--cluster-skip`, the compilation sweep) keeps its own codes |
+| other | The compilation sweep keeps its own codes |
 
 Configure the orchestrator to start the container again whatever its exit code. Compose's `unless-stopped` and a Kubernetes
 Deployment do.
 
-`/health/ready` answers 200 once the replica has started and serves; it stays 200 while PostgreSQL or Redis is down.
+`/health/ready` answers 200 once the replica has started; it stays 200 while PostgreSQL or Redis is down.
 `/health/details` shows both as degraded, and answers in full only to an administrator's session or token
 ([health checks](observability.md#health-checks)).
 
@@ -77,10 +77,10 @@ Deployment do.
 | Real-time updates never start and the browser reports that the hub WebSocket failed | The route to the backend drops the WebSocket upgrade on `/hubs`. Clients open the socket directly and never fall back to long polling | Forward `Upgrade` and `Connection` on the hub path, as the shipped frontend nginx does |
 | Sessions drop at a fixed interval | A reverse-proxy read or idle timeout shorter than the heartbeat | Raise the read timeout above the heartbeat interval |
 | Brute-force protection allows several times the configured attempts | Limits and the failed-sign-in lock count per replica | Lower `Auth:Lockout:MaxAttempts` or the policy's limit if the number of replicas makes them too generous |
-| A save takes up to a minute and then says not every server has confirmed it | The write answered `202 write_unconfirmed`: a replica crashed and its lease had not run out, or its applier stalled and had not fenced yet. The write is committed | Find the replica: `reeve_cluster_fences_total` by trigger, and the pods that restarted. Later saves are quick once it has fenced or its lease has expired |
-| A backend never starts listening and its pod or container restarts again and again (it exits with code 75 after `Hosting__StartupTimeoutSeconds`, 300 s by default), or a replica that rejoined after a fence stays out of rotation with readiness `loading.failed` | A configuration type's full load keeps failing there; the Error log names the type and the first entry it could not apply | When no replica has applied that entry, open a skip (`--cluster-skip`, see [running multiple replicas](running-multiple-replicas.md#readiness-and-degradation)). When others have, the fix is a release |
+| A change made in the web application shows on some requests and not on others for up to a minute | A replica missed the message of the change and works with its earlier state until its next full reload | Wait a minute. If it happens often, check the backend replicas' connections to each other ([ports](running-multiple-replicas.md#requests-between-replicas)) |
+| Requests answer 503 "The configuration ... is not loaded on this replica yet", or the alert `configuration.not_loaded` is open | The replica cannot load the named group from the primary database. It tries again every 5 seconds and works with the last state it loaded, if it has one | Read the error in the replica's log and check its path to the primary database. A restart does not help while the load fails |
 | Every replica logs that an acknowledged write may be lost on a failover | The cluster library's synchronous-replication check: the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`. It is a warning in the log and the `replication` status section; readiness is not affected | Nothing to do when you chose asynchronous replication: set `Cluster:CheckSynchronousReplication` to `false` to silence it. Otherwise make the standby synchronous; see [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg) |
-| A host just added to the egress allowlist is still refused, but only sometimes | The replica may not have applied the `egress` generation yet | Check reconciliation status and retry after it applies |
+| A host just added to the egress allowlist is still refused, but only sometimes | A replica has not reloaded the allowlist yet, which takes at most 60 seconds | Retry after a minute. If it is still refused, look for the alert `configuration.not_loaded` for `Egress` |
 | A paused debugger run vanishes | The replica executing it stopped; a paused run lives in that replica's memory, even though steps and resumes reach it from any replica | Start the run again |
 | A command fails although the device carried it out | The replica that held the adapter's session stopped, or did not answer, before the response came back; a command is sent once and never repeated | Read the device's state, then send the command again if it is still needed |
 | A plugin works on one replica and not another | The replicas run different builds of Reeve, and one of them refuses the installed version. The install markers *Rejected* and *Backend too old* are per replica | Read the reason in that replica's log, and finish the rollout of the backend |

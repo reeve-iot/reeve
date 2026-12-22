@@ -28,7 +28,7 @@ public sealed class AutomationClockTests : IDisposable
     private readonly StoredTriggers stored = new();
     private readonly RecordedFires fires = new();
     private readonly InMemoryAlertStore alerts = new();
-    private readonly HomeConfigProvider home = new();
+    private readonly HomeConfigProvider home = HomeConfigs.Provider();
     private readonly ServiceProvider services;
     private readonly AutomationClock clock;
     private IReadOnlyList<ClockTrigger> lastRead = [];
@@ -189,7 +189,7 @@ public sealed class AutomationClockTests : IDisposable
     {
         var waiting = new AutomationClock(
             stored, stored, fires, new ClockAlerts(Substitute.For<IServiceScopeFactory>(), time, NullLogger<ClockAlerts>.Instance),
-            new HomeConfigProvider(), time, NullLogger<AutomationClock>.Instance);
+            HomeConfigs.Provider(), time, NullLogger<AutomationClock>.Instance);
         stored.Add("Cron", AtSeven, mark: Seven.AddDays(-1));
 
         var tick = await waiting.TickAsync([], TestContext.Current.CancellationToken);

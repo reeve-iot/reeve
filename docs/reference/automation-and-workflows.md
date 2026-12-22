@@ -175,9 +175,9 @@ A start comes from one of four sources. Each event is evaluated once, on the rep
 | Webhook call | `Webhook` | The replica that receives the call |
 | Clock | `Cron`, `Sun` | The one replica that runs [the clock](#schedules-and-missed-occurrences) |
 
-Every replica holds the device and geofence triggers in memory, taken from the configuration it has applied. A webhook is
-looked up in PostgreSQL at each call. An edit to an automation or a trigger is in effect on every serving replica when the
-save is answered. Before a run starts, the match gate reads the automation from PostgreSQL once more, so a disabled or
+Every replica holds the device and geofence triggers in memory, taken from the configuration it has loaded. A webhook is
+looked up in PostgreSQL at each call. An edit to an automation or a trigger is in effect on the replica that saved it when
+the save is answered, and on the others within moments. Before a run starts, the match gate reads the automation from PostgreSQL once more, so a disabled or
 edited trigger never starts a run from an older copy, and the run uses the workflow, the inputs and the debug mode the
 automation holds at that moment.
 
@@ -1151,9 +1151,6 @@ save, and refuses with HTTP 400 and the problem body's `code`: `host-metadata-ke
 Null and an empty map both mean no folder. The bundle import form field `folderId` follows the same rules, and a bundle
 archive itself carries no folder. A blueprint install's `folderId` and the device-model gate's draft rewrite keep a
 workflow where it is. A deletion removes the `folderId` key and nothing else.
-
-A failed write to the change log rolls the save back (an auto-published save reports the failure as the result's `Fault`
-and leaves the draft unpublished).
 
 **Saving over a newer revision.** `WorkflowResponse.revision` counts the writes to a workflow. `PUT /api/workflows/{id}`
 takes `expectedRevision`, the revision the caller's copy was read at. While the row still holds it the save goes

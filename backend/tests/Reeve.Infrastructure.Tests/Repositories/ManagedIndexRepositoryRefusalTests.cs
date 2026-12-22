@@ -38,7 +38,7 @@ public sealed class ManagedIndexRepositoryRefusalTests : IDisposable
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, audit, clock: null!, httpClientFactory: null!,
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
         hostPolicy: null!, credentialStore: null!, ssrfGuard: null!, blockedEgressRecorder: null!,
-        scopeFactory: null!, Substitute.For<Reeve.Cluster.IChangeLog>(), indexes, Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+        scopeFactory: null!, indexes, Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
 
     private async Task<Guid> SeedWidgetAsync(Guid? ownerIndexId)
     {

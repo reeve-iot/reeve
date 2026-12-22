@@ -8,7 +8,6 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Cameras;
-using IDeviceAccessChangeSource = Reeve.Application.Devices.IDeviceAccessChangeSource;
 using Reeve.Application.Integrations;
 using Reeve.Cluster;
 using Reeve.Contracts;
@@ -17,6 +16,7 @@ using Reeve.Adapters.Protocol;
 using Reeve.Infrastructure.Cameras;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Integrations.MatterBridge.Link;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -25,7 +25,6 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.PluginAbstractions.Cameras;
 using Reeve.Infrastructure.Tests.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Tests.Plugins.Cluster;
 using Spin = Reeve.Infrastructure.Tests.Plugins.Spin;
 using Reeve.Tests.Shared;
@@ -162,7 +161,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), Substitute.For<IDeviceControlAccess>(),
             Substitute.For<ISceneControlAccess>(), false);
-        var host = BuildHostFor(link, new ManualAccessChangeSource());
+        var host = BuildHostFor(link);
         await BoundedAsync(link.DisposeAsync());
 
         var act = () => host.OnBridgeSessionOpened();
@@ -495,7 +494,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: true) });
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
             Substitute.For<ISceneControlAccess>(), false, channel: channel, liveStateReader: reader);
-        await using var host = BuildHostFor(link, new ManualAccessChangeSource());
+        await using var host = BuildHostFor(link);
         await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
         await BoundedAsync(link.StartAsync(CancellationToken.None));
         await channel.FirstStateAttempt.Task.WaitAsync(TimeSpan.FromSeconds(2));
@@ -519,7 +518,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
             Substitute.For<ISceneControlAccess>(), false, liveStateReader: reader,
             channel: new RecordingSessionChannel());
-        await using var host = BuildHostFor(link, new ManualAccessChangeSource());
+        await using var host = BuildHostFor(link);
         var frames = new ConcurrentQueue<MatterBridgeStateMessage>();
         var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         link.SetPublishObserverForTest((kind, payload) =>
@@ -545,14 +544,14 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         var sourceId = Guid.NewGuid();
-        var scopes = new AmbientClusterScopes();
+        var scopes = new AmbientContext();
         var reader = new MutableLiveStateReader();
         reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(sourceId, 3, true);
         reader.States[light.Id] = State(light.Id, sourceId, 3, true);
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
             Substitute.For<ISceneControlAccess>(), false, liveStateReader: reader,
             channel: new RecordingSessionChannel());
-        await using var host = BuildHostFor(link, new ManualAccessChangeSource());
+        await using var host = BuildHostFor(link);
         var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         link.SetPublishObserverForTest((kind, _) =>
         {
@@ -563,9 +562,9 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
         await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
         var scopeAtRead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        reader.OnRead = () => scopeAtRead.TrySetResult(scopes.Current is not null);
+        reader.OnRead = () => scopeAtRead.TrySetResult(scopes.Entered);
 
-        using (scopes.BeginUnitOfWork())
+        using (scopes.Enter())
         {
             host.OnBridgeSessionOpened();
         }
@@ -1408,7 +1407,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             return MatterBridgeFacadeRecords.Of(light);
         });
         link = BuildLink(read, Substitute.For<IDeviceControlAccess>(), Substitute.For<ISceneControlAccess>(), exposeCoordinators: false,
-            generations: PublishedLight(light));
+            views: ExposedLight(light).OfLink);
         var before = link.BuildStateMessage(State(light.Id, light.Id, 1, true)).SequenceNumber;
 
         var snapshot = await link.BuildAndStampSnapshotForTestAsync(CancellationToken.None);
@@ -2063,7 +2062,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         var link = BuildLinkFor(ExposedLightRead(light, out _));
         var sent = RecordStateMessages(link);
-        await using var host = BuildHostFor(link, new ManualAccessChangeSource());
+        await using var host = BuildHostFor(link);
         await link.RefreshExposureGateForTestAsync(CancellationToken.None);
 
         await link.PushStateForTestAsync(StateSnapshot(light.Id), NoCanonicalState, CancellationToken.None);
@@ -2284,7 +2283,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         FakeClusterBus? clusterBus = null,
         ISystemClock? clock = null,
         IMatterBridgeLiveStateReader? liveStateReader = null,
-        IClusterGenerations? generations = null,
+        MatterBridgeConfigViews? views = null,
         PluginGrantTypeState? grantState = null,
         Reeve.Application.Telemetry.DomainMetrics? metrics = null,
         bool sceneGrant = true,
@@ -2296,7 +2295,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             BridgeIdentityId: BridgeIdentityId,
             ExposeCoordinators: exposeCoordinators);
         liveStateReader ??= new EmptyLiveStateReader();
-        var derived = generations is null ? new DerivedMatterGenerations(BridgeIdentityId, options, read, scenes, () => (liveStateReader as EmptyLiveStateReader)?.ExposedScenes ?? []) : null;
+        var derived = views is null ? new DerivedMatterViews(BridgeIdentityId, options, read, scenes, () => (liveStateReader as EmptyLiveStateReader)?.ExposedScenes ?? []) : null;
         var hostServices = new FakeHostServices(derived?.Read ?? read, control, sceneGrant ? scenes : null);
 
         if (clock is null)
@@ -2324,7 +2323,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             clusterBus ?? new FakeClusterBus(),
             liveStateReader,
-            derived?.Views ?? MatterGenerationRig.Views(generations!),
+            views ?? derived!.OfLink,
             metrics ?? new PressMetricsProbe().Metrics,
             _ => Task.CompletedTask,
             sessionChannel, logger ?? NullLogger<MatterBridgeIntegrationHost.RunningLink>.Instance)
@@ -2593,24 +2592,12 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     private static MatterBridgeIntegrationHost BuildHostFor(
-        MatterBridgeIntegrationHost.RunningLink link, IDeviceAccessChangeSource access,
-        MatterBridgeStateSignal? signal = null, IClusterGenerations? generations = null)
+        MatterBridgeIntegrationHost.RunningLink link, MatterViews? views = null, MatterBridgeStateSignal? signal = null)
     {
         var sessions = new BridgeSessions();
-        var host = new MatterHostParts { Access = access, Signal = signal ?? new(), Generations = generations ?? new FakeGenerationStore() }.Build(sessions);
+        var host = new MatterHostParts { Views = views ?? new MatterViews(), Signal = signal ?? new() }.Build(sessions);
         host.AttachLinkForTest(link, sessions.Open());
         return host;
-    }
-
-    private sealed class ManualAccessChangeSource : IDeviceAccessChangeSource
-    {
-        private Action? handler;
-        public void Raise() => handler?.Invoke();
-        public IDisposable Subscribe(Action onChanged)
-        {
-            handler = onChanged;
-            return new NoopDisposable();
-        }
     }
 
     private sealed class NoopDisposable : IDisposable

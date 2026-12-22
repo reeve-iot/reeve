@@ -707,17 +707,19 @@ URL left out of the body is kept, a null clears it, and the value is stored verb
 sees them: the host removes the three keys from the document it serves. With no settings saved there is no
 URL ([constraints](constraints.md#the-workload-settings-are-reeves-rows)).
 
-### The workload settings are two rows and a pause
+### The workload settings are rows and a pause
 
 `integration.workload_settings` holds one jsonb document per feature key: `providers` (the provider
-entries) and `selection` (the selected provider and the registry mirrors). Every
+entries) and `selection` (the selected provider and the registry mirrors). While the deployment declares the
+provider entries, a third document, `configured-providers`, lists the providers the declaration names. It is
+ignored, and removed by the next write of the entries, when they are no longer declared. Every
 secret is protected per field (`enc:` plus a data-protection payload), and a stored secret without the
-prefix is refused. The global reconciliation pause lives in `core.runtime_settings`. A write appends a
-`workload_settings` change entry in its transaction, and every replica then refreshes its snapshot.
+prefix is refused. The global reconciliation pause lives in `core.runtime_settings`. After a write
+has committed, every replica refreshes its snapshot.
 
-The two records are the feature configs `workload-providers` and `workload-orchestrator`. The database is
-their source unless the deployment declares the feature
-([managed workload settings](#managed-workload-settings-are-applied-snapshots)). There is no
+The two records are the feature configs `workload-providers` and `workload-orchestrator`. The rows are
+their only source, also when the deployment declares the feature
+([declared workload settings](#declared-workload-settings-are-written-into-the-rows)). There is no
 single-document write:
 
 | Route under `/api/integrations/workload-orchestrator` | Writes |
@@ -734,22 +736,33 @@ after a provider or selection write, never after the pause.
 Every write runs one transaction under the advisory lock `WorkloadGatewaySettings_Writers`. Helm `workloads.defaultStorageClassName` seeds the Kubernetes provider's default StorageClass only while
 the settings have never been saved. From the first save onward the settings page owns it.
 
-### Managed workload settings are applied snapshots
+### Declared workload settings are written into the rows
 
-`Managed:WorkloadProviders` and `Managed:WorkloadOrchestrator` are two applied-snapshot features
-([applied snapshots](applied-snapshots.md)). Per feature the host serves the active snapshot's projection
-when the feature is managed and a version is active, and the database rows otherwise. When this replica
-cannot serve the active version, the pass fails naming the feature and the library retries. The pause is
-always read from the database.
+`Managed:WorkloadProviders` and `Managed:WorkloadOrchestrator` declare the two features. A home singleton
+([exactly one in the home](constraints.md#exactly-one-in-the-home-is-a-home-singleton)) compares each declaration with
+the stored rows when it starts and every 60 seconds, and is the only writer of a declared part. The panel refuses to
+edit one. Every replica serves the rows, so no replica serves a declaration that another one does not.
 
-Each feature has a judge that checks the candidate beside the other feature's served part. Its verdict maps
-to a pending code, or to `declaration_invalid` when the content check of a resolved secret fails. With
-several broken rules, the code is the first of `target_not_configured`, `provider_switch_blocked` and
-`provider_in_use`. A reason names instances and volumes, never a secret. The selection answers 400
-`provider_not_declared` for a provider the declared list lacks.
+For each declared part the writer takes the lock of the panel's writes, reads the rows with their secrets decrypted and
+compares them with the declaration, whose file and reference secrets are resolved first. Equal means nothing is
+written. Otherwise it asks the judge beside the other feature's stored part, in the same transaction:
 
-A declaration is the operator's consent to the orchestrator settings and to nothing about a workload: an
-activation that widens a workload's spec suspends it until consent is given in the panel.
+- An allowed declaration is written like a panel save, and consent is enforced afterwards.
+- A refused declaration, an invalid one, or one with a secret that does not resolve leaves the rows as they are and
+  raises one `configuration.pending` alert with the reason. The next pass tries again and clears the alert once the
+  declaration is written.
+
+A declaration that waits for the other part is judged again in the same pass after that part was written.
+
+The alert carries the code of the refusal: `declaration_invalid` for a declaration that cannot be read or whose content
+check fails, otherwise the first of `target_not_configured`, `provider_switch_blocked` and `provider_in_use`. A reason
+names instances and volumes, never a secret. The selection answers 400 `provider_not_declared` for a provider the
+declared list lacks. The pause is never declared.
+
+Removing a declaration needs no step: the rows hold what was declared and become editable at the next start.
+
+A declaration is the operator's consent to the orchestrator settings and to nothing about a workload: a
+declaration that widens a workload's spec suspends it until consent is given in the panel.
 
 While the managed selection names a provider other than the one in force, the host holds a pending switch.
 Installs and updates of plugins that declare workloads, restores from a retained volume and adoption answer

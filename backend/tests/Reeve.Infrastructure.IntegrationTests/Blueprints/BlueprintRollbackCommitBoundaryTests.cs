@@ -149,7 +149,7 @@ public sealed class BlueprintRollbackCommitBoundaryTests
     {
         var clock = new TestClock(Now);
         var blocks = registry ?? new WorkflowBlockRegistry([], [], true);
-        var workflowService = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, codec: codec), WorkflowContextForTests.CatalogOver(db, blocks, codec), clock, blocks, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, codec), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+        var workflowService = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks, codec: codec), WorkflowContextForTests.CatalogOver(db, blocks, codec), clock, blocks, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, codec), DeploymentCapabilities.All);
 
         if (audit is null)
         {
@@ -166,7 +166,7 @@ public sealed class BlueprintRollbackCommitBoundaryTests
 
         return new BlueprintMarketplaceService(
             db, workflowService, WorkflowContextForTests.DraftPublisherFor(db, blocks, codec), audit, clock, options, provider,
-            Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, blocks);
+            Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, blocks);
     }
 
     private sealed class FaultInjectingBackend(IObjectStorageBackend inner, Action<string, string> onWrite)

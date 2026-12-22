@@ -11,7 +11,6 @@ using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Expressions;
 using Reeve.Application.Configuration;
 using Reeve.Application.Helpers;
-using Reeve.Application.Generations;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
@@ -30,8 +29,7 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly InfrastructureDeviceStateFeed _stateFeed;
     private readonly ISystemClock _clock;
-    private readonly IConfigActionRunner _runner;
-    private readonly HelperGraphView _graphView;
+    private readonly HelperGraphs _graphs;
     private readonly IReplicaPhase _phase;
     private readonly IFeatureConfig<HomeConfig> _homeConfig;
     private readonly HelperEvaluationContextBuilder _contextBuilder;
@@ -69,8 +67,7 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
         InfrastructureDeviceStateFeed stateFeed,
         ISystemClock clock,
         IOptions<HelpersOptions> helpersOptions,
-        IConfigActionRunner runner,
-        HelperGraphView graphView,
+        HelperGraphs graphs,
         IReplicaPhase phase,
         HelperTypedTreeCache treeCache,
         IFeatureConfig<HomeConfig> homeConfig,
@@ -80,8 +77,7 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
         _scopeFactory = scopeFactory;
         _stateFeed = stateFeed;
         _clock = clock;
-        _runner = runner;
-        _graphView = graphView;
+        _graphs = graphs;
         _phase = phase;
         _treeCache = treeCache;
         _homeConfig = homeConfig;
@@ -363,19 +359,9 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
     private async Task<DebounceWait?> ProcessRequestAsync(
         HelperEvaluationRequest request, bool bypassDebounce, CancellationToken cancellationToken)
     {
-        DebounceWait? result = null;
-        var ran = await _runner.TryRunAsync(async token =>
-        {
-            if (_phase.Current != ReplicaPhase.Serving)
-                return;
-            result = await ProcessRequestInActionAsync(request, bypassDebounce, token).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
-        return ran ? result : null;
-    }
+        if (_phase.Current != ReplicaPhase.Serving)
+            return null;
 
-    private async Task<DebounceWait?> ProcessRequestInActionAsync(
-        HelperEvaluationRequest request, bool bypassDebounce, CancellationToken cancellationToken)
-    {
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
 
@@ -396,7 +382,7 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
             return null;
         }
 
-        if (_graphView.TryGet() is { } graph && graph.IsCycleMember(helper.Id))
+        if (_graphs.TryGet() is { } graph && graph.IsCycleMember(helper.Id))
         {
             LogDependencyCycle(_logger, helper.Id);
             return null;

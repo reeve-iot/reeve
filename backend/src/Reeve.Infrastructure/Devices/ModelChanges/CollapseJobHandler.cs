@@ -11,7 +11,6 @@ namespace Reeve.Infrastructure.Devices.ModelChanges;
 public sealed partial class CollapseJobHandler(
     IDeviceModelGate gate,
     IPluginDeviceRuntimeService runtime,
-    IPluginDeviceOwnershipIndex ownership,
     IPluginIssueRegistryFactory registries,
     ILogger<CollapseJobHandler> logger) : IDeviceModelCollapseHandler
 {
@@ -33,7 +32,6 @@ public sealed partial class CollapseJobHandler(
         }
         foreach (var message in collapsed.Ignored)
             logger.LogWarning("Deferred collapse into {DeviceId} could not carry a mapping: {Reason}", collapsed.NewDeviceId, message);
-        foreach (var removed in collapsed.RemovedSources) ownership.Remove(request.PluginInstanceId, removed.ExternalId);
         foreach (var removed in collapsed.RemovedSources)
             await DeviceReportRejectionAlerts.ClearStoredAsync(registries.Create(request.PluginInstanceId), removed.ExternalId, logger, cancellationToken).ConfigureAwait(false);
         foreach (var oldDeviceId in collapsed.OldDeviceIds)

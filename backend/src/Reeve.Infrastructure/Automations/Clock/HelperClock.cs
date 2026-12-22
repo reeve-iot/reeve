@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Options;
-using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
@@ -7,41 +6,30 @@ using Reeve.Infrastructure.Helpers;
 namespace Reeve.Infrastructure.Automations.Clock;
 
 internal sealed class HelperClock(
-    HelperGraphView view,
-    IConfigActionRunner runner,
+    HelperGraphs graphs,
     IHelperEvaluationQueue queue,
     IOptions<HelpersOptions> options,
     TimeProvider time)
 {
     public TimeSpan Interval => options.Value.TimeTickInterval;
 
-    public Task<bool> EnqueueClockDependentsAsync(CancellationToken cancellationToken) =>
-        EnqueueAsync(graph => graph.ClockDependents, cancellationToken);
+    public bool EnqueueClockDependents() => Enqueue(graph => graph.ClockDependents);
 
-    public Task<bool> EnqueueAllWithDependenciesAsync(CancellationToken cancellationToken) =>
-        EnqueueAsync(graph => graph.Dependents, cancellationToken);
+    public bool EnqueueAllWithDependencies() => Enqueue(graph => graph.Dependents);
 
-    private async Task<bool> EnqueueAsync(Func<HelperGraph, IReadOnlySet<Guid>> select, CancellationToken cancellationToken)
+    private bool Enqueue(Func<HelperGraph, IReadOnlySet<Guid>> select)
     {
-        var enqueued = false;
-        await runner.TryRunAsync(
-            _ =>
-            {
-                if (view.TryGet() is not { } graph)
-                {
-                    return Task.CompletedTask;
-                }
+        if (graphs.TryGet() is not { } graph)
+        {
+            return false;
+        }
 
-                var now = time.GetUtcNow();
-                foreach (var helperId in select(graph))
-                {
-                    queue.Enqueue(new HelperEvaluationRequest(helperId, HelperTriggerSource.Time, now));
-                }
+        var now = time.GetUtcNow();
+        foreach (var helperId in select(graph))
+        {
+            queue.Enqueue(new HelperEvaluationRequest(helperId, HelperTriggerSource.Time, now));
+        }
 
-                enqueued = true;
-                return Task.CompletedTask;
-            },
-            cancellationToken);
-        return enqueued;
+        return true;
     }
 }

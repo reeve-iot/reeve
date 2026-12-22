@@ -986,7 +986,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
     {
         var manager = TestPluginInstanceManagers.Build();
 
-        var deviceAuthz = new AuthorizationService(db, HomeConfigs.Over(db), clock);
+        var deviceAuthz = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
         return new DeviceService(
             db,
@@ -997,7 +997,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
             Substitute.For<IAuditWriter>(),
             authorizationService: deviceAuthz,
             currentUserAccessor: deviceAccessor,
-            accessContexts: TestAccessContexts.Create(db, Substitute.For<IMemoryCache>(), deviceAuthz, deviceAccessor),
+            accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
     }

@@ -309,6 +309,13 @@ scripts and older browsers send none. Mitigation: serve Reeve over HTTPS, and do
 applications on the same host or a sibling subdomain. See
 [requests another site sends with the session](authentication.md#requests-another-site-sends-with-the-session).
 
+### A replica cut off from the database keeps the last rights it loaded
+
+Rights are decided from a state each replica holds in memory ([configuration writes](../cluster.md#configuration-writes)).
+A replica that misses the message of a change honours the earlier rights for up to 60 seconds. A replica that cannot reach
+the database honours the last ones it loaded for as long as the cut lasts, and it stays in the load balancer.
+Mitigation: stop a replica that is cut off when a removal must take effect at once.
+
 ### Time windows do not hide history aggregates or realtime pushes
 
 A per-user time window restricts device control and device history only. Analytics series and utility
@@ -454,9 +461,9 @@ open), a role change of the Matter bridge's user, whose stream is indexed by use
 purge, and an override or time window moved to another device by a merge or a detach, which publishes no hint.
 A change committed between a stream's access check and its registration can also miss the hint, and a hint the
 cluster bus loses reaches only the replica that published it: the revalidation pass checks credentials, not
-device access, so nothing catches up on the other replicas. When the wait for every replica to apply the
-access change runs out (`202 write_unconfirmed`), the hint is still published, so a replica that has not yet
-applied the write can admit a reopen under the old access, and nothing ends that stream later.
+device access, so nothing catches up on the other replicas. The hint does not wait for the other replicas to load
+the access change, so a replica that has not loaded it yet can admit a reopen under the old access, and nothing ends
+that stream later.
 Mitigation: when a removal must take effect at once, disable the viewer or revoke their sessions.
 
 ### The remux API takes no credential

@@ -21,13 +21,11 @@ public static partial class ServiceCollectionExtensions
         {
             var metrics = new Reeve.Infrastructure.Helpers.HelperMetrics(sp.GetRequiredService<IMeterFactory>());
             metrics.SetDependencyCountProvider(() =>
-                (sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>().Current?
-                    .Get(Reeve.Infrastructure.Helpers.Reconciling.HelperReconciler.Type)
-                    as Reeve.Infrastructure.Helpers.Reconciling.HelperState)?.DependencyRowCount ?? 0);
+                sp.GetRequiredService<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Helpers.Reconciling.HelperState>>()
+                    .TryGet()?.DependencyRowCount ?? 0);
             return metrics;
         });
         services.AddSingleton<Reeve.Infrastructure.Helpers.HelperGraphs>();
-        services.AddSingleton<Reeve.Infrastructure.Helpers.HelperGraphView>();
         services.AddSingleton<Reeve.Infrastructure.Helpers.HelperEvaluationQueue>(sp =>
         {
             var meterFactory = sp.GetRequiredService<IMeterFactory>();

@@ -79,8 +79,9 @@ public sealed class ClockRepresentativesTotpTests
         var (provider, clock) = BuildProvider(FixedInstant, store);
         await SeedPluginInstanceAsync(provider, instanceId);
         var deviceId = Guid.NewGuid();
-        var ownership = new PluginDeviceOwnershipIndex();
-        ownership.Upsert("device-1", new OwnedDevice(instanceId, deviceId, "light"));
+        var owned = new FakeDeviceView();
+        var ownership = owned.Index;
+        owned.Own("device-1", new OwnedDevice(instanceId, deviceId, "light"));
         var metadata = new InfrastructurePluginDeviceMetadata(
             instanceId, Reeve.PluginAbstractions.PluginDeviceTypeScope.NoTypes, ownership,
             provider.GetRequiredService<IServiceScopeFactory>(), hostView: false);

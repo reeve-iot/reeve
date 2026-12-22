@@ -551,7 +551,7 @@ public sealed class DeviceRemovalHistoryTests
             HostModuleStore.Context(dbContext),
             replicaIdentity: Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
-            consentEnforcer: null, workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
+            consentEnforcer: null, workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
@@ -596,8 +596,7 @@ public sealed class DeviceRemovalHistoryTests
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
             clock,
             NullLogger<InfrastructureDeviceEventSink>.Instance,
-            pluginTypeId: null,
-            ownershipIndex: new PluginDeviceOwnershipIndex());
+            pluginTypeId: null);
 
         var externalId = $"0xrem-{Guid.NewGuid():N}";
         var otherExternalId = $"0xkeep-{Guid.NewGuid():N}";

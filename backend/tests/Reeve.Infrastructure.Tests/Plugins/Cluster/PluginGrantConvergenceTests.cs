@@ -20,12 +20,10 @@ public sealed class PluginGrantConvergenceTests : IDisposable
 {
     private const string TypeT = "acme-type-t";
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
     private readonly FakePluginConfigView _store = new();
     private readonly Reeve.Infrastructure.Plugins.Pools.Supervision.IPooledInstances _pooled =
         Substitute.For<Reeve.Infrastructure.Plugins.Pools.Supervision.IPooledInstances>();
-    private readonly TimerLog _time = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
         new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
@@ -41,14 +39,11 @@ public sealed class PluginGrantConvergenceTests : IDisposable
 
     private PluginGrantConvergence Convergence(IAlertSubscriberGrants? subscribers = null)
     {
-        var lifetime = Substitute.For<IHostApplicationLifetime>();
-        lifetime.ApplicationStopping.Returns(_stopping.Token);
         var reconciler = new PluginGrantReconciler(
             subscribers ?? Plugins.NoAlertSubscriberGrants.Instance,
             NullLogger<PluginGrantReconciler>.Instance);
         return new PluginGrantConvergence(
-            reconciler, _pooled, _records, _time,
-            NullLogger<PluginGrantConvergence>.Instance, lifetime);
+            reconciler, _pooled, _records, NullLogger<PluginGrantConvergence>.Instance);
     }
 
     private PluginRuntimeRecords Records()
@@ -100,49 +95,31 @@ public sealed class PluginGrantConvergenceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_pass_that_failed_is_walked_again_after_the_retry_delay()
+    public async Task A_pass_that_failed_leaves_the_work_unfinished_until_the_next_run()
     {
         var subscribers = Subscribed();
         subscribers.ThrowOnce = true;
-        var run = Convergence(subscribers).RunAsync(Publish(Grant(subscribers.RepositoryId, TypeT)), CancellationToken.None);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        run.IsCompleted.Should().BeFalse();
+        var generation = Publish(Grant(subscribers.RepositoryId, TypeT));
 
-        _time.Advance(RetryDelay);
-        await run.WaitAsync(Bound);
+        (await Convergence(subscribers).RunAsync(generation, CancellationToken.None).WaitAsync(Bound)).Should().BeFalse();
+        (await Convergence(subscribers).RunAsync(generation, CancellationToken.None).WaitAsync(Bound)).Should().BeTrue();
 
         subscribers.Rebuilds.Should().Be(1);
     }
 
     [Fact]
-    public async Task An_alert_subscriber_whose_rebuild_failed_is_rebuilt_again_after_the_retry_delay()
+    public async Task An_alert_subscriber_whose_rebuild_failed_is_rebuilt_by_the_next_run()
     {
         var subscribers = Subscribed(failingRebuilds: 1);
+        var generation = Publish(Grant(subscribers.RepositoryId, TypeT));
 
-        var run = Convergence(subscribers).RunAsync(Publish(Grant(subscribers.RepositoryId, TypeT)), CancellationToken.None);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        (await Convergence(subscribers).RunAsync(generation, CancellationToken.None).WaitAsync(Bound)).Should().BeFalse();
         subscribers.Rebuilds.Should().Be(1);
         subscribers.Withdrawn.Should().BeTrue("a failed rebuild leaves the subscriber withdrawn");
-        run.IsCompleted.Should().BeFalse();
-        _time.Advance(RetryDelay);
-        await run.WaitAsync(Bound);
+        (await Convergence(subscribers).RunAsync(generation, CancellationToken.None).WaitAsync(Bound)).Should().BeTrue();
 
         subscribers.Rebuilds.Should().Be(2);
         subscribers.Withdrawn.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_generation_superseded_while_it_waits_to_retry_checks_nothing_more()
-    {
-        var subscribers = Subscribed(failingRebuilds: 1);
-        using var superseded = new CancellationTokenSource();
-
-        var run = Convergence(subscribers).RunAsync(Publish(Grant(subscribers.RepositoryId, TypeT)), superseded.Token);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        await superseded.CancelAsync();
-        await run.WaitAsync(Bound);
-
-        subscribers.Rebuilds.Should().Be(1, "a newer generation walks every facade against its own rows");
     }
 
     [Fact]

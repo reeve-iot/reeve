@@ -185,7 +185,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
-    public async Task A_pending_alert_of_an_applied_snapshot_is_left_to_its_own_owner()
+    public async Task A_pending_alert_that_names_no_replica_is_left_to_its_own_owner()
     {
         alerts.SeedOpen("configuration.pending", new Dictionary<string, string> { ["feature"] = "workload-providers" });
         reports.Set(Report(Own));

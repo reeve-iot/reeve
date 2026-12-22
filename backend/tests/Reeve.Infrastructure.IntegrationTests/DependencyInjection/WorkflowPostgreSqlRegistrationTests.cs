@@ -34,7 +34,7 @@ public sealed class WorkflowPostgreSqlRegistrationTests
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
 
         return services.BuildServiceProvider();
     }

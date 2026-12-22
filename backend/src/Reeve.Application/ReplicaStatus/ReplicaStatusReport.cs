@@ -39,42 +39,6 @@ public sealed record SecretProviderStatus(string ProviderId, string Status, stri
     public bool IsUnhealthy => !string.Equals(Status, Healthy, StringComparison.OrdinalIgnoreCase);
 }
 
-public sealed record UnresolvedSnapshotReference(string Field, string Reference);
-
-public sealed record DeclaredSnapshotStatus(
-    string Feature,
-    string? Sha,
-    string? Error,
-    IReadOnlyList<UnresolvedSnapshotReference> UnresolvedReferences)
-{
-    public const string DeclarationMissing = "declaration missing";
-}
-
-public static class DeclaredSnapshotSelection
-{
-    public static string? MostDeclaredByRunning(
-        string feature, IEnumerable<string> running, IReadOnlyDictionary<string, ReplicaStatusReport> reports, string? excluded = null) =>
-        MostDeclared(
-            running.Select(replica => reports.TryGetValue(replica, out var report)
-                ? report.DeclaredSnapshots?.FirstOrDefault(item => string.Equals(item.Feature, feature, StringComparison.Ordinal))?.Sha
-                : null),
-            excluded);
-
-    public static string? MostDeclared(IEnumerable<string?> shas, string? excluded = null) =>
-        shas.OfType<string>()
-            .Where(sha => !string.Equals(sha, excluded, StringComparison.Ordinal))
-            .GroupBy(sha => sha, StringComparer.Ordinal)
-            .OrderByDescending(group => group.Count())
-            .ThenBy(group => group.Key, StringComparer.Ordinal)
-            .Select(group => group.Key)
-            .FirstOrDefault();
-}
-
-public interface IAppliedSnapshotDeclarations
-{
-    IReadOnlyList<DeclaredSnapshotStatus> Current();
-}
-
 public sealed record ReplicaStatusReport(
     string ReplicaId,
     string BuildVersion,
@@ -90,7 +54,6 @@ public sealed record ReplicaStatusReport(
     Guid? ProcessId = null,
     IReadOnlyList<PluginInstanceHealthStatus>? PluginHealth = null,
     IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationErrors = null,
-    IReadOnlyList<DeclaredSnapshotStatus>? DeclaredSnapshots = null,
     IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationAwaitingRestart = null,
     IReadOnlyList<PoolClientFaultStatus>? PoolClientFaults = null,
     string? MediaPlaneIngestAddress = null);

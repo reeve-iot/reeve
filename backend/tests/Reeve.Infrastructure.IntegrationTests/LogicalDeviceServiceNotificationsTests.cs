@@ -252,7 +252,7 @@ public sealed class LogicalDeviceServiceNotificationsTests
             _logger,
             _currentUserAccessor,
             _authorizationService,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
     }
 
     private static DeviceSource CreateSource(string extId = "ext-1", string deviceType = "Light")

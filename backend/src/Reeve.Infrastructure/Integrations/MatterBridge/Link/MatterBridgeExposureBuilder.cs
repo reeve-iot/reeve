@@ -2,6 +2,8 @@ using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
@@ -27,7 +29,6 @@ internal sealed class MatterBridgeExposureBuilder(
 
         var nextSequence = sequence.Next();
         var (devices, retained, exposedVisible) = await BuildExposeStateAsync(config, ct).ConfigureAwait(false);
-        if (views.Read() != config) return null;
         delivery.InstallGate(exposedVisible);
 
         long rev;
@@ -41,7 +42,7 @@ internal sealed class MatterBridgeExposureBuilder(
     internal async Task<(IReadOnlyList<MatterBridgeExposeDevice> Devices, IReadOnlyList<string> Retained, IReadOnlyDictionary<Guid, DeviceType> ExposedVisible)> BuildExposeStateAsync(
         MatterBridgeConfig config, CancellationToken ct)
     {
-        var state = config.Bridge;
+        var matter = config.Bridge;
         var deviceState = config.Devices;
         var bridgeUserId = options.BridgeIdentityId!.Value;
         var visible = await deviceRead().GetVisibleDevicesForUserAsync(bridgeUserId, ct).ConfigureAwait(false);
@@ -57,7 +58,7 @@ internal sealed class MatterBridgeExposureBuilder(
             }
             if (!Enum.TryParse<DeviceType>(record.DeviceType, ignoreCase: false, out var type)
                 || !MatterBridgeProjection.IsEligibleType(type, options.ExposeCoordinators)
-                || !state.ExposedDevices.ContainsKey(device.Id))
+                || !matter.ExposedDevices.ContainsKey(device.Id))
             {
                 continue;
             }
@@ -76,14 +77,14 @@ internal sealed class MatterBridgeExposureBuilder(
                     UnmappedProperties = device.UnmappedProperties.Count == 0 && fresh.UnmappedProperties is { } props ? props.ToRecords() : device.UnmappedProperties,
                 }
                 : device;
-            var exposure = state.ExposedDevices[device.Id];
+            var exposure = matter.ExposedDevices[device.Id];
             result.Add(MatterBridgeProjection.ToExposeDevice(
                 current, exposure.ExportedName, exposure.OnOffKind, content.TryGetValue(device.Id, out var read) ? read.AreaLabels : null, exposure.AppliedAutoOnOffKind));
             exposedVisible[device.Id] = type;
         }
 
         var retained = new List<string>();
-        foreach (var (id, scene) in state.ExportedScenes.OrderBy(pair => pair.Key))
+        foreach (var (id, scene) in matter.ExportedScenes.OrderBy(pair => pair.Key))
         {
             if (scene.IsEnabled)
             {

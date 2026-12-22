@@ -6,9 +6,11 @@ using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -74,12 +76,12 @@ public sealed class DeviceCollapseThroughSinkTests
     }
 
     [Fact]
-    public async Task A_collapse_that_moves_an_exposure_commits_a_bridge_entry_for_both_devices()
+    public async Task A_collapse_that_moves_an_exposure_is_announced_to_the_bridge()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
-        var changeLog = new Reeve.Infrastructure.IntegrationTests.Devices.RecordingChangeLog();
-        var provider = CreateProvider(db, clock, changeLog);
+        var changes = Substitute.For<IConfigChanges>();
+        var provider = CreateProvider(db, clock, changes);
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
         db.SaveAll();
@@ -89,14 +91,14 @@ public sealed class DeviceCollapseThroughSinkTests
         var plugA = await db.LogicalDevices.SingleAsync(device => device.Sources.Any(source => source.ExternalId == "plug-a"));
         db.DeviceCloudExposures.Add(new DeviceCloudExposure(plugA.Id, instanceId, JsonDocument.Parse("""{"isExposed":true}"""), At));
         await db.SaveAllAsync();
+        changes.ClearReceivedCalls();
 
         await sink.DeviceDiscoveredAsync(Strip("strip", new SourceChannelReplacement("plug-a", null, "strip", 0)), CancellationToken.None);
 
         db.ChangeTracker.Clear();
         var strip = await db.LogicalDevices.SingleAsync(device => device.Sources.Any(source => source.ExternalId == "strip"));
         (await db.DeviceCloudExposures.AsNoTracking().Select(row => row.LogicalDeviceId).ToListAsync()).Should().Equal(strip.Id);
-        changeLog.Carries("matter_bridge", plugA.Id).Should().BeTrue();
-        changeLog.Carries("matter_bridge", strip.Id).Should().BeTrue();
+        await changes.Received().PublishAsync(ConfigGroup.Matter, Arg.Any<CancellationToken>());
     }
 
     private static InfrastructureDeviceEventSink CreateSink(ServiceProvider provider, Guid instanceId, TestClock clock) =>
@@ -109,16 +111,16 @@ public sealed class DeviceCollapseThroughSinkTests
             clock,
             Substitute.For<ILogger<InfrastructureDeviceEventSink>>());
 
-    private static ServiceProvider CreateProvider(ReeveDbContext dbContext, TestClock clock, Reeve.Cluster.IChangeLog? changeLog = null)
+    private static ServiceProvider CreateProvider(ReeveDbContext dbContext, TestClock clock, IConfigChanges? changes = null)
     {
         var connectionString = dbContext.Database.GetConnectionString();
         var services = new ServiceCollection();
-        if (changeLog is not null) services.AddSingleton(changeLog);
         Reeve.Infrastructure.IntegrationTests.Devices.GateTestKit.AddGate(services);
         services.AddLogging();
         services.AddIngestViewCaching();
         services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
+            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices()
+                .AddInterceptors(WatchedDbContext.InterceptorFor(changes ?? Substitute.For<IConfigChanges>())).Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();

@@ -233,9 +233,10 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
 
         private static PluginDeviceOwnershipIndex Owned(Guid instance)
         {
-            var index = new PluginDeviceOwnershipIndex();
-            index.Upsert(Source(DeviceA), new OwnedDevice(instance, DeviceA, "Lock"));
-            index.Upsert(Source(DeviceB), new OwnedDevice(instance, DeviceB, "Lock"));
+            var owned = new FakeDeviceView();
+            var index = owned.Index;
+            owned.Own(Source(DeviceA), new OwnedDevice(instance, DeviceA, "Lock"));
+            owned.Own(Source(DeviceB), new OwnedDevice(instance, DeviceB, "Lock"));
             return index;
         }
     }

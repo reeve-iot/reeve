@@ -271,13 +271,13 @@ public sealed class BlueprintValidationScanOrderingTests
             Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), hostPolicy,
             Substitute.For<IRepositoryCredentialStore>(),
             new SsrfGuard(Options.Create(new SsrfGuardOptions()), NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None),
-            Substitute.For<IBlockedEgressRecorder>(), BlueprintAuditScopeFactory.ServingWriter(audit), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, blockRegistry, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            Substitute.For<IBlockedEgressRecorder>(), BlueprintAuditScopeFactory.ServingWriter(audit), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, blockRegistry, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
     }
 
     private static WorkflowService BuildWorkflowService(
         ReeveDbContext db, ISystemClock clock, WorkflowBlockRegistry blockRegistry)
     {
-        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry), WorkflowContextForTests.CatalogOver(db, blockRegistry), clock, blockRegistry, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry), WorkflowContextForTests.CatalogOver(db, blockRegistry), clock, blockRegistry, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, null), DeploymentCapabilities.All);
     }
 
     private static IObjectStorageProvider BuildProvider(ReeveDbContext storageDb)

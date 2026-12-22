@@ -18,7 +18,6 @@ public sealed class ReplicaReportBuilder(
     SecretProviderHealthSnapshot providerHealth,
     SecretDiagnosticsSnapshot secretDiagnostics,
     IManagedConfigurationErrors configurationErrors,
-    IAppliedSnapshotDeclarations snapshotDeclarations,
     PoolAbsenceRule poolAbsence,
     IPoolClientFaultSource poolClientFaults,
     IMediaPlaneSettings mediaPlane,
@@ -51,7 +50,6 @@ public sealed class ReplicaReportBuilder(
             ProcessId: process.Local.ProcessId,
             PluginHealth: health.Select(item => item with { Message = Truncate(item.Message) }).ToArray(),
             ManagedConfigurationErrors: Shortened(configurationErrors.Open),
-            DeclaredSnapshots: snapshotDeclarations.Current().Select(item => item with { Error = Truncate(item.Error) }).ToArray(),
             ManagedConfigurationAwaitingRestart: Shortened(configurationErrors.AwaitingRestart),
             PoolClientFaults: poolClientFaults.Current().Select(fault => fault with { Reason = Truncate(fault.Reason) }).ToArray(),
             MediaPlaneIngestAddress: plane.ServesIngest ? plane.IngestAddress!.AbsoluteUri : null);

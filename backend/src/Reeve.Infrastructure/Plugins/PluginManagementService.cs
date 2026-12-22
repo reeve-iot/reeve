@@ -3,7 +3,6 @@ using System.Text.Json;
 using Reeve.PluginPackaging.Hosts;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -58,7 +57,6 @@ public sealed partial class PluginManagementService(
     Reeve.Infrastructure.Cluster.IReplicaIdentity replicaIdentity,
     Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts deviceAlerts,
     Reeve.Workloads.Core.WorkloadParameterSecretCodec workloadParameterSecretCodec,
-    Reeve.Cluster.IChangeLog changeLog,
     IPluginArtifactStore artifactStore,
     IPluginTypeView pluginTypes,
     IPluginHealthView pluginHealthView,
@@ -78,7 +76,7 @@ public sealed partial class PluginManagementService(
 
     private readonly ILogger<PluginManagementService> logger = logger ?? NullLogger<PluginManagementService>.Instance;
 
-    private readonly IPluginInstanceLifecycleWriter lifecycleWriter = lifecycleWriter ?? new PluginInstanceLifecycleWriter(dbContext, changeLog);
+    private readonly IPluginInstanceLifecycleWriter lifecycleWriter = lifecycleWriter ?? new PluginInstanceLifecycleWriter(dbContext);
 
     private static readonly TimeSpan ArtifactRetentionGracePeriod = TimeSpan.FromMinutes(5);
 
@@ -763,8 +761,6 @@ public sealed partial class PluginManagementService(
                 await dbContext.SaveChangesAsync(token);
                 await PluginInstanceConfigRevision.AdvanceAsync(dbContext, instanceId, token);
             }, ct);
-            await changeLog.AppendAsync(
-                transaction.GetDbTransaction(), [new Reeve.Cluster.ChangeEntry("plugin_instance", instanceId.ToString())], ct);
             await transaction.CommitAsync(ct);
         }
         await dbContext.Entry(instance).ReloadAsync(ct);
@@ -835,7 +831,7 @@ public sealed partial class PluginManagementService(
             for (var attempt = 0; ; attempt++)
             {
                 progress.Locked = false;
-                await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, changeLog,
+                await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext,
                     () => RemoveInstanceRowsAsync(instance, progress, afterTeardown), afterTeardown);
                 if (progress.Locked) break;
                 if (attempt >= 4) throw new InvalidOperationException($"Plugin instance {instanceId} kept gaining device sources while its deletion was locking.");
@@ -886,7 +882,7 @@ public sealed partial class PluginManagementService(
         internal bool ModelRemovalRecorded { get; set; }
     }
 
-    private async Task<IReadOnlyCollection<Reeve.Cluster.ChangeEntry>> RemoveInstanceRowsAsync(
+    private async Task RemoveInstanceRowsAsync(
         PluginInstance instance, InstanceDeleteProgress progress, CancellationToken afterTeardown)
     {
         var instanceId = instance.Id;
@@ -898,7 +894,7 @@ public sealed partial class PluginManagementService(
         foreach (var deviceId in deviceIds.Order())
             await dbContext.Database.ExecuteSqlAsync(
                 $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR UPDATE", afterTeardown);
-        if (!(await InstanceSourceIdsAsync(instanceId, afterTeardown)).All(lockedSourceIds.Contains)) return [];
+        if (!(await InstanceSourceIdsAsync(instanceId, afterTeardown)).All(lockedSourceIds.Contains)) return;
         progress.Locked = true;
         await RefuseWhenMetersReadFromDevicesOfAsync(instance, afterTeardown);
 
@@ -919,7 +915,7 @@ public sealed partial class PluginManagementService(
             dbContext.IntegrationStatuses.Remove(integrationStatus);
         }
 
-        var releasedExposure = await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(dbContext, instanceId, progress.RemovedDeviceIds, systemClock.UtcNow, afterTeardown);
+        await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(dbContext, instanceId, progress.RemovedDeviceIds, systemClock.UtcNow, afterTeardown);
 
         await AlertDeliverySinks.ForgetAsync(dbContext, instanceId, systemClock.UtcNow, afterTeardown);
         await dbContext.PluginCacheEntries.Where(entry => entry.InstanceId == instanceId).ExecuteDeleteAsync(afterTeardown);
@@ -940,7 +936,6 @@ public sealed partial class PluginManagementService(
         }
 
         await dbContext.SaveChangesAsync(afterTeardown);
-        return [.. releasedExposure.Select(id => new Reeve.Cluster.ChangeEntry("matter_bridge", id.ToString()))];
     }
 
     private async Task RemoveInstanceSourcesFromDeviceAsync(
@@ -991,12 +986,11 @@ public sealed partial class PluginManagementService(
     }
 
     private Task BeginDeletingAsync(PluginInstance instance, CancellationToken ct) =>
-        LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, changeLog, async () =>
+        LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, async () =>
         {
             if (!await lifecycleWriter.BeginDeletingAsync(instance.Id, systemClock.UtcNow, ct))
                 throw new PluginInstanceNotFoundException(instance.Id);
             await RefuseWhenMetersReadFromDevicesOfAsync(instance, ct);
-            return [new Reeve.Cluster.ChangeEntry(PluginInstanceConvergence.AggregateType, instance.Id.ToString())];
         }, ct);
 
     private async Task<bool> RecordUnfinishedDeleteAsync(Guid instanceId, Exception exception)

@@ -8,9 +8,6 @@ using Reeve.Application.Helpers;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
-using Reeve.Infrastructure.Helpers.Reconciling;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
-using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -40,7 +37,7 @@ public sealed class HelperEvaluationWorkerGenerationTests
     }
 
     [Fact]
-    public async Task A_serving_replica_pins_and_evaluates_the_request()
+    public async Task A_serving_replica_evaluates_the_request()
     {
         var scopes = Services();
         var worker = Worker(scopes.GetRequiredService<IServiceScopeFactory>(), HelperWorkerTestGraphs.Empty(new TestClock(Now), Substitute.For<IHelperEvaluationQueue>()));
@@ -58,10 +55,9 @@ public sealed class HelperEvaluationWorkerGenerationTests
         var resolver = new RecordingResolver();
         var services = Services(resolver);
         var id = await SeedAsync("${helper.current}");
-        var store = new FakeGenerationStore();
-        HelperWorkerTestGraphs.Publish(store, (id, "derived", new[] { "helper:older" }));
-        var view = HelperWorkerTestGraphs.View(store, new TestClock(Now), Substitute.For<IHelperEvaluationQueue>());
-        var worker = Worker(services.GetRequiredService<IServiceScopeFactory>(), view);
+        var (graphs, _) = HelperWorkerTestGraphs.WithHelpers(new TestClock(Now), Substitute.For<IHelperEvaluationQueue>(),
+            (id, "derived", ["helper:older"]));
+        var worker = Worker(services.GetRequiredService<IServiceScopeFactory>(), graphs);
 
         await worker.ProcessRequestForTestAsync(new HelperEvaluationRequest(id, HelperTriggerSource.Device, Now), CancellationToken.None);
 
@@ -94,14 +90,13 @@ public sealed class HelperEvaluationWorkerGenerationTests
         return await db.Helpers.AsNoTracking().SingleAsync(helper => helper.Id == id);
     }
 
-    private HelperEvaluationWorker Worker(IServiceScopeFactory scopes, HelperGraphView view) => new(
+    private HelperEvaluationWorker Worker(IServiceScopeFactory scopes, HelperGraphs graphs) => new(
         Substitute.For<IHelperEvaluationQueue>(),
         scopes,
         new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
         new TestClock(Now),
         Options.Create(new HelpersOptions()),
-        new InlineConfigActionRunner(),
-        view,
+        graphs,
         _phase,
         new HelperTypedTreeCache(),
         HomeConfigs.Default,

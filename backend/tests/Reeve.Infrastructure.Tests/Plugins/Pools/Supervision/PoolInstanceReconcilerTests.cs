@@ -290,28 +290,19 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task A_committed_instance_change_leads_to_an_apply_before_the_thirty_second_tick_and_again_when_its_convergence_ends_even_in_failure()
+    public async Task An_ensure_that_is_asked_for_runs_before_the_thirty_second_tick()
     {
-        var convergence = Substitute.For<IPluginInstanceConvergence>();
-        var gate = new TaskCompletionSource();
-        convergence.RunAsync(Arg.Any<PluginConfig>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
         var services = new ServiceCollection()
-            .AddSingleton(convergence)
             .AddSingleton<IPooledInstances>(new PooledInstances(config, registry, proxies, signal, applies, Substitute.For<IPoolOperations>(), () => Reeve.Tests.Shared.NoPoolClients.Instance, clock, NullLogger<PooledInstances>.Instance))
             .BuildServiceProvider();
-        var state = new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 2) }.ToFrozenDictionary());
-        var result = new PluginInstanceStateReconciler(null!, services).ResultOf(state);
         var reconciler = Reconciler();
         await reconciler.StartAsync(CancellationToken.None);
         try
         {
             await applies.WaitForAsync(1).WaitAsync(Guard);
 
-            var deferred = result.Deferred!(Substitute.For<IGeneration>(), CancellationToken.None);
+            PooledEnsureTrigger.Ask(services);
             await applies.WaitForAsync(2).WaitAsync(Guard);
-            gate.SetException(new InvalidOperationException("The convergence failed."));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => deferred);
-            await applies.WaitForAsync(3).WaitAsync(Guard);
         }
         finally
         {

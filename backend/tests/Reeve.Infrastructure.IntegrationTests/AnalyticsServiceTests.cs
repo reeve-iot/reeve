@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
@@ -437,15 +436,14 @@ public sealed class AnalyticsServiceTests
     }
 
     [Fact]
-    public async Task GetNumericPropertiesAsync_stops_listing_a_device_hidden_after_the_access_bound_even_under_continuous_use()
+    public async Task GetNumericPropertiesAsync_stops_listing_a_device_on_the_next_read_after_it_was_hidden()
     {
         using var dbContext = TestDbContextFactory.Create(
-            nameof(GetNumericPropertiesAsync_stops_listing_a_device_hidden_after_the_access_bound_even_under_continuous_use));
-        var fake = new FakeTimeProvider();
+            nameof(GetNumericPropertiesAsync_stops_listing_a_device_on_the_next_read_after_it_was_hidden));
         var selector = new Reeve.Application.Analytics.AnalyticsSourceSelector(TimeSpan.FromDays(7));
         var hourlyQueries = new DeviceTelemetryHourlyQueries(dbContext);
         var service = new AnalyticsService(
-            dbContext, TestAccessContexts.Create(dbContext, fake), selector, hourlyQueries, TestAnalyticsMetrics.Create());
+            dbContext, TestAccessContexts.Create(dbContext), selector, hourlyQueries, TestAnalyticsMetrics.Create());
         var user = CreateHouseholdMember(dbContext, "user_bound", DateTimeOffset.UtcNow);
 
         var deviceId = Guid.NewGuid();
@@ -460,13 +458,6 @@ public sealed class AnalyticsServiceTests
             user.Id, deviceId, DeviceAccessOverrideMode.Hidden, DateTimeOffset.UtcNow));
         await dbContext.SaveChangesAsync();
 
-        for (var i = 0; i < 4; i++)
-        {
-            fake.Advance(TimeSpan.FromSeconds(1));
-            await service.GetNumericPropertiesAsync(user.Id);
-        }
-
-        fake.Advance(TimeSpan.FromSeconds(1));
         (await service.GetNumericPropertiesAsync(user.Id)).Should().NotContain(r => r.LogicalDeviceId == deviceId);
     }
 

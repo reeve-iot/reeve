@@ -358,8 +358,9 @@ re-authorising".
 
 A plugin always has full access to the devices it owns. Access to any *other* plugin's devices
 requires **both** a permission (read or control) and a device-type scope. An in-memory ownership index
-maps a source's external id to its owning plugin instance; it is seeded from the database at start and
-maintained on discover and remove.
+maps a source's external id to its owning plugin instance. It holds nothing of its own: it reads the
+device configuration this replica has loaded, so a source is known as soon as that configuration
+contains it.
 
 An **absent or empty** device-type list means all types. An operator narrowing a specific requested set
 down to nothing means deny every other plugin's devices. The two are never conflated, and the

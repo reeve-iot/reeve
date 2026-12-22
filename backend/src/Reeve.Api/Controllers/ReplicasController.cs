@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Auditing;
 using Reeve.Application.Configuration;
 using Reeve.Application.ReplicaStatus;
-using Reeve.Cluster.AspNetCore;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.BackendCluster;
@@ -12,8 +11,6 @@ namespace Reeve.Api.Controllers;
 
 [ApiController]
 [Route("api/system/replicas/{replicaId}")]
-[AllowWhenFenced]
-[SkipReadIndex]
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 [Authorize(Policy = PermissionCodes.HomeManage)]
 public sealed class ReplicasController(

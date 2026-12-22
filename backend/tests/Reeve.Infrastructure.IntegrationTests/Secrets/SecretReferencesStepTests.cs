@@ -1,6 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
+using Reeve.Infrastructure.IntegrationTests.Maintenance;
 using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Secrets;
 using Xunit;
@@ -8,7 +8,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Secrets;
 
 [Collection("InfrastructureIntegration")]
-public sealed class SecretReferencesStepTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>
+public sealed class SecretReferencesStepTests(MaintenanceStepWorld world) : IClassFixture<MaintenanceStepWorld>
 {
     [Fact]
     public async Task The_registered_step_asks_its_own_replica_and_records_the_scan()

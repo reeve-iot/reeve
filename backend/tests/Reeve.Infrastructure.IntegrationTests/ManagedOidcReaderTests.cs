@@ -31,8 +31,7 @@ public sealed class ManagedOidcReaderTests
     }
 
     private static OidcSettingsReader ReaderOver(ReeveDbContext db, IFeatureConfig<OidcConfig> feature, ManagedOidcLocalLogin localLogin) =>
-        new(Substitute.For<Reeve.Cluster.IClusterGenerations>(), Substitute.For<Reeve.Cluster.IClusterScopeAccessor>(),
-            IntegrationSettingsStoreTestFactory.Create(db, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance),
+        new(IntegrationSettingsStoreTestFactory.Create(db, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance),
             feature, localLogin);
 
     private static Task StoreAsync(ReeveDbContext db, string name) =>

@@ -13,8 +13,6 @@ using Reeve.Api.Workloads;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
-using Reeve.Infrastructure.Cluster.Generations;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -23,32 +21,23 @@ namespace Reeve.Api.Tests.Workloads;
 
 public sealed class WorkloadGatewayConfigurationScopeTests
 {
-    private const string StateType = "gateway-scope-state";
     private const string Unscoped = "unscoped";
 
     private static readonly DateTimeOffset Now = new(2026, 11, 3, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid Instance = new("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(20);
 
-    private readonly FakeGenerationStore store = new();
-    private readonly AmbientClusterScopes scopes = new();
-    private readonly PinningGenerations generations;
-
-    public WorkloadGatewayConfigurationScopeTests()
-    {
-        generations = new PinningGenerations(store, scopes);
-        store.Publish((StateType, "before"));
-    }
+    private readonly FakeConfigView<string> view = new("before");
+    private readonly AmbientContext scopes = new();
 
     [Fact]
-    public async Task A_frame_sees_a_configuration_change_made_after_the_socket_opened()
+    public async Task A_frame_sees_a_change_made_after_the_socket_opened()
     {
-        var view = new ConfigView<string>(scopes, generations, StateType);
-        var sink = new ProbeSink(() => view.TryGet()!);
+        var sink = new ProbeSink(() => view.TryGet());
         await using var session = await OpenSessionAsync(sink);
 
-        store.Publish((StateType, "after"));
-        session.Socket.Send(StateFrame().Frame);
+        view.Publish("after");
+        session.Socket.Send(StateFrame());
 
         (await sink.State.Task.WaitAsync(Bound)).Should().Be("after");
     }
@@ -56,19 +45,16 @@ public sealed class WorkloadGatewayConfigurationScopeTests
     [Fact]
     public async Task The_session_loops_carry_no_scope_of_the_request_that_opened_the_socket()
     {
-        var sink = new ProbeSink(() => scopes.Current is null ? Unscoped : "scoped");
+        var sink = new ProbeSink(() => !scopes.Entered ? Unscoped : "scoped");
         await using var session = await OpenSessionAsync(sink);
 
-        session.Socket.Send(StateFrame().Frame);
+        session.Socket.Send(StateFrame());
 
         (await sink.State.Task.WaitAsync(Bound)).Should().Be(Unscoped);
     }
 
-    private static (string Frame, string MessageId) StateFrame()
-    {
-        var envelope = SessionProtocol.CreateData(new DeviceStateMessage("dev", new Dictionary<string, object> { ["on"] = true }));
-        return (SessionProtocol.Serialize(envelope), envelope.MessageId);
-    }
+    private static string StateFrame() =>
+        SessionProtocol.Serialize(SessionProtocol.CreateData(new DeviceStateMessage("dev", new Dictionary<string, object> { ["on"] = true })));
 
     private static string HelloFrame() =>
         SessionProtocol.Serialize(SessionProtocol.CreateHello(
@@ -81,9 +67,8 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         var context = new DefaultHttpContext { RequestServices = Services(sink, tokenInfo) };
 
         Task completion;
-        using (scopes.BeginUnitOfWork())
+        using (scopes.Enter())
         {
-            generations.TryPin();
             completion = WorkloadGatewayEndpoint.RunSessionForTestAsync(
                 context, socket, Instance, "rwt_test", tokenInfo, source: "test", CancellationToken.None);
         }
@@ -124,9 +109,9 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         }
     }
 
-    private sealed class ProbeSink(Func<string> observe) : IWorkloadSessionSink
+    private sealed class ProbeSink(Func<string?> observe) : IWorkloadSessionSink
     {
-        public TaskCompletionSource<string> State { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<string?> State { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default) =>
             ValueTask.CompletedTask;

@@ -197,7 +197,7 @@ whose clock is far off reads a fresh key as expired.
 | `BootstrapAdmin:UserName` | `admin` | User name of the built-in administrator |
 | `BootstrapAdmin:DisplayName` | `Bootstrap Administrator` | Its display name |
 | `BootstrapAdmin:Email` | `admin@localhost` | Its e-mail address |
-| `Hosting:StartupTimeoutSeconds` | `300` | How long the host's start may take before the process exits with code 75 and the restart policy (Compose `unless-stopped`, the Kubernetes startup probe) starts it again. It bounds the Redis start-up wait and the cluster library's join and first full load, which retry without limit while nothing listens. Migrations run before the host starts and are not counted. Raise it with the chart's `startupProbe` when a large installation's first load takes longer. Overrides the host's own `startupTimeoutSeconds` key. 30-3600 |
+| `Hosting:StartupTimeoutSeconds` | `300` | How long the host's start may take before the process exits with code 75 and the restart policy (Compose `unless-stopped`, the Kubernetes startup probe) starts it again. It bounds the Redis start-up wait and the cluster library's join, which retries without limit while nothing listens. Migrations run before the host starts and are not counted. Raise it with the chart's `startupProbe` when a large installation takes longer to start. Overrides the host's own `startupTimeoutSeconds` key. 30-3600 |
 | `Hosting:ShutdownTimeoutSeconds` | `45` | One budget for the whole stop: hosted services stop one after another under it, the backend cluster's silo last with up to 30 s. A request that runs longer than the budget, such as a very large upload, is cut off. A service that honours the cancellation token is cut off at the budget. One that does not can run past this number, and only the orchestrator's kill deadline bounds it. Keep the kill deadline at least 10 s above it. The chart sets `terminationGracePeriodSeconds` to 60, which includes a 5 s preStop sleep, and Compose sets `stop_grace_period: 55s`. 5-600 |
 | `ThreadPool:MinWorkerThreads` | `16` | Worker threads the .NET pool starts without delay (1-1024). The runtime sizes its floor from the CPU limit, one on a one-CPU pod, and every blocking Redis condition check holds a thread until its reply. A higher floor the runtime already chose is kept. Read before the host is built |
 
@@ -229,7 +229,7 @@ stop. A fault after the start exits with 75 as well.
 | Other replicas to stop, when this build has to migrate the database | 2 minutes, then the start is refused and names them ([upgrading](upgrading.md#the-full-stop)) |
 | The migrations | The startup probe only |
 | Redis answering `PING` | `Redis:StartupWaitSeconds`, plus one PING timeout and retry delay (about 7 s) |
-| The cluster library's join and first full load | `Hosting:StartupTimeoutSeconds` only; it retries without limit |
+| The cluster library's join | `Hosting:StartupTimeoutSeconds` only; it retries without limit |
 | The silo of the backend cluster becoming active | `Hosting:StartupTimeoutSeconds` |
 
 A plugin instance starts in its pool, which gives each start 30 s.
@@ -256,7 +256,7 @@ around that check.
 | `BackendCluster:SiloPort` | `11111` | The TCP port of this replica's silo in the backend cluster, 1 to 65535, never the HTTP port. Every replica must reach it on every other. The chart sets it from `backend.silo.port`. See [the backend cluster](../architecture/cluster.md#address-port-and-certificates) |
 | `BackendCluster:AdvertisedAddress` | unset | The IP address the other replicas dial for this replica's silo, written in full, never a host name or a wildcard. Unset, the silo advertises the first IPv4 address of the host that is not loopback or link-local, and a host with none does not start and exits with a message naming this setting. The chart sets it to the pod address |
 | `ConnectionStrings:ReplicaDatabase` | unset | Optional read-replica connection (for a CloudNativePG cluster, its `-ro` Service). Unset or empty, the read context falls back to the primary and shares its pool. The read context stays read-only even when its endpoint is the primary |
-| `Database:StartupWaitSeconds` | `90` | How long start-up keeps retrying a Postgres it cannot reach. 0-600, 0 tries once. Retries run first, 2 s after each failed connect, with a line on standard error per try. Only a transient failure is retried: a refused, reset or timed-out connection, or SQLSTATE class `08`, `57P01`-`57P03` or `53300`. A wrong password, a TLS failure or a missing database ends the wait at once. Expiry exits with code 75. The operator commands (`--cluster-skip`, `--compilation-sweep`) do not wait. The chart renders it from `backend.postgresStartupWaitSeconds` |
+| `Database:StartupWaitSeconds` | `90` | How long start-up keeps retrying a Postgres it cannot reach. 0-600, 0 tries once. Retries run first, 2 s after each failed connect, with a line on standard error per try. Only a transient failure is retried: a refused, reset or timed-out connection, or SQLSTATE class `08`, `57P01`-`57P03` or `53300`. A wrong password, a TLS failure or a missing database ends the wait at once. Expiry exits with code 75. The operator command `--compilation-sweep` does not wait. The chart renders it from `backend.postgresStartupWaitSeconds` |
 | `Database:CommandTimeoutSeconds` | `30` | Command timeout of the EF contexts. The schema migrations at boot run without a command timeout, so a migration that rebuilds an index on a large table is not cancelled. Range 1-600. |
 | `Database:Pool:MaxSize` | `20` | Connection pool size per replica |
 | `Database:Pool:ConnectionTimeoutSeconds` | `15` | How long a caller waits for a pool slot before Npgsql throws. The [concurrency limiter](#redis-rate-limiting-and-shedding) should shed load before this triggers |
@@ -266,9 +266,10 @@ around that check.
 | `REEVE_PRIMARY_DB_CONNECTION` | unset | Design-time only: the connection string the EF tooling's context factory uses. The running host never reads it |
 
 **Budget the connections.** Every pool counts against the server's `max_connections` on every replica: the
-primary pool, the optional replica pool, and the cluster library's own pools (four
-bounded by `Database:Pool:MaxSize` for membership, member writes, acknowledgements and the owned store, a
-renewal pool of 8, a read-index pool of 16, and unpooled applier connections; real use is a handful, but
+primary pool, the optional replica pool, a pool of 4 that only loads the configuration,
+and the cluster library's own pools (four
+bounded by `Database:Pool:MaxSize` for membership, member writes and the owned store, a
+renewal pool of 8, a read-index pool of 16, and a few unpooled connections; real use is a handful, but
 budget for the caps). Keep each pool's maximum at most 80 percent of `max_connections`, less superuser slots,
 health probes and backup tooling. The Compose stack runs Postgres with `max_connections=100`; raise it
 together with the pools.
@@ -280,20 +281,21 @@ migration describes.
 
 ## The cluster library
 
-The `Cluster` section configures the cluster library, which carries configuration to every replica at every
-replica count ([how configuration reaches every replica](running-multiple-replicas.md#how-configuration-reaches-every-replica)).
+The `Cluster` section configures the cluster library, which tracks the replicas and places exclusive work at every
+replica count ([how coordination works](running-multiple-replicas.md#how-coordination-works)). How a saved setting reaches the
+other replicas has no settings ([how configuration reaches every replica](running-multiple-replicas.md#how-configuration-reaches-every-replica)).
 The values are fleet-wide: give every replica the same ones, sized for the slowest node. The chart renders
 them from its `cluster` block as `Cluster__*` variables; the host sets the defaults of the first three in code,
 because a host started with another content root has no `appsettings.json`.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Cluster:ReconcileTimeout` | `00:00:15` | One reconciler attempt, a full load included. `ApplyStallLimit` is twice this, and `AckTimeout` grows with both |
-| `Cluster:ProxyReadTimeout` | `00:02:00` | The shortest read timeout of any proxy in front of a replica. Declaring more than the real one lets a committed write be cut off with no `202 write_unconfirmed` |
-| `Cluster:ActionTimeBudget` | `00:00:55` | The longest a writing handler is declared to take; nothing enforces it. `ReadIndexTimeout` + this + `AckTimeout` must stay below `ProxyReadTimeout`, or the host refuses to start. A plugin call passed to its connection-lease holder waits at most this minus 2 s for its answer, so the host refuses to start below 3 s. A plugin uninstall waits at most this, or 30 s when that is shorter, for the live runs that use the plugin's blocks |
+| `Cluster:ReconcileTimeout` | `00:00:15` | Leave at the default. It bounds a part of the cluster library Reeve does not use, and only enters the start check described at `Cluster:ActionTimeBudget` |
+| `Cluster:ProxyReadTimeout` | `00:02:00` | The shortest read timeout of any proxy in front of a replica. A proxy that reads for less cuts long requests, such as a plugin install, although they complete |
+| `Cluster:ActionTimeBudget` | `00:00:55` | The time a request may take to act. Together with waits the cluster library derives from `Cluster:ReconcileTimeout` it must stay below `ProxyReadTimeout`, or the host refuses to start. A plugin call passed to its connection-lease holder waits at most this minus 2 s for its answer, so the host refuses to start below 3 s. A plugin uninstall waits at most this, or 30 s when that is shorter, for the live runs that use the plugin's blocks |
 | `Cluster:LeaseTtl`, `SafetyMargin`, `StopBudget`, `RenewTimeout`, `RenewInterval` | the library's | Leave at the library's defaults |
 | `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes the status sections of the cluster library |
-| `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that an acknowledged write may be lost on a failover. Readiness is never affected; `false` silences the warning |
+| `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that a committed write may be lost on a failover. Readiness is never affected; `false` silences the warning |
 | `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. |
 | `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, or the host refuses to start |
 
@@ -527,7 +529,6 @@ no migration.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Authorization:Cache:AccessContextTtl` | `00:00:05` | How long a replica keeps the cached context of what a user may see and control. The entry is keyed by the access state's version, so this only limits how long a superseded version stays in memory. A revocation reaches a replica when it applies the change, which a write waits for before it is acknowledged. 100 ms to 5 min, or the replica refuses to boot |
 | `SignalR:CredentialRevalidation:Interval` | `00:01:00` | How often a replica checks the sessions and tokens of its open realtime connections, and the admin groups they are in. A revoked one is disconnected. A check the database does not answer disconnects nothing |
 
 ## HTTP surface
@@ -1337,7 +1338,7 @@ No PostgreSQL is bundled; the chart expects an external server, by default a Clo
 | `postgresql.external.existingSecret` | `reeve-db-app` | Secret with the connection details or the password (the CNPG `*-app` secret by default). |
 | `postgresql.external.existingSecretPasswordKey` | `password` | Key of the password in that Secret. |
 | `postgresql.external.useCnpgSecret` | `true` | Reads host, port, database name, user and password from the CNPG `*-app` secret and assembles the connection string in the pod, so the configuration survives an operator-driven password rotation. Set `false` to use the individual fields above. |
-| `postgresql.external.readReplica.enabled` | `false` | Adds `ConnectionStrings__ReplicaDatabase`: replica-safe reads (analytics, history, listings) go to the replica, while writes and strong-consistency reads (sign-in, tokens, two-factor, permissions) stay on the primary. Needs the CNPG cluster at `spec.instances >= 2`, or `-ro` is the primary. The `postgresql-replica` health check (tagged `degraded`) confirms a true standby with `pg_is_in_recovery()` and never takes a pod out. |
+| `postgresql.external.readReplica.enabled` | `false` | Adds `ConnectionStrings__ReplicaDatabase`: replica-safe reads (analytics, history) go to the replica, while writes and strong-consistency reads (sign-in, tokens, two-factor, permissions) stay on the primary. Needs the CNPG cluster at `spec.instances >= 2`, or `-ro` is the primary. The `postgresql-replica` health check (tagged `degraded`) confirms a true standby with `pg_is_in_recovery()` and never takes a pod out. |
 | `postgresql.external.readReplica.host` | `reeve-db-ro` | Replica host. Only the host differs: port, database, user and password are the primary's. |
 | `database.pool.maxSize` | `20` | Primary connection-pool size per replica (`Database__Pool__MaxSize`). |
 | `database.objectStoragePool.maxSize` | `8` | A separate pool for object-storage calls, which hold their connection for a whole transfer (`Database__ObjectStoragePool__MaxSize`). It counts against the server's connection limit together with `database.pool.maxSize`. |
@@ -1443,7 +1444,7 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | Key | Default | Effect |
 |---|---|---|
 | `livenessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `30`, `10`, `5`, `3`, `/health/live` | Liveness probe of the backend. |
-| `readinessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `15`, `5`, `3`, `3`, `/health/ready` | Readiness: the replica has started, is not stopping and serves. A replica that is loading or fenced is out of rotation; PostgreSQL, Redis and the read replica never take a pod out. Alert on `/health/details`, not on readiness. |
+| `readinessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `15`, `5`, `3`, `3`, `/health/ready` | Readiness: the replica has started and is not stopping. A fence, PostgreSQL, Redis and the read replica never take a pod out. Alert on `/health/details`, not on readiness. |
 | `startupProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `10`, `10`, `5`, `180`, `/health/ready` | Holds liveness and readiness off until the first boot finishes (migrations, plugin load and Redis). 10 s plus 180 x 10 s, about 30 minutes, so the pod that migrates the database is not killed in the middle of a long migration. The host's own start keeps its 300 s limit (`Hosting__StartupTimeoutSeconds`, set through `backend.extraEnv`), which counts from the end of the migrations. Must stay enabled while startup secret references are configured. |
 | `backend.secretReferenceTimeoutSeconds` | `240` | `REEVE_SECRET_REF_TIMEOUT_SECONDS`: how long transient secret-provider failures are retried at start. With the Postgres wait it must leave 60 s inside the startup-probe budget when any `_REF` variable is configured. |
 | `backend.postgresStartupWaitSeconds` | `90` | `Database__StartupWaitSeconds` (0-600) on the backend: how long start-up retries an unreachable Postgres. A start that runs out of it exits with code 75 and is repeated. Plus 20 s it must fit inside the startup probe. |
@@ -1478,7 +1479,7 @@ one.
 | `cluster.stopBudgetSeconds` | `5` | `Cluster__StopBudget`. |
 | `cluster.renewTimeoutSeconds` | `3` | `Cluster__RenewTimeout`. |
 | `cluster.renewIntervalSeconds` | `3` | `Cluster__RenewInterval`. |
-| `cluster.reconcileTimeoutSeconds` | `15` | `Cluster__ReconcileTimeout`. |
+| `cluster.reconcileTimeoutSeconds` | `15` | `Cluster__ReconcileTimeout`. Leave at the default. |
 | `cluster.proxyReadTimeoutSeconds` | `120` | `Cluster__ProxyReadTimeout`: the shortest read timeout of any proxy in front of a replica. The `/api` Ingress `proxy-read-timeout` follows it. At most 120, the read timeout of the frontend nginx and the Compose balancer. |
 | `cluster.actionTimeBudgetSeconds` | `55` | `Cluster__ActionTimeBudget`. |
 | `cluster.ask.keySource` | `null` | The key that authenticates requests between replicas, `Cluster__Redis__AskAuthenticationKey` ([details](#authenticating-requests-between-replicas)): `value`, `existingSecret`, `externalSecret`, `file` or `ref`, at least 32 bytes. With none the chart generates 64 characters into `<fullname>-cluster-ask` and reads them back on every upgrade. Under `argocd.enabled` it cannot read them back, so the render refuses until `keySource` names a Secret created out of band (the message gives the commands). |

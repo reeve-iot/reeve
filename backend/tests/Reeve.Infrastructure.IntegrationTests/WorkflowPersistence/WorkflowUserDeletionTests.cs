@@ -35,7 +35,7 @@ public sealed class WorkflowUserDeletionTests
         return new AdministrationService(dbContext, dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext), new Pbkdf2PasswordHasher(), new PasswordPolicyValidator(), authService,
             Substitute.For<ISessionStore>(), Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), new TestClock(DateTimeOffset.UtcNow),
             new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore),
-            new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp>(), NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
+            new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
     }
 
     private static async Task<User> AddUserAsync(ReeveDbContext dbContext, string userName, Guid roleId)

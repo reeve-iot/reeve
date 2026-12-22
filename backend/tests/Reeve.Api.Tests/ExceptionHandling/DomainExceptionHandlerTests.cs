@@ -164,18 +164,6 @@ public sealed class DomainExceptionHandlerTests
     }
 
     [Fact]
-    public async Task A_managed_workload_feature_this_replica_does_not_serve_answers_503_with_its_code_feature_and_reason()
-    {
-        var (context, body) = await HandleRawAsync(
-            new Reeve.Infrastructure.Workloads.Managed.ManagedWorkloadSettingsNotServedException("WorkloadProviders", "Cannot resolve Kubeconfig (ref)."));
-
-        context.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
-        body.GetProperty("errorCode").GetString().Should().Be("managed_settings_not_served");
-        body.GetProperty("feature").GetString().Should().Be("WorkloadProviders");
-        body.GetProperty("reason").GetString().Should().Contain("Kubeconfig");
-    }
-
-    [Fact]
     public async Task A_capability_the_deployment_turned_off_answers_409_problem_json_with_its_code_capability_setting_and_reason()
     {
         var (context, body) = await HandleRawAsync(

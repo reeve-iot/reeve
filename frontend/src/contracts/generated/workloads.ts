@@ -426,13 +426,6 @@ export const workloadLogsResponseSchema = z.object({
 })
 export type WorkloadLogsResponse = z.infer<typeof workloadLogsResponseSchema>
 
-export const workloadManagedActiveVersionSchema = z.object({
-  version: z.number().int(),
-  sha: z.string(),
-  activatedAtUtc: z.iso.datetime({ offset: true }),
-})
-export type WorkloadManagedActiveVersion = z.infer<typeof workloadManagedActiveVersionSchema>
-
 export const workloadManagedPendingSchema = z.object({
   code: z.string(),
   reason: z.string(),
@@ -442,11 +435,7 @@ export type WorkloadManagedPending = z.infer<typeof workloadManagedPendingSchema
 
 export const workloadManagedFeatureStateSchema = z.object({
   feature: z.string(),
-  declaredSha: z.string().nullable(),
-  declarationError: z.string().nullable(),
-  active: workloadManagedActiveVersionSchema.nullable(),
   pending: workloadManagedPendingSchema.nullable(),
-  notServedReason: z.string().nullable(),
 })
 export type WorkloadManagedFeatureState = z.infer<typeof workloadManagedFeatureStateSchema>
 

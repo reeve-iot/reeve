@@ -14,9 +14,8 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
     private readonly FakeClusterBus _bus = new();
     private readonly Dictionary<Guid, DeviceIngestView> _rows = new();
     private readonly List<Guid> _reads = [];
-    private readonly InstalledDeviceState _installed = new();
+    private readonly FakeDeviceView _devices = new();
     private readonly DeviceIngestViewCache _cache;
-    private DeviceState _state = DeviceState.Load([], build: 1, threshold: 0);
 
     public DeviceIngestViewCacheTests()
     {
@@ -29,7 +28,7 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
             _clock,
             _bus,
             new DeviceIngestViewPending(),
-            _installed);
+            _devices);
     }
 
     [Fact]
@@ -130,13 +129,12 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
     {
         _cache.InvalidateSourceLookup(Guid.NewGuid(), "source-1");
 
-        _bus.Published.Should().BeEmpty("peers learn an adopted source from the device pass, not from a hint");
+        _bus.Published.Should().BeEmpty("peers learn an adopted source from the device configuration, not from a hint");
     }
 
     [Fact]
-    public void A_negative_entry_of_the_current_build_still_answers_unknown()
+    public void A_source_that_was_not_found_answers_unknown_while_the_devices_do_not_change()
     {
-        InstallFull(build: 5);
         var instanceId = Guid.NewGuid();
         _cache.RememberUnknownSource(instanceId, "unadopted", _cache.LookupToken);
 
@@ -144,26 +142,24 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
     }
 
     [Fact]
-    public void A_negative_entry_of_an_older_build_does_not_hide_a_source()
+    public void A_source_that_was_not_found_is_looked_up_again_once_the_devices_have_changed()
     {
-        InstallFull(build: 5);
         var instanceId = Guid.NewGuid();
         _cache.RememberUnknownSource(instanceId, "adopted-on-a-peer", _cache.LookupToken);
 
-        InstallFull(build: 6);
+        Install();
 
         _cache.IsUnknownSource(instanceId, "adopted-on-a-peer").Should().BeFalse(
-            "a pass installed since the lookup may have brought the source in");
+            "the change since the lookup may have brought the source in");
     }
 
     [Fact]
-    public void A_lookup_that_began_before_an_install_cannot_remember_an_entry_that_hides_the_source()
+    public void A_lookup_that_began_before_a_change_of_the_devices_cannot_remember_an_entry_that_hides_the_source()
     {
-        InstallFull(build: 5);
         var instanceId = Guid.NewGuid();
         var token = _cache.LookupToken;
 
-        InstallFull(build: 6);
+        Install();
         _cache.RememberUnknownSource(instanceId, "raced", token);
 
         _cache.IsUnknownSource(instanceId, "raced").Should().BeFalse();
@@ -240,64 +236,64 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task A_cached_view_is_rebuilt_once_its_device_has_a_new_structure_version()
+    public async Task A_cached_view_is_rebuilt_once_its_device_has_changed()
     {
         var id = Stored();
-        InstallFull(build: 1, id);
+        Install(Row(id));
         await _cache.GetAsync(id, default);
 
-        InstallReloaded(build: 2, id);
+        Install(Changed(id));
         await _cache.GetAsync(id, default);
         await _cache.GetAsync(id, default);
 
         _reads.Should().Equal(id, id);
-        _bus.Published.Should().BeEmpty("a version install reaches every replica by itself");
+        _bus.Published.Should().BeEmpty("a change of the devices reaches every replica by itself");
     }
 
     [Fact]
-    public async Task A_view_whose_version_did_not_change_is_served_from_cache()
+    public async Task A_view_whose_device_did_not_change_is_served_from_cache()
     {
         var kept = Stored();
         var other = Stored();
-        InstallFull(build: 1, kept, other);
+        Install(Row(kept), Row(other));
         await _cache.GetAsync(kept, default);
 
-        InstallReloaded(build: 2, other);
+        Install(Row(kept), Changed(other));
         await _cache.GetAsync(kept, default);
 
         _reads.Should().Equal(kept);
     }
 
     [Fact]
-    public async Task A_view_loaded_while_a_new_version_is_installed_is_rebuilt_on_the_next_read()
+    public async Task A_view_loaded_while_its_device_changes_is_rebuilt_on_the_next_read()
     {
         var id = Guid.NewGuid();
-        InstallFull(build: 1, id);
+        Install(Row(id));
         var gate = new TaskCompletionSource<DeviceIngestView?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var reads = 0;
         using var cache = new DeviceIngestViewCache(
             (_, _) => ++reads == 1 ? gate.Task : Task.FromResult<DeviceIngestView?>(ViewOf(id)),
-            _clock, _bus, new DeviceIngestViewPending(), _installed);
+            _clock, _bus, new DeviceIngestViewPending(), _devices);
         var inFlight = cache.GetAsync(id, default).AsTask();
 
-        InstallReloaded(build: 2, id);
+        Install(Changed(id));
         gate.SetResult(ViewOf(id));
         await inFlight;
         await cache.GetAsync(id, default);
         await cache.GetAsync(id, default);
 
-        reads.Should().Be(2, "the first load may have read the rows before the commit the new version stands for");
+        reads.Should().Be(2, "the first load may have read the rows before the commit that changed the device");
     }
 
     [Fact]
     public async Task A_device_the_new_state_no_longer_has_is_read_again_and_answers_null()
     {
         var id = Stored();
-        InstallFull(build: 1, id);
+        Install(Row(id));
         await _cache.GetAsync(id, default);
 
         _rows.Remove(id);
-        InstallFull(build: 2);
+        Install();
 
         (await _cache.GetAsync(id, default)).Should().BeNull();
         _cache.Count.Should().Be(0);
@@ -310,7 +306,7 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         var gate = new TaskCompletionSource<DeviceIngestView?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var reads = 0;
         using var cache = new DeviceIngestViewCache(
-            (_, _) => { reads++; return gate.Task; }, _clock, _bus, new DeviceIngestViewPending(), new InstalledDeviceState());
+            (_, _) => { reads++; return gate.Task; }, _clock, _bus, new DeviceIngestViewPending(), new FakeDeviceView());
         var pending = cache.GetAsync(id, default).AsTask();
 
         await _bus.DeliverAsync(ClusterChannels.DeviceIngestViewChanged, new DeviceIngestViewInvalidation([], []));
@@ -368,7 +364,7 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
             _clock,
             _bus,
             new DeviceIngestViewPending(),
-            new InstalledDeviceState());
+            new FakeDeviceView());
         using var owned = cache;
         var batch = new DeviceIngestBatch(cache);
 
@@ -457,7 +453,7 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
             _clock,
             _bus,
             new DeviceIngestViewPending(),
-            new InstalledDeviceState());
+            new FakeDeviceView());
 
         var inFlight = cache.GetAsync(id, default).AsTask();
         cache.Invalidate([id]);
@@ -468,19 +464,11 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
         reads.Should().Be(2);
     }
 
-    private void InstallFull(long build, params Guid[] devices)
-    {
-        _state = DeviceState.Load([.. devices.Select(Row)], build, threshold: 0);
-        _installed.Install(_state);
-    }
-
-    private void InstallReloaded(long build, params Guid[] reloaded)
-    {
-        _state = _state.WithReloaded(reloaded.ToHashSet(), [.. reloaded.Select(Row)], build, threshold: 0);
-        _installed.Install(_state);
-    }
+    private void Install(params DeviceRow[] devices) => _devices.Set(DeviceState.Load(devices, _devices.TryGet()));
 
     private static DeviceRow Row(Guid id) => new(id, "device", "Light", null, []);
+
+    private static DeviceRow Changed(Guid id) => Row(id) with { FreshnessTtlSecondsOverride = 30 };
 
     private Guid Stored(params Guid[] sourceIds)
     {

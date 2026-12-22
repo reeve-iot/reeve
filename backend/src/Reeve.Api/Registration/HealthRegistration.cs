@@ -58,8 +58,7 @@ internal static class HealthRegistration
             }, tags: [DegradedTag])
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
             .AddCheck<ResilientRedisHealthCheck>("redis", tags: [DegradedTag])
-            .AddCheck<HostRunningHealthCheck>(ReadinessResponse.HostCheck, tags: ["ready"])
-            .AddReeveClusterReadiness(ReadinessResponse.ClusterCheck, ["ready"]);
+            .AddCheck<HostRunningHealthCheck>(ReadinessResponse.HostCheck, tags: ["ready"]);
     }
 
     public static void MapReeveHealth(this WebApplication app)
@@ -67,12 +66,12 @@ internal static class HealthRegistration
         app.MapHealthChecks("/health/live", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("live")
-        }).AllowWhenFenced().SkipReadIndex();
+        });
         app.MapHealthChecks("/health/ready", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("ready"),
             ResponseWriter = ReadinessResponse.WriteAsync
-        }).AllowWhenFenced().SkipReadIndex();
+        });
 
         app.MapHealthChecks("/health/details", new HealthCheckOptions
         {
@@ -87,6 +86,6 @@ internal static class HealthRegistration
                     secretDiagnostics.UnresolvedReferencesAsOf);
                 await context.Response.WriteAsJsonAsync(response, response.GetType());
             }
-        }).AllowWhenFenced().SkipReadIndex();
+        });
     }
 }

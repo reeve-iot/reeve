@@ -5,51 +5,112 @@ using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Devices;
+using AccessWindow = (System.DayOfWeek DayOfWeek, System.TimeOnly StartTime, System.TimeOnly EndTime);
 
 namespace Reeve.Infrastructure.Authorization.Reconciling;
 
 public sealed class AccessState
 {
-    private static readonly FrozenSet<string> EmptyCodes = Array.Empty<string>().ToFrozenSet(StringComparer.OrdinalIgnoreCase);
-    private static readonly FrozenDictionary<Guid, DeviceAccessOverrideMode> EmptyOverrides = new Dictionary<Guid, DeviceAccessOverrideMode>().ToFrozenDictionary();
-    private static readonly FrozenDictionary<Guid, IReadOnlyList<(DayOfWeek DayOfWeek, TimeOnly StartTime, TimeOnly EndTime)>> EmptyWindows =
-        new Dictionary<Guid, IReadOnlyList<(DayOfWeek DayOfWeek, TimeOnly StartTime, TimeOnly EndTime)>>().ToFrozenDictionary();
+    private static readonly AccessUser UnknownUser = new(
+        Guid.Empty,
+        UserStatus.Disabled,
+        Array.Empty<string>().ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+        FrozenDictionary<Guid, DeviceAccessOverrideMode>.Empty,
+        FrozenDictionary<Guid, IReadOnlyList<AccessWindow>>.Empty,
+        FrozenDictionary<Guid, SceneAccessOverrideMode>.Empty,
+        FrozenDictionary<Guid, IReadOnlyList<AccessWindow>>.Empty);
 
     private readonly FrozenDictionary<Guid, AccessUser> users;
     private readonly FrozenDictionary<Guid, DeviceViewers> deviceViewers;
     private readonly DeviceViewers defaultViewers;
     private readonly FrozenDictionary<Guid, Guid> presenceOwners;
 
-    private AccessState(long version, FrozenDictionary<Guid, AccessUser> users,
+    private AccessState(FrozenDictionary<Guid, AccessUser> users,
         DeviceViewers defaultViewers, FrozenDictionary<Guid, DeviceViewers> deviceViewers,
         FrozenDictionary<Guid, Guid> presenceOwners)
     {
-        Version = version;
         this.users = users;
         this.defaultViewers = defaultViewers;
         this.deviceViewers = deviceViewers;
         this.presenceOwners = presenceOwners;
     }
 
-    public long Version { get; }
-
     public DeviceViewers ViewersOf(Guid logicalDeviceId) =>
         deviceViewers.TryGetValue(logicalDeviceId, out var viewers) ? viewers : defaultViewers;
 
     public UserStatus? StatusOf(Guid userId) => users.TryGetValue(userId, out var user) ? user.Status : null;
 
-    public IReadOnlyCollection<string> RoleCodesOf(Guid userId) =>
-        users.TryGetValue(userId, out var user) ? user.RoleCodes : EmptyCodes;
+    public IReadOnlyCollection<string> RoleCodesOf(Guid userId) => UserOf(userId).RoleCodes;
+
+    internal EffectiveDeviceAccess EffectiveDeviceAccess(
+        Guid userId, Guid deviceId, IReadOnlyCollection<string> codes, Lazy<HomeLocalMoment?> homeNow) =>
+        DeviceAccess(userId, deviceId, codes, windows => AuthorizationPolicyEvaluator.IsWithinAllowedWindow(windows, homeNow.Value));
+
+    internal EffectiveDeviceAccess PermanentDeviceAccess(Guid userId, Guid deviceId, IReadOnlyCollection<string> codes) =>
+        DeviceAccess(userId, deviceId, codes, _ => true);
+
+    internal AccessVisibility VisibleDevices(Guid userId, IReadOnlyCollection<string> codes, Lazy<HomeLocalMoment?> homeNow) =>
+        VisibleDevices(userId, codes, deviceId => EffectiveDeviceAccess(userId, deviceId, codes, homeNow));
+
+    internal AccessVisibility PermanentlyVisibleDevices(Guid userId, IReadOnlyCollection<string> codes) =>
+        VisibleDevices(userId, codes, deviceId => PermanentDeviceAccess(userId, deviceId, codes));
+
+    internal EffectiveSceneAccess EffectiveSceneAccess(
+        Guid userId, Guid sceneId, IReadOnlyCollection<string> codes, Lazy<HomeLocalMoment?> homeNow)
+    {
+        var user = UserOf(userId);
+        var isTimeRestricted = user.SceneWindows.TryGetValue(sceneId, out var windows);
+        return AuthorizationPolicyEvaluator.ResolveSceneAccess(
+            codes,
+            user.SceneOverrides.TryGetValue(sceneId, out var mode) ? mode : null,
+            !isTimeRestricted || AuthorizationPolicyEvaluator.IsWithinAllowedWindow(windows!, homeNow.Value),
+            isTimeRestricted);
+    }
+
+    internal AccessVisibility VisibleScenes(Guid userId, IReadOnlyCollection<string> codes, Lazy<HomeLocalMoment?> homeNow)
+    {
+        var user = UserOf(userId);
+        return AccessVisibility.Of(
+            AuthorizationPolicyEvaluator.HasSceneVisibility(codes),
+            user.SceneOverrides.Keys.Union(user.SceneWindows.Keys),
+            sceneId => EffectiveSceneAccess(userId, sceneId, codes, homeNow).CanAccess);
+    }
 
     internal UserAccessContext ContextOf(Guid userId, IReadOnlyCollection<string> codes)
     {
         var canView = AuthorizationPolicyEvaluator.HasPermission(codes, PermissionCodes.DevicesView);
         var canControl = AuthorizationPolicyEvaluator.HasPermission(codes, PermissionCodes.DevicesControl);
-        var user = users.GetValueOrDefault(userId);
-        var overrides = user?.DeviceOverrides ?? EmptyOverrides;
+        var user = UserOf(userId);
         return new UserAccessContext(canView || canControl, canControl,
-            AuthorizationPolicyEvaluator.SeesMembersPresence(codes) ? overrides : WithOtherMembersPresenceHidden(userId, overrides),
-            user?.DeviceWindows ?? EmptyWindows, null);
+            AuthorizationPolicyEvaluator.SeesMembersPresence(codes)
+                ? user.DeviceOverrides
+                : WithOtherMembersPresenceHidden(userId, user.DeviceOverrides),
+            user.DeviceWindows, null);
+    }
+
+    private AccessUser UserOf(Guid userId) => users.GetValueOrDefault(userId, UnknownUser);
+
+    private EffectiveDeviceAccess DeviceAccess(
+        Guid userId, Guid deviceId, IReadOnlyCollection<string> codes, Func<IReadOnlyList<AccessWindow>, bool> isOpen)
+    {
+        var user = UserOf(userId);
+        var isTimeRestricted = user.DeviceWindows.TryGetValue(deviceId, out var windows);
+        return AuthorizationPolicyEvaluator.ResolveDeviceAccess(
+            codes,
+            user.DeviceOverrides.TryGetValue(deviceId, out var mode) ? mode : null,
+            !isTimeRestricted || isOpen(windows!),
+            isTimeRestricted,
+            presenceOwners.TryGetValue(deviceId, out var ownerUserId) && ownerUserId != userId);
+    }
+
+    private AccessVisibility VisibleDevices(Guid userId, IReadOnlyCollection<string> codes, Func<Guid, EffectiveDeviceAccess> accessTo)
+    {
+        var user = UserOf(userId);
+        return AccessVisibility.Of(
+            AuthorizationPolicyEvaluator.HasPermission(codes, PermissionCodes.DevicesView)
+                || AuthorizationPolicyEvaluator.HasPermission(codes, PermissionCodes.DevicesControl),
+            user.DeviceOverrides.Keys.Union(user.DeviceWindows.Keys).Union(presenceOwners.Keys),
+            deviceId => accessTo(deviceId).CanView);
     }
 
     private IReadOnlyDictionary<Guid, DeviceAccessOverrideMode> WithOtherMembersPresenceHidden(
@@ -70,28 +131,24 @@ public sealed class AccessState
         return merged ?? (IReadOnlyDictionary<Guid, DeviceAccessOverrideMode>)overrides;
     }
 
-    internal static AccessState Build(AccessRows rows, long version)
+    internal static AccessState Build(AccessRows rows)
     {
         var codes = rows.RoleCodes
             .GroupBy(row => row.UserId)
             .ToDictionary(group => group.Key, group => group.Select(row => row.Code).ToFrozenSet(StringComparer.OrdinalIgnoreCase));
-        var overrides = rows.Overrides
-            .GroupBy(row => row.UserId)
-            .ToDictionary(group => group.Key, group => group.ToFrozenDictionary(row => row.DeviceId, row => row.Mode));
-        var windows = rows.Windows
-            .GroupBy(row => row.UserId)
-            .ToDictionary(group => group.Key, group => group
-                .GroupBy(row => row.DeviceId)
-                .ToFrozenDictionary(device => device.Key,
-                    device => (IReadOnlyList<(DayOfWeek DayOfWeek, TimeOnly StartTime, TimeOnly EndTime)>)device
-                        .Select(row => (row.Day, row.Start, row.End)).ToImmutableArray()));
+        var overrides = OverridesByUser(rows.Overrides);
+        var windows = WindowsByUser(rows.Windows);
+        var sceneOverrides = OverridesByUser(rows.SceneOverrides);
+        var sceneWindows = WindowsByUser(rows.SceneWindows);
 
         var userMap = rows.Users.ToFrozenDictionary(row => row.Id, row => new AccessUser(
             row.Id,
             row.Status,
-            codes.GetValueOrDefault(row.Id) ?? EmptyCodes,
-            overrides.GetValueOrDefault(row.Id) ?? EmptyOverrides,
-            windows.GetValueOrDefault(row.Id) ?? EmptyWindows));
+            codes.GetValueOrDefault(row.Id) ?? UnknownUser.RoleCodes,
+            overrides.GetValueOrDefault(row.Id) ?? UnknownUser.DeviceOverrides,
+            windows.GetValueOrDefault(row.Id) ?? UnknownUser.DeviceWindows,
+            sceneOverrides.GetValueOrDefault(row.Id) ?? UnknownUser.SceneOverrides,
+            sceneWindows.GetValueOrDefault(row.Id) ?? UnknownUser.SceneWindows));
 
         var defaultUserIds = userMap.Values
             .Where(user => user.Status == UserStatus.Active
@@ -142,17 +199,43 @@ public sealed class AccessState
             deviceViewers.Add(deviceId, ViewersFor(ids));
         }
 
-        return new AccessState(version, userMap, defaultViewers, deviceViewers.ToFrozenDictionary(), presenceOwners);
+        return new AccessState(userMap, defaultViewers, deviceViewers.ToFrozenDictionary(), presenceOwners);
     }
+
+    private static Dictionary<Guid, FrozenDictionary<Guid, TMode>> OverridesByUser<TMode>(
+        IReadOnlyList<(Guid UserId, Guid TargetId, TMode Mode)> rows) =>
+        rows.GroupBy(row => row.UserId)
+            .ToDictionary(group => group.Key, group => group.ToFrozenDictionary(row => row.TargetId, row => row.Mode));
+
+    private static Dictionary<Guid, FrozenDictionary<Guid, IReadOnlyList<AccessWindow>>> WindowsByUser(
+        IReadOnlyList<(Guid UserId, Guid TargetId, DayOfWeek Day, TimeOnly Start, TimeOnly End)> rows) =>
+        rows.GroupBy(row => row.UserId)
+            .ToDictionary(group => group.Key, group => group
+                .GroupBy(row => row.TargetId)
+                .ToFrozenDictionary(target => target.Key,
+                    target => (IReadOnlyList<AccessWindow>)target.Select(row => (row.Day, row.Start, row.End)).ToImmutableArray()));
+}
+
+internal sealed record AccessVisibility(bool ByDefault, List<Guid> Exceptions)
+{
+    internal static AccessVisibility Of(bool byDefault, IEnumerable<Guid> candidates, Func<Guid, bool> isVisible) =>
+        new(byDefault, candidates.Where(id => isVisible(id) != byDefault).ToList());
 }
 
 internal sealed record AccessUser(Guid Id, UserStatus Status, FrozenSet<string> RoleCodes,
     FrozenDictionary<Guid, DeviceAccessOverrideMode> DeviceOverrides,
-    FrozenDictionary<Guid, IReadOnlyList<(DayOfWeek DayOfWeek, TimeOnly StartTime, TimeOnly EndTime)>> DeviceWindows);
+    FrozenDictionary<Guid, IReadOnlyList<AccessWindow>> DeviceWindows,
+    FrozenDictionary<Guid, SceneAccessOverrideMode> SceneOverrides,
+    FrozenDictionary<Guid, IReadOnlyList<AccessWindow>> SceneWindows);
 
 internal sealed record AccessRows(
     IReadOnlyList<(Guid Id, UserStatus Status)> Users,
     IReadOnlyList<(Guid UserId, string Code)> RoleCodes,
     IReadOnlyList<(Guid UserId, Guid DeviceId, DeviceAccessOverrideMode Mode)> Overrides,
     IReadOnlyList<(Guid UserId, Guid DeviceId, DayOfWeek Day, TimeOnly Start, TimeOnly End)> Windows,
-    IReadOnlyList<(Guid DeviceId, Guid OwnerUserId)> PresenceDevices);
+    IReadOnlyList<(Guid DeviceId, Guid OwnerUserId)> PresenceDevices)
+{
+    public IReadOnlyList<(Guid UserId, Guid SceneId, SceneAccessOverrideMode Mode)> SceneOverrides { get; init; } = [];
+
+    public IReadOnlyList<(Guid UserId, Guid SceneId, DayOfWeek Day, TimeOnly Start, TimeOnly End)> SceneWindows { get; init; } = [];
+}

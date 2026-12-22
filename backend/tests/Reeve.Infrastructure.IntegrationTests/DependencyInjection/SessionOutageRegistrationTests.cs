@@ -48,7 +48,7 @@ public sealed class SessionOutageRegistrationTests
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         return services;
     }
 

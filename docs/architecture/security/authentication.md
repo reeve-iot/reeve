@@ -83,8 +83,8 @@ the clients end the session.
 
 **Permissions come from the access configuration, not from the session.** The cookie handler adds the user's
 permissions from the `access` state its replica serves, on every request, so a permission given or withdrawn on
-any path counts on the next request after the change is applied there. For a user that state gives no
-permission, such as one created a moment ago, and on a replica that serves no configuration yet, the handler
+any path counts on the next request after that replica has loaded the change. For a user that state gives no
+permission, such as one created a moment ago, and on a replica that has not loaded that state yet, the handler
 reads the permissions from PostgreSQL. A user who is not Active or no longer exists has the session deleted and
 gets 401; this is checked whenever the session row or those permissions are read.
 
@@ -526,7 +526,7 @@ password.
 A federated sign-in that passes through Reeve's own second factor keeps the provider, refresh token and
 access-token expiry in the second-factor challenge, and the session the TOTP, backup-code or passkey door opens
 carries them like one opened straight from the callback. When a provider is added, removed, or its issuer or
-metadata address changes, reconciliation drops that provider's cached provider document.
+metadata address changes, each replica drops that provider's cached provider document.
 
 ### A request never waits for the identity provider
 

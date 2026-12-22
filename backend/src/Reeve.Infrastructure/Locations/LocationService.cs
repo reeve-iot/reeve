@@ -143,7 +143,7 @@ public sealed class LocationService(
 
         cancellationToken = createdInThisReport ? CancellationToken.None : cancellationToken;
 
-        var home = homeConfig.TryGet() ?? throw new ReplicaNotServingException();
+        var home = homeConfig.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Home));
 
         var (presenceValue, previousPresence) = await ReadPresenceAsync(home, logicalDevice, request, cancellationToken);
 
@@ -647,7 +647,7 @@ public sealed class LocationService(
     public async Task<IReadOnlyCollection<UserLocationResponse>> GetLatestUserLocationsAsync(DeviceKind? deviceKind = null, string? reporterLabel = null, Guid? userId = null, CancellationToken cancellationToken = default)
     {
         reporterLabel = LocationReporter.NormaliseFilter(reporterLabel);
-        var reporters = readDbContext.UserPresenceDevices.AsNoTracking();
+        var reporters = dbContext.UserPresenceDevices.AsNoTracking();
 
         if (userId.HasValue)
         {
@@ -668,7 +668,7 @@ public sealed class LocationService(
 
         var reporterRows = await reporters
             .Join(
-                readDbContext.LogicalDevices.AsNoTracking(),
+                dbContext.LogicalDevices.AsNoTracking(),
                 reporter => reporter.LogicalDeviceId,
                 device => device.Id,
                 (reporter, device) => new
@@ -730,11 +730,11 @@ public sealed class LocationService(
 
         var userIds = fixes.Select(fix => fix.UserId).Distinct().ToList();
 
-        var devices = await readDbContext.UserPresenceDevices
+        var devices = await dbContext.UserPresenceDevices
             .AsNoTracking()
             .Where(presence => userIds.Contains(presence.UserId))
             .Join(
-                readDbContext.LogicalDevices.AsNoTracking(),
+                dbContext.LogicalDevices.AsNoTracking(),
                 presence => presence.LogicalDeviceId,
                 device => device.Id,
                 (presence, device) => new

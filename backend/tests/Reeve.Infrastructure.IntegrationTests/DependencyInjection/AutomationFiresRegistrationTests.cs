@@ -63,7 +63,7 @@ public sealed class AutomationFiresRegistrationTests
         services.AddLogging();
         services.AddSingleton<IHostApplicationLifetime, StubLifetime>();
         services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         services.AddPermissivePluginGenerationGuard();
         return services;
     }

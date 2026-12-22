@@ -445,7 +445,7 @@ explicitly in the user-deletion path; their snapshots cascade, and neither remov
 A second, read-only context (`ReeveReadDbContext`) may be bound to a lagging replica. It is registered without a
 migrations assembly, so it can never drive schema changes, it inherits the same model, so drift between the two is
 impossible, and it reuses the primary's model instance through a shared model cache key, so the process holds one
-model. A save on it is refused. Every migrated service takes it as an optional trailing constructor parameter and falls
+model. A save on it is refused. Every service that reads history or statistics takes it as an optional trailing constructor parameter and falls
 back to the primary when it is absent: unset the replica connection and everything works with no code change.
 
 Routing is decided at the context type, not per query: one context per request cannot route individual queries, and
@@ -455,8 +455,7 @@ authentication handlers write then re-read inside the same request, so a per-req
 |---|---|
 | analytics and hourly aggregate queries | everything else |
 | device and location history, automation execution history | every get-by-id and detail read |
-| utility aggregation, preview, meter and tariff reads | personal dashboards and tab configuration |
-| browse-style collection lists: devices, scenes, rooms, shared dashboards | the automation list, the household home read |
+| utility aggregation and preview | every list of configuration: devices, scenes, rooms, dashboards, automations, meters, tariffs |
 
 **Read-only is not replica-safe.** Token revocation, one-time-code replay protection and session role sync are
 read-only, but a stale answer is a security defect, not a stale read; authentication, authorization, security and
@@ -468,13 +467,12 @@ Every read-after-create target stays on the primary, which is why no read-your-w
 semantics, not by HTTP verb: several replica-safe analytics endpoints are writes in shape only. The replica gets its
 own, smaller connection pool, and its health check is degraded-tagged and asserts the endpoint is in recovery.
 
-**A replica's copy of access data is derived from one state, not bounded by time.** Access checks read the `access`
-state of the cluster library, which a reconciler rebuilds in full after any access change, and a write is acknowledged
-once every serving replica has applied it or fenced, so a revoked grant is honoured as soon as the write is
-acknowledged ([rule](constraints.md#access-data-is-read-from-the-access-state)). A user's access context is cached
-under a key that carries the state's version; `AccessContextTtl` (5 s) bounds only how long a context of a superseded
-version stays in memory. A replica that does not serve refuses an access check with `ReplicaNotServingException`. The
-push audience of a device is part of the same state; see [authorization](security/authorization.md).
+**A replica's copy of access data is one state.** Access checks read the `access` state, which a replica reloads in full
+after any access change ([rule](constraints.md#access-data-is-read-from-the-access-state)). A revoked grant is honoured at
+once on the replica that saved it and within moments on the others. After a lost message that takes up to 60 seconds, and a
+replica cut off from the database keeps its last state ([limits](cluster.md#configuration-writes)). A replica without a loaded
+state refuses an access check with 503. The push audience of a device is part of the same state; see
+[authorization](security/authorization.md).
 
 ## Object storage
 
@@ -513,16 +511,16 @@ provider is state, not configuration. The kinds are:
 - The list. `db` is built in: always listed, with no settings, never edited or removed, and its name is reserved.
   Any other provider takes a name matching `^[a-z0-9][a-z0-9-]{0,62}$`, so two buckets or two paths coexist; a backend
   instance belongs to a provider name, not to a kind. Providers live in `core.object_storage_providers` (name, kind,
-  settings without the secret, the secret encrypted under the runtime-settings purpose). The table is the change-log
-  aggregate `object-storage`: a list edit reaches every replica through the change log, and the singleton the backends
-  read is installed by the reconciler's deferred step (and by the boot check). Every storage call and the switch read
+  settings without the secret, the secret encrypted under the runtime-settings purpose). A list
+  edit reaches every replica as a change of the group `ObjectStorage`, and the singleton the backends read is
+  installed when the group has loaded (and by the boot check). Every storage call and the switch read
   that singleton, the admin page and the refusals read the table under the migration mutex, and
   `IFeatureConfig<ObjectStorageConfig>` (feature key `object-storage`) serves `EnsureWritable()` and, when the feature is
   managed, the managed list.
 - Managed list. When the deployment declares `Managed:ObjectStorage` the list comes from that section alone: the
-  table is neither read nor written, the reconciler publishes nothing, and the same singleton is installed from the
+  table is neither read nor written, and the same singleton is installed from the
   section at boot and on every valid reload, so the backends read the managed list live (a changed
-  credential, region or plain secret key applies on the next call, with no change entry). Add, edit and remove are refused with
+  credential, region or plain secret key applies on the next call). Add, edit and remove are refused with
   `feature_managed`; switching, the migration and purge stay state and work on the managed list. The list must hold the
   active provider, the target of a running migration and the source of a finished migration that is not purged yet. The
   check needs the database: at boot, once it is readable, a list that fails it stops the host. The location of each

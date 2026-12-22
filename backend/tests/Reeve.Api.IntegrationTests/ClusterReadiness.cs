@@ -1,32 +1,28 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Reeve.Cluster;
 
 namespace Reeve.Api.IntegrationTests;
 
 internal static class ClusterReadiness
 {
-    public const string CheckName = "reeve-cluster";
+    private static readonly TimeSpan Bound = TimeSpan.FromMinutes(2);
 
-    public static async Task WaitUntilServingAsync(this IServiceProvider services)
+    public static Task WaitUntilServingAsync(this IServiceProvider services) => services.WaitUntilAsync(ReplicaPhase.Serving);
+
+    public static async Task WaitUntilAsync(this IServiceProvider services, ReplicaPhase wanted)
     {
-        var health = services.GetRequiredService<HealthCheckService>();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        HealthReport report;
-        while (true)
+        var phase = services.GetRequiredService<IReplicaPhase>();
+        using var deadline = new CancellationTokenSource(Bound);
+        var seen = phase.Current;
+        while (seen != wanted)
         {
-            report = await health.CheckHealthAsync(registration => registration.Name == CheckName, deadline.Token);
-            if (report.Status == HealthStatus.Healthy)
-            {
-                return;
-            }
-
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(100), deadline.Token);
+                seen = await phase.WaitForChangeAsync(seen, deadline.Token);
             }
             catch (OperationCanceledException)
             {
-                throw new TimeoutException($"The replica did not reach Serving: {report.Entries[CheckName].Description}");
+                throw new TimeoutException($"The replica did not reach {wanted}: it is {phase.Current}.");
             }
         }
     }

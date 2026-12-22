@@ -5,7 +5,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -189,12 +188,11 @@ public sealed class PluginsApiTests
     }
 
     [Fact]
-    public async Task UpdateInstance_changing_enabled_and_display_name_together_is_acknowledged_with_one_change_entry()
+    public async Task UpdateInstance_changing_enabled_and_display_name_together_applies_both()
     {
         var adminId = await factory.CreateUserAsync("plugins-admin-update-both", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         TestAuthHandler.UserId = adminId;
         var instanceId = await factory.CreatePluginInstanceAsync("zigbee2mqtt", "Original Name");
-        var before = await ScalarAsync("SELECT coalesce(max(seq), 0) FROM reeve_cluster.change_log", null);
 
         var response = await client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}", new UpdatePluginInstanceRequest(
             "Renamed And Disabled",
@@ -211,21 +209,6 @@ public sealed class PluginsApiTests
         var result = await response.Content.ReadFromJsonAsync<PluginInstanceResponse>();
         result!.DisplayName.Should().Be("Renamed And Disabled");
         result.IsEnabled.Should().BeFalse();
-        var entries = await ScalarAsync(
-            "SELECT count(*) FROM reeve_cluster.change_log WHERE seq > @seq AND aggregate_type = 'plugin_instance' AND aggregate_key = @key",
-            instanceId.ToString(), before);
-        entries.Should().Be(1);
-    }
-
-    private async Task<long> ScalarAsync(string sql, string? key, long after = 0)
-    {
-        await using var connection = new NpgsqlConnection(factory.PostgresConnectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(sql, connection);
-        command.Parameters.AddWithValue("seq", after);
-        if (key is not null)
-            command.Parameters.AddWithValue("key", key);
-        return (long)(await command.ExecuteScalarAsync())!;
     }
 
     [Fact]

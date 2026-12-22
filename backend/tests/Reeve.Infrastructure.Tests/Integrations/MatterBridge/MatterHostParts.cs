@@ -4,8 +4,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Devices;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -15,9 +13,7 @@ namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 
 internal sealed class MatterHostParts
 {
-    public required IClusterGenerations Generations { get; init; }
-
-    public IDeviceAccessChangeSource Access { get; init; } = Substitute.For<IDeviceAccessChangeSource>();
+    public required MatterViews Views { get; init; }
 
     public MatterBridgeStateSignal Signal { get; init; } = new();
 
@@ -33,7 +29,6 @@ internal sealed class MatterHostParts
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
-        var views = MatterGenerationRig.Views(Generations);
         return new MatterBridgeIntegrationHost(
             ScopeFactory(clock),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
@@ -49,11 +44,10 @@ internal sealed class MatterHostParts
             Substitute.For<IMatterBridgeSessionChannel>(),
             new FakeClusterBus(),
             Substitute.For<IMatterBridgeLiveStateReader>(),
-            Access,
-            views.Bridge,
-            views.Devices,
-            views.Access,
-            views.Plugins,
+            Views.Matter,
+            Views.Devices,
+            Views.Access,
+            Views.Plugins,
             Signal,
             new PressMetricsProbe().Metrics,
             Logger,

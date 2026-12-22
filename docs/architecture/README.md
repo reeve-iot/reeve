@@ -32,7 +32,7 @@ version every plugin manifest declares, and the plugin index.
 |---|---|---|
 | reeve | platform | the backend, the clients, the Matter bridge, the deployment artefacts |
 | [reeve-sdk](https://github.com/reeve-iot/reeve-sdk) | library (NuGet, npm) | the plugin SDK: the ABI packages a plugin compiles against, the adapter and discovery protocols, the packaging contract, the `reeve-plugindev` tool, the plugin template, the test kit; one version line, which a manifest's `minSdkVersion` names |
-| [reeve-cluster](https://github.com/reeve-iot/reeve-cluster) | library (NuGet) | single-replica semantics over 1..N replicas on one PostgreSQL: membership, placed units, held slots, the change log ([cluster](cluster.md)) |
+| [reeve-cluster](https://github.com/reeve-iot/reeve-cluster) | library (NuGet) | single-replica semantics over 1..N replicas on one PostgreSQL: membership, placed units, held slots ([cluster](cluster.md)) |
 | [reeve-workloads](https://github.com/reeve-iot/reeve-workloads) | library (NuGet) | the workload engine: manifest grammar, providers, reconciler ([workloads](workloads.md)) |
 | [reeve-workflow](https://github.com/reeve-iot/reeve-workflow) | library (NuGet, npm) | the workflow engine and the graph editor ([automation](automation.md)) |
 | [reeve-pipeline](https://github.com/reeve-iot/reeve-pipeline) | library (NuGet) | ordered stages with compensation, walked from a durable journal (the plugin update pipeline) |
@@ -148,9 +148,8 @@ Each client holds one hub connection, opened without negotiation, so any replica
 affinity is needed. Replicas are
 interchangeable: nothing correctness-critical lives in one replica's memory, PostgreSQL arbitrates ownership
 and liveness, the cluster library places work that must run once, and Redis carries only lossy hints. Configuration-derived state is
-rebuilt from the cluster change log into generations, and a configuration write is answered once every
-serving replica has applied it. A release with a migration needs every replica stopped; builds overlap only while a
-release without one replaces the replicas. Detail: [cluster](cluster.md).
+reloaded from the database on every replica after a write has committed. A release with a migration needs every replica
+stopped; builds overlap only while a release without one replaces the replicas. Detail: [cluster](cluster.md).
 
 ## Principles
 
@@ -207,7 +206,6 @@ Each produces a system that looks healthy and is wrong, with no error to follow:
 | [automation.md](automation.md) | workflows, triggers, runs, helpers, scenes, utility metering, blueprints |
 | [data.md](data.md) | persistence, time series, retention, object storage, alerts and system status |
 | [cluster.md](cluster.md) | active-active replicas: ownership, background work, the hint bus, fencing, start and stop |
-| [applied-snapshots.md](applied-snapshots.md) | declared configuration stored as immutable versions, served by a reconciler, with secrets protected per field |
 | [clients.md](clients.md) | the web application and the Android companion |
 | [security/](security/authentication.md) | [authentication](security/authentication.md), [authorization](security/authorization.md), [network egress](security/network-egress.md), [plugin trust](security/plugin-trust.md), [secrets and audit](security/secrets-and-audit.md), [known limitations](security/known-limitations.md) |
 | [glossary.md](glossary.md) | the vocabulary, and what separates the confusable terms |

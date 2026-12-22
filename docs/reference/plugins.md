@@ -96,17 +96,19 @@ parallel, so a slow `StartAsync` delays only the next step of its own instance.
 - Lifecycle calls run outside the request that asked for them, so plugin code in `StartAsync` sees no caller principal and
   no personal-access-token scope.
 
-### Instances and grants converge through generations
+### Instances and grants follow the stored rows
 
-An operator's write reaches every replica as a generation of two aggregates, `plugin_instance` and `plugin_grant`. A
+An operator's write reaches every replica as a change of the plugin configuration. A
 request that creates, enables or edits an instance, or changes its permissions, writes the row. Every serving replica
-sends the pool the set of instances the generation holds, each with its configuration revision and the fingerprint of its
+sends the pool the set of instances the configuration holds, each with its configuration revision and the fingerprint of its
 grants, and the supervisor starts, reloads or stops what differs.
 
 - The Plugins page refetches its instance list every couple of seconds while an instance is enabled but neither running nor
   failed, for about 30 seconds.
 - Every start asks the adapter for a snapshot, because frames that reach an instance while it is stopped are dropped.
   The request is best-effort, and only the replica that holds the adapter's socket sends the close.
+- Work that fails or is refused is retried after 1, 5 and 15 seconds and then every 60 seconds, until a pass finds
+  everything agreeing or a newer configuration supersedes it.
 - An enabled instance that no pool can run reads `Faulted` with the reason on every replica: its type is not loaded or not
   assigned to a pool, its type id is reserved, or its build needs another backend.
 
@@ -179,9 +181,9 @@ grant wires nothing extra.
   per type at first setup; a second instance must not re-ask and must not clobber the grant. An
   in-place update reuses the existing instance row and preserves its enabled state.
 - If the host cannot resolve a plugin's grant at start, the plugin runs with an empty
-  grant, so every permission check refuses. The next grant generation resolves the grant and reloads the
+  grant, so every permission check refuses. The next change of a grant resolves the grant and reloads the
   plugin; a config or repair flow resolves it again on its next attempt.
-- A grant change never applies mid-call. Once it commits, the `plugin_grant` generation carries it to every replica.
+- A grant change never applies mid-call. Once it commits, every replica reloads the plugin configuration.
   The pool reloads the instances of the type and each replica rebuilds its plugin alert subscribers. An
   unchanged grant reloads nothing. A subscriber rebuild loses the state the subscriber holds in fields, as a reload does.
 - An existing installation does not gain a newly-requested permission on upgrade. The new code
@@ -213,10 +215,8 @@ an address the owner typed, a host on the operator's private-host list or a list
 ([network egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan)). The operator allowlist is the enabled database rows, editable at runtime with no restart, or the
 `Managed:Egress` section when the deployment declares it; every block is written to a blocked-egress log the operator can read.
 
-Each serving replica builds the allowlist snapshot from the applied `egress` generation and installs it when that
-generation's deferred work runs, which lags the acknowledgement by the deferred scheduling. Until the first install the
-provider answers config-only rules, which hold a subset of the allowed hosts, so a call in that boot window can be refused
-and never wrongly allowed. A later failed build is retried by the applier and does not replace the installed snapshot.
+Each replica checks against the allowlist it holds in memory and replaces it when the rows change. Until the first load a
+guarded call is refused and never wrongly allowed. A load that fails is repeated and leaves the list in memory as it is.
 
 The operator's `Host` and `PrivateHost` entries never widen a plugin's grant: a plugin reaches only the hosts
 its grant admits, and a new source is a manifest host and a new grant, not a row in the operator allowlist.
@@ -407,7 +407,7 @@ upgrade a replica on another build answers with its own report, and a section wi
 ### Cross-replica convergence
 
 Every replica reads the installed plugin types from the installation records and registers each from the manifest stored on
-its record. It needs no file for that and downloads nothing. It reads the records at boot, after a generation that changes
+its record. It needs no file for that and downloads nothing. It reads the records at boot, after a change of
 one of them, every 60 seconds, and before it answers a request that names a type it does not know. An uninstalled type is
 withdrawn the same way. A record this host cannot use is refused with a reason and does not affect the other types
 ([every replica reads its plugin types from the installation
@@ -446,7 +446,7 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
   filesystem makes it silently per-replica.
 - An operator's edit restarts your instance. The PUT advances a revision on the instance row, and the replica that runs
   the instance (the pool, for a native plugin) rebuilds a copy still on an older one — so configuration read
-  at start is applied when the plugin_instance generation reaches that replica, once the write is acknowledged. A newer
+  at start is applied within moments of the save. A newer
   edit supersedes a start still under way: the host cancels the token it gave `StartAsync` and discards the instance if
   it returns anyway. Writes your plugin makes to its own settings stay state: they advance nothing and restart nothing.
 - A device command runs on the replica that received it, or in the pool the instance runs in: the plugin instance is resolved from the instances that run on the replica, else from its proxy of the pool.

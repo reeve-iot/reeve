@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools;
 using Xunit;
@@ -10,7 +9,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class UnplacedNativeTypesReportTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>
+public sealed class UnplacedNativeTypesReportTests(PluginPoolWorld world) : IClassFixture<PluginPoolWorld>
 {
     private static readonly DateTimeOffset Moment = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
 

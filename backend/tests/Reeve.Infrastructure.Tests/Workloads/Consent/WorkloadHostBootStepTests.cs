@@ -1,16 +1,12 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
-using Reeve.Application.Configuration;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
@@ -40,9 +36,6 @@ public sealed class WorkloadHostBootStepTests : IDisposable
     private readonly IWorkloadConsentEnforcer enforcer = Substitute.For<IWorkloadConsentEnforcer>();
     private readonly Reeve.Infrastructure.Applications.IApplicationConsentEnforcer applicationEnforcer =
         Substitute.For<Reeve.Infrastructure.Applications.IApplicationConsentEnforcer>();
-    private readonly IManagedWorkloadSettings managed = Substitute.For<IManagedWorkloadSettings>();
-    private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
-    private readonly IHostApplicationLifetime lifetime = Substitute.For<IHostApplicationLifetime>();
 
     public WorkloadHostBootStepTests()
     {
@@ -61,118 +54,10 @@ public sealed class WorkloadHostBootStepTests : IDisposable
             .AddSingleton(enforcer)
             .AddSingleton(applicationEnforcer)
             .AddSingleton<Reeve.Infrastructure.Applications.IApplicationTypeCatalog>(new Reeve.Infrastructure.Applications.ApplicationTypeCatalog())
-            .AddSingleton(phase)
             .AddScoped<IDeploymentConsentStore>(sp => new GrantDeploymentConsentStore(sp.GetRequiredService<ReeveDbContext>()))
             .AddSingleton<IAttachmentPinBuilder>(new AttachmentPinBuilder())
             .BuildServiceProvider();
-        return new WorkloadHostBootStep(services.GetRequiredService<IServiceScopeFactory>(), managed, lifetime, NullLogger<WorkloadHostBootStep>.Instance);
-    }
-
-    [Fact]
-    public async Task A_boot_pass_that_ran_before_the_managed_selection_was_served_enforces_consent_again_once_the_replica_serves()
-    {
-        managed.OrchestratorManaged.Returns(true);
-        managed.NotServedReason(FeatureKeys.WorkloadOrchestrator).Returns("The active snapshot is not served: the applied snapshots are not loaded yet.");
-        var serving = new TaskCompletionSource<ReplicaPhase>(TaskCreationOptions.RunContinuationsAsynchronously);
-        phase.Current.Returns(ReplicaPhase.CatchingUp);
-        phase.WaitForChangeAsync(ReplicaPhase.CatchingUp, Arg.Any<CancellationToken>()).Returns(serving.Task);
-        var step = Step();
-
-        await step.StartAsync(default);
-        await enforcer.Received(1).EnforceAllAsync(Arg.Any<CancellationToken>());
-        serving.SetResult(ReplicaPhase.Serving);
-        await step.StopAsync(default);
-
-        await enforcer.Received(2).EnforceAllAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_boot_pass_that_ran_before_only_the_managed_provider_list_was_served_runs_whole_again_once_the_replica_serves()
-    {
-        SeedRows(Row());
-        managed.ProvidersManaged.Returns(true);
-        managed.NotServedReason(FeatureKeys.WorkloadProviders).Returns("The active snapshot is not served: the applied snapshots are not loaded yet.");
-        managed.NotServedReason(FeatureKeys.WorkloadOrchestrator).Returns((string?)null);
-        var serving = new TaskCompletionSource<ReplicaPhase>(TaskCreationOptions.RunContinuationsAsynchronously);
-        phase.Current.Returns(ReplicaPhase.CatchingUp);
-        phase.WaitForChangeAsync(ReplicaPhase.CatchingUp, Arg.Any<CancellationToken>()).Returns(serving.Task);
-        var enforcements = 0;
-        var rerun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        enforcer.EnforceAllAsync(Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            if (Interlocked.Increment(ref enforcements) == 2) rerun.TrySetResult();
-            return Task.CompletedTask;
-        });
-        var step = Step();
-
-        await step.StartAsync(default);
-        await lifecycle.Received(1).AdoptGroupAsync(ModuleId, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
-        serving.SetResult(ReplicaPhase.Serving);
-        await rerun.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        await step.StopAsync(default);
-
-        await lifecycle.Received(2).AdoptGroupAsync(ModuleId, Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
-        await rows.Received(4).ListAllAsync(Arg.Any<CancellationToken>());
-        await enforcer.Received(2).EnforceAllAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_held_boot_pass_that_cannot_hold_a_module_stops_the_replica()
-    {
-        managed.OrchestratorManaged.Returns(true);
-        managed.NotServedReason(FeatureKeys.WorkloadOrchestrator).Returns("The active snapshot is not served: the applied snapshots are not loaded yet.");
-        var serving = new TaskCompletionSource<ReplicaPhase>(TaskCreationOptions.RunContinuationsAsynchronously);
-        phase.Current.Returns(ReplicaPhase.CatchingUp);
-        phase.WaitForChangeAsync(ReplicaPhase.CatchingUp, Arg.Any<CancellationToken>()).Returns(serving.Task);
-        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        lifetime.When(l => l.StopApplication()).Do(_ => stopped.TrySetResult());
-        var passes = 0;
-        enforcer.EnforceAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Interlocked.Increment(ref passes) == 1
-            ? Task.CompletedTask
-            : Task.FromException(new WorkloadConsentHoldFailedException([ModuleId])));
-        var step = Step();
-
-        await step.StartAsync(default);
-        lifetime.DidNotReceive().StopApplication();
-        serving.SetResult(ReplicaPhase.Serving);
-        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        await step.StopAsync(default);
-
-        lifetime.Received(1).StopApplication();
-    }
-
-    [Fact]
-    public async Task A_boot_pass_that_was_held_waits_no_longer_than_the_replica_stops()
-    {
-        managed.OrchestratorManaged.Returns(true);
-        managed.NotServedReason(FeatureKeys.WorkloadOrchestrator).Returns("The active snapshot is not served: the applied snapshots are not loaded yet.");
-        phase.Current.Returns(ReplicaPhase.CatchingUp);
-        phase.WaitForChangeAsync(ReplicaPhase.CatchingUp, Arg.Any<CancellationToken>()).Returns(call =>
-        {
-            var never = new TaskCompletionSource<ReplicaPhase>(TaskCreationOptions.RunContinuationsAsynchronously);
-            call.ArgAt<CancellationToken>(1).Register(() => never.TrySetCanceled());
-            return never.Task;
-        });
-        var step = Step();
-
-        await step.StartAsync(default);
-        await step.StopAsync(default);
-
-        await enforcer.Received(1).EnforceAllAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_boot_pass_that_served_the_managed_selection_enforces_consent_once()
-    {
-        managed.OrchestratorManaged.Returns(true);
-        managed.NotServedReason(FeatureKeys.WorkloadOrchestrator).Returns((string?)null);
-        var step = Step();
-
-        await step.StartAsync(default);
-        await step.StopAsync(default);
-
-        await enforcer.Received(1).EnforceAllAsync(Arg.Any<CancellationToken>());
-        _ = phase.DidNotReceive().Current;
+        return new WorkloadHostBootStep(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<WorkloadHostBootStep>.Instance);
     }
 
     [Fact]

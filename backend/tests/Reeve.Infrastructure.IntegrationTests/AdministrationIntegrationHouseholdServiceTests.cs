@@ -44,7 +44,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         dbContext.Rooms.Add(room);
         await dbContext.SaveChangesAsync();
         var authorizationService = Substitute.For<IAuthorizationService>().SeeingEveryDevice();
-        var service = new HouseholdService(dbContext, authorizationService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(), TestDeviceAccess.SessionCaller());
+        var service = new HouseholdService(dbContext, authorizationService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller());
 
         var response = await service.UpdateDeviceAssignmentAsync(admin.Id, device.Id, new UpdateDeviceAssignmentRequest(room.Id));
 
@@ -73,7 +73,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         authorizationService.EnsurePermissionAsync(member.Id, PermissionCodes.DevicesManage, Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new UnauthorizedAccessException()));
 
-        var service = new HouseholdService(dbContext, authorizationService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(), TestDeviceAccess.SessionCaller());
+        var service = new HouseholdService(dbContext, authorizationService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller());
         var action = () => service.UpdateDeviceAssignmentAsync(member.Id, device.Id, new UpdateDeviceAssignmentRequest(Guid.NewGuid()));
 
         await action.Should().ThrowAsync<UnauthorizedAccessException>();
@@ -198,7 +198,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
             clock.UtcNow);
         await dbContext.SaveChangesAsync();
         var authService = Substitute.For<IAuthorizationService>();
-        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(), TestDeviceAccess.SessionCaller());
+        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller());
 
         var response = await service.GetRoomsAsync(admin.Id);
 
@@ -214,7 +214,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
         var authService = Substitute.For<IAuthorizationService>();
-        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(), TestDeviceAccess.SessionCaller());
+        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller());
 
         var response = await service.CreateRoomAsync(admin.Id, new CreateRoomRequest("Office", 5, "desk"));
 
@@ -244,7 +244,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
             clock.UtcNow);
         await dbContext.SaveChangesAsync();
         var authService = Substitute.For<IAuthorizationService>();
-        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(), TestDeviceAccess.SessionCaller());
+        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller());
 
         var response = await service.UpdateRoomAsync(admin.Id, room.Id, new UpdateRoomRequest("Living Room", 3, "sofa"));
 
@@ -283,7 +283,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         dbContext.Rooms.Add(new Room(Guid.NewGuid(), SeedIds.HomeId, "Office", 1, null, clock.UtcNow));
         await dbContext.SaveChangesAsync();
         var authService = Substitute.For<IAuthorizationService>();
-        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(), TestDeviceAccess.SessionCaller());
+        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller());
         var action = () => service.CreateRoomAsync(admin.Id, new CreateRoomRequest("Office", 2, null));
 
         await action.Should().ThrowAsync<DuplicateResourceException>();
@@ -302,7 +302,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
             Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(),
             clock,
             new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore),
-            new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp>(), NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
+            new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
     }
 
     private static async Task<User> CreateUserAsync(ReeveDbContext dbContext, string userName, Guid roleId, DateTimeOffset now)

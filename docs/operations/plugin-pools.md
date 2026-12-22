@@ -363,10 +363,10 @@ A rotation is not a rolling update, whatever the pool's replica count: a replica
 token refuse each other's certificate, so no instance moves between them. The pool is away until a replica runs on the
 new token, and the instances that were running start there without the drain of their last run. An old replica ends at its next call to
 the backend, which each replica makes at least about once a minute.
-Deploying a pool, rotating its token and deleting it are configuration writes: the answer comes once every running
-backend has applied them. When that wait runs out the answer is `202 write_unconfirmed`. The change is made. How a write
-that was not confirmed behaves is described in [how configuration reaches every
-replica](running-multiple-replicas.md#how-configuration-reaches-every-replica).
+
+Deploying a pool, rotating its token and deleting it are configuration writes: the answer does not wait for the other
+backend replicas, which follow within moments ([how configuration reaches every
+replica](running-multiple-replicas.md#how-configuration-reaches-every-replica)).
 
 ## Exit codes
 

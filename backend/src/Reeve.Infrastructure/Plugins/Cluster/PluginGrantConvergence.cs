@@ -1,6 +1,4 @@
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Runtime;
 
@@ -8,48 +6,29 @@ namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginGrantConvergence
 {
-    Task RunAsync(PluginConfig config, CancellationToken superseded);
+    Task<bool> RunAsync(PluginConfig config, CancellationToken superseded);
 }
 
 internal sealed class PluginGrantConvergence(
     PluginGrantReconciler grantReconciler,
     IPooledInstances pooledInstances,
     PluginRuntimeRecords runtimeRecords,
-    TimeProvider timeProvider,
-    ILogger<PluginGrantConvergence> logger,
-    IHostApplicationLifetime lifetime) : IPluginGrantConvergence
+    ILogger<PluginGrantConvergence> logger) : IPluginGrantConvergence
 {
-    public const string AggregateType = "plugin_grant";
-
-    public async Task RunAsync(PluginConfig config, CancellationToken superseded)
+    public async Task<bool> RunAsync(PluginConfig config, CancellationToken superseded)
     {
+        if (!await runtimeRecords.WaitForBootAsync(superseded).ConfigureAwait(false))
+            return true;
+        pooledInstances.ResetBackoffs();
+
         try
         {
-            using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
-            if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
-                return;
-            pooledInstances.ResetBackoffs();
-
-            var store = new GenerationPluginGrantStore(config.Grants);
-            await DeferredWorkRetry.RunAsync(_ => WalkAsync(store, interrupted.Token), timeProvider, interrupted.Token)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (superseded.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested)
-        {
-        }
-    }
-
-    private async Task<bool> WalkAsync(GenerationPluginGrantStore store, CancellationToken interrupted)
-    {
-        interrupted.ThrowIfCancellationRequested();
-        try
-        {
-            return (await grantReconciler.PassAsync(store, interrupted).ConfigureAwait(false)).Unsettled;
+            return !(await grantReconciler.PassAsync(new GenerationPluginGrantStore(config.Grants), superseded).ConfigureAwait(false)).Unsettled;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Plugin grant convergence: re-checking the alert subscribers failed; trying again later.");
-            return true;
+            return false;
         }
     }
 }

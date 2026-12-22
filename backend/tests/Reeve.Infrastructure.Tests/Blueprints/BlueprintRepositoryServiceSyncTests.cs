@@ -79,8 +79,7 @@ public sealed class BlueprintRepositoryServiceSyncTests : IDisposable
             bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,
             authorizationService: null!, hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
             blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-            scopeFactory: null!, changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
-            indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
+            scopeFactory: null!,             indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
             capabilities: DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: new DirectRepositorySyncs(() => CreateService(NewContext())), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
     }
 

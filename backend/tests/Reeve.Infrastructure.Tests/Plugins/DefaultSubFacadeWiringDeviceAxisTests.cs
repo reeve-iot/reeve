@@ -22,15 +22,15 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
         new(PluginHostServicesFlow.SteadyState, Instance, true, RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
             Requested: PluginManifestPermissions.Empty, SystemUserId: SystemUser, Logger: NullLogger.Instance);
 
-    private static (DefaultSubFacadeWiring Wiring, PluginDeviceOwnershipIndex Index) Build(IPluginInstanceManager? manager = null)
+    private static (DefaultSubFacadeWiring Wiring, FakeDeviceView Owned) Build(IPluginInstanceManager? manager = null)
     {
-        var index = new PluginDeviceOwnershipIndex();
+        var owned = new FakeDeviceView();
         var services = new ServiceCollection();
         services.AddSingleton(manager ?? Substitute.For<IPluginInstanceManager>());
         services.AddSingleton(new DeviceIngestViewCache(
             (_, _) => Task.FromResult<DeviceIngestView?>(null),
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), Substitute.For<Reeve.Application.Abstractions.IClusterBus>(),
-            new DeviceIngestViewPending(), new InstalledDeviceState()));
+            new DeviceIngestViewPending(), owned));
         var sp = services.BuildServiceProvider();
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         var ssrfGuard = new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
@@ -38,7 +38,7 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
             sp.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            index,
+            owned.Index,
             ssrfGuard,
             ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance,
@@ -46,7 +46,7 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             new Reeve.Infrastructure.Security.OpenEgressAlerts(),
             Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()));
-        return (wiring, index);
+        return (wiring, owned);
     }
 
     [Fact]
@@ -105,10 +105,10 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
     [Fact]
     public async Task Wired_control_wrapper_denies_an_out_of_scope_other_device()
     {
-        var (wiring, index) = Build();
+        var (wiring, owned) = Build();
         var other = Guid.Parse("00000000-0000-0000-0000-0000000000a2");
         var otherLockId = Guid.Parse("00000000-0000-0000-0000-0000000000d3");
-        index.Upsert("0xotherlock", new OwnedDevice(other, otherLockId, "lock"));
+        owned.Own("0xotherlock", new OwnedDevice(other, otherLockId, "lock"));
 
         var bag = wiring.Wire(new[] { PluginPermissions.DevicesControl }, PluginDeviceTypeScope.FromNames(["Climate"]), PluginEgressScope.DenyAll, Ctx());
         var control = (IDeviceControlAccess)bag[typeof(IDeviceControlAccess)];

@@ -29,7 +29,8 @@ Severities are Info, Warning, Error and Critical.
 | `secrets.references_unresolved` | secrets | Warning | condition | `secrets.bind` | Some stored secret references do not resolve. Find them on the Stored secrets page. |
 | `background.step_failing` | cluster | Warning | condition | `home.manage` | A piece of background work has failed for more than an hour without a success. The message gives its last error; the box Background work on the Cluster tab shows every piece of work with its last success. The alert clears after the next successful run. |
 | `configuration.invalid` | cluster | Error | condition | `home.manage` | A replica refused a managed configuration change. See [managed configuration](../operations/managed-configuration.md). |
-| `configuration.pending` | cluster | Warning | condition | `home.manage` | A declared configuration is not applied yet. See [applied snapshots](../operations/managed-configuration.md#applied-snapshots). |
+| `configuration.pending` | cluster | Warning | condition | `home.manage` | A declared configuration is not applied yet. See [declared workload settings](../operations/managed-configuration.md#declared-workload-settings). |
+| `configuration.not_loaded` | cluster | Critical for `Access` and `Plugins`, else Warning | condition | `home.manage` | A replica failed twice in a row to load the named group of the configuration it keeps in memory. It works with the last state it loaded and tries again every 5 seconds. Read the error in that replica's log. The alert clears with the next good load. |
 | `automation.disabled` | automations | Error | condition | `automations.manage` | An automation was switched off because something it depends on changed. Repair it and enable it. |
 | `workflow.scripting_switched_off` | automations | Warning | event | `automations.manage` | A workflow was not started because it holds a C# script block while `Managed:Capabilities:CSharpScripting` is `false`. |
 | `workflow.script_plugin_missing` | plugins | Warning | condition | `integrations.manage` | Workflows hold the C# Script block and the plugin `csharp-script` is not installed. Install it from the plugin catalogue. |
@@ -304,10 +305,10 @@ Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises e
 - The message names the feature and the reason. It says that no part of the refused change is applied and the last valid configuration stays in force.
 - The exception is the `oidc-local-login` rule, where the declared section is in force and only `DisableLocalLogin` is held back.
 
-`configuration.pending` is raised by the owner of the `applied-snapshots` unit.
+`configuration.pending` is raised for the two workload features by the one instance in the home that writes declared workload settings.
 
-- A declared configuration applied as a snapshot waits when the fleet does not agree on it, or when the feature judges it cannot apply it now.
-- After the same reason has held for 15 minutes, one alert per feature is raised. The message names the feature and the reason, including each replica that holds the change, and never a secret value.
+- It is raised as soon as a declaration cannot be written: the feature judges it unsafe now, a value is invalid, or a secret reference does not resolve.
+- There is one alert per feature. The message names the feature and the reason, and never a secret value. A changed reason updates the open alert.
 - It clears when the declaration is applied or no longer declared.
 
 The same kind, keyed by feature and replica, also reports a declaration that a replica holds but applies only at its next restart. That is a `Managed:*` section that appeared after the start, or a changed or removed section that is read only at start (`Managed:Capabilities`). Each replica compares its configuration with the sections it registered at boot on every reload. The alert resolves once the report no longer lists it, which a restart does.

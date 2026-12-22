@@ -63,7 +63,6 @@ public static class EndpointPluginRouting
             "api/plugins/{pluginTypeId}/{**rest}",
             AllRoutedMethods,
             HandleAsync)
-            .AcknowledgeWrites()
             .RequireAuthorization(AuthorizationPolicies.IntegrationsManage);
 
         return routes;

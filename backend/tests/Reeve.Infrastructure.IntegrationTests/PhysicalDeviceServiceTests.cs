@@ -2,7 +2,6 @@ using System.Security.Claims;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -763,7 +762,7 @@ public sealed class PhysicalDeviceServiceTests
     private PhysicalDeviceService CreateReadService(ReeveDbContext dbContext)
     {
         var accessContexts = TestAccessContexts.Create(dbContext,
-            new MemoryCache(new MemoryCacheOptions()), _authorizationService, _currentUserAccessor);
+            _authorizationService, _currentUserAccessor);
 
         return new PhysicalDeviceService(
             dbContext, _clock, _currentUserAccessor, _authorizationService, accessContexts,
@@ -791,7 +790,7 @@ public sealed class PhysicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
             authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), global::NSubstitute.Substitute.For<global::Reeve.Cluster.IChangeLog>());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
     }
 
     private LogicalDeviceService CreateWriteService(
@@ -807,7 +806,7 @@ public sealed class PhysicalDeviceServiceTests
             _currentUserAccessor,
             _authorizationService,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), _sourceRemovals,
-            new NoWorkflowDraftRewrites(), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+            new NoWorkflowDraftRewrites());
 
     private sealed class RecordedSql : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {

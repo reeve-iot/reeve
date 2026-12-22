@@ -50,7 +50,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(NSubstitute.Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         return services.BuildServiceProvider();
     }
 
@@ -134,7 +134,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddSingleton(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
 
@@ -209,7 +209,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddScoped<ICurrentUserAccessor, StubCurrentUser>();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.AddClusterCapture(Configuration());
+        services.AddClusterServices(Configuration());
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
@@ -223,7 +223,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         var services = BaseServices();
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.AddClusterCapture(Configuration());
+        services.AddClusterServices(Configuration());
         services.AddScoped<ICurrentUserAccessor, StubCurrentUser>();
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -335,13 +335,13 @@ public sealed class WorkloadHostSeamRegistrationTests
     }
 
     [Fact]
-    public void The_settings_seam_resolves_to_the_managed_composite_as_one_singleton()
+    public void The_settings_seam_resolves_to_the_database_source_as_one_singleton()
     {
         using var provider = BuildProvider();
         using var scope = provider.CreateScope();
 
         scope.ServiceProvider.GetRequiredService<IWorkloadOrchestratorSettingsSource>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Managed.ManagedWorkloadSettingsSource>()
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.HostSettings.DatabaseWorkloadSettingsSource>()
             .And.BeSameAs(provider.GetRequiredService<IWorkloadOrchestratorSettingsSource>());
     }
 

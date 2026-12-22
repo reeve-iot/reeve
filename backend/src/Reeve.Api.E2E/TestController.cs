@@ -9,6 +9,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
@@ -39,11 +40,8 @@ public sealed class TestController : ControllerBase
     private readonly WorkloadsStoreOptions _workloadsStore;
     private readonly WorkloadsDbContext _workloads;
     private readonly Reeve.Infrastructure.Plugins.DeviceIngestViewCache _ingestViews;
-    private readonly Reeve.Cluster.IChangeLog _changeLog;
-    private readonly Reeve.Cluster.IChangeAck _changeAck;
+    private readonly IConfigChanges _configChanges;
     private readonly IPluginInstanceOutageDrain _outageDrain;
-    private readonly Reeve.Infrastructure.Workloads.HostSettings.IWorkloadSettingsRefresh _workloadSettingsRefresh;
-    private readonly Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsChanges _workloadSettingsChanges;
 
     public TestController(
         E2ETestClock clock,
@@ -55,14 +53,9 @@ public sealed class TestController : ControllerBase
         WorkloadsStoreOptions workloadsStore,
         WorkloadsDbContext workloads,
         Reeve.Infrastructure.Plugins.DeviceIngestViewCache ingestViews,
-        Reeve.Cluster.IChangeLog changeLog,
-        Reeve.Cluster.IChangeAck changeAck,
-        IPluginInstanceOutageDrain outageDrain,
-        Reeve.Infrastructure.Workloads.HostSettings.IWorkloadSettingsRefresh workloadSettingsRefresh,
-        Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsChanges workloadSettingsChanges)
+        IConfigChanges configChanges,
+        IPluginInstanceOutageDrain outageDrain)
     {
-        _workloadSettingsRefresh = workloadSettingsRefresh;
-        _workloadSettingsChanges = workloadSettingsChanges;
         _clock = clock;
         _dbContext = dbContext;
         _initializer = initializer;
@@ -72,8 +65,7 @@ public sealed class TestController : ControllerBase
         _workloadsStore = workloadsStore;
         _workloads = workloads;
         _ingestViews = ingestViews;
-        _changeLog = changeLog;
-        _changeAck = changeAck;
+        _configChanges = configChanges;
         _outageDrain = outageDrain;
     }
 
@@ -218,12 +210,6 @@ public sealed class TestController : ControllerBase
         _ingestViews.InvalidateAll();
         await _initializer.InitializeAsync(cancellationToken);
         await ResetDeviceStateAsync(cancellationToken);
-        if (!preserveSubstrate)
-        {
-            await _workloadSettingsRefresh.RefreshAsync(cancellationToken);
-            await _workloadSettingsChanges.ChangedAsync(cancellationToken);
-        }
-
         return Ok();
     }
 
@@ -237,18 +223,8 @@ public sealed class TestController : ControllerBase
             return;
         }
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await _dbContext.PluginPoolAssignments.AppendedToChangeLog().ExecuteDeleteAsync(cancellationToken);
-        await _dbContext.PluginPools.Where(pool => pool.Id != DefaultPoolId).AppendedToChangeLog().ExecuteDeleteAsync(cancellationToken);
-        var seq = await _changeLog.AppendAsync(
-            transaction.GetDbTransaction(),
-            [
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentState.AggregateType),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolState.AggregateType),
-            ],
-            cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        await _changeAck.WaitAppliedAsync(seq, cancellationToken);
+        await _dbContext.PluginPoolAssignments.ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.PluginPools.Where(pool => pool.Id != DefaultPoolId).ExecuteDeleteAsync(cancellationToken);
     }
 
     private async Task StopPluginInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
@@ -263,46 +239,17 @@ public sealed class TestController : ControllerBase
         }
     }
 
-    private async Task DisablePluginInstancesAsync(CancellationToken cancellationToken)
-    {
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        // The keyless plugin_instance entry appended below covers this write.
-        await _dbContext.PluginInstances
-            .Where(instance => instance.IsEnabled && instance.PluginTypeId != SeedIds.SystemPluginTypeId).AppendedToChangeLog()
+    private Task DisablePluginInstancesAsync(CancellationToken cancellationToken) =>
+        _dbContext.PluginInstances
+            .Where(instance => instance.IsEnabled && instance.PluginTypeId != SeedIds.SystemPluginTypeId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(instance => instance.IsEnabled, false), cancellationToken);
-        var seq = await _changeLog.AppendAsync(
-            transaction.GetDbTransaction(),
-            [new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginInstanceStateReconciler.Type)],
-            cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        await _changeAck.WaitAppliedAsync(seq, cancellationToken);
-    }
 
     private async Task ResetDeviceStateAsync(CancellationToken cancellationToken)
     {
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var seq = await _changeLog.AppendAsync(
-            transaction.GetDbTransaction(),
-            [
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Devices.Reconciling.DeviceReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Authorization.Reconciling.AccessReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Helpers.Reconciling.HelperReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Automations.Reconciling.AutomationReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Workflows.Reconciling.WorkflowReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Utility.Reconciling.UtilityMeterReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Security.Reconciling.EgressReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Household.Reconciling.HomeReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Authentication.Reconciling.OidcReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Cameras.MediaPlane.Reconciling.MediaPlaneReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Workloads.Reconciling.WorkloadSettingsReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Integrations.MatterBridge.Reconciling.MatterBridgeReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Repositories.Reconciling.IndexesReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginInstanceStateReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentState.AggregateType),
-            ],
-            cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        await _changeAck.WaitAppliedAsync(seq, cancellationToken);
+        foreach (var group in Enum.GetValues<ConfigGroup>())
+        {
+            await _configChanges.PublishAsync(group, cancellationToken);
+        }
     }
 
     private static readonly ConcurrentQueue<WebhookReceipt> _webhookReceipts = new();

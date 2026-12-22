@@ -163,14 +163,18 @@ bridge, so there is one link, and no replica has to forward a frame to another.
   state message. It forces a resend of every exposed device on the second consecutive
   probe that reads a new bridge session id, and at least 10 minutes after the previous forced pass. A lost button press
   is not repeated.
-- Configuration and exposure changes reach every replica as `matter_bridge` generations, which wake the link's
-  configuration pass and rebuild.
-  See [Configuration-derived state is read through a generation](../architecture/constraints.md#configuration-derived-state-is-read-through-a-generation).
+- Configuration and exposure changes do not travel on the bus. Every replica reads them through `IConfigView<>`, and
+  `Changed` of the view wakes the link's configuration pass and rebuild.
+  See [Configuration is read from the state in memory](../architecture/constraints.md#configuration-is-read-from-the-state-in-memory).
 
-The link rebuilds the exposure gate from the configuration its replica applied, and discards a build when that
-configuration changed meanwhile. A fixed 25-second tick also asks for a rebuild, which heals what a lost request left behind.
-A descriptor change of an exposed device appends a `matter_bridge:{id}` change entry, so the bridge hears of a
-structural change without waiting for the tick.
+The link rebuilds the exposure gate when the state of the bridge, the devices or the access rules changes, or a plugin
+grant does. A rebuild takes each state once at its start, and changes that arrive while it runs lead to one more
+rebuild with the newest state. The result goes to the bridge only when it differs from the last one the bridge
+received. A resync sends it in any case, and so does a rebuild 25 seconds after the last send, which a tick asks for
+when nothing else does. That heals what a lost request left behind.
+The state of the bridge covers the stored descriptors of the exposed devices, so a descriptor change reaches the
+link on whichever replica it runs, without waiting for the tick. A state report changes no descriptor and wakes
+nothing.
 
 `reeve_matter_bridge_button_presses_total{outcome}` counts button presses: `delivered`, `deduplicated` and
 `send_failed` on the replica the bridge is connected to, and `forwarded` on any other.
@@ -450,5 +454,5 @@ Structural limits:
 - [matter-vendor-clusters.md](matter-vendor-clusters.md): the vendor clusters the bridge serves.
 - [Matter controller](matter-controller.md): the other direction.
 - [integrations.md](../architecture/integrations.md): sidecars and the session plane.
-- [cluster.md](../architecture/cluster.md): owned units, generations and the cluster bus the bridge relies on.
+- [cluster.md](../architecture/cluster.md): owned units and the cluster bus the bridge relies on.
 - [camera-media.md](../architecture/camera-media.md): the camera media proxy the bridge pulls from.

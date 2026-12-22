@@ -164,7 +164,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
                 "a peer takes B's place",
                 factory.AckTimeout + Cluster.RenewTimeout + stepsBound + Overrun,
                 asking.Token);
-            await factory.StallFenceAsync(b.Services);
+            await ClusterAcceptanceFactory.FenceAsync(b.Services);
             var fencedAt = await step0;
             var dispatchClosedAt = await step4.WaitAsync(Overrun);
             (await ValidSlotsAsync(RunSlotKey(held), b.ReplicaId)).Should().Be(0, "fence step 3 ended B's place");

@@ -157,8 +157,8 @@ commissioned is healthy, awaiting commissioning. The integration status on that 
 `GET api/integrations`) of an enabled bridge is `ConfiguredNotChecked`, shown as Configured (not checked),
 with no last-successful-check time, because saving the settings does not contact the bridge; a disabled
 bridge is Not configured. On a multi-replica backend, saved settings and identity
-changes apply on the replica holding the Matter link when the `matter_bridge` configuration generation
-reaches it, and at the latest at its 30-second configuration pass.
+changes apply on the replica holding the Matter link when that replica has reloaded
+them, and at the latest at its 30-second configuration pass.
 
 The page shows two panels. **Readiness checks** are what the backend evaluates, and a fail there gates
 discovery: the bridge has an identity to act as, and some backend replica holds the single-owner link.
@@ -347,7 +347,7 @@ because Matter requires distinct descriptions. Floor maps are not modelled.
 keeps its token. Only the shown name follows the label: the area id and the mapping of a controller's
 selection stay on the token, so renaming never repoints a stored selection or automation. A name equal to
 another area's shown name is dropped for every area that would share it, and so is a name over 128 bytes.
-A change reaches the bridge through the change log like an exposure change, and a changed name rebuilds the
+A change reaches the bridge like an exposure change, and a changed name rebuilds the
 vacuum's endpoint under the same endpoint number. While the vacuum is offline the bridge keeps its stored
 shape and applies new names when it is back. A label for an area the device does not report is ignored.
 

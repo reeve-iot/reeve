@@ -17,13 +17,20 @@ public sealed class PluginTypeState(FrozenDictionary<string, PluginTypeEntry> ty
 
     public PluginTypeEntry? Find(string pluginTypeId) => types.GetValueOrDefault(Fold(pluginTypeId));
 
-    public static PluginTypeState Build(IReadOnlyList<PluginInstallation> installations) => new(installations
-        .GroupBy(installation => Fold(installation.PluginTypeId))
-        .Select(ofType => PluginInstallationPrecedence.Pick(ofType, ofType.Key))
-        .OfType<PluginInstallation>()
-        .ToFrozenDictionary(
-            picked => Fold(picked.PluginTypeId),
-            picked => new PluginTypeEntry(
-                picked.PluginTypeId, picked.RepositoryId, picked.InstalledVersion, picked.ArtifactSha256, picked.SignatureStatus),
-            StringComparer.Ordinal));
+    public static PluginTypeState Build(IReadOnlyList<PluginInstallation> installations, PluginTypeState? previous = null)
+    {
+        var entries = installations
+            .GroupBy(installation => Fold(installation.PluginTypeId))
+            .Select(ofType => PluginInstallationPrecedence.Pick(ofType, ofType.Key))
+            .OfType<PluginInstallation>()
+            .ToFrozenDictionary(
+                picked => Fold(picked.PluginTypeId),
+                picked => new PluginTypeEntry(
+                    picked.PluginTypeId, picked.RepositoryId, picked.InstalledVersion, picked.ArtifactSha256, picked.SignatureStatus),
+                StringComparer.Ordinal);
+        return previous is not null && previous.Types.Count == entries.Count
+            && entries.All(entry => previous.Types.GetValueOrDefault(entry.Key) == entry.Value)
+            ? previous
+            : new PluginTypeState(entries);
+    }
 }

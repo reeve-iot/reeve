@@ -3,14 +3,10 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Integrations.MatterBridge;
-using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
@@ -27,7 +23,7 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
         new(Enabled: true, InstanceId: "matter-bridge-test", BridgeIdentityId: Identity);
 
     private readonly BridgeSessions sessions = new();
-    private readonly FakeGenerationStore generations = Serving(Configured);
+    private readonly MatterViews views = Serving(Configured);
     private readonly MatterBridgeStateSignal signal = new();
     private readonly FakeTimeProvider time = new();
     private readonly RecordingLogger log = new();
@@ -210,13 +206,13 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
     [Fact]
     public async Task A_narrowed_grant_replaces_the_link()
     {
-        generations.Publish((PluginGrantConvergence.AggregateType, MatterGenerationRig.GrantedTypes("Light", "Outlet")));
+        views.Plugins.Publish(grants: MatterViews.GrantedTypes("Light", "Outlet"));
         await using var host = await StartedAsync();
         sessions.Open();
         await SettledAsync(host);
         var before = host.LinkForTest;
 
-        generations.Publish((PluginGrantConvergence.AggregateType, MatterGenerationRig.GrantedTypes("Light")));
+        views.Plugins.Publish(grants: MatterViews.GrantedTypes("Light"));
         signal.Raise();
         await SettledAsync(host);
 
@@ -226,13 +222,13 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
     [Fact]
     public async Task A_replica_that_does_not_serve_yet_starts_the_link_on_a_later_pass()
     {
-        var empty = new FakeGenerationStore();
+        var empty = new MatterViews();
         await using var host = await StartedAsync(store: empty);
         sessions.Open();
         await SettledAsync(host);
         host.LinkRunning.Should().BeFalse();
 
-        empty.Publish(StatesOf(Configured));
+        empty.Load(MatterViews.BridgeState(Configured), MatterViews.DeviceStateOf());
         time.Advance(TimeSpan.FromSeconds(30));
 
         await Spin.UntilAsync(() => host.LinkRunning, HangGuard);
@@ -373,11 +369,11 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
     }
 
     private async Task<MatterBridgeIntegrationHost> StartedAsync(
-        IPluginHostServicesFactory? factory = null, ILoggerFactory? loggerFactory = null, FakeGenerationStore? store = null)
+        IPluginHostServicesFactory? factory = null, ILoggerFactory? loggerFactory = null, MatterViews? store = null)
     {
         var host = new MatterHostParts
         {
-            Generations = store ?? generations,
+            Views = store ?? views,
             Signal = signal,
             HostServices = factory ?? MatterHostParts.Creating(MatterHostParts.Services()),
             LoggerFactory = loggerFactory ?? NullLoggerFactory.Instance,
@@ -405,8 +401,7 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
 
     private void Save(MatterBridgeOptions options)
     {
-        generations.Publish((MatterBridgeReconciler.Type, MatterGenerationRig.BridgeState(options)));
-        signal.Raise();
+        views.Matter.Publish(MatterViews.BridgeState(options));
     }
 
     private static Reeve.Adapters.Protocol.Session.SessionEnvelope CommandFrame(Guid device) =>
@@ -414,15 +409,8 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
             "corr-" + device, device.ToString(), 1,
             new CanonicalDeviceCommandRequest(DeviceType.Light, [new DeviceCommandValue("light.isOn", CapabilityKind.Toggle, BoolValue: true)])));
 
-    private static FakeGenerationStore Serving(MatterBridgeOptions options)
-    {
-        var store = new FakeGenerationStore();
-        store.Publish(StatesOf(options));
-        return store;
-    }
-
-    private static (string Type, object State)[] StatesOf(MatterBridgeOptions options) =>
-        MatterGenerationRig.States(MatterGenerationRig.BridgeState(options), MatterGenerationRig.DeviceStateOf(Array.Empty<TypedDeviceSummaryResponse>()));
+    private static MatterViews Serving(MatterBridgeOptions options) =>
+        MatterViews.Of(MatterViews.BridgeState(options), MatterViews.DeviceStateOf());
 
     private sealed class GatedHostServices
     {

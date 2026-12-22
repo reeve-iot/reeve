@@ -41,14 +41,12 @@ public sealed class AutomationService(
     TriggerStateConditionRegistry stateConditions,
     IDeviceModelRevalidator modelRevalidator,
     IDeviceModelAlerts alerts,
-    Reeve.Application.Auditing.IAuditWriter auditWriter,
-    ReeveReadDbContext? readDb = null) : IAutomationService
+    Reeve.Application.Auditing.IAuditWriter auditWriter) : IAutomationService
 {
     private const string WebhookTriggerTypeId = "Webhook";
     private const string AutomationObjectType = "automation";
 
     private readonly AutomationAuditTrail audit = new(auditWriter);
-    private readonly ReeveDbContext readDb = readDb ?? db;
 
     public async Task<IReadOnlyCollection<AutomationSummaryResponse>> GetAutomationsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
@@ -59,7 +57,7 @@ public sealed class AutomationService(
             .OrderBy(a => a.Name)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var missing = await MissingReferenceReader.ForAutomationsAsync(readDb, workflowDb, automations, cancellationToken).ConfigureAwait(false);
+        var missing = await MissingReferenceReader.ForAutomationsAsync(db, workflowDb, automations, cancellationToken).ConfigureAwait(false);
 
         var workflowNames = await WorkflowNamesAsync(
             automations.Select(a => a.WorkflowId), cancellationToken).ConfigureAwait(false);

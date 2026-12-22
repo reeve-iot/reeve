@@ -10,6 +10,6 @@ public sealed class DeviceRehomeAnnouncer(IDeviceModelAlerts alerts) : IDeviceRe
         await alerts.DeviceRehomedAsync(announcement, cancellationToken).ConfigureAwait(false);
         if (announcement.Exposure is { WarrantsAlert: true } exposureChange)
             await alerts.DeviceExposureChangedAsync(new DeviceExposureAnnouncement(announcement.TargetDeviceId, announcement.TargetDeviceName,
-                exposureChange, true, false), cancellationToken).ConfigureAwait(false);
+                exposureChange, true), cancellationToken).ConfigureAwait(false);
     }
 }

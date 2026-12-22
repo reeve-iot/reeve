@@ -23,6 +23,11 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         ["Cluster:RejoinBackoff"] = "00:00:05",
     };
 
+    private static readonly IReadOnlyDictionary<string, string> RejoinAfterTheRunEnded = new Dictionary<string, string>
+    {
+        ["Cluster:RejoinBackoff"] = "00:01:00",
+    };
+
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
 
     public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
@@ -35,6 +40,7 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         await factory.PeersAsync();
         await factory.AssertAllServingAsync(ServingBound);
         await AcceptanceSupport.AdministratorAsync(factory, "fenced-run");
+        var replica = await factory.StartReplicaAsync("fenced-run", settings: RejoinAfterTheRunEnded);
         var instance = await factory.CreatePluginInstanceAsync("virtual-devices", "Dispatch target");
         await factory.RunPluginInstanceAsync(instance, factory.Hosts);
         var cluster = factory.Services.GetRequiredService<IOptions<ClusterOptions>>().Value;
@@ -46,9 +52,9 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         Exception? failure = null;
         try
         {
-            _ = held.TriggerOnEach(factory.Hosts);
-            var old = await held.Journal.FirstAsync(_ => true, "one host runs the Single workflow");
-            var holder = FenceSteps.HostOf(factory, old.ReplicaId);
+            var holder = replica.Services;
+            _ = held.TriggerOn(holder);
+            var old = await held.Journal.FirstAsync(run => run.ReplicaId == replica.ReplicaId, "the replica runs the Single workflow");
             await Waits.UntilAsync(() => old.Dispatches.Count > 0, "the run dispatches while its host serves");
             var oldLock = factory.Mutexes.Of(held.BudgetKey).Single(tenure => tenure.ReplicaId == old.ReplicaId);
             var step0 = FenceSteps.LeavesServingAsync(holder);
@@ -57,7 +63,7 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
             var others = () => (IReadOnlyList<IServiceProvider>)[.. factory.Hosts.Where(host => host != holder)];
             var peerRun = held.TriggerUntilAsync(
                 others, run => run.ReplicaId != old.ReplicaId, "a peer runs the workflow", factory.AckTimeout + cluster.RenewTimeout + stepsBound + Overrun);
-            await factory.StallFenceAsync(holder);
+            await ClusterAcceptanceFactory.FenceAsync(holder);
             var fencedAt = await step0;
             var dispatchClosedAt = await step4.WaitAsync(Overrun);
             await Waits.UntilAsync(() => oldLock.LostAt is not null, "the run's lock fired Lost");
@@ -79,7 +85,6 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
             Stopwatch.GetElapsedTime(next.EnteredAt, lastStep).Should().BeLessThanOrEqualTo(
                 stepsBound, "the two runs' non-dispatch steps overlap by at most the heartbeat and the cancel time");
 
-            ClusterAcceptanceFactory.FaultsOf(holder).ClearAll();
             await ReplicaPhases.WaitForPhaseAsync(holder, ReplicaPhase.Serving, ReadmissionBound);
             await HeldWorkflow.WaitDecidedAsync(held.TriggerOn(holder), Overrun);
             held.Journal.Runs.Where(run => run.ReplicaId == old.ReplicaId).Should().ContainSingle(
@@ -94,6 +99,7 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         {
             await held.EndAsync(Overrun);
             held.Dispose();
+            await factory.StopReplicaAsync(replica);
             await factory.RestoreFleetAsync(failure);
         }
     }

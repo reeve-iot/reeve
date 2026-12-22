@@ -149,9 +149,9 @@ public sealed class SessionGrantRefreshTests
 
     private void SnapshotGrants(params string[] codes) =>
         access.TryGet().Returns(AccessState.Build(
-            new AccessRows([(userId, UserStatus.Active)], [.. codes.Select(code => (userId, code))], [], [], []), 1));
+            new AccessRows([(userId, UserStatus.Active)], [.. codes.Select(code => (userId, code))], [], [], [])));
 
-    private void SnapshotGrantsNothing() => access.TryGet().Returns(AccessState.Build(new AccessRows([], [], [], [], []), 1));
+    private void SnapshotGrantsNothing() => access.TryGet().Returns(AccessState.Build(new AccessRows([], [], [], [], [])));
 
     private void DatabaseGrants(params string[] permissions) =>
         grantSource.ReadAsync(userId, Arg.Any<CancellationToken>()).Returns(new UserGrants([], permissions));

@@ -57,7 +57,7 @@ public sealed class RepositoryCredentialAssignmentTests : IDisposable
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, Substitute.For<IAuditWriter>(), new FixedClock(), httpClientFactory: null!,
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
         HostPolicy(), credentialStore: null!, Guard(), new NullRecorder(),
-        scopeFactory: null!, Substitute.For<Reeve.Cluster.IChangeLog>(), Substitute.For<IFeatureConfig<IndexesConfig>>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+        scopeFactory: null!, Substitute.For<IFeatureConfig<IndexesConfig>>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
 
     public static TheoryData<Guid> Unassignable => new()
     {

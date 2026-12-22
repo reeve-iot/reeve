@@ -6,7 +6,6 @@ using NSubstitute.ExceptionExtensions;
 using Reeve.Api.Controllers;
 using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
-using Reeve.Application.Configuration.Snapshots;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Application.Versioning;
 using Reeve.Contracts;
@@ -21,15 +20,12 @@ namespace Reeve.Api.Tests.Controllers;
 
 public sealed class SystemStatusControllerTests
 {
-    private const string Feature = "snapshot-test";
 
     private static readonly Guid UserId = Guid.Parse("5fc2b5cf-cbda-44ae-8b7d-e23b57b169c0");
 
     private static readonly DateTimeOffset StartedAt = new(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
 
-    private static readonly string ShaX = new('a', 64);
 
-    private static readonly string ShaY = new('b', 64);
 
     [Fact]
     public async Task The_cluster_box_lists_every_replica_and_a_silent_one_makes_it_need_attention()
@@ -125,31 +121,6 @@ public sealed class SystemStatusControllerTests
     }
 
     [Fact]
-    public async Task The_declaration_shown_for_a_feature_is_the_one_most_replicas_report()
-    {
-        var controller = Controller(
-            FleetOf(Declaring("r1", Feature, ShaX), Declaring("r2", Feature, ShaY), Declaring("r3", Feature, ShaY)), snapshots: SnapshotHeads());
-
-        var shown = await controller.ReadAppliedSnapshotsAsync(CancellationToken.None);
-
-        shown.Should().ContainSingle().Which.DeclaredSha.Should().Be(ShaY);
-    }
-
-    [Theory]
-    [InlineData(true, null)]
-    [InlineData(false, "The replica does not declare the feature")]
-    public async Task A_replica_that_does_not_declare_a_feature_is_an_error_only_while_the_feature_is_managed(bool released, string? expected)
-    {
-        var head = new AppliedSnapshotFeatureStatus(Feature, null, null, null, null, null, null, null,
-            released ? "r1" : null, released ? StartedAt : null);
-        var controller = Controller(FleetOf(Declaring("r1", "another-feature", ShaX)), snapshots: SnapshotHeads(head));
-
-        var shown = await controller.ReadAppliedSnapshotsAsync(CancellationToken.None);
-
-        shown!.Single(snapshot => snapshot.Feature == Feature).Replicas.Should().ContainSingle().Which.Error.Should().Be(expected);
-    }
-
-    [Fact]
     public async Task An_alert_box_serialises_its_alerts_as_alert_contracts_and_leaves_its_detail_empty()
     {
         var at = new DateTimeOffset(2026, 10, 9, 10, 0, 0, TimeSpan.Zero);
@@ -208,12 +179,6 @@ public sealed class SystemStatusControllerTests
         Report = new ReplicaStatusReport(id, "1.6.0", StartedAt, true, [], [], true, [], 0, StartedAt, StartedAt),
     };
 
-    private static FleetReplica Declaring(string id, string feature, string sha)
-    {
-        var replica = Answering(id);
-        return replica with { Report = replica.Report! with { DeclaredSnapshots = [new DeclaredSnapshotStatus(feature, sha, null, [])] } };
-    }
-
     private static IFleetReports Reading(Fleet fleet)
     {
         var reports = Substitute.For<IFleetReports>();
@@ -221,19 +186,12 @@ public sealed class SystemStatusControllerTests
         return reports;
     }
 
-    private static IAppliedSnapshotStatusReader SnapshotHeads(params AppliedSnapshotFeatureStatus[] heads)
-    {
-        var reader = Substitute.For<IAppliedSnapshotStatusReader>();
-        reader.ReadAsync(Arg.Any<CancellationToken>()).Returns(heads);
-        return reader;
-    }
+    private static SystemStatusController Controller(Fleet fleet, IAlertQuery? alerts = null) =>
+        Controller(Reading(fleet), alerts);
 
-    private static SystemStatusController Controller(Fleet fleet, IAlertQuery? alerts = null, IAppliedSnapshotStatusReader? snapshots = null) =>
-        Controller(Reading(fleet), alerts, snapshots);
-
-    private static SystemStatusController Controller(IFleetReports reports, IAlertQuery? alerts = null, IAppliedSnapshotStatusReader? snapshots = null) =>
+    private static SystemStatusController Controller(IFleetReports reports, IAlertQuery? alerts = null) =>
         new(reports, alerts ?? Substitute.For<IAlertQuery>(), null!, null!, new SecretDiagnosticsSnapshot(), null!, null!, null!, null!, null!, null!, null!,
             Substitute.For<IPluginHealthView>(), null!, ManagedFeatureSet.None, Substitute.For<IManagedConfigurationErrors>(),
             NullLogger<SystemStatusController>.Instance, DeploymentCapabilities.All, Substitute.For<IDeclaredCapabilities>(),
-            new HostRuntimeVersion(10), snapshots);
+            new HostRuntimeVersion(10));
 }

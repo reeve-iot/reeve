@@ -134,7 +134,7 @@ public sealed class SessionCookieSlideTests : IAsyncLifetime
         optionsMonitor.Get(Arg.Any<string>()).Returns(options);
         var access = Substitute.For<IConfigView<AccessState>>();
         access.TryGet().Returns(AccessState.Build(
-            rows ?? new AccessRows([(UserId, UserStatus.Active)], [(UserId, "devices.view")], [], [], []), 1));
+            rows ?? new AccessRows([(UserId, UserStatus.Active)], [(UserId, "devices.view")], [], [], [])));
 
         var handler = new SessionCookieAuthenticationHandler(
             optionsMonitor, NullLoggerFactory.Instance, UrlEncoder.Default, replica.Store,

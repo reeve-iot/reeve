@@ -28,7 +28,6 @@ internal static class ApiRegistration
             };
         });
         services.AddHttpContextAccessor();
-        services.AddSingleton<Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp, Reeve.Api.Http.ResponseCompletedFollowUp>();
         services.AddScoped<ICurrentUserAccessor, HttpContextCurrentUserAccessor>();
         services.AddReplicaRequestHandler<Reeve.Api.Diagnostics.ReplicaLogsHandler, Reeve.Application.ReplicaStatus.ReadReplicaLogs, Reeve.Contracts.SystemReplicaLogsResponse>();
         services.AddReeveRateLimits(configuration);

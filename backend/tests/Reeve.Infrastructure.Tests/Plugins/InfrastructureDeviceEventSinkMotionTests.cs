@@ -62,7 +62,7 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
                 clock,
                 new FakeClusterBus(),
                 new DeviceIngestViewPending(),
-                new InstalledDeviceState());
+                new FakeDeviceView());
             var provider = Substitute.For<IServiceProvider>();
             provider.GetService(typeof(IPluginDeviceRuntimeService)).Returns(runtime);
             provider.GetService(typeof(IDeviceRealtimeNotifier)).Returns(Notifier);

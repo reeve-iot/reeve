@@ -247,7 +247,7 @@ public sealed class ScopedSettingsStoreAccessTests
             sp.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(Microsoft.Extensions.Logging.Abstractions.NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(Microsoft.Extensions.Logging.Abstractions.NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             new SsrfGuard(ssrfOptions,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<SsrfGuard>.Instance,
                 HostTlsTrust.None, CertificateRejectionAlertReporter.None),

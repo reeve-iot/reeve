@@ -145,8 +145,8 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
                 options,
                 new[] { deviceId }.ToFrozenDictionary(id => id, _ => new MatterDeviceExposure(null, null, null)),
                 FrozenDictionary<Guid, MatterSceneExposure>.Empty)),
-            ViewOf(DeviceState.Load([new DeviceRow(deviceId, "lamp", deviceType, null, [])], 1, 0)),
-            ViewOf(AccessState.Build(new AccessRows([], [], [], [], []), 1)),
+            ViewOf(DeviceState.Load([new DeviceRow(deviceId, "lamp", deviceType, null, [])])),
+            ViewOf(AccessState.Build(new AccessRows([], [], [], [], []))),
             ViewOf(new PluginConfig(1, null!, null!, null!, PluginGrantState.Build([], null), null!)));
         return new MatterBridgeIntegrationHost.RunningLink(
             options, new TestHostServices(read, Substitute.For<ISceneControlAccess>()),

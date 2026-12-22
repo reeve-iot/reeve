@@ -224,7 +224,7 @@ public sealed class PluginMarketplaceService(
         var ownerIndexIds = repos.Where(r => r.OwnerIndexId != null).Select(r => r.OwnerIndexId!.Value).Distinct().ToList();
         if (ownerIndexIds.Count > 0)
         {
-            var indexNames = (indexes.TryGet() ?? throw new Reeve.Application.Generations.ReplicaNotServingException()).Indexes
+            var indexNames = (indexes.TryGet() ?? throw new Reeve.Application.Generations.ConfigurationNotLoadedException(nameof(Reeve.Application.Generations.ConfigGroup.Indexes))).Indexes
                 .Where(i => ownerIndexIds.Contains(i.Id))
                 .ToDictionary(i => i.Id, i => i.Name);
             items = items

@@ -79,7 +79,7 @@ public sealed class SubWorkflowBlockCrossOwnerTests
         var blocks = new WorkflowBlockRegistry([], [], true);
         services.GetService(typeof(IWorkflowEngine)).Returns(engine);
         services.GetService(typeof(Reeve.Infrastructure.Automations.IWorkflowEnabledGate)).Returns(TestWorkflowEnabledGate.AllEnabled);
-        services.GetService(typeof(IWorkflowService)).Returns(new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), new TestClock(DateTimeOffset.UtcNow), blocks, Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All));
+        services.GetService(typeof(IWorkflowService)).Returns(new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blocks), WorkflowContextForTests.CatalogOver(db, blocks), new TestClock(DateTimeOffset.UtcNow), blocks, Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All));
 
         return new WorkflowBlockContext
         {

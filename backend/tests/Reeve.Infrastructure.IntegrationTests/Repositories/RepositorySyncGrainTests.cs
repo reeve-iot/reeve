@@ -189,7 +189,7 @@ public sealed class RepositorySyncGrainTests : IAsyncLifetime
         objectStorageProvider: Storage(context), authorizationService: null!, hostPolicy: HostPolicy(),
         credentialStore: Substitute.For<IRepositoryCredentialStore>(), ssrfGuard: null!,
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(), scopeFactory: services.GetRequiredService<IServiceScopeFactory>(),
-        changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(), indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
+        indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
         capabilities: DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: services.GetRequiredService<IRepositorySyncs>(),
         marketplaceOptions: Options.Create(new BlueprintMarketplaceOptions()), logger: NullLogger<BlueprintRepositoryService>.Instance);
 

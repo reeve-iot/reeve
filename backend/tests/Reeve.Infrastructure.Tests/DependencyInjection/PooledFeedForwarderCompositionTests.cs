@@ -7,6 +7,8 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Tests.Shared;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
@@ -31,6 +33,7 @@ public sealed class PooledFeedForwarderCompositionTests
         var grains = new FeedGrains();
         var clients = Substitute.For<IPoolClients>();
         clients.For("pool-a").Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
+        var owned = new FakeDeviceView();
         IServiceCollection services = null!;
         await using var provider = Compose(composed =>
         {
@@ -38,10 +41,11 @@ public sealed class PooledFeedForwarderCompositionTests
             composed.AddPoolClusterStore();
             services.AddSingleton(new GrainPoolCallers(clients, new PooledBindings(), TimeProvider.System, _ => grains));
             services.AddSingleton<PooledFeedScopes, AllTypesFeedScopes>();
+            services.AddSingleton<IConfigView<DeviceState>>(owned);
         });
         var instance = Guid.NewGuid();
         var device = Guid.NewGuid();
-        provider.GetRequiredService<PluginDeviceOwnershipIndex>().Upsert("0xdev", new OwnedDevice(Guid.NewGuid(), device, "Lock"));
+        owned.Own("0xdev", new OwnedDevice(Guid.NewGuid(), device, "Lock"));
         provider.GetRequiredService<PooledProxies>().Apply("pool-a", new PoolObserved(
             "build",
             [new ObservedInstance(instance, 1, new InstanceState.Running(
@@ -106,7 +110,7 @@ public sealed class PooledFeedForwarderCompositionTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());

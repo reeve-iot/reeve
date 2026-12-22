@@ -38,7 +38,7 @@ public sealed class WorkflowFolderWriteRaceTests
     }
 
     private Task DeleteFolderAsync(Setup s) =>
-        new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>())
+        new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock)
             .DeleteFolderAsync(s.UserId, s.Doomed.Id);
 
     private static Task WriteAsync(Setup s, ReeveDbContext writerDb, string writer, Guid? folderId = null)

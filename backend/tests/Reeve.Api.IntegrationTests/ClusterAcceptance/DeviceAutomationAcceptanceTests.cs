@@ -157,7 +157,7 @@ public sealed class DeviceAutomationAcceptanceTests(ClusterAcceptanceFactory fac
         return (factory.Services, b.Services, c.Services);
     }
 
-    private Task<Guid> DeviceAsync(string name) => HelperReconcilerReplicaTests.CreateDeviceAsync(factory, $"{name}-{Guid.NewGuid():N}");
+    private Task<Guid> DeviceAsync(string name) => HelpersAcrossReplicasTests.CreateDeviceAsync(factory, $"{name}-{Guid.NewGuid():N}");
 
     private async Task<Guid[]> AutomationAsync(string name, params CreateAutomationTriggerRequest[] requested)
     {

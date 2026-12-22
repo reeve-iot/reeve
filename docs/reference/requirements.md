@@ -845,15 +845,16 @@ Several backend replicas can run behind a load balancer with no session affinity
 - Single-owner units (workflow resume, offline marking of session plugins) each run on one replica. Periodic clean-ups,
   the repository sync and the network scan run once in the home, on one replica. The Matter bridge link runs on the
   replica the bridge is connected to. The workload reconciler, watcher and retained scan run under an elected leader.
-- A configuration write is answered once every serving replica has applied it. A replica that cannot keep up fences
-  itself instead of serving stale configuration.
+- A configuration write is answered once the replica that took it has reloaded the configuration, or after 5 seconds. The
+  other replicas follow within moments, at most 60 seconds later. A replica cut off from the database keeps its last
+  state and stays in the load balancer.
 - An upgrade with a migration stops the whole fleet first. A build that has to migrate does not start while another
   replica runs, and a build older than the database does not start at all. It exits with code 75 and names the reason.
-- Admin hub membership is rechecked when an access change is applied and every 60 seconds, so a user who loses
-  a permission leaves its broadcast group once the replica has applied the change.
+- Admin hub membership is rechecked when an access change is loaded and every 60 seconds, so a user who loses
+  a permission leaves its broadcast group once the replica has loaded the change.
 - Any replica serves a request for an installed plugin type. An instance runs in its pool.
-  Enabling, disabling, editing or deleting an instance, or changing its grant, takes effect on every replica once
-  the write is acknowledged. For a moment the instance can read "not running", and the plugins page refetches
+  Enabling, disabling, editing or deleting an instance, or changing its grant, takes effect on every replica
+  within moments. For a moment the instance can read "not running", and the plugins page refetches
   while an enabled instance starts. A disabled instance's workloads run only after it is enabled and consent
   allows. The install wizard enables the new instance by default and lets the operator switch that off.
 
@@ -1276,11 +1277,11 @@ Migrations apply at boot behind a boot lock, followed by reference seeds and the
 
 ### A replica that is not serving
 
-A replica that has not joined the cluster, has been fenced or is behind the configuration it must serve refuses requests instead of acting on stale state. The refusal is a problem document with a top-level `errorCode` (`replica_not_serving`, `replica_fenced`, `replica_behind`) and a `Retry-After` header. A write whose commit is refused mid-request answers `503` `write_refused`. If entries were already appended it answers `202` `write_unconfirmed`.
+A replica that is starting or stopping fails `/health/ready`, so a load balancer that follows readiness sends it no requests. A fenced one stays ready, keeps its open connections and answers requests.
 
-A fenced replica still answers sign-in, health, metrics, `/version`, the client configuration, system status, replica logs and restart, and (with `home.manage`) `/api/admin/cluster/skips` and `/api/admin/cluster/status`. It closes open connections, including camera streams and Matter media. It runs no flow step or leader job and hands no command, notification or alert delivery to a plugin. Its plugin instances keep running and receiving device events, so an automation fired by an event only the fenced replica receives does not run during the fence, while one a peer also receives runs there. The devices behind its plugins move to a peer once the plugin closes its connection. The replica resumes once the cluster reports it serving again.
+A fenced replica runs no leader job and hands no command, notification or alert delivery to a plugin. Its plugin instances keep running and receiving device events, so an automation fired by an event only the fenced replica receives does not run during the fence, while one a peer also receives runs there. The devices behind its plugins move to a peer once the plugin closes its connection. The replica resumes once the cluster reports it serving again.
 
-The Android app waits `Retry-After` and retries an admission refusal once. It does not retry `write_refused`. On `write_refused` or `write_unconfirmed` it shows a notice and re-reads state ([mobile](mobile.md#cluster-refusals)). See [running multiple replicas](../operations/running-multiple-replicas.md).
+The Android app waits `Retry-After` and retries a refusal once ([mobile](mobile.md#cluster-refusals)). See [running multiple replicas](../operations/running-multiple-replicas.md).
 
 ### Health and observability
 

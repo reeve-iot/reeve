@@ -89,7 +89,7 @@ public sealed class HostTlsWiringTests
             scopeFactory,
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, hostTlsTrust: trust, tlsRejections: CertificateRejectionAlertReporter.None,
                 allowlistProvider: TestEgressAllowlistProvider.FromOptions(new TestAllowlist
                 {

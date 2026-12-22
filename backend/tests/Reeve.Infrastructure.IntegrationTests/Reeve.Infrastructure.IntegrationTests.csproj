@@ -63,12 +63,10 @@
     <Compile Include="..\Shared\FakeReplicaRequests.cs" Link="Shared\FakeReplicaRequests.cs" />
     <Compile Include="..\Shared\DirectRepositorySyncs.cs" Link="Shared\DirectRepositorySyncs.cs" />
     <Compile Include="..\Shared\SiloPorts.cs" Link="Shared\SiloPorts.cs" />
-    <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
-    <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
+    <Compile Include="..\Shared\ClusterComposition.cs" Link="Shared\ClusterComposition.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
     <Compile Include="..\Shared\OidcConfigFromStore.cs" Link="Shared\OidcConfigFromStore.cs" />
     <Compile Include="..\Shared\HandBuiltApplicationServices.cs" Link="Shared\HandBuiltApplicationServices.cs" />
-    <Compile Include="..\Shared\RecordingWorkflowWriteLog.cs" Link="Shared\RecordingWorkflowWriteLog.cs" />
     <Compile Include="..\Shared\WorkloadsTestContext.cs" Link="Shared\WorkloadsTestContext.cs" />
     <Compile Include="..\Shared\HostModuleStore.cs" Link="Shared\HostModuleStore.cs" />
     <Compile Include="..\Shared\TrustedKeysTestDoubles.cs" Link="Shared\TrustedKeysTestDoubles.cs" />
@@ -94,6 +92,7 @@
     <Compile Include="..\Shared\TestOwnedContext.cs" Link="Shared\TestOwnedContext.cs" />
     <Compile Include="..\Shared\GatewaySettingsRowData.cs" Link="Shared\GatewaySettingsRowData.cs" />
     <Compile Include="..\Shared\FakeClusterBus.cs" Link="Shared\FakeClusterBus.cs" />
+    <Compile Include="..\Shared\SettableConfigView.cs" Link="Shared\SettableConfigView.cs" />
     <Compile Include="..\Shared\IngestViewCaching.cs" Link="Shared\IngestViewCaching.cs" />
     <Compile Include="..\Shared\GateAnnouncementFakes.cs" Link="Shared\GateAnnouncementFakes.cs" />
     <Compile Include="..\Shared\NoAlertSubscriberGrants.cs" Link="Shared\NoAlertSubscriberGrants.cs" />
@@ -136,7 +135,9 @@
     <Compile Include="..\Shared\Fakes\FakeAlertSubscriberSlots.cs" Link="Shared\Fakes\FakeAlertSubscriberSlots.cs" />
     <Compile Include="..\Shared\Fakes\TestMeterFactory.cs" Link="Shared\Fakes\TestMeterFactory.cs" />
     <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />
-    <Compile Include="..\Shared\Fakes\FakeGenerationStore.cs" Link="Shared\Fakes\FakeGenerationStore.cs" />
+    <Compile Include="..\Shared\Fakes\FakeConfigView.cs" Link="Shared\Fakes\FakeConfigView.cs" />
+    <Compile Include="..\Shared\Fakes\AccessViews.cs" Link="Shared\Fakes\AccessViews.cs" />
+    <Compile Include="..\Shared\Fakes\FakeDeviceView.cs" Link="Shared\Fakes\FakeDeviceView.cs" />
     <Compile Include="..\Shared\Fakes\FakePluginConfigView.cs" Link="Shared\Fakes\FakePluginConfigView.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\StoredPlugins.cs" Link="Shared\StoredPlugins.cs" />
     <Compile Include="..\Shared\Fakes\FakeEnabledPluginInstanceIds.cs" Link="Shared\Fakes\FakeEnabledPluginInstanceIds.cs" />

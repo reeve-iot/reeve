@@ -45,7 +45,8 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
 
             chain = new StaleChain(holder, old, OpenTransactionsAsync);
             var refused = chain.RunUntilRefusedAsync(StaleInterval);
-            await factory.StallFenceAsync(holder);
+            await chain.FirstOpened.WaitAsync(Overrun);
+            await ClusterAcceptanceFactory.FenceAsync(holder);
             await refused.WaitAsync(Overrun);
             await Waits.UntilAsync(() => old.StoppingAt is not null, "fence step 0 stopped the holder's unit");
             var stoppedAt = old.StoppingAt!.Value;
@@ -80,7 +81,6 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
 
             (await MarkerExistsAsync(freshMarker)).Should().BeTrue("the new owner's fenced write commits, so the refusal above was the fence's");
 
-            ClusterAcceptanceFactory.FaultsOf(holder).ClearAll();
             await ReplicaPhases.WaitForPhaseAsync(holder, ReplicaPhase.Serving, ReadmissionBound);
             await Task.Delay(3 * cluster.PlacementInterval);
 
@@ -157,6 +157,9 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
         private readonly CancellationTokenSource stop = new();
         private (AsyncServiceScope Scope, FencedDbContextTransaction Transaction)? last;
         private Task loop = Task.CompletedTask;
+        private readonly TaskCompletionSource firstOpened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task FirstOpened => firstOpened.Task;
 
         public long BegunAt { get; private set; }
 
@@ -208,6 +211,7 @@ public sealed class StaleOwnerFencedWriteTests(ClusterAcceptanceFactory factory)
                 var pid = await db.Database.SqlQuery<int>($"SELECT pg_backend_pid() AS \"Value\"").SingleAsync(cancellation);
                 var previous = last;
                 (last, BegunAt, BackendPid) = ((scope, transaction), begunAt, pid);
+                firstOpened.TrySetResult();
 
                 if (previous is { } ended)
                 {

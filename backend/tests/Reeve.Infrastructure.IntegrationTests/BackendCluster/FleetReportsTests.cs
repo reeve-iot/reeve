@@ -104,7 +104,6 @@ public sealed class FleetReportsTests : IAsyncLifetime
             Id,
             [new PluginInstanceHealthStatus(Id, "Healthy", "fine", "running")],
             [new ManagedConfigurationError("egress", "invalid", At)],
-            [new DeclaredSnapshotStatus("egress", "abc", null, [new UnresolvedSnapshotReference("Token", "vault:kv/app#token")])],
             [new ManagedConfigurationError("capabilities", "changed", At)],
             [new PoolClientFaultStatus("garage", PoolClientFaultKind.BuildMismatch, At, ["10.0.0.7:30000"], "old", "2", "1")],
             "http://replica.invalid:8080/");

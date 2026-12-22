@@ -43,7 +43,7 @@ public sealed class LogicalDeviceMergeReferenceTests
         var clock = new TestClock(Now);
         return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), clock,
             new NoOpLogicalDeviceRealtimeNotifier(), logger ?? NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), GateTestKit.Drafts(db), Substitute.For<Reeve.Cluster.IChangeLog>());
+            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), GateTestKit.Drafts(db));
     }
 
     private static (Guid Target, Guid Absorbed, Guid UserId) SeedPair(ReeveDbContext db)

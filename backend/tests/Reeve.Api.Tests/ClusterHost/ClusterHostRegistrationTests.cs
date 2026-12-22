@@ -15,6 +15,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Cluster.Redis;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Cluster.Slots;
@@ -77,20 +78,6 @@ public sealed class ClusterHostRegistrationTests
             ("ConnectionStrings:PrimaryDatabase", Database));
 
         provider.GetRequiredService<IOptions<ClusterOptions>>().Value.ReplicaId.Should().Be("from-workflow");
-    }
-
-    [Fact]
-    public void The_applied_snapshot_capability_is_advertised_before_the_library_joins()
-    {
-        var configuration = new ConfigurationBuilder().Build();
-        var services = new ServiceCollection();
-        services.AddReeveClusterHost(configuration);
-
-        var started = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType?.Name).ToList();
-
-        started.Should().Contain("MembershipDriver");
-        started.IndexOf(nameof(AppliedSnapshotCapabilityAdvertiser)).Should().BeInRange(0, started.IndexOf("MembershipDriver") - 1,
-            "hosted services start in registration order, and the join carries the set the advertiser has made by then");
     }
 
     [Fact]
@@ -184,7 +171,7 @@ public sealed class ClusterHostRegistrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task The_production_composition_resolves_the_reconcilers_and_their_readers(bool trustedKeysManaged)
+    public async Task The_production_composition_resolves_the_cluster_services_and_the_configuration_readers(bool trustedKeysManaged)
     {
         var configuration = ProductionConfiguration(trustedKeysManaged);
         var services = new ServiceCollection();
@@ -198,8 +185,6 @@ public sealed class ClusterHostRegistrationTests
         object? fireDedup = null;
         var resolution = Task.Run(() =>
         {
-            var reconcilers = provider.GetRequiredService<IEnumerable<IReconciler>>().Select(r => r.AggregateType).ToArray();
-            provider.GetRequiredService<IClusterGenerations>();
             slots = provider.GetRequiredService<IClusterSlots>();
             provider.GetRequiredService<IClusterStatus>();
             fireDedup = provider.GetRequiredService<ReeveWorkflow.Core.Execution.IWorkflowFireDedup>();
@@ -219,14 +204,12 @@ public sealed class ClusterHostRegistrationTests
                 ? typeof(Reeve.Infrastructure.Plugins.ManagedTrustedKeysSource)
                 : typeof(Reeve.Infrastructure.Plugins.DatabaseTrustedKeysSource), "the source and the feature config are one switch");
             provider.GetRequiredService<IDeviceViewerSnapshotProvider>();
-            return reconcilers;
+            return provider.GetServices<IConfigSnapshot>().Select(snapshot => snapshot.Group).ToArray();
         });
         var finished = await Task.WhenAny(resolution, Task.Delay(TimeSpan.FromSeconds(10)));
 
-        finished.Should().BeSameAs(resolution, "a reconciler that reaches the generations never finishes resolving");
-        (await resolution).Should().Equal(
-            ["plugin_type", "plugin_instance", "plugin_grant", "plugin_pool", "plugin_pool_assignment", "device", "access", "helper", "automation", "workflow", "utility_meter", "egress", "home", "indexes", "oidc", "object-storage", "media_plane", "workload_settings", "matter_bridge", "applied_snapshot"],
-            "access follows device so the ownership index stamp window stays short");
+        finished.Should().BeSameAs(resolution, "a circular dependency never finishes resolving");
+        (await resolution).Should().OnlyHaveUniqueItems().And.BeEquivalentTo(Enum.GetValues<ConfigGroup>());
         slots.Should().BeOfType<DeadlockRetryingClusterSlots>("every mutex acquire goes through the deadlock retry");
         fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.EveryFireIsNew>("every start is made once, so none is held back as a duplicate");
     }
@@ -305,39 +288,6 @@ public sealed class ClusterHostRegistrationTests
         catch (Exception)
         {
         }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Resolving_the_reconcilers_never_builds_the_feature_config(bool trustedKeysManaged)
-    {
-        var configuration = ProductionConfiguration(trustedKeysManaged);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddReeveClusterHost(configuration);
-        var built = new List<Type>();
-        foreach (var descriptor in services.Where(d => d.ServiceType.IsGenericType
-                     && d.ServiceType.GetGenericTypeDefinition() == typeof(IFeatureConfig<>)).ToList())
-        {
-            var original = descriptor.ImplementationFactory!;
-            services.Remove(descriptor);
-            services.Insert(0, ServiceDescriptor.Describe(descriptor.ServiceType, sp =>
-            {
-                built.Add(descriptor.ServiceType);
-                return original(sp);
-            }, descriptor.Lifetime));
-        }
-        await using var provider = services.BuildServiceProvider();
-
-        await Task.Run(() => provider.GetRequiredService<IEnumerable<IReconciler>>().Select(r => r.AggregateType).ToArray());
-
-        built.Should().BeEmpty("a reconciler sits on IConfigView, and the feature config is the request-side reader");
-        provider.GetRequiredService<IFeatureConfig<Reeve.Infrastructure.Security.EgressAllowlistSnapshot>>();
-        provider.GetRequiredService<IFeatureConfig<Reeve.Application.Plugins.TrustedKeysConfig>>();
-        built.Should().HaveCount(2, "the recorder sees each feature config being built");
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

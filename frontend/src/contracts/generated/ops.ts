@@ -178,51 +178,6 @@ export const repairFlowSubmitResponseSchema = z.object({
 })
 export type RepairFlowSubmitResponse = z.infer<typeof repairFlowSubmitResponseSchema>
 
-export const systemAppliedSnapshotActiveSchema = z.object({
-  version: z.number().int(),
-  sha: z.string(),
-  activatedAtUtc: z.iso.datetime({ offset: true }),
-})
-export type SystemAppliedSnapshotActive = z.infer<typeof systemAppliedSnapshotActiveSchema>
-
-export const systemAppliedSnapshotPendingSchema = z.object({
-  sha: z.string(),
-  code: z.string(),
-  reason: z.string(),
-  sinceUtc: z.iso.datetime({ offset: true }),
-})
-export type SystemAppliedSnapshotPending = z.infer<typeof systemAppliedSnapshotPendingSchema>
-
-export const systemAppliedSnapshotEffectsSchema = z.object({
-  error: z.string(),
-  failingSinceUtc: z.iso.datetime({ offset: true }),
-})
-export type SystemAppliedSnapshotEffects = z.infer<typeof systemAppliedSnapshotEffectsSchema>
-
-export const systemAppliedSnapshotReleasedSchema = z.object({
-  replicaId: z.string(),
-  atUtc: z.iso.datetime({ offset: true }),
-})
-export type SystemAppliedSnapshotReleased = z.infer<typeof systemAppliedSnapshotReleasedSchema>
-
-export const systemAppliedSnapshotReplicaSchema = z.object({
-  replicaId: z.string(),
-  declaredSha: z.string().nullable(),
-  error: z.string().nullable(),
-})
-export type SystemAppliedSnapshotReplica = z.infer<typeof systemAppliedSnapshotReplicaSchema>
-
-export const systemAppliedSnapshotSchema = z.object({
-  feature: z.string(),
-  declaredSha: z.string().nullable(),
-  active: systemAppliedSnapshotActiveSchema.nullable(),
-  pending: systemAppliedSnapshotPendingSchema.nullable(),
-  effects: systemAppliedSnapshotEffectsSchema.nullable(),
-  released: systemAppliedSnapshotReleasedSchema.nullable(),
-  replicas: z.array(systemAppliedSnapshotReplicaSchema),
-})
-export type SystemAppliedSnapshot = z.infer<typeof systemAppliedSnapshotSchema>
-
 export const systemBackgroundWorkStepSchema = z.object({
   name: z.string(),
   running: z.boolean(),
@@ -415,7 +370,6 @@ export const systemStatusResponseSchema = z.object({
   capabilities: systemCapabilitiesSchema.nullable().optional(),
   capabilitiesAfterRestart: systemCapabilitiesSchema.nullable().optional(),
   configurationError: systemConfigurationErrorSchema.nullable().optional(),
-  appliedSnapshots: z.array(systemAppliedSnapshotSchema).nullable().optional(),
 })
 export type SystemStatusResponse = z.infer<typeof systemStatusResponseSchema>
 

@@ -49,7 +49,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             clock,
             new FakeClusterBus(),
             new DeviceIngestViewPending(),
-            new InstalledDeviceState()));
+            new FakeDeviceView()));
         using var provider = services.BuildServiceProvider();
 
         await using var sink = new InfrastructureDeviceEventSink(
@@ -235,24 +235,6 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         await fixture.Runtime.Received(1).RecordSourceHealthAsync(
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online, Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
         await fixture.Runtime.DidNotReceive().FindByExternalIdAsync(Arg.Any<Guid>(), TopicAlias, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Discovery_keeps_the_stored_type_in_the_ownership_index_when_the_reported_type_is_refused()
-    {
-        var ownership = Substitute.For<IPluginDeviceOwnershipIndex>();
-        await using var fixture = await CreateFixtureAsync(ownershipIndex: ownership, logicalDeviceType: "Unknown");
-        fixture.Runtime.SyncDiscoveredDeviceAsync(
-                Arg.Any<PluginDeviceRuntimeDiscoveryRequest>(),
-                Arg.Any<IReadOnlyCollection<Reeve.Contracts.Devices.DeviceCapabilityDto>>(),
-                Arg.Any<ContractSourceHealth>(),
-                Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>())
-            .Returns(fixture.Resolution);
-
-        await fixture.Sink.DeviceDiscoveredAsync(new DiscoveredUnknownDevice(fixture.SourceKey, "Sensor", null), CancellationToken.None);
-
-        ownership.Received(1).Upsert(fixture.SourceKey, Arg.Is<OwnedDevice>(owned =>
-            owned.LogicalDeviceId == fixture.LogicalDeviceId && owned.DeviceType == "Sensor"));
     }
 
     [Fact]
@@ -712,34 +694,11 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             fixture.LogicalDeviceId, fixture.SourceId, Arg.Any<ContractSourceHealth>(), Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task A_rehome_reported_under_the_alias_re_points_the_ownership_index_of_the_stored_id()
-    {
-        var gate = Substitute.For<IDeviceModelGate>();
-        var ownership = Substitute.For<IPluginDeviceOwnershipIndex>();
-        await using var fixture = await CreateFixtureAsync(modelGate: gate, ownershipIndex: ownership);
-        var target = Guid.NewGuid();
-        var descriptor = new Reeve.Contracts.Devices.Canonical.CapabilityAvailabilityDescriptor(Reeve.Contracts.Devices.Canonical.DeviceType.Sensor, []);
-        gate.ApplyAsync(fixture.SourceId, ModelChangeOrigin.CapabilitiesChanged, Arg.Any<Reeve.Contracts.Devices.Canonical.CapabilityAvailabilityDescriptor>(), Arg.Any<CancellationToken>())
-            .Returns(new DeviceModelGateResult(ModelChangePathKind.Structural, null, descriptor, new HashSet<string>())
-            {
-                Rehome = new DeviceModelRehomeResult(fixture.LogicalDeviceId, target, TargetCreated: false, OldRetired: false),
-            });
-        fixture.Sink.CacheLogicalSource(fixture.SourceKey, fixture.Resolution, TopicAlias);
-
-        await fixture.Sink.DeviceCapabilitiesChangedAsync(TopicAlias, descriptor, CancellationToken.None);
-
-        ownership.Received(1).Upsert(fixture.SourceKey, Arg.Is<OwnedDevice>(owned => owned.LogicalDeviceId == target));
-        ownership.DidNotReceive().Upsert(TopicAlias, Arg.Any<OwnedDevice>());
-    }
-
     private static async Task<SinkFixture> CreateFixtureAsync(
         ContractSourceHealth storedHealth = ContractSourceHealth.Offline,
         bool recordInvalidatesView = true,
         bool simulateMidBatchMerge = false,
-        IDeviceModelGate? modelGate = null,
-        IPluginDeviceOwnershipIndex? ownershipIndex = null,
-        string logicalDeviceType = "Sensor")
+        IDeviceModelGate? modelGate = null)
     {
         var instanceId = Guid.NewGuid();
         var logicalDeviceId = Guid.NewGuid();
@@ -800,11 +759,11 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             clock,
             new FakeClusterBus(),
             new DeviceIngestViewPending(),
-            new InstalledDeviceState());
+            new FakeDeviceView());
         services.AddSingleton(ingestViewCache);
         var provider = services.BuildServiceProvider();
 
-        var device = new LogicalDevice(logicalDeviceId, logicalDeviceType, logicalDeviceType, null, source, clock.UtcNow);
+        var device = new LogicalDevice(logicalDeviceId, "Sensor", "Sensor", null, source, clock.UtcNow);
         device.RecordSourceHealth(source.Id, (Reeve.Domain.Entities.SourceHealth)storedHealth, clock.UtcNow);
         if (stateWriteInterceptor is null)
         {
@@ -821,8 +780,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>()),
             new InfrastructureDeviceEventFeed(Substitute.For<ILogger<InfrastructureDeviceEventFeed>>()),
             clock,
-            Substitute.For<ILogger<InfrastructureDeviceEventSink>>(),
-            ownershipIndex: ownershipIndex);
+            Substitute.For<ILogger<InfrastructureDeviceEventSink>>());
 
         return new SinkFixture(
             provider, sink, runtime, notifier, clock, instanceId, logicalDeviceId, sourceId, sourceKey, viewLoads,

@@ -64,8 +64,9 @@ public sealed class DeviceMetadataHostViewTests
 
     private static PluginDeviceOwnershipIndex OwnershipOfTheSeededDevice()
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("lamp-1", new OwnedDevice(PluginInstance, DeviceId, "light"));
+        var owned = new FakeDeviceView();
+        var index = owned.Index;
+        owned.Own("lamp-1", new OwnedDevice(PluginInstance, DeviceId, "light"));
         return index;
     }
 

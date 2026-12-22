@@ -54,8 +54,7 @@ public sealed class BlueprintRepositoryServiceCustomRepositoriesTests : IDisposa
         hostPolicy: null!, credentialStore: null!,
         ssrfGuard: TestEgressAllowlistProvider.GuardWith(new TestAllowlist { AllowedHosts = ["allowed.example.com"] }),
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-        scopeFactory: null!, changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
-        indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
+        scopeFactory: null!,         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
         capabilities: capabilities,
         blockRegistry: null!, repositorySyncs: new DirectRepositorySyncs(() => CreateService(capabilities)), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
 

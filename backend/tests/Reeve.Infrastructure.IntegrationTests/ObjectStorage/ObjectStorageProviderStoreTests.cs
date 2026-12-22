@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration.Managed;
@@ -37,6 +38,7 @@ public sealed class ObjectStorageProviderStoreTests
         services.AddSingleton<BackendCapReader>();
         services.AddSingleton<ObjectStorageStateCache>();
         services.AddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddSingleton<IConfigView<ObjectStorageConfig>>(new SettableConfigView<ObjectStorageConfig>());
         services.AddSingleton<ObjectStorageProviderCatalog>();
         services.AddSingleton<ManagedObjectStorageApplier>();
         services.AddSingleton<IManagedFeatures>(managed is null

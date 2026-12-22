@@ -32,6 +32,8 @@ public static class ClusterChannels
 
     public const string MatterBridgeButtonPress = "matter_bridge_button_press";
 
+    public const string ConfigurationChanged = "configuration_changed";
+
     public static readonly IReadOnlyList<string> All = new[]
     {
         WorkflowRestartCancel,
@@ -47,6 +49,7 @@ public static class ClusterChannels
         HubRelay,
         DeviceIngestViewChanged,
         MatterBridgeButtonPress,
+        ConfigurationChanged,
     };
 }
 

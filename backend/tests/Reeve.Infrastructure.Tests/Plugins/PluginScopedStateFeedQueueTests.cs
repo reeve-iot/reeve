@@ -19,14 +19,14 @@ public sealed class PluginScopedStateFeedQueueTests
     private static readonly TimeSpan SignalTimeout = TimeSpan.FromSeconds(30);
     private static readonly int Capacity = PluginFeedSubscriberQueue<DeviceStateSnapshot>.Capacity;
 
-    private readonly PluginDeviceOwnershipIndex _index = new();
+    private readonly FakeDeviceView _owned = new();
     private readonly InfrastructureDeviceStateFeed _singleton = new(NullLogger<InfrastructureDeviceStateFeed>.Instance);
 
     public PluginScopedStateFeedQueueTests()
     {
-        _index.Upsert("0xa", new OwnedDevice(Me, DeviceA, "Climate"));
-        _index.Upsert("0xb", new OwnedDevice(Me, DeviceB, "Climate"));
-        _index.Upsert("0xc", new OwnedDevice(Me, DeviceC, "Climate"));
+        _owned.Own("0xa", new OwnedDevice(Me, DeviceA, "Climate"));
+        _owned.Own("0xb", new OwnedDevice(Me, DeviceB, "Climate"));
+        _owned.Own("0xc", new OwnedDevice(Me, DeviceC, "Climate"));
     }
 
     private static DeviceStateSnapshot Snap(Guid device, int sequence) =>
@@ -40,7 +40,7 @@ public sealed class PluginScopedStateFeedQueueTests
         Enumerable.Range(from, to - from + 1).Select(i => $"{device}{i}");
 
     private PluginScopedDeviceStateFeed Scoped(Guid instanceId, ILogger? logger = null, TimeProvider? timeProvider = null) =>
-        new(instanceId, PluginDeviceTypeScope.AllTypes, _index, _singleton, logger ?? NullLogger.Instance, timeProvider);
+        new(instanceId, PluginDeviceTypeScope.AllTypes, _owned.Index, _singleton, logger ?? NullLogger.Instance, timeProvider);
 
     private Task Publish(Guid device, int sequence) => _singleton.PublishAsync(Snap(device, sequence), CancellationToken.None);
 
@@ -113,7 +113,7 @@ public sealed class PluginScopedStateFeedQueueTests
         using var scoped = Scoped(Me);
         var (received, release) = await SubscribeBlockedOnFirstAsync(scoped);
         var devices = Enumerable.Range(0, Capacity + 1).Select(i => (Id: Guid.NewGuid(), Source: $"0xdev{i}")).ToArray();
-        foreach (var (id, source) in devices) _index.Upsert(source, new OwnedDevice(Me, id, "Climate"));
+        foreach (var (id, source) in devices) _owned.Own(source, new OwnedDevice(Me, id, "Climate"));
 
         foreach (var (id, source) in devices)
             await _singleton.PublishAsync(new DeviceStateSnapshot(id, source, "{}", DateTimeOffset.UnixEpoch), CancellationToken.None);

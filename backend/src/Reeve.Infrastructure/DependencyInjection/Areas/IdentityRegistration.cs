@@ -10,9 +10,12 @@ using Microsoft.IdentityModel.Tokens;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
 using Reeve.Application.Authorization;
+using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Security;
@@ -29,7 +32,11 @@ public static partial class ServiceCollectionExtensions
         services.AddDataProtectionKekEncryptor();
         services.AddMemoryCache();
 
-        services.AddAuthorizationCaches(configuration);
+        services.AddSingleton<DeviceViewerSnapshotProvider>();
+        services.AddSingleton<IDeviceViewerSnapshotProvider>(sp => sp.GetRequiredService<DeviceViewerSnapshotProvider>());
+        services.AddSingleton<DeviceAccessChangeSource>();
+        services.AddSingleton<IDeviceAccessChangeSource>(sp => sp.GetRequiredService<DeviceAccessChangeSource>());
+        services.AddScoped<DeviceAccessContextProvider>();
     }
 
     private static void RegisterOidcSettings(IServiceCollection services)

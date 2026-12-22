@@ -29,7 +29,7 @@ public sealed class DeviceAreaLabelServiceTests
         var clock = new TestClock(Now);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         var authz = new AuthorizationService(
-            db, HomeConfigs.Over(db), clock, currentUserAccessor: accessor, patScopeFilter: new PatScopeFilter(db, Substitute.For<IAuditWriter>()));
+            db, AccessViews.Over(db), HomeConfigs.Over(db), clock, currentUserAccessor: accessor, patScopeFilter: new PatScopeFilter(db, Substitute.For<IAuditWriter>()));
 
         var admin = new User(Guid.NewGuid(), "admin-areas", "Admin", "admin-areas@example.com", UserStatus.Active, false);
         var member = new User(Guid.NewGuid(), "member-areas", "Member", "member-areas@example.com", UserStatus.Active, false);

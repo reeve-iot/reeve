@@ -204,7 +204,7 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
                 Clock,
                 new FakeClusterBus(),
                 new DeviceIngestViewPending(),
-                new InstalledDeviceState());
+                new FakeDeviceView());
             services.AddSingleton(_views);
             _provider = services.BuildServiceProvider();
 

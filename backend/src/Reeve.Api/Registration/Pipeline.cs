@@ -23,8 +23,6 @@ internal static class Pipeline
             app.UseCors("AllowConfiguredOrigins");
         }
 
-        app.UseReeveCluster();
-
         if (app.Environment.IsDevelopment())
         {
             app.UseSwagger();
@@ -45,6 +43,7 @@ internal static class Pipeline
         {
             KeepAliveInterval = TimeSpan.FromSeconds(25)
         });
+        app.UseMiddleware<OpenWebSocketTracking>();
 
         app.UseMiddleware<Reeve.Api.Authentication.CrossSiteSessionRequestMiddleware>((object)allowedOrigins);
         app.UseAuthentication();
@@ -59,9 +58,7 @@ internal static class Pipeline
 
         app.MapGet("/version", (Reeve.Application.Versioning.IAppVersionProvider appVersion) =>
                 Results.Ok(new { version = appVersion.InformationalVersion }))
-            .AllowAnonymous()
-            .AllowWhenFenced()
-            .SkipReadIndex();
+            .AllowAnonymous();
     }
 
     public static void MapReeveEndpoints(this WebApplication app, bool prometheusEnabled)
@@ -74,8 +71,6 @@ internal static class Pipeline
         app.MapMatterBridgeMedia();
         app.MapDiagnosticsHubs();
         app.MapReeveHealth();
-        app.MapReeveClusterSkips("/api/admin/cluster/skips")
-            .RequireAuthorization(Reeve.Domain.Permissions.PermissionCodes.HomeManage);
         app.MapReeveClusterStatus("/api/admin/cluster/status")
             .RequireAuthorization(Reeve.Domain.Permissions.PermissionCodes.HomeManage);
         app.MapReeveMetrics(prometheusEnabled);
@@ -148,7 +143,6 @@ internal static class Pipeline
             return;
         }
 
-        metricsEndpoint.AllowWhenFenced().SkipReadIndex();
         var metricsBearerToken = app.Configuration["Metrics:BearerToken"];
 
         if (!string.IsNullOrWhiteSpace(metricsBearerToken))

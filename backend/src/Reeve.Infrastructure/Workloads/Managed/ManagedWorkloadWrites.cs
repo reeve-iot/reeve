@@ -6,17 +6,17 @@ namespace Reeve.Infrastructure.Workloads.Managed;
 public static class ManagedWorkloadWrites
 {
     public static WorkloadOrchestratorSettings Judged(
-        WorkloadOrchestratorSettings proposed, WorkloadOrchestratorSettings served, IManagedWorkloadSettings managed)
+        WorkloadOrchestratorSettings proposed, WorkloadOrchestratorSettings stored, IManagedWorkloadSettings managed)
     {
         var judged = proposed;
         if (managed.ProvidersManaged)
         {
-            judged = judged with { Providers = served.Providers, ConfiguredProviders = served.ConfiguredProviders };
+            judged = judged with { Providers = stored.Providers, ConfiguredProviders = stored.ConfiguredProviders };
         }
 
         if (managed.OrchestratorManaged)
         {
-            judged = judged.WithSelection(served.Selection());
+            judged = judged.WithSelection(stored.Selection());
         }
 
         return judged;

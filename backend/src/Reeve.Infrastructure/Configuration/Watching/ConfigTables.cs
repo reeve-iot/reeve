@@ -21,7 +21,8 @@ internal sealed partial class ConfigTables
 
     private static readonly Watched[] Entities =
     [
-        Of<PluginInstallation>(ConfigGroup.Plugins, e => e.RepositoryId, e => e.PluginTypeId, e => e.InstalledVersion, e => e.ArtifactSha256),
+        Of<PluginInstallation>(ConfigGroup.Plugins, e => e.RepositoryId, e => e.PluginTypeId, e => e.InstalledVersion, e => e.ArtifactSha256,
+            e => e.SignatureStatus),
         Of<PluginInstance>(ConfigGroup.Plugins, e => e.PluginTypeId, e => e.IsEnabled, e => e.ConfigRevision),
         Of<PluginGrant>(
             ConfigGroup.Plugins, e => e.RepositoryId, e => e.PluginTypeId, e => e.GrantedCodesCsv, e => e.GrantedDeviceTypesCsv,
@@ -36,11 +37,9 @@ internal sealed partial class ConfigTables
             ConfigGroup.Devices, e => e.LogicalDeviceId, e => e.PluginInstanceId, e => e.ExternalId, e => e.Priority, e => e.DeviceType),
 
         Of<User>(ConfigGroup.Access, e => e.Status),
-        Of<Role>(ConfigGroup.Access, e => e.Name),
         Of<Permission>(ConfigGroup.Access, e => e.Code),
         Of<RolePermission>(ConfigGroup.Access, e => e.RoleId, e => e.PermissionId),
         Of<UserRole>(ConfigGroup.Access, e => e.UserId, e => e.RoleId),
-        Of<PersonalAccessToken>(ConfigGroup.Access, e => e.RevokedAtUtc, e => e.ExpiresAtUtc),
         Of<DeviceAccessOverride>(ConfigGroup.Access, e => e.UserId, e => e.LogicalDeviceId, e => e.Mode),
         Of<DeviceAccessTimeWindow>(
             ConfigGroup.Access, e => e.UserId, e => e.LogicalDeviceId, e => e.DayOfWeek, e => e.StartTime, e => e.EndTime),
@@ -62,6 +61,8 @@ internal sealed partial class ConfigTables
         Of<SceneBridgeExposure>(ConfigGroup.Matter, e => e.IsExposed),
         Of<Scene>(ConfigGroup.Matter, e => e.Name, e => e.IsEnabled),
         Of<DeviceAreaLabel>(ConfigGroup.Matter, e => e.AreaId, e => e.Label),
+        Of<DeviceSource>(ConfigGroup.Matter, e => e.LogicalDeviceId),
+        Of<DeviceCurrentState>(ConfigGroup.Matter, e => e.CapabilityDescriptorJson),
 
         Of<EgressAllowlistEntry>(ConfigGroup.Egress, e => e.Kind, e => e.Pattern, e => e.Enabled),
         Of<UtilityMeter>(ConfigGroup.UtilityMeters, e => e.SourceDeviceId, e => e.SourceProperty, e => e.MeasurementKind),
@@ -116,11 +117,10 @@ internal sealed partial class ConfigTables
         var text = sql.Replace("\"", string.Empty, StringComparison.Ordinal);
         foreach (Match write in writes.Matches(text))
         {
-            var assigned = write.Groups["verb"].ValueSpan.Equals("update", StringComparison.OrdinalIgnoreCase)
-                ? Assignments().Match(text, write.Index + write.Length).Value
-                : null;
+            var updates = write.Groups["verb"].ValueSpan.Equals("update", StringComparison.OrdinalIgnoreCase);
+            var named = (updates ? Assignments() : InsertedColumns()).Match(text, write.Index + write.Length);
             groups.UnionWith(tables[write.Groups["table"].Value]
-                .Where(table => assigned is null || table.Columns?.IsMatch(assigned) == true)
+                .Where(table => named.Success && table.Columns is { } columns ? columns.IsMatch(named.Value) : !updates)
                 .Select(table => table.Group));
         }
 
@@ -147,4 +147,7 @@ internal sealed partial class ConfigTables
 
     [GeneratedRegex(@"\bset\b.*?(?=\bwhere\b|\bfrom\b|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex Assignments();
+
+    [GeneratedRegex(@"\G\s*(?:as\s+\w+\s*)?\([^)]*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex InsertedColumns();
 }

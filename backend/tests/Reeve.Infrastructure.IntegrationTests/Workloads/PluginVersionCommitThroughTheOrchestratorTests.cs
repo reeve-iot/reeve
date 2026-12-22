@@ -7,8 +7,10 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
+using Reeve.Application.Generations;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workloads;
@@ -53,6 +55,7 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
         }
 
         await using var provider = BuildProvider(connectionString, replacement: null);
+        await LoadWorkloadSettingsAsync(provider);
         var ended = await WalkUntilTerminalAsync(provider, intentId);
 
         ended.Outcome.Should().Be(WorkloadUpdateOutcome.Completed, ended.Error);
@@ -83,6 +86,7 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
         await provider.GetRequiredService<IClusterMigrationRunner>().MigrateAsync();
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IWorkloadsSchemaMigrator>().MigrateAsync();
+        await LoadWorkloadSettingsAsync(provider);
         var now = DateTimeOffset.UtcNow;
         var added = await scope.ServiceProvider.GetRequiredService<IWorkloadGroupRepository>()
             .TryAddAsync(WorkloadGroup.Record(GroupId, repositoryId.ToString("D"), FromVersion, now));
@@ -90,6 +94,11 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
         await scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>()
             .AddAsync(WorkloadInstance.Create(Guid.NewGuid(), pluginInstanceId, GroupId, "adapter", now));
     }
+
+    private static Task LoadWorkloadSettingsAsync(IServiceProvider provider) =>
+        provider.GetServices<IConfigSnapshot>()
+            .Single(snapshot => snapshot.Group == ConfigGroup.Workloads)
+            .ReloadAsync(CancellationToken.None);
 
     private static async Task<WorkloadUpdateInitiationResult> InitiateAsync(
         IServiceProvider provider, Guid pluginInstanceId, string version)
@@ -172,7 +181,7 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
 
         if (replacement is not null)
         {

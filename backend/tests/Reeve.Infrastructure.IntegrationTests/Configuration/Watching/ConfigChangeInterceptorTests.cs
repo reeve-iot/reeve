@@ -6,8 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -119,7 +119,7 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     public async Task A_write_that_answers_rows_is_announced()
     {
         await using var db = Open();
-        var store = new SqlDeviceExposureMetadataStore(db, Substitute.For<IChangeLog>());
+        var store = new SqlDeviceExposureMetadataStore(db);
 
         await store.SetKeyAsync(deviceId, pluginInstanceId, "isExposed", "true", Moment, CancellationToken.None);
         changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Matter);
@@ -154,6 +154,36 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
             row => row.SetProperty(entity => entity.CurrentVersionId, (Guid?)null).SetProperty(entity => entity.DraftVersionId, (Guid?)null));
         await db.WorkflowVersions.Where(row => row.WorkflowId == workflow.Id).ExecuteDeleteAsync();
         await db.Workflows.Where(row => row.Id == workflow.Id).ExecuteDeleteAsync();
+        changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Workflows);
+    }
+
+    [Fact]
+    public async Task A_workflow_removed_in_a_scope_enlisted_in_the_host_is_announced_when_the_host_commits()
+    {
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Watched", null, SeededWorkflow.StartOnly, null, null, true, userId, Moment);
+        await using (var seeding = Open())
+        {
+            await seeding.SeedWorkflowAsync(workflow);
+        }
+
+        changes.Taken();
+        var interceptor = Interceptor();
+        await using var host = new ReeveDbContext(
+            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().AddInterceptors(interceptor).Options);
+        await using var workflows = new WorkflowDbContext(
+            new DbContextOptionsBuilder<WorkflowDbContext>().UseNpgsql(host.Database.GetDbConnection()).AddInterceptors(interceptor).Options);
+        await using var transaction = await host.Database.BeginTransactionAsync();
+        await using (var scope = await new ReeveWorkflowEditorTransaction(host, workflows).BeginAsync())
+        {
+            await workflows.Workflows.Where(row => row.Id == workflow.Id).ExecuteUpdateAsync(
+                row => row.SetProperty(entity => entity.CurrentVersionId, (Guid?)null).SetProperty(entity => entity.DraftVersionId, (Guid?)null));
+            await workflows.WorkflowVersions.Where(row => row.WorkflowId == workflow.Id).ExecuteDeleteAsync();
+            await workflows.Workflows.Where(row => row.Id == workflow.Id).ExecuteDeleteAsync();
+            await scope.CommitAsync();
+        }
+
+        changes.Taken().Should().BeEmpty();
+        await transaction.CommitAsync();
         changes.Taken().Select(change => change.Group).Should().Equal(ConfigGroup.Workflows);
     }
 

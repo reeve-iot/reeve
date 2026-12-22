@@ -40,7 +40,7 @@ public sealed class WaitForPropertyLeafAnswerTests
             .AddScoped<IAuthorizationService>(provider =>
             {
                 var db = provider.GetRequiredService<ReeveDbContext>();
-                return new AuthorizationService(db, HomeConfigs.Over(db), provider.GetRequiredService<ISystemClock>());
+                return new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), provider.GetRequiredService<ISystemClock>());
             })
             .BuildServiceProvider();
         var context = new WorkflowBlockContext

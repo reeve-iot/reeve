@@ -149,15 +149,14 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
         services.AddSingleton<InfrastructureDeviceEventFeed>();
         services.AddSingleton(Substitute.For<IPluginDeviceOwnershipIndex>());
         services.AddSingleton(Substitute.For<IPluginSystemUserResolver>());
-        services.AddSingleton(Substitute.For<IDeviceAccessChangeSource>());
         services.AddSingleton(Substitute.For<IMatterBridgeLiveStateReader>());
         services.AddSingleton(HostServices());
         services.AddSingleton(ViewOf(new MatterBridgeState(
             new MatterBridgeOptions(Enabled: true, BridgeIdentityId: bridgeUserId),
             new[] { deviceId }.ToFrozenDictionary(id => id, _ => new MatterDeviceExposure(null, null, null)),
             FrozenDictionary<Guid, MatterSceneExposure>.Empty)));
-        services.AddSingleton(ViewOf(DeviceState.Load([new DeviceRow(deviceId, "Lamp", nameof(DeviceType.Light), null, [])], 1, 0)));
-        services.AddSingleton(ViewOf(AccessState.Build(new AccessRows([], [], [], [], []), 1)));
+        services.AddSingleton(ViewOf(DeviceState.Load([new DeviceRow(deviceId, "Lamp", nameof(DeviceType.Light), null, [])])));
+        services.AddSingleton(ViewOf(AccessState.Build(new AccessRows([], [], [], [], []))));
         services.AddSingleton(ViewOf(new PluginConfig(1, null!, null!, null!, PluginGrantState.Build([], null), null!)));
 
         services.AddSingleton<MatterBridgeStateSignal>();
@@ -173,7 +172,6 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
         services.AddSingleton(Substitute.For<IAuthorizationService>());
         services.AddSingleton(Substitute.For<IDeviceService>());
         services.AddSingleton(Substitute.For<IDeviceExposureMetadataStore>());
-        services.AddSingleton(Substitute.For<IConfigChangeWriter>());
         services.AddScoped(provider => IntegrationSettingsStoreTestFactory.Create(
             provider.GetRequiredService<ReeveDbContext>(),
             TestDbContextFactory.DataProtectionProvider,

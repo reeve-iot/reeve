@@ -1,13 +1,12 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Maintenance;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Maintenance;
 
 [Collection("InfrastructureIntegration")]
-public sealed class HousekeepingStepsTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>
+public sealed class HousekeepingStepsTests(MaintenanceStepWorld world) : IClassFixture<MaintenanceStepWorld>
 {
     [Theory]
     [InlineData("workload-orphans")]

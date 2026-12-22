@@ -206,13 +206,12 @@ public sealed class OnboardingServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CompleteAsync_WhenTheDeploymentManagesTheHome_LeavesTheStoredHomeAloneAndAnnouncesNothing()
+    public async Task CompleteAsync_WhenTheDeploymentManagesTheHome_LeavesTheStoredHomeAlone()
     {
         var user = AddUser("alice");
         _dbContext.Homes.Add(new Home(Reeve.Infrastructure.Persistence.SeedData.SeedIds.HomeId, "Stored", _clock.UtcNow));
         await _dbContext.SaveChangesAsync();
-        var writer = HomeConfigs.Writer();
-        var sut = CreateSut(HomeConfigs.Managed(new HomeConfig("Cabin", 1, 2, 100, "America/New_York", "en-US", "USD")), writer);
+        var sut = CreateSut(HomeConfigs.Managed(new HomeConfig("Cabin", 1, 2, 100, "America/New_York", "en-US", "USD")));
 
         await sut.CompleteAsync(user.Id, Request(homeName: "Typed", timezone: "Europe/Warsaw", locale: "pl-PL", currency: "PLN"));
 
@@ -221,7 +220,6 @@ public sealed class OnboardingServiceTests : IDisposable
         home.TimeZoneId.Should().Be("Etc/UTC");
         home.Locale.Should().BeNull();
         home.Currency.Should().BeNull();
-        writer.Entries.Should().BeEmpty();
         (await _dbContext.Users.AsNoTracking().SingleAsync()).OnboardingCompletedAtUtc.Should().NotBeNull();
     }
 
@@ -230,15 +228,13 @@ public sealed class OnboardingServiceTests : IDisposable
     {
         var user = AddUser("alice");
         await _dbContext.SaveChangesAsync();
-        var writer = HomeConfigs.Writer();
-        var sut = CreateSut(HomeConfigs.Managed(new HomeConfig("Cabin", 1, 2, 100, "America/New_York", "en-US", "USD")), writer);
+        var sut = CreateSut(HomeConfigs.Managed(new HomeConfig("Cabin", 1, 2, 100, "America/New_York", "en-US", "USD")));
 
         await sut.CompleteAsync(user.Id, Request(homeName: "Typed", timezone: "Europe/Warsaw"));
 
         var home = await _dbContext.Homes.AsNoTracking().SingleAsync();
         home.Name.Should().Be("Cabin");
         home.TimeZoneId.Should().Be("Etc/UTC");
-        writer.Entries.Should().BeEmpty();
     }
 
     private User AddUser(string name)
@@ -255,12 +251,11 @@ public sealed class OnboardingServiceTests : IDisposable
         string currency = "EUR") =>
         new(HomeName: homeName, Timezone: timezone, Locale: locale, Currency: currency, FirstRoomName: null, ChoseDemo: false);
 
-    private OnboardingService CreateSut(IFeatureConfig<HomeConfig>? homeConfig = null, RecordingConfigChangeWriter? writer = null) => new(
+    private OnboardingService CreateSut(IFeatureConfig<HomeConfig>? homeConfig = null) => new(
         _dbContext,
         _demoRuns,
         _demoPreflight,
         _auditWriter,
-        writer ?? HomeConfigs.Writer(),
         homeConfig ?? HomeConfigs.Default,
         _clock,
         Substitute.For<ILogger<OnboardingService>>());

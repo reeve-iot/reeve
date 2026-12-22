@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using AwesomeAssertions;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Analytics;
@@ -199,10 +198,9 @@ public sealed class MultiDeviceReadPatScopeTests
         ReeveDbContext dbContext)
     {
         var clock = new TestClock(Now);
-        var cache = new MemoryCache(new MemoryCacheOptions());
         var accessor = Substitute.For<ICurrentUserAccessor>();
         var authz = new AuthorizationService(
-            dbContext, HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor, patScopeFilter: new PatScopeFilter(dbContext, Substitute.For<IAuditWriter>()));
+            dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor, patScopeFilter: new PatScopeFilter(dbContext, Substitute.For<IAuditWriter>()));
 
         var user = CreateHouseholdMember(dbContext);
         accessor.UserId.Returns(user.Id);
@@ -222,7 +220,7 @@ public sealed class MultiDeviceReadPatScopeTests
             Substitute.For<IAuditWriter>(),
             authorizationService: authz,
             currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(dbContext, cache, authz, accessor),
+            accessContexts: TestAccessContexts.Create(dbContext, authz, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
 
@@ -237,7 +235,7 @@ public sealed class MultiDeviceReadPatScopeTests
         var hourlyQueries = new DeviceTelemetryHourlyQueries(dbContext);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         var authz = new AuthorizationService(
-            dbContext, HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor, patScopeFilter: new PatScopeFilter(dbContext, Substitute.For<IAuditWriter>()));
+            dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor, patScopeFilter: new PatScopeFilter(dbContext, Substitute.For<IAuditWriter>()));
 
         var user = CreateHouseholdMember(dbContext);
         accessor.UserId.Returns(user.Id);

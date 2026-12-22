@@ -8,7 +8,6 @@ using Reeve.Application.Blueprints;
 using Reeve.Application.Configuration;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Repositories;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Configuration;
@@ -58,7 +57,6 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
         SsrfGuard ssrfGuard,
         IBlockedEgressRecorder blockedEgressRecorder,
         IServiceScopeFactory scopeFactory,
-        IChangeLog changeLog,
         IFeatureConfig<IndexesConfig> indexesConfig,
         IDeploymentCapabilities capabilities,
         WorkflowBlockRegistry blockRegistry,
@@ -85,10 +83,10 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
             new BlueprintRepositoryStaging(httpClientFactory, credentialStore, clock, options, blobs, scopeFactory, hostPolicy));
         catalog = new BlueprintCatalogQueries(db, blobs, scriptGate);
         installer = new BlueprintInstaller(
-            entryGate, bindingCheck, new BlueprintInstallationImport(db, workflowService, clock, changeLog), draftPublisher, auditWriter);
+            entryGate, bindingCheck, new BlueprintInstallationImport(db, workflowService, clock), draftPublisher, auditWriter);
         updater = new BlueprintInstallationUpdater(
             db, entryGate, bindingCheck, workflowRerender,
-            new BlueprintInstallationRerender(db, workflowTransaction, modelRevalidator, workflowRerender, history, changeLog, auditWriter),
+            new BlueprintInstallationRerender(db, workflowTransaction, modelRevalidator, workflowRerender, history, auditWriter),
             history, auditWriter);
         installations = new BlueprintInstallationRecords(db, workflowDb, auditWriter);
         validation = new BlueprintInstallationValidation(db, blobs, bindingCheck, auditWriter, logger);

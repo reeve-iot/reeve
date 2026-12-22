@@ -21,7 +21,7 @@ internal static class MergedDeviceReferences
 {
     private const string AttachedHelperNameIndex = "IX_helpers_scope_name_attached";
 
-    public static async Task<MergedReferenceOutcome> RepointAsync(ReeveDbContext db, IWorkflowDraftRewriter drafts, ModelChangeEntries appends,
+    public static async Task<MergedReferenceOutcome> RepointAsync(ReeveDbContext db, IWorkflowDraftRewriter drafts,
         Guid absorbedId, Guid targetId, IReadOnlyCollection<Guid> lockedWorkflowIds, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (db.Database.CurrentTransaction is null)
@@ -47,7 +47,7 @@ internal static class MergedDeviceReferences
         IReadOnlyList<CollapseHelperRef> stayingHelpers;
         try
         {
-            stayingHelpers = await DeviceReferenceMoves.MoveHelpersAsync(db, absorbedId, targetId, now, appends, cancellationToken);
+            stayingHelpers = await DeviceReferenceMoves.MoveHelpersAsync(db, absorbedId, targetId, now, cancellationToken);
         }
         catch (Exception ex) when (IsAttachedHelperNameClash(ex))
         {

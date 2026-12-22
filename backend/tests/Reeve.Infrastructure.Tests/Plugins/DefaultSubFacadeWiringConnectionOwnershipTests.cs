@@ -35,7 +35,7 @@ public sealed class DefaultSubFacadeWiringConnectionOwnershipTests
             sp.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             ssrfGuard,
             ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance,

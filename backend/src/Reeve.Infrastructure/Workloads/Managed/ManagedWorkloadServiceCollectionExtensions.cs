@@ -1,14 +1,13 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Reeve.Application.Configuration;
-using Reeve.Application.Configuration.Snapshots;
 using Reeve.Application.Generations;
 using Reeve.Contracts.Workloads;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.BackendCluster.Singletons;
+using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Configuration.Managed;
-using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Infrastructure.Workloads.HostSettings;
 
@@ -18,47 +17,46 @@ public static class ManagedWorkloadServiceCollectionExtensions
 {
     public static IServiceCollection AddManagedWorkloadSettings(this IServiceCollection services, IConfiguration configuration)
     {
-        var providersManaged = ManagedSections.IsPresent(configuration, WorkloadProvidersDescriptor.SectionName);
-        var orchestratorManaged = ManagedSections.IsPresent(configuration, WorkloadOrchestratorDescriptor.SectionName);
+        var providersManaged = services.AddDeclaredFeature(configuration, FeatureKeys.WorkloadProviders, WorkloadProvidersDescriptor.SectionName);
+        var orchestratorManaged = services.AddDeclaredFeature(configuration, FeatureKeys.WorkloadOrchestrator, WorkloadOrchestratorDescriptor.SectionName);
 
         services.AddSingleton<DatabaseWorkloadSettingsSource>();
-        services.AddSingleton<IWorkloadSettingsRefresh>(sp => sp.GetRequiredService<DatabaseWorkloadSettingsSource>());
-        services.AddSingleton(sp => new ManagedWorkloadSettingsSource(
-            sp.GetRequiredService<DatabaseWorkloadSettingsSource>(),
-            () => sp.GetRequiredService<IConfigView<AppliedSnapshotState>>(),
-            sp.GetRequiredService<IAppliedSnapshotActiveReader>(),
-            sp.GetRequiredService<AppliedSnapshotUnmanageProgress>(),
-            providersManaged,
-            orchestratorManaged));
-        services.AddSingleton<IManagedWorkloadSettings>(sp => sp.GetRequiredService<ManagedWorkloadSettingsSource>());
-        services.AddSingleton<IWorkloadGatewaySettingsReader>(sp => new WorkloadGatewaySettingsReader(sp.GetRequiredService<ManagedWorkloadSettingsSource>()));
+        services.AddSingleton<IManagedWorkloadSettings>(new ManagedWorkloadSettings(providersManaged, orchestratorManaged));
+        services.AddSingleton<IWorkloadGatewaySettingsReader, WorkloadGatewaySettingsReader>();
 
-        services.AddSingleton(sp => new ManagedWorkloadJudgement(
-            sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<ManagedWorkloadSettingsSource>()));
-        services.TryAddSingleton(ManagedWorkloadEffectsWait.Default);
-        services.AddSingleton<ManagedWorkloadActivationEffects>();
-        services.AddSingleton<IWorkloadRowsSeedSessions, EfWorkloadRowsSeedSessions>();
-        services.AddSingleton<ManagedWorkloadRowsSeeder>();
-        services.AddSingleton<IAppliedSnapshotBehaviour<DeclaredWorkloadProviders>, WorkloadProvidersBehaviour>();
-        services.AddSingleton<IAppliedSnapshotBehaviour<DeclaredWorkloadOrchestrator>, WorkloadOrchestratorBehaviour>();
-
-        services.AddAppliedSnapshotFeature(
-            configuration, new WorkloadProvidersDescriptor(configuration), WorkloadProvidersDescriptor.Bind, _ => () => null,
-            sp => (declared, db, cancellationToken) => sp.GetRequiredService<ManagedWorkloadRowsSeeder>().SeedProvidersAsync(declared, db, cancellationToken));
-        services.AddAppliedSnapshotFeature(
-            configuration, new WorkloadOrchestratorDescriptor(), WorkloadOrchestratorDescriptor.Bind, _ => () => null,
-            sp => (declared, db, cancellationToken) => sp.GetRequiredService<ManagedWorkloadRowsSeeder>().SeedSelectionAsync(declared, db, cancellationToken));
+        services.AddSingleton<ManagedWorkloadJudgement>();
+        services.AddSingleton<DeclaredWorkloadSettingsReader>();
+        services.AddSingleton<DeclaredWorkloadSettingsWriter>();
+        services.AddBackendSiloService<DeclaredWorkloadSettingsWriter>();
+        services.AddHomeSingleton<IDeclaredWorkloadSettingsGrain>();
 
         services.AddSingleton<IFeatureConfig<WorkloadProvidersConfig>>(sp => new WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>(
-            FeatureKeys.WorkloadProviders, sp.GetRequiredService<ManagedWorkloadSettingsSource>(), providersManaged,
+            FeatureKeys.WorkloadProviders, sp.GetRequiredService<IConfigView<WorkloadSettingsSnapshot>>(), providersManaged,
             WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>.Providers));
         services.AddSingleton<IFeatureConfig<WorkloadOrchestratorConfig>>(sp => new WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>(
-            FeatureKeys.WorkloadOrchestrator, sp.GetRequiredService<ManagedWorkloadSettingsSource>(), orchestratorManaged,
+            FeatureKeys.WorkloadOrchestrator, sp.GetRequiredService<IConfigView<WorkloadSettingsSnapshot>>(), orchestratorManaged,
             WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>.Orchestrator));
 
         if (providersManaged && !string.IsNullOrWhiteSpace(configuration[$"{WorkloadStorageClassSeedOptions.SectionName}:{nameof(WorkloadStorageClassSeedOptions.DefaultStorageClassName)}"]))
             services.AddSingleton<IHostedService, IgnoredStorageClassSettingReporter>();
         return services;
+    }
+
+    private static bool AddDeclaredFeature(this IServiceCollection services, IConfiguration configuration, string feature, string section)
+    {
+        if (!services.AddManagedSection(configuration, feature, section)) return false;
+        services.AddSingleton(new ManagedFeatureKey(feature, section));
+        services.AddSingleton<IManagedFeatureRuntime>(new DeclaredWorkloadFeature(feature));
+        return true;
+    }
+}
+
+internal sealed class DeclaredWorkloadFeature(string feature) : IManagedFeatureRuntime
+{
+    public string Feature => feature;
+
+    public void Start()
+    {
     }
 }
 

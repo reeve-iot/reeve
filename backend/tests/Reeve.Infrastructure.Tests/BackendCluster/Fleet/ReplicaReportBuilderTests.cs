@@ -50,7 +50,6 @@ public sealed class ReplicaReportBuilderTests
 
     private Task<ReplicaStatusReport> ReportAsync() => new ReplicaReportBuilder(
             new FakeBackendReplicas("reeve-0"), process, plugins, startup, registry, providers, diagnostics, configurationErrors,
-            new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
             new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, () => new Reeve.Tests.Shared.NoPoolClients()),
             new Reeve.Tests.Shared.FixedPoolClientFaults(poolClientFaults), mediaPlane, time)
         .BuildAsync(CancellationToken.None);

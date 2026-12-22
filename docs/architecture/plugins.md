@@ -92,22 +92,22 @@ plugin cannot start without it.
 
 When the repository identity of a grant cannot be resolved while starting a running
 instance, the component receives an empty grant until resolution succeeds; falling back to the manifest's set
-during an outage could exceed a narrowed or revoked grant. The `plugin_grant` convergence retries provisional
+during an outage could exceed a narrowed or revoked grant. The pass over the grants that follows every change of them retries provisional
 instances and reloads them on the resolved grant. A configuration or repair flow that
 cannot resolve its grant also runs on an empty grant; it has no running snapshot to retry, so its next attempt
-resolves afresh. A start that ran provisionally after the last grant generation's walk ended is corrected only
-by a later grant generation: that case needs a database fault between two reads and fails closed.
+resolves afresh. A start that ran provisionally after the last pass over the grants ended is corrected only
+by the next change of a grant: that case needs a database fault between two reads and fails closed.
 
 ### A permission change reloads the plugin's instances
 
 A facade links its capabilities once, at instance start, so a grant change is applied by starting the instance again. The
-serving replica writes the row and the `plugin_grant` generation reaches every replica. The grants of a type are part of
+serving replica writes the row, and every replica reloads the plugin configuration. The grants of a type are part of
 the build the pool is sent for its instances ([what the set holds](#who-drives-the-supervisor)), so the pool's
 supervisor sees another build and reloads each instance once for the whole cluster. A plugin alert subscriber carries the
 grant its facade was built from: the pass of each replica resolves the row again, compares, and rebuilds the slot when the
 two differ, so a no-op change rebuilds nothing. A rebuilt slot gets a new pooled subscriber on the new facade, whose scope
-opens at its first ensure. The convergence passes again at doubling intervals until one finds every subscriber
-agreeing; while the grant row cannot be read, no pass rebuilds anything.
+opens at its first ensure. The convergence passes again after 1, 5 and 15 seconds and then every 60 seconds until it finds every
+subscriber agreeing; while the grant row cannot be read, no pass rebuilds anything.
 
 A removed code reloads every instance of the type, so a plugin that keeps in-memory work across a grant change loses it,
 as at any reload. The grant is not checked on every capability call: that would put a database round trip on the plugin
@@ -295,7 +295,7 @@ names with its next refresh, and the pool's supervisor reloads the instances ont
 again after every change of the registry. A build whose files cannot be opened leaves the instances of its type unready in
 the set: the supervisor keeps their running copies, and the instances of the other types are sent as usual.
 
-An uninstall deletes the record. Each replica withdraws the type with its next refresh, which follows the generation that
+An uninstall deletes the record. Each replica withdraws the type with its next refresh, which follows the change that
 carries the delete, so a peer can still answer for the type for a moment after the uninstall was acknowledged. An absent
 record is enough evidence, because the refresh deletes no file.
 
@@ -442,8 +442,8 @@ running answers 409. A build changed on disk by hand reloads nothing by itself.
 
 ### A running plugin is dispatched to only if the committed row admits it
 
-Instance and grant rows reach every replica as the `plugin_instance` and `plugin_grant` generations; the cluster bus
-carries no enable, configuration or grant message. A component (an instance start or reload, an
+Instance and grant rows reach every replica as parts of the plugin configuration; the cluster bus
+carries only the name of the changed group. A component (an instance start or reload, an
 alert-subscriber build) takes its row and the grant state of its type from the `PluginConfig` it began against, never from
 the table, and the replica that writes a change does not start, restart, reload or re-arm inline in the request
 ([constraints](constraints.md#a-component-is-built-from-the-configuration-it-begins-against)). A spec for a start is handed
@@ -453,8 +453,8 @@ to background work answers "not running" on a replica that is not eligible for w
 assigned to another pool than the one the copy runs in
 ([constraints](constraints.md#a-running-plugin-is-dispatched-to-through-the-checked-accessors)).
 
-A plugin type install keeps its inline pull and hot-load, because no generation carries files. No enable, configuration or
-grant bus hints run beside the generations, which would give two paths to one state.
+A plugin type install keeps its inline pull and hot-load, because the configuration carries no files. No enable, configuration or
+grant messages of their own run beside the reload of the group, which would give two paths to one state.
 
 ### An operator's configuration edit is a revision the convergence compares
 
@@ -470,8 +470,8 @@ compared, because a plugin's own write moves both.
 `PluginInstanceManager` runs no plugin. It answers lookups from the proxies of the pooled instances, on every replica: the
 input, output, peer call, discovery and onboarding capabilities, the running ids of a type and the health. It sends a
 start, a reload and a stop to the pool. And it names why an enabled instance runs nowhere: its type is not loaded, its type
-id is reserved, its type is not assigned to a pool, or its build needs another backend. The convergence of a
-`plugin_instance`, `plugin_grant` or `plugin_pool_assignment` generation judges these refusals again on every replica, and
+id is reserved, its type is not assigned to a pool, or its build needs another backend. Every change of
+the plugin configuration has these refusals judged again on every replica, and
 a refusal ends when its row is disabled or gone or when a pool takes the instance over.
 
 ### The pool releases the JSON serializer's type caches when native plugin code ends
@@ -1761,20 +1761,19 @@ lives; the pool process checks its own pool id at its own edge.
 The assignment of a type to a pool is a row of `integration.plugin_pool_assignments`: the type id and the id of a pool,
 which a foreign key keeps (a pool with an assignment cannot be deleted). A type is **placed** when it has a row and runs
 only in that pool. A type with no row is **unplaced** and does not run: `IPoolAssignments.PoolOf` answers `null` for it,
-and answers `null` for every type before the first generation exists. The pool's start path refuses an unplaced type
+and answers `null` for every type before the plugin configuration has loaded. The pool's start path refuses an unplaced type
 with `plugin_type_unplaced`, whose text the instance's health shows (`Faulted`), and the start failure records no
 back-off, as for a missing pool. An install of a native type with no row writes the row in the save that records the
 installation, into the pool the request names or else the default pool, and refuses with `install_pool_required` when
 it names none and no pool is the default; an update of a placed type writes nothing, so a type keeps its pool whatever the
 default becomes. With no pool row at all every install and update from a repository is refused with `no_plugin_pool`.
-The reader of `PoolOf` is the `plugin_pool_assignment` generation, as the generation guard
-reads the grants, so a replica answers from the assignments it has applied; when a generation places a type that the
-previous generation had none for, the assignment convergence asks the instance manager to start that type's waiting
-instances, with no restart. The assignment is captured for the cluster by its type id. A pool row is captured too, as the
-change-log type `plugin_pool` keyed by the pool id as stored; its captured columns are the id and the token hash, so a
-rename, a change of the required process count and a change of the default flag capture nothing, because no replica keeps
-a pool's name, count or default flag in memory: the install reads the flag from the database. The `plugin_pool` generation
-holds the token hash of every pool row by pool id, and it is rebuilt whole from the table, which has a few rows. The
+`PoolOf` reads the plugin configuration in memory, so a replica answers from the assignments it has loaded; when a
+change places a type that had no row, the replica sends the pool a set with that type's instances, with no
+restart. A write of the assignment or of a pool row is announced to every replica. Of a pool row
+only the id and the token hash count, so a
+rename, a change of the required process count and a change of the default flag announce nothing, because no replica keeps
+a pool's name, count or default flag in memory: the install reads the flag from the database. The plugin configuration
+holds the token hash of every pool row by pool id, read from the table, which has a few rows. The
 pool cluster endpoints admit every call by the hash of its token in that table, so a rotation refuses the old token of any pool.
 
 #### Creating, rotating and deleting a pool
@@ -1800,7 +1799,7 @@ registration of it, the fetch fails as `plugin_files_unavailable` with the reaso
 call is reachable", and the request is refused with `pool_not_answering` too. A move does not run the instance in two pools: the new pool is sent
 the instance only after the old pool stops it or is lost ([a type moved to another pool waits for the copy it
 left](#a-type-moved-to-another-pool-waits-for-the-copy-it-left)). The assignment carries no
-version check: the change-log type is additive.
+version check.
 
 A move to a pool lists the type's build before the describe, so a build that this host cannot
 list, or whose list is larger than 768 KiB, fails the request with `plugin_files_unreadable` and no row is written ([the
@@ -1819,8 +1818,7 @@ to an assignment answers `pool_has_types` with every type the pool is assigned w
 The row stays with the type's last instance: a placement changes only by an assignment in the panel, by the placement an
 install or an update carries, by the uninstall of the type, and by the deletion of the pool. The deletion refuses a pool that holds an installed type, a type with a registered factory and a type that
 declares parts and no factory; it removes the rows of the other types in the save
-that deletes the pool. The uninstall removes the row in the save that removes the type's grants and consent, as a tracked remove, because a bulk
-delete would write no change-log entry. A move that overtook the uninstall wins: the uninstall answers the 409 of a lost
+that deletes the pool. The uninstall removes the row in the save that removes the type's grants and consent. A move that overtook the uninstall wins: the uninstall answers the 409 of a lost
 race and removes nothing, which needs an uninstall inside the verification of a move and is rare. An assignment whose
 type is uninstalled between the request's check and its save leaves a row for a type that is not installed; it holds no
 pool, because the deletion of the pool removes it. The assignment of a type that is not installed, and the uninstall,
@@ -1830,9 +1828,9 @@ A native type that declares workflow blocks or alert subscribers and no factory 
 placed like any other: the assignment verifies its build in the pool, the list of unplaced types names it with no
 instances, and its parts stop answering `plugin_type_unplaced` once the row is applied.
 
-A change of the assignment moves what runs in the old pool. The deferred work of the `plugin_pool_assignment`
-generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: it waits for the
-boot, and a walk repeats (`DeferredWorkRetry`: 15 s, doubling to 5 min) until it is settled or a newer generation
+A change of the assignment moves what runs in the old pool. The reaction to changed pool
+assignments runs `PluginPoolAssignmentConvergence`, shaped as the grant's: it waits for the
+boot, and a walk repeats (after 1, 5 and 15 s, then every 60 s) until it is settled or a newer configuration
 supersedes it. A walk catches its exceptions and counts itself unsettled.
 
 The walk asks every connected pool other than the assigned one to release the context of the types that have parts
@@ -1971,9 +1969,8 @@ print only their lengths, and neither is logged or put into an error. `Commissio
 
 The HTTP endpoint proxy sits behind the plugin's route: the grant check, both header allow-lists and the content security
 policy stay in the backend and are not repeated in the pool. A configuration write that a pooled plugin makes through a
-host call during an endpoint, action or any other call is not acknowledged before that call's answer, whether the call
-is served by the replica that took it or by another; other replicas see the write once they apply its generation: at once when the library's wake-up over Redis reaches them, otherwise at their next poll
-([the rule](constraints.md#a-configuration-write-is-answered-once-every-serving-replica-has-applied-it)). A request body of more than 512 KiB in UTF-8 (`PoolPayloadLimits.MaxEndpointBodyBytes`) is
+host call is announced like any other save, and other replicas see it once they have reloaded the group
+([the rule](constraints.md#a-configuration-write-waits-only-for-the-replica-that-took-it)). A request body of more than 512 KiB in UTF-8 (`PoolPayloadLimits.MaxEndpointBodyBytes`) is
 answered 413 without a call, with no header and no body. A body under that limit can still overflow the 1 MiB frame once
 JSON escapes it (a control character takes six bytes), and the envelope refuses that request as `request_too_large`,
 which the proxy answers 413 as well. A response that does not fit one frame fails with `response_too_large`, which the
@@ -2938,7 +2935,7 @@ feeds (the typed feed through its canonical subscription, which carries the vers
 state the replica ingests, it sends the state to every running pooled instance whose type the backend's own grant gives
 `devices.read` and a device type scope that admits the device, or whose own device it is, with
 `IPluginInstanceGrain.Feed`. The scope is read from the grant the backend holds
-(`PooledFeedScopes`, resolved once per cluster generation, so a revoked grant ends the sending with the next generation
+(`PooledFeedScopes`, resolved once per plugin configuration, so a revoked grant ends the sending with the next load
 and no new observation); a type with no grant row, no `devices.read` or no installation gets nothing, and a stored
 device type list that names no known type admits nothing. The instance publishes nothing about what it subscribed to,
 and the pool drops a state that no subscription of the instance wants, so a handler subscribed at any time, in the
@@ -3015,7 +3012,7 @@ delivery is proven in the first and how a delivery gets to the pool in the secon
 | A subscription made after the start receives the next state with no new observation | `PooledFeedClusterTests` |
 | A restarted instance subscribes again and gets the next state, and a state sent while it is stopped is dropped | `PooledFeedClusterTests` |
 | A replica sends a state to the running instances whose type the backend's grant admits for the device, never to the others, sends nothing to a pool that is not connected, and numbers what it sends | `PooledFeedForwarderTests` |
-| The scope comes from the backend's grant: devices read with a type list, with none, with a list that names no type, revoked with the next generation, and no grant | `PooledFeedScopesTests` |
+| The scope comes from the backend's grant: devices read with a type list, with none, with a list that names no type, revoked with the next plugin configuration, and no grant | `PooledFeedScopesTests` |
 | The running instances to send to follow the latest observation of each pool and go with a pool the replica no longer knows | `PooledProxiesTests` |
 | The replica's real composition registers the forwarder as a hosted service, and a state published on its real device state feed reaches the grain of a running pooled instance | `PooledFeedForwarderCompositionTests` |
 | A feed reaches the grain of its instance and is refused as an ended session when the pool is not connected | `GrainPoolCallerTests` |
@@ -3332,10 +3329,9 @@ Every backend replica that serves holds one Orleans `IClusterClient` per pool, e
 uses to get a grain reference. It answers a closed `PoolClientResult`: `Connected(client)`, `NotConnected(reason)`
 or `Unknown` (no pool of that id is live on this replica). No result is a refusal because of a build.
 
-**Which clients exist.** The set follows the `plugin_pool` state, which every replica reads
-([pools and the assignment of a type](#pools-and-the-assignment-of-a-type)). The deferred step of
-`PluginPoolStateReconciler` only wakes `PoolClientSupervisor` (`IPoolClientIntake.Offer`), because deferred steps run
-unordered; on every pass the supervisor reads the state itself from `IClusterGenerations.Current`. It decides what is
+**Which clients exist.** The set follows the pools of the plugin configuration
+([pools and the assignment of a type](#pools-and-the-assignment-of-a-type)). A change of them only wakes
+`PoolClientSupervisor` (`IPoolClientIntake.Offer`); on every pass the supervisor reads the current configuration itself. It decides what is
 wanted in `PoolClientDemand`: a client per pool, with the fingerprint of the pool row's current token hash, only while
 the replica's phase is `Serving`. A replica that is starting, fenced or draining
 wants none, and an install without pools holds none. The supervisor applies the demand again at every change of phase,
@@ -3674,7 +3670,7 @@ which instances to run.
 at a time computes the set of a pool and sends it, one set after the other. `IPoolGrain.Apply()` reads the instances,
 the assignments, the installations and the grants from PostgreSQL (`PoolDesiredRows`),
 builds the set (`PoolDesiredSets`) and sends it with `Ensure`, all within 10 seconds. The rows are read at every apply
-and not taken from a configuration generation, so a set never lags behind a write that was committed before it, and it
+and not taken from the configuration a replica has loaded, so a set never lags behind a write that was committed before it, and it
 carries no number. While PostgreSQL does not answer, an apply fails and nothing is sent: the instances of the pool keep
 running, and the backend starts, stops and moves none. The grain prefers the replica that asks. When its replica has no
 connected client of the pool it moves to another one and answers "not connected", and the caller asks once more after a
@@ -3725,7 +3721,7 @@ pool's fault, `Unconfirmed`): a start is unconfirmed only when neither came with
 
 **A backend replica that is gone.** Nothing is restarted for it. The instances keep running, the pool sends their host calls to the replicas that remain ([the envelope transport](#the-envelope-transport)), and the pool grain is activated on one of them by the next apply. What ends is what lives in one backend process: the scopes the replica opened for a workflow run, an alert subscriber or a flow step ([a type scope](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)), the viewers it holds of a camera, and the object storage transfers it serves. A replica whose client of a pool has been away for 2 minutes ends the viewers it holds of that pool (`PoolViewerCutoff`).
 
-**Endpoints of a pooled instance.** A proxy serves plugin endpoints only when the instance exposes the endpoint contract and the type's effective grant holds `http.endpoints`. The effective grant is resolved from the generation: the repository is the type's installation row, or the repository id of development builds when there is none, the stored row is the one of that repository (a row of another repository is ignored), and the requested set is the loaded type's. A development build with no row is granted what it requests.
+**Endpoints of a pooled instance.** A proxy serves plugin endpoints only when the instance exposes the endpoint contract and the type's effective grant holds `http.endpoints`. The effective grant is resolved from the plugin configuration: the repository is the type's installation row, or the repository id of development builds when there is none, the stored row is the one of that repository (a row of another repository is ignored), and the requested set is the loaded type's. A development build with no row is granted what it requests.
 
 **A fresh snapshot after a start.** When an observation first lists an instance as running, or in another incarnation than before, the applier asks the workload sessions of that instance's workloads that this replica holds to close and reconnect, so that the plugin that just started receives their full device state again (a session another replica holds is asked by that replica, which observes the same start). Without it, a session that connected while the instance was not running keeps its frames from a plugin that was not there to ingest them, and no device is discovered.
 
@@ -3774,10 +3770,10 @@ request live in `PoolRequestRefusals`; the exception is `PluginPoolRefusedExcept
 | Request and route | Answer | What it does | Refusals |
 | --- | --- | --- | --- |
 | `DeployAsync`, `POST api/plugins/pools` with `{ id, name, parameters, requiredProcesses, replicas, requirementsFingerprint }` | 201, the pool (`PluginPoolResponse`) | stores the row with the hash of a generated token, its copy protected with Data Protection (purpose `Reeve.PluginPools.Token.v1`) and the id of a new application, with the audit entry `plugin.pool.created` (the id, the name, the required process count, 1 when the request names none, the replica count, 1 when the request names none, and the application) in one save, then deploys the application of the type `plugin-pool` with the parameters and the fingerprint of the preview `POST api/applications/types/plugin-pool/preview`. A deploy the applications refuse removes the row again and answers their refusal | `pool_id_invalid`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_required_processes_invalid` (a count other than 0 or 1), `pool_replicas_invalid` (a count outside 1 to 20), `pool_replicas_unsupported` (a count above 1 while the effective workload provider does not offer `workload.replicas`, checked through the provider's descriptor), `pool_exists`, and the refusals of an application deploy, among them a changed `plugin-pool` manifest the deployed pools are not updated to yet ([updating the pools](../operations/plugin-pools.md#updating-the-pools)); a new pool otherwise joins the others at their installed version |
-| `UpdateAsync`, `PATCH api/plugins/pools/{id}` with `{ requiredProcesses, replicas }`, each optional and at least one given | 204 | sets the pool's required process count and writes `plugin.pool.required-processes-changed` (the pool, the count it had and the count it has) and sets its replica count and writes `plugin.pool.replicas-changed` (the pool, the count it had and the count it has) in one save; a request for the required process count the pool has writes nothing, and a request for the replica count the row has still reaches the workload. A new replica count first reaches the pool's workload: `IWorkloadApplicationService.SetPluginPoolReplicasAsync` needs `workloads.approve`, takes the application's change admission, stores `workload.replicas` in the parameters of the pool's workloads (a count of 1 removes it) and, with the admission still held and checked, saves the row and the audit entry through a callback of the pool service; the reconciler then applies the new spec. It refuses with `busy` while an update of the pool runs. Neither count is part of any state a replica holds, so the write appends no change entry and its answer waits for no replica | `pool_unknown`, `pool_update_empty` (neither field given), `pool_required_processes_invalid`, `pool_replicas_invalid`, `pool_replicas_unsupported`, `pool_not_deployed`, `busy` |
+| `UpdateAsync`, `PATCH api/plugins/pools/{id}` with `{ requiredProcesses, replicas }`, each optional and at least one given | 204 | sets the pool's required process count and writes `plugin.pool.required-processes-changed` (the pool, the count it had and the count it has) and sets its replica count and writes `plugin.pool.replicas-changed` (the pool, the count it had and the count it has) in one save; a request for the required process count the pool has writes nothing, and a request for the replica count the row has still reaches the workload. A new replica count first reaches the pool's workload: `IWorkloadApplicationService.SetPluginPoolReplicasAsync` needs `workloads.approve`, takes the application's change admission, stores `workload.replicas` in the parameters of the pool's workloads (a count of 1 removes it) and, with the admission still held and checked, saves the row and the audit entry through a callback of the pool service; the reconciler then applies the new spec. It refuses with `busy` while an update of the pool runs. Neither count is part of any state a replica holds, so the write announces nothing | `pool_unknown`, `pool_update_empty` (neither field given), `pool_required_processes_invalid`, `pool_replicas_invalid`, `pool_replicas_unsupported`, `pool_not_deployed`, `busy` |
 | `SpreadAsync`, `POST api/plugins/pools/{id}/spread` | 200, `{ moved }` | asks the pool's supervisor to move the surplus running instances of its fuller replicas to the emptier ones with Orleans' activation migration, answers how many moves began without waiting for them to arrive, has the supervisor show those instances as starting until their start on the new replica ends, and writes `plugin.pool.spread` (the pool and that number, or that the outcome is unknown when the pool did not answer); nothing else starts a spread | `pool_unknown`, `pool_not_connected`, `pool_spread_too_few_replicas`, `pool_spread_mixed_builds`, `pool_spread_under_way`, `pool_spread_unanswered` |
-| `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | replaces the hash and the protected copy and writes `plugin.pool.token-rotated` in one save, then has the provider apply the pool's workload again, so the pool restarts with the new token. The old token's next call to `/api/pool-cluster/` answers 401 and the old process ends with exit code 5; every replica rebuilds its client for the fingerprint of the new token, so it refuses the certificate of a silo that still runs on the old one (`CertificateRefused`) until a silo started with the new token joins | `pool_unknown`, `pool_not_deployed` for a row that has no application |
-| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | refuses a pool that holds types, revokes the pool's token and erases its cluster ([deleting a pool's cluster](#the-backends-pool-clients)), tears down the pool's application, then removes the row, and the rows of its types that are neither installed nor loaded by this host (a type that declares parts and no factory is loaded), and writes `plugin.pool.deleted` (with `wasDefault`) in one save. The default pool may be deleted and then no pool is the default. The whole delete is bound by `Cluster:ActionTimeBudget` less 2 s from the moment the service starts it | `pool_unknown`, `pool_has_types` (the installed types it holds, sorted, ten named and the count of the rest; for an assignment that lands during the delete, every type the pool is assigned then), `pool_cluster_busy`, `pool_delete_timed_out` |
+| `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 204 | replaces the hash and the protected copy and writes `plugin.pool.token-rotated` in one save, then has the provider apply the pool's workload again, so the pool restarts with the new token. The old token's next call to `/api/pool-cluster/` answers 401 and the old process ends with exit code 5; every replica rebuilds its client for the fingerprint of the new token, so it refuses the certificate of a silo that still runs on the old one (`CertificateRefused`) until a silo started with the new token joins | `pool_unknown`, `pool_not_deployed` for a row that has no application |
+| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204 | refuses a pool that holds types, revokes the pool's token and erases its cluster ([deleting a pool's cluster](#the-backends-pool-clients)), tears down the pool's application, then removes the row, and the rows of its types that are neither installed nor loaded by this host (a type that declares parts and no factory is loaded), and writes `plugin.pool.deleted` (with `wasDefault`) in one save. The default pool may be deleted and then no pool is the default. The whole delete is bound by `Cluster:ActionTimeBudget` less 2 s from the moment the service starts it | `pool_unknown`, `pool_has_types` (the installed types it holds, sorted, ten named and the count of the rest; for an assignment that lands during the delete, every type the pool is assigned then), `pool_cluster_busy`, `pool_delete_timed_out` |
 | `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers the rows by id, each with `isDefault`, with the connection of each pool from `IPoolClientRoster`, its required process count, its replica count, the number of Active rows of its membership table that reported alive within `PoolSiloLiveness.FreshnessBound` (`activeReplicas`) and the types it holds | none |
 
 Three more routes complete the pool API. `POST api/plugins/pools/{id}/default` makes the pool the default: in one
@@ -3802,11 +3798,9 @@ absurd input; a value over them is answered 400 by the framework, without an `er
 with `pool_id_invalid`, and a name holding a control or invisible formatting character with `pool_name_invalid` and a
 text that names the rule, so that a caller that does not go through HTTP meets the same check.
 
-Deploying, rotating and deleting a pool are configuration writes, because a pool row is captured
-([the pool rows](#pools-and-the-assignment-of-a-type)). The request is answered once every serving replica applied
-the write, and when that wait runs out it is answered `202 write_unconfirmed`, an error envelope in place of the body
-of the request: the pool exists, the hash is replaced or the row is gone. The answer and the wait are those of every configuration write
-([configuration writes](cluster.md#configuration-writes)).
+Deploying, rotating and deleting a pool are configuration writes, because a pool row is announced
+([the pool rows](#pools-and-the-assignment-of-a-type)). The request is answered once the replica that took it has
+reloaded, like every configuration write ([configuration writes](cluster.md#configuration-writes)).
 
 The list answers, for each pool, whether it is connected, the build of a connected pool, `Since`
 and the types it holds. `Build` is the backend's own build, not one read from the pool: a connected pool shares it except while a rolling update

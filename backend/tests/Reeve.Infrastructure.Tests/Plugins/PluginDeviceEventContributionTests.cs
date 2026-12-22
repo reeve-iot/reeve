@@ -23,10 +23,11 @@ public sealed class PluginDeviceEventContributionTests
     private static (PluginDeviceEventContribution Facade, IContributedDeviceEventSink Sink, List<Guid> Loads) Build(
         PluginDeviceTypeScope scope, IContributedDeviceEventSink? sink = null)
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xownedswitch", new OwnedDevice(Me, OwnedSwitchId, "switch"));
-        index.Upsert("0xothercamera", new OwnedDevice(Other, OtherCameraId, "camera"));
-        index.Upsert("0xotherlock", new OwnedDevice(Other, OtherLockId, "lock"));
+        var owned = new FakeDeviceView();
+        var index = owned.Index;
+        owned.Own("0xownedswitch", new OwnedDevice(Me, OwnedSwitchId, "switch"));
+        owned.Own("0xothercamera", new OwnedDevice(Other, OtherCameraId, "camera"));
+        owned.Own("0xotherlock", new OwnedDevice(Other, OtherLockId, "lock"));
 
         var types = new Dictionary<Guid, string>
         {
@@ -61,7 +62,7 @@ public sealed class PluginDeviceEventContributionTests
             new TestClock(DateTimeOffset.UtcNow),
             new FakeClusterBus(),
             new DeviceIngestViewPending(),
-            new InstalledDeviceState());
+            new FakeDeviceView());
 
     private static DeviceEventOccurredEvent Detection(string type = DeviceEventTypeTokens.CameraObjectDetected) =>
         new(Guid.Empty, type, new DeviceEventPayload(ObjectClass: "person"), DateTimeOffset.UtcNow);
@@ -175,8 +176,9 @@ public sealed class PluginDeviceEventContributionTests
     [Fact]
     public async Task Refuses_when_the_flow_has_no_sink_to_report_to()
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xothercamera", new OwnedDevice(Other, OtherCameraId, "camera"));
+        var owned = new FakeDeviceView();
+        var index = owned.Index;
+        owned.Own("0xothercamera", new OwnedDevice(Other, OtherCameraId, "camera"));
         var facade = new PluginDeviceEventContribution(
             Me, PluginDeviceTypeScope.AllTypes, index, Views(new Dictionary<Guid, string>(), []),
             sink: null, NullLogger.Instance);
@@ -215,8 +217,9 @@ public sealed class PluginDeviceEventContributionTests
     [Fact]
     public async Task Refuses_a_device_the_index_still_holds_but_that_no_longer_exists()
     {
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("0xothercamera", new OwnedDevice(Other, OtherCameraId, "camera"));
+        var owned = new FakeDeviceView();
+        var index = owned.Index;
+        owned.Own("0xothercamera", new OwnedDevice(Other, OtherCameraId, "camera"));
         var sink = Substitute.For<IContributedDeviceEventSink>();
         var facade = new PluginDeviceEventContribution(
             Me, PluginDeviceTypeScope.AllTypes, index, Views(new Dictionary<Guid, string>(), []), sink, NullLogger.Instance);

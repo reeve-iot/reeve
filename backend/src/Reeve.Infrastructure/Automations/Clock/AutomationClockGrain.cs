@@ -52,7 +52,7 @@ internal sealed class AutomationClockGrain(
         Every("stale helpers", Step, RefreshStaleHelpersAsync);
         if (helpers.Interval > TimeSpan.Zero)
         {
-            Every("helpers that read the time", helpers.Interval, helpers.EnqueueClockDependentsAsync);
+            Every("helpers that read the time", helpers.Interval, EnqueueClockDependentsAsync);
         }
     }
 
@@ -70,18 +70,24 @@ internal sealed class AutomationClockGrain(
         nextTick = time.GetUtcNow() + tick.Pause;
     }
 
-    private async Task RefreshStaleHelpersAsync(CancellationToken cancellationToken)
+    private Task EnqueueClockDependentsAsync(CancellationToken cancellationToken)
+    {
+        helpers.EnqueueClockDependents();
+        return Task.CompletedTask;
+    }
+
+    private Task RefreshStaleHelpersAsync(CancellationToken cancellationToken)
     {
         if (!helpersAreStale)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         helpersAreStale = false;
         var isEnqueued = false;
         try
         {
-            isEnqueued = await helpers.EnqueueAllWithDependenciesAsync(cancellationToken);
+            isEnqueued = helpers.EnqueueAllWithDependencies();
         }
         finally
         {
@@ -90,6 +96,8 @@ internal sealed class AutomationClockGrain(
                 helpersAreStale = true;
             }
         }
+
+        return Task.CompletedTask;
     }
 
     private void OnAutomationsChanged() => automationsChanged = true;

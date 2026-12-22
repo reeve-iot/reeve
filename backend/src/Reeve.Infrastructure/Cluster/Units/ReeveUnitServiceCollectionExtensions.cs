@@ -22,16 +22,14 @@ public static class ReeveUnitServiceCollectionExtensions
         return services.AddUnitKind<TUnit>(kind, typeof(TUnit));
     }
 
-    public static IServiceCollection AddReeveJob<TJob>(
-        this IServiceCollection services, string kind, EligibilityFilter? eligibility = null)
+    public static IServiceCollection AddReeveJob<TJob>(this IServiceCollection services, string kind)
         where TJob : class, IOwnedJob
     {
         services.TryAddSingleton<TJob>();
-        return services.AddUnitKind<JobUnit<TJob>>(kind, typeof(TJob), eligibility);
+        return services.AddUnitKind<JobUnit<TJob>>(kind, typeof(TJob));
     }
 
-    private static IServiceCollection AddUnitKind<THost>(
-        this IServiceCollection services, string kind, Type unit, EligibilityFilter? eligibility = null)
+    private static IServiceCollection AddUnitKind<THost>(this IServiceCollection services, string kind, Type unit)
         where THost : class, IOwnedUnit
     {
         services.TryAddSingleton(TimeProvider.System);
@@ -41,7 +39,6 @@ public static class ReeveUnitServiceCollectionExtensions
             options.Policy = AdoptionPolicy.Placer;
             options.Convergent = false;
             options.StartTime = TimeSpan.Zero;
-            options.Eligibility = eligibility ?? EligibilityFilter.Any;
         });
     }
 }

@@ -159,7 +159,7 @@ application database the schema has to be dropped ([backup and restore](backup-a
 ### Read-replica routing
 
 Off by default. With `postgresql.external.readReplica.enabled`, the backend also receives a
-`ConnectionStrings__ReplicaDatabase` variable. Services that tolerate replica lag (analytics, history, listings) read
+`ConnectionStrings__ReplicaDatabase` variable. Services that tolerate replica lag (analytics, history) read
 from the CloudNativePG `-ro` Service, while all writes and reads that need the latest state (authentication, tokens,
 second factors, permissions) stay on the primary. The replica differs from the primary by host only: port, database,
 user and password are reused.
@@ -771,7 +771,5 @@ With `backend.strategy: Recreate` no pod of the old build is running by then.
 ## Health checks
 
 - The liveness probe (`/health/live`) checks that the pod is alive.
-- The readiness probe (`/health/ready`) covers the start of the host and the cluster library's check, which passes while
-  the replica serves (it has joined and applied what was acknowledged). The synchronous-replication check only warns and
-  never takes a pod out. A replica that is loading, fenced or stopping is out of rotation. PostgreSQL, Redis and
-  the read replica never take a pod out.
+- The readiness probe (`/health/ready`) covers the start and the stop of the host. The synchronous-replication check
+  only warns. A fence, PostgreSQL, Redis and the read replica never take a pod out.

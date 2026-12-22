@@ -312,7 +312,7 @@ A plugin serves HTTP by implementing `IHttpEndpointPlugin` on the plugin instanc
 - `Headers` carries only `Accept`, `Accept-Language`, `Accept-Encoding`, `Content-Type`, `Content-Length`, `User-Agent` and `X-Request-Id`. The caller's credentials never reach the plugin.
 - `Body` is the request body as text, or null when there is none.
 
-The answer is the `HttpEndpointResponse` the handler returns. A status of 0 or below answers 200. Only content and caching headers reach the client, and every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`, so a served page runs no script. A handler that throws answers 500, and the exception does not reach the client. The host waits for the acknowledgement of the request's writes as it does for its own routes.
+The answer is the `HttpEndpointResponse` the handler returns. A status of 0 or below answers 200. Only content and caching headers reach the client, and every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`, so a served page runs no script. A handler that throws answers 500, and the exception does not reach the client.
 
 A request reaches a running instance of the type whose grant includes `http.endpoints`. Without one the path answers 404. Which instance answers when several run is not defined, so serve what belongs to the plugin type rather than to one instance.
 

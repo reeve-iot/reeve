@@ -33,7 +33,7 @@ public sealed class ReeveWorkflowEditorTransactionConnectionTests
                 var workflowDb = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
                 await using (var outer = await host.Database.BeginTransactionAsync())
                 {
-                    var transaction = new ReeveWorkflowEditorTransaction(host, workflowDb, new RecordingWorkflowWriteLog());
+                    var transaction = new ReeveWorkflowEditorTransaction(host, workflowDb);
                     await using (var save = await transaction.BeginAsync())
                         await save.CommitAsync();
 

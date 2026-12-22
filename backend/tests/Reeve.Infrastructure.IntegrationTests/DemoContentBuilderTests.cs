@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -135,7 +134,7 @@ public sealed partial class DemoContentBuilderTests
             secrets ?? new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks ?? DemoBlocks(), null),
             audit ?? Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
             automations ?? Substitute.For<Reeve.Application.Automations.IAutomationService>(),
-            Substitute.For<ILogger<DemoContentBuilder>>(), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>());
+            Substitute.For<ILogger<DemoContentBuilder>>());
 
     internal static WorkflowBlockRegistry DemoBlocks() => new(
         [
@@ -572,7 +571,7 @@ public sealed partial class DemoContentBuilderTests
                 new TestClock(DateTimeOffset.UtcNow),
                 registry,
                 Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
-                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All));
+                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), DeploymentCapabilities.All));
         return engine;
     }
 
@@ -601,7 +600,7 @@ public sealed partial class DemoContentBuilderTests
         public RecordingDeviceHarness(ReeveDbContext db)
         {
             _db = db;
-            AuthorizationService = new AuthorizationService(db, HomeConfigs.Over(db), _clock);
+            AuthorizationService = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), _clock);
             var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
             DeviceService = new DeviceService(
                 db,
@@ -612,7 +611,7 @@ public sealed partial class DemoContentBuilderTests
                 Substitute.For<IAuditWriter>(),
                 authorizationService: AuthorizationService,
                 currentUserAccessor: deviceAccessor,
-                accessContexts: TestAccessContexts.Create(db, Substitute.For<IMemoryCache>(), AuthorizationService, deviceAccessor),
+                accessContexts: TestAccessContexts.Create(db, AuthorizationService, deviceAccessor),
                 ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
                 logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
         }
