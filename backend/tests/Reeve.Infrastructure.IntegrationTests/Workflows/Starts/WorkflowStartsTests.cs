@@ -56,6 +56,23 @@ public sealed class WorkflowStartsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_started_run_whose_silo_is_killed_during_a_leaf_is_finished_by_another_silo_with_its_history()
+    {
+        await StartWorldAsync([("a", Probe), ("b", Probe)]);
+        var hold = world.Board.HoldFirst("a", honorsCancellation: false);
+        var result = await StartAsync(new WorkflowStartCommand(world.WorkflowId));
+        var id = result.Should().BeOfType<WorkflowStartResult.Started>().Which.ExecutionId;
+        var victim = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
+
+        await world.Cluster.StopUngracefullyAsync(victim);
+
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        world.Board.Executions.Where(execution => execution.Node == "b").Should().ContainSingle().Which.Silo.Should().NotBe(victim.Name);
+        (await world.LogAsync(id)).Status.Should().Be(WorkflowExecutionStatus.Succeeded);
+        (await world.StepNodesAsync(id)).Should().Equal("a", "b");
+    }
+
+    [Fact]
     public async Task A_started_run_that_parks_is_resumed_on_the_program_it_started_with()
     {
         await StartWorldAsync(AroundAWait);
