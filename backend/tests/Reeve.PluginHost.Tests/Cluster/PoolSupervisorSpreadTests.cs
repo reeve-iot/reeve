@@ -24,7 +24,7 @@ public sealed class PoolSupervisorSpreadTests
         var moved = silos.Pulls.Where(pull => pull.Silo == InstanceMoveSilos.Target).Select(pull => pull.InstanceId).ToList();
         foreach (var id in moved)
         {
-            await Guarded.For(silos.GrainOn(silos.Staying, id).Start(Build, Generation), "the settling of a moved instance");
+            await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start(), Generation), "the settling of a moved instance");
         }
 
         var second = await Guarded.For(supervisor.Spread(), "the second spread");
@@ -34,6 +34,39 @@ public sealed class PoolSupervisorSpreadTests
         moved.Should().HaveCount(2).And.OnlyHaveUniqueItems();
         silos.Staying.Rig.Host.InstanceIds.Should().BeEquivalentTo(moved);
         silos.Leaving.Rig.Host.InstanceIds.Should().BeEquivalentTo(ids.Except(moved));
+    }
+
+    [Fact]
+    public async Task While_moved_instances_start_the_supervisor_reports_them_as_starting_and_refuses_a_second_spread()
+    {
+        await using var silos = await InstanceMoveSilos.StartAsync();
+        var ids = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToList();
+        var supervisor = await SupervisedOnLeavingAsync(silos, ids);
+        var before = await Guarded.For(supervisor.Observe(), "the observation before the spread");
+        silos.HoldSpecsOn(InstanceMoveSilos.Target);
+
+        var first = await Guarded.For(supervisor.Spread(), "the spread");
+        var during = await Guarded.For(supervisor.Observe(), "the observation during the move");
+        var second = await Guarded.For(supervisor.Spread(), "the second spread");
+
+        first.Should().Be(new SpreadAnswer.Moving(2));
+        var moving = during.Instances.Where(instance => instance.State is InstanceState.Starting).Select(instance => instance.InstanceId).ToList();
+        moving.Should().HaveCount(2);
+        second.Should().BeOfType<SpreadAnswer.Refused>().Which.Code.Should().Be(SpreadRefusals.UnderWayCode);
+
+        silos.ReleaseSpecsOn(InstanceMoveSilos.Target);
+        foreach (var id in moving)
+        {
+            await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start(), Generation), "the settling of a moved instance");
+        }
+
+        var after = await Guarded.For(supervisor.Observe(), "the observation after the move");
+        foreach (var id in moving)
+        {
+            var instance = after.Instances.Single(candidate => candidate.InstanceId == id);
+            instance.State.Should().BeOfType<InstanceState.Running>();
+            instance.Incarnation.Should().NotBe(before.Instances.Single(candidate => candidate.InstanceId == id).Incarnation);
+        }
     }
 
     [Fact]

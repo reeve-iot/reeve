@@ -16,6 +16,7 @@ public interface IPoolSupervisorGrain : IGrainWithStringKey
     [Alias("Observe")]
     Task<PoolObserved> Observe();
 
+    [ResponseTimeout(Supervision.SupervisorTimings.SpreadCeiling)]
     [Alias("Spread")]
     Task<SpreadAnswer> Spread();
 

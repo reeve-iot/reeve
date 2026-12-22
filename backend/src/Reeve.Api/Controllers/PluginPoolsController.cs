@@ -270,7 +270,7 @@ public sealed partial class PluginPoolsController(
                 or PoolRequestRefusals.PoolClusterBusyCode or PoolRequestRefusals.PoolDeleteTimedOutCode
                 or PoolRequestRefusals.ReplicasUnsupportedCode or PoolRequestRefusals.PoolNotConnectedCode
                 or PoolRequestRefusals.SpreadUnansweredCode or SpreadRefusals.TooFewReplicasCode
-                or SpreadRefusals.MixedBuildsCode => StatusCodes.Status409Conflict,
+                or SpreadRefusals.MixedBuildsCode or SpreadRefusals.UnderWayCode => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));

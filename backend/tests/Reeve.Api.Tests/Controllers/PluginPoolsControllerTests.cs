@@ -81,6 +81,7 @@ public sealed class PluginPoolsControllerTests
     [Theory]
     [InlineData(SpreadRefusals.TooFewReplicasCode, StatusCodes.Status409Conflict)]
     [InlineData(SpreadRefusals.MixedBuildsCode, StatusCodes.Status409Conflict)]
+    [InlineData(SpreadRefusals.UnderWayCode, StatusCodes.Status409Conflict)]
     [InlineData(PoolRequestRefusals.PoolNotConnectedCode, StatusCodes.Status409Conflict)]
     [InlineData(PoolRequestRefusals.SpreadUnansweredCode, StatusCodes.Status409Conflict)]
     [InlineData(PoolRequestRefusals.PoolUnknownCode, StatusCodes.Status404NotFound)]

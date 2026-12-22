@@ -22,4 +22,5 @@ public static class SpreadRefusals
 {
     public const string TooFewReplicasCode = "pool_spread_too_few_replicas";
     public const string MixedBuildsCode = "pool_spread_mixed_builds";
+    public const string UnderWayCode = "pool_spread_under_way";
 }

@@ -24,7 +24,7 @@ internal sealed class PoolSupervisorGrain(
     {
         core = new SupervisorCore(new GrainInstanceControl(GrainFactory, runtime.Clock), new PersistedSupervisor(persisted), runtime.Clock, runtime.Lifecycle.Build, runtime.Logger);
         release = new TypeReleaseFanOut(new ClusterSilos(membership), new GrainSiloReleases(GrainFactory, runtime.Clock), runtime.Logger);
-        spread = new PoolSpread(GrainFactory, membership, manifests, runtime.Logger);
+        spread = new PoolSpread(GrainFactory, membership, manifests, core, runtime.Clock);
         var initial = membership.CurrentSnapshot;
         await core.ResumeAsync(persisted.State).ConfigureAwait(true);
         sweeping = new CancellationTokenSource();
@@ -56,7 +56,7 @@ internal sealed class PoolSupervisorGrain(
 
     public Task<PoolObserved> Observe() => Task.FromResult(core.Observed());
 
-    public Task<SpreadAnswer> Spread() => spread.RunAsync(core.Observed());
+    public Task<SpreadAnswer> Spread() => spread.RunAsync();
 
     public Task<CallResult> Describe(TypeDescribe request) => runtime.DescribeTypeAsync(request, CancellationToken.None);
 

@@ -1,24 +1,27 @@
-using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Core.Internal;
 using Orleans.Runtime;
 using Orleans.Runtime.Placement;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.PoolCluster;
+using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Supervision;
 
 namespace Reeve.PluginHost.Envelope;
 
-internal sealed partial class PoolSpread(
+internal sealed class PoolSpread(
     IGrainFactory grains,
     IClusterMembershipService membership,
     IClusterManifestProvider manifests,
-    ILogger logger)
+    SupervisorCore core,
+    TimeProvider clock)
 {
     private static readonly IComparer<SiloAddress> ByAddress =
         Comparer<SiloAddress>.Create((left, right) => string.CompareOrdinal(left.ToParsableString(), right.ToParsableString()));
 
-    public async Task<SpreadAnswer> RunAsync(PoolObserved observed)
+    private bool planning;
+
+    public async Task<SpreadAnswer> RunAsync()
     {
         var active = membership.CurrentSnapshot.Members.Values
             .Where(member => member.Status == SiloStatus.Active && manifests.Current.Silos.ContainsKey(member.SiloAddress))
@@ -37,36 +40,53 @@ internal sealed partial class PoolSpread(
                 "The active replicas of the pool run different builds, so an update of the pool is under way. Try again once the update ends.");
         }
 
-        var running = observed.Instances
-            .Where(instance => instance.State is InstanceState.Running)
-            .ToDictionary(instance => grains.GetGrain<IPluginInstanceGrain>(instance.InstanceId).GetGrainId(), instance => instance.InstanceId);
-        var silos = active.Select(member => member.SiloAddress).ToArray();
-        var activations = await grains.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics(hostsIds: silos).ConfigureAwait(true);
-        var moves = SpreadPlanner.Plan(
-            silos,
-            activations.Where(activation => running.ContainsKey(activation.GrainId)).Select(activation => (running[activation.GrainId], activation.SiloAddress)),
-            ByAddress);
-        foreach (var move in moves)
+        if (planning || core.MovesUnderWay)
         {
-            _ = MoveAsync(move);
+            return new SpreadAnswer.Refused(
+                SpreadRefusals.UnderWayCode,
+                "A spread of the pool is under way: plugins it moved have not started yet. Try again once they run.");
         }
 
-        return new SpreadAnswer.Moving(moves.Count);
-    }
-
-    private async Task MoveAsync(SpreadMove<SiloAddress> move)
-    {
+        planning = true;
         try
         {
-            RequestContext.Set(IPlacementDirector.PlacementHintKey, move.To);
-            await grains.GetGrain<IPluginInstanceGrain>(move.InstanceId).AsReference<IGrainManagementExtension>().MigrateOnIdle().ConfigureAwait(true);
+            return await MoveAsync([.. active.Select(member => member.SiloAddress)]).ConfigureAwait(true);
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
+        finally
         {
-            LogNotMoved(logger, exception, move.InstanceId);
+            planning = false;
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin instance {InstanceId} could not be asked to move to another replica; it stays where it is.")]
-    private static partial void LogNotMoved(ILogger logger, Exception exception, Guid instanceId);
+    private async Task<SpreadAnswer> MoveAsync(SiloAddress[] silos)
+    {
+        using var limit = new CancellationTokenSource(SupervisorTimings.SpreadBudget, clock);
+        var running = core.Observed().Instances
+            .Where(instance => instance.State is InstanceState.Running)
+            .ToDictionary(instance => grains.GetGrain<IPluginInstanceGrain>(instance.InstanceId).GetGrainId());
+        var activations = await grains.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics(hostsIds: silos).WaitAsync(limit.Token).ConfigureAwait(true);
+        var moves = SpreadPlanner.Plan(
+            silos,
+            activations.Where(activation => running.ContainsKey(activation.GrainId)).Select(activation => (running[activation.GrainId].InstanceId, activation.SiloAddress)),
+            ByAddress);
+        var incarnations = running.Values.ToDictionary(instance => instance.InstanceId, instance => instance.Incarnation);
+        var moved = await core.MoveAsync(
+            [.. moves.Select(move => new Migration(move.InstanceId, incarnations[move.InstanceId], () => AskAsync(move)))],
+            limit.Token).ConfigureAwait(true);
+        return new SpreadAnswer.Moving(moved);
+    }
+
+    private Task AskAsync(SpreadMove<SiloAddress> move)
+    {
+        var instance = grains.GetGrain<IPluginInstanceGrain>(move.InstanceId).AsReference<IGrainManagementExtension>();
+        RequestContext.Set(IPlacementDirector.PlacementHintKey, move.To);
+        try
+        {
+            return instance.MigrateOnIdle().AsTask();
+        }
+        finally
+        {
+            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
+        }
+    }
 }

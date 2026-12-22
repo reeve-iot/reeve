@@ -67,6 +67,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly Reeve.Cluster.ClusterOptions deleteOptions = new();
     private Reeve.Tests.Shared.RecordingPoolClusterErasure erasure = new();
     private readonly FakeClientRoster clientRoster = new();
+    private readonly Reeve.Infrastructure.Plugins.Pools.Supervision.PoolEnsureSignal ensureSignal = new();
     private readonly Reeve.Infrastructure.Plugins.Pools.Supervision.IPoolSupervisors supervisors = Substitute.For<Reeve.Infrastructure.Plugins.Pools.Supervision.IPoolSupervisors>();
     private readonly Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings membershipReadings = new();
     private readonly LevelLog<Reeve.Infrastructure.Plugins.Pools.PluginPoolService> logs = new();
@@ -502,7 +503,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, stateView, DeploymentCapabilities.All, placements, new PoolFailures(), new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance, new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System), membership, TimeProvider.System, new Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.Supervision.IPoolSupervisors>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>.Instance);
+        var service = new PluginPoolService(unusable, authz, clock, registry, stateView, DeploymentCapabilities.All, placements, new PoolFailures(), new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance, new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System), membership, TimeProvider.System, new Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.Supervision.IPoolSupervisors>(), new Reeve.Infrastructure.Plugins.Pools.Supervision.PoolEnsureSignal(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>.Instance);
 
         var act = () => AssignAsync(poolId, service);
 
@@ -793,6 +794,9 @@ public sealed class PluginPoolServiceTests : IDisposable
         PublishPool("edge");
         SpreadAnswers(new SpreadAnswer.Moving(3));
 
+        using var waiting = new CancellationTokenSource(HangGuard);
+        var signalled = ensureSignal.NextChangeAsync(waiting.Token);
+
         var moved = await Sut().SpreadAsync(actor, "edge").WaitAsync(HangGuard);
 
         moved.Should().Be(3);
@@ -800,11 +804,13 @@ public sealed class PluginPoolServiceTests : IDisposable
         entry.EventType.Should().Be(PluginPoolService.SpreadAuditEvent);
         entry.UserId.Should().Be(actor);
         entry.MetadataJson.Should().Contain("edge").And.Contain("3");
+        await signalled;
     }
 
     [Theory]
     [InlineData(SpreadRefusals.TooFewReplicasCode)]
     [InlineData(SpreadRefusals.MixedBuildsCode)]
+    [InlineData(SpreadRefusals.UnderWayCode)]
     public async Task A_spread_the_pool_refuses_carries_its_code_and_text_and_writes_nothing(string code)
     {
         PublishPool("edge");
@@ -827,7 +833,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_spread_the_pool_does_not_answer_is_refused_as_unconfirmed()
+    public async Task A_spread_the_pool_does_not_answer_is_refused_and_audited_with_an_unknown_outcome()
     {
         PublishPool("edge");
         supervisors.SpreadAsync(default!, default).ReturnsForAnyArgs(Task.FromException<SpreadAnswer>(new TimeoutException("late")));
@@ -835,7 +841,9 @@ public sealed class PluginPoolServiceTests : IDisposable
         var refused = await RefusedAsync(() => Sut().SpreadAsync(actor, "edge"));
 
         refused.Code.Should().Be(PoolRequestRefusals.SpreadUnansweredCode);
-        (await db.AuditEntries.CountAsync()).Should().Be(0);
+        var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
+        entry.EventType.Should().Be(PluginPoolService.SpreadAuditEvent);
+        entry.MetadataJson.Should().Contain("edge").And.Contain("unknown");
     }
 
     [Fact]
@@ -844,6 +852,23 @@ public sealed class PluginPoolServiceTests : IDisposable
         var refused = await RefusedAsync(() => Sut().SpreadAsync(actor, "nowhere"));
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
+    }
+
+    [Fact]
+    public async Task A_spread_whose_request_is_abandoned_is_audited_with_an_unknown_outcome()
+    {
+        PublishPool("edge");
+        using var abandoned = new CancellationTokenSource();
+        supervisors.SpreadAsync(default!, default).ReturnsForAnyArgs(new Func<NSubstitute.Core.CallInfo, Task<SpreadAnswer>>(async _ =>
+        {
+            await abandoned.CancelAsync();
+            abandoned.Token.ThrowIfCancellationRequested();
+            return new SpreadAnswer.Moving(0);
+        }));
+
+        await ((Func<Task>)(() => Sut().SpreadAsync(actor, "edge", abandoned.Token).WaitAsync(HangGuard))).Should().ThrowAsync<OperationCanceledException>();
+
+        (await db.AuditEntries.AsNoTracking().SingleAsync()).MetadataJson.Should().Contain("unknown");
     }
 
     private void SpreadAnswers(SpreadAnswer answer) => supervisors.SpreadAsync(default!, default).ReturnsForAnyArgs(answer);
@@ -1782,7 +1807,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-request-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, stateView, DeploymentCapabilities.All, placements, new PoolFailures(), new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance, new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System), membership, TimeProvider.System, new Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.Supervision.IPoolSupervisors>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>.Instance);
+        var service = new PluginPoolService(unusable, authz, clock, registry, stateView, DeploymentCapabilities.All, placements, new PoolFailures(), new FixedPartsPlacement(), applications, tokens, workloads, workloadOperations, activeIntents, () => Reeve.Tests.Shared.NoPoolClients.Instance, new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System), membership, TimeProvider.System, new Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.Supervision.IPoolSupervisors>(), new Reeve.Infrastructure.Plugins.Pools.Supervision.PoolEnsureSignal(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>.Instance);
 
         await ((Func<Task>)(() => DeployAsync(service, "garage", "Garage"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
@@ -1984,7 +2009,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         }.ToFrozenDictionary()));
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null, ReeveDbContext? context = null) =>
-        new(context ?? db, authz, clock, registryOverride ?? registry, stateView, capabilities ?? DeploymentCapabilities.All, placements, new PoolFailures(), partsPlacement, applications, tokens, workloads, workloadOperations, activeIntents, () => clientRoster, erasure, new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(deleteOptions), time), membership, time, membershipReadings, () => supervisors, logs);
+        new(context ?? db, authz, clock, registryOverride ?? registry, stateView, capabilities ?? DeploymentCapabilities.All, placements, new PoolFailures(), partsPlacement, applications, tokens, workloads, workloadOperations, activeIntents, () => clientRoster, erasure, new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(deleteOptions), time), membership, time, membershipReadings, () => supervisors, ensureSignal, logs);
 
     private sealed class FakeClientRoster : Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster
     {

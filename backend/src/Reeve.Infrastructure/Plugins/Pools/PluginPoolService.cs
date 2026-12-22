@@ -51,6 +51,7 @@ public sealed partial class PluginPoolService(
     TimeProvider timeProvider,
     PoolMembershipReadings membershipReadings,
     Func<IPoolSupervisors> supervisors,
+    PoolEnsureSignal ensureSignal,
     ILogger<PluginPoolService> logger) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
@@ -265,8 +266,15 @@ public sealed partial class PluginPoolService(
         {
             answer = await supervisors().SpreadAsync(pool, cancellationToken);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            db.AuditEntries.Add(AuditEntryOf(actorUserId, SpreadAuditEvent, new { poolId = row.Id, outcome = "unknown" }));
+            await db.SaveChangesAsync(CancellationToken.None);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+
             LogSpreadUnanswered(logger, exception, row.Id);
             throw PoolRequestRefusals.SpreadUnanswered(row.Id);
         }
@@ -276,6 +284,11 @@ public sealed partial class PluginPoolService(
             case SpreadAnswer.Moving moving:
                 db.AuditEntries.Add(AuditEntryOf(actorUserId, SpreadAuditEvent, new { poolId = row.Id, movedInstances = moving.Instances }));
                 await db.SaveChangesAsync(CancellationToken.None);
+                if (moving.Instances > 0)
+                {
+                    ensureSignal.Notify();
+                }
+
                 return moving.Instances;
             case SpreadAnswer.Refused refused:
                 throw new PluginPoolRefusedException(refused.Code, refused.Message);
