@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
@@ -10,7 +11,10 @@ internal sealed class ObjectStorageStateFollower(
     TimeProvider time,
     ILogger<ObjectStorageStateFollower> logger) : BackgroundService
 {
-    internal static readonly TimeSpan ReloadInterval = TimeSpan.FromSeconds(60);
+    internal static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
+
+    private readonly Channel<bool> failures = Channel.CreateBounded<bool>(
+        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
     public async Task AnnounceAsync()
     {
@@ -23,21 +27,21 @@ internal sealed class ObjectStorageStateFollower(
         catch (Exception exception)
         {
             logger.LogWarning(exception,
-                "The other replicas were not told that the state of the file store changed; they read it within a minute.");
+                "The other replicas were not told that the state of the file store changed; they read it with its next change.");
         }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(ReloadInterval, time);
         using var subscription = bus.Subscribe<ClusterSignal>(
             ClusterChannels.ObjectStorageStateChanged,
             (_, ct) => TryReloadAsync(ct),
             TryReloadAsync);
         try
         {
-            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+            await foreach (var _ in failures.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
+                await Task.Delay(RetryInterval, time, stoppingToken).ConfigureAwait(false);
                 await TryReloadAsync(stoppingToken).ConfigureAwait(false);
             }
         }
@@ -54,7 +58,8 @@ internal sealed class ObjectStorageStateFollower(
         }
         catch (Exception exception) when (!ct.IsCancellationRequested)
         {
-            logger.LogError(exception, "The state of the file store could not be read; the next reload tries again.");
+            logger.LogError(exception, "The state of the file store could not be read; it is read again in {RetryInterval}.", RetryInterval);
+            failures.Writer.TryWrite(true);
         }
     }
 }

@@ -57,21 +57,21 @@ public sealed class ObjectStorageStateFollowerTests
     }
 
     [Fact]
-    public async Task A_lost_message_is_made_up_for_by_the_reload_of_every_minute()
+    public async Task A_reload_that_failed_is_repeated_until_it_succeeds()
     {
         states.Get();
         await loaded.WaitAsync();
         await StartAsync();
 
         databaseAway = true;
-        time.Advance(ObjectStorageStateFollower.ReloadInterval);
+        await bus.DeliverAsync(ClusterChannels.ObjectStorageStateChanged, new ClusterSignal());
         await loaded.WaitAsync();
+        await RetryUntilAsync(() => loaded.CurrentCount > 0);
         states.Get().ActiveBackend.Should().Be("db");
 
         databaseAway = false;
         stored = "fs";
-        time.Advance(ObjectStorageStateFollower.ReloadInterval);
-        SpinWait.SpinUntil(() => states.Get().ActiveBackend == "fs", TimeSpan.FromSeconds(30)).Should().BeTrue();
+        await RetryUntilAsync(() => states.Get().ActiveBackend == "fs");
         await follower.StopAsync(CancellationToken.None);
     }
 
@@ -95,6 +95,16 @@ public sealed class ObjectStorageStateFollowerTests
         await follower.AnnounceAsync();
 
         bus.Published.Should().ContainSingle(message => message.Channel == ClusterChannels.ObjectStorageStateChanged);
+    }
+
+    private async Task RetryUntilAsync(Func<bool> condition)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!condition())
+        {
+            time.Advance(ObjectStorageStateFollower.RetryInterval);
+            await Task.Delay(10, limit.Token);
+        }
     }
 
     private async Task StartAsync()

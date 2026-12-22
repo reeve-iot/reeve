@@ -1016,7 +1016,7 @@ Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConf
 
 ### A configuration write waits only for the replica that took it
 
-A request that writes configuration is answered once its own replica has reloaded the groups it changed, or after 5 seconds. It does not wait for other replicas, nor for the work that follows the change (an instance start). No code may assume that every replica has the change when the answer is sent: a replica that misses the message keeps the earlier state for up to 60 seconds. What must hold across replicas at once is decided in the database, in the transaction that depends on it. A write a pooled plugin makes through a host call is a save like any other.
+A request that writes configuration is answered once its own replica has reloaded the groups it changed, or after 5 seconds. It does not wait for other replicas, nor for the work that follows the change (an instance start). No code may assume that every replica has the change when the answer is sent: a replica that misses the message keeps the earlier state until the sender reaches it again or leaves the cluster ([limits](cluster.md#configuration-writes)). What must hold across replicas at once is decided in the database, in the transaction that depends on it. A write a pooled plugin makes through a host call is a save like any other.
 
 ### The plugin registry follows the installation records
 

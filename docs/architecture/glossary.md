@@ -299,7 +299,7 @@ Bluetooth bind keys. Never auto-deleted, matched by label, single-owner.
 evidence is verified.
 
 **Configuration group** — a part of the configuration (the devices, the access data, the workflows) that a replica loads,
-holds in memory and replaces as a whole. A change reloads it on every replica, and so does a check once a minute.
+holds in memory and replaces as a whole. A change reloads it on every replica.
 
 **Fenced replica** — a replica that has stopped its exclusive work because its lease could not be renewed, a fatal fault
 occurred or the database moved to a new timeline. It fails its readiness check and rejoins by itself.

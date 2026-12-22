@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using AwesomeAssertions;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -11,6 +13,7 @@ using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
@@ -99,6 +102,18 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
         }
 
         changes.Taken().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_save_whose_outcome_is_unknown_is_announced()
+    {
+        await using var db = Open(new LostAnswer());
+
+        await FluentActions.Awaiting(() => RenameAsync(db, "Attic lamp")).Should().ThrowAsync<DbUpdateException>();
+
+        IReadOnlyList<(ConfigGroup, string)> taken = [];
+        await Spin.UntilAsync(() => (taken = changes.Taken()).Count > 0, TimeSpan.FromSeconds(30));
+        taken.Should().Equal((ConfigGroup.Devices, "Attic lamp"));
     }
 
     [Fact]
@@ -211,10 +226,19 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
         return await db.LogicalDevices.Where(row => row.Id == deviceId).Select(row => row.FriendlyName).SingleAsync();
     }
 
-    private ReeveDbContext Open() => new(
-        new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().AddInterceptors(Interceptor()).Options);
+    private ReeveDbContext Open(params IInterceptor[] more) => new(
+        new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().AddInterceptors([Interceptor(), .. more]).Options);
 
     private ConfigChangeInterceptor Interceptor() => new(() => changes, NullLogger<ConfigChangeInterceptor>.Instance);
+
+    private sealed class LostAnswer : DbCommandInterceptor
+    {
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default) =>
+            eventData.CommandSource is CommandSource.SaveChanges
+                ? throw new InvalidOperationException("the answer was lost")
+                : ValueTask.FromResult(result);
+    }
 
     private sealed class RecordedChanges : IConfigChanges
     {

@@ -115,7 +115,7 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_subscriber_reconciles_when_it_subscribes_and_when_a_replica_appears_but_not_when_one_leaves()
+    public async Task A_subscriber_reconciles_when_it_subscribes_and_when_a_replica_leaves_or_appears()
     {
         var reconciled = 0;
         using var subscription = Bus(cluster.Silos[0]).Subscribe<string>(
@@ -129,11 +129,37 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
         await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 1, Generous, "the subscriber did not reconcile at first");
 
         await cluster.StopAsync(cluster.Silos[2]);
-        await Spin.UntilAsync(() => cluster.Silos[0].Replicas.Active.Count == 2, Generous, "the stopped replica was still listed");
+        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 2, Generous, "the subscriber did not reconcile for the stopped replica");
         await cluster.AddSiloAsync();
-        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) >= 2, Generous, "the subscriber did not reconcile for the new replica");
+        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 3, Generous, "the subscriber did not reconcile for the new replica");
+    }
 
-        reconciled.Should().Be(2);
+    [Fact]
+    public async Task A_replica_that_missed_a_message_reconciles_once_it_can_be_reached()
+    {
+        var refused = 0;
+        var away = true;
+        cluster.Silos[1].Main.GetRequiredService<ReplicaLink>().Received += (_, _) =>
+        {
+            if (Volatile.Read(ref away))
+            {
+                Interlocked.Increment(ref refused);
+                throw new InvalidOperationException("unreachable");
+            }
+        };
+        var reconciled = 0;
+        var inbox = new Inbox(Bus(cluster.Silos[1]), onReconcile: () => Interlocked.Increment(ref reconciled));
+        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 1, Generous, "the subscriber did not reconcile at first");
+
+        await Bus(cluster.Silos[0]).PublishAsync(Channel, "missed");
+        await Bus(cluster.Silos[0]).PublishAsync(Channel, "after it");
+        await Spin.UntilAsync(() => Volatile.Read(ref refused) >= 3, Generous, "the notice was not repeated");
+        Volatile.Read(ref reconciled).Should().Be(1);
+        Volatile.Write(ref away, false);
+
+        await inbox.HoldsAsync(1);
+        inbox.Received.Should().Equal("after it");
+        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 2, Generous, "the notice did not reconcile the subscriber");
     }
 
     [Fact]
@@ -226,11 +252,15 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
     {
         private readonly ConcurrentQueue<string> received = new();
 
-        public Inbox(IClusterBus bus, Func<string, Task>? then = null) =>
+        public Inbox(IClusterBus bus, Func<string, Task>? then = null, Action? onReconcile = null) =>
             Subscription = bus.Subscribe<string>(Channel, (message, _) =>
             {
                 received.Enqueue(message);
                 return then?.Invoke(message) ?? Task.CompletedTask;
+            }, _ =>
+            {
+                onReconcile?.Invoke();
+                return Task.CompletedTask;
             });
 
         public IDisposable Subscription { get; }

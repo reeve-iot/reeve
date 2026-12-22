@@ -262,21 +262,20 @@ and then the workflow blocks, workflow triggers and alert subscribers the manife
 is not applied again, and a type whose record is gone is withdrawn. A refresh loads no assembly, downloads nothing and
 calls no pool.
 
-A replica refreshes at four points: at boot, before it starts anything that needs a plugin type; when the loaded plugin
-configuration changes, which every write of an installation record causes; every 60 seconds, so a change whose message was
-lost arrives as well; and when a request names a type the replica does not know, which is answered after that refresh.
+A replica refreshes at three points: at boot, before it starts anything that needs a plugin type; when the loaded plugin
+configuration changes, which every write of an installation record causes; and when a request names a type the replica does not know, which is answered after that refresh.
 The replica that installs or uninstalls refreshes before it answers. A refresh that cannot read the records leaves the
-types as they are and is repeated within 60 seconds, except at boot, which fails. Refreshes, the removal of retired
+types as they are and is repeated after 5 and 15 seconds and then every 60 seconds, except at boot, which fails. Refreshes, the removal of retired
 blocks and the withdrawal of a refused type's parts take one gate per replica (`PluginTypeApplyGate`).
 
 A record is refused when it holds no manifest or no digest (`not_stored`), when its manifest cannot be read, when no build
 fits this host, when the declaration is missing or invalid, when the type id is reserved, or when
 `Plugins:RequireSignature` is on and the recorded signature status is not verified. The refused type is not offered, its
 reason is recorded as the type's registration occurrence and answers a start of its instances, and the other types are not
-affected. A type whose application fails is logged and tried again at the next refresh.
+affected. A type whose application fails is logged, and the refresh is repeated in the same way.
 
-`Plugins:PluginsDirectory` names a directory of development builds. It is empty by default. The same refresh reads the
-manifests in it, and a development build wins over the installed type of the same id for as long as it lies there. A
+`Plugins:PluginsDirectory` names a directory of development builds. It is empty by default. The same refresh, and with it
+every reload of an instance, reads the manifests in it, and a development build wins over the installed type of the same id for as long as it lies there. A
 registered type that has no installation record is therefore a development build.
 
 ### The artifact is stored in the cluster before the installation is recorded

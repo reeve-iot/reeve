@@ -20,7 +20,6 @@ public sealed partial class ConfigHost(
     public const string AlertKind = "configuration.not_loaded";
 
     private const int FailedLoadsToAlert = 2;
-    private const int RetriesPerFullReload = 12;
 
     private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
 
@@ -49,11 +48,11 @@ public sealed partial class ConfigHost(
     {
         using var timer = new PeriodicTimer(RetryInterval, time);
         bool? alerted = null;
-        for (var tick = 1; ; tick++)
+        while (true)
         {
             alerted = await SettleAlertAsync(snapshot, alerted, cancellationToken).ConfigureAwait(false);
             await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false);
-            if (snapshot.Status.FailedLoads > 0 || tick % RetriesPerFullReload == 0)
+            if (snapshot.Status.FailedLoads > 0)
             {
                 await ReloadAsync([snapshot], cancellationToken).ConfigureAwait(false);
             }

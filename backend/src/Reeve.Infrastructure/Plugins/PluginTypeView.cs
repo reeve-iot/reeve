@@ -27,6 +27,9 @@ internal sealed partial class PluginTypeView(
     ILogger<PluginTypeView> logger) : IPluginTypeView
 {
     private readonly Dictionary<string, PluginTypeStamp?> applied = new(StringComparer.OrdinalIgnoreCase);
+    private volatile bool unfinished;
+
+    public bool Unfinished => unfinished;
 
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
@@ -50,6 +53,8 @@ internal sealed partial class PluginTypeView(
                 applied[pluginTypeId] = source.Stamp;
             }, cancellationToken).ConfigureAwait(false);
         }
+
+        unfinished = applied.ContainsValue(null);
     }
 
     private async Task<Dictionary<string, PluginTypeSource>> ReadAsync(CancellationToken cancellationToken)

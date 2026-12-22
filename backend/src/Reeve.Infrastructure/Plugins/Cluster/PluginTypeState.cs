@@ -5,7 +5,10 @@ using SignatureStatus = Reeve.Domain.Entities.SignatureStatus;
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public sealed record PluginTypeEntry(
-    string TypeId, Guid RepositoryId, string InstalledVersion, string? ArtifactSha256, SignatureStatus SignatureStatus);
+    string TypeId, Guid RepositoryId, string InstalledVersion, string? ArtifactSha256, SignatureStatus SignatureStatus)
+{
+    public string? ManifestJson { get; init; }
+}
 
 public sealed class PluginTypeState(FrozenDictionary<string, PluginTypeEntry> types)
 {
@@ -26,7 +29,10 @@ public sealed class PluginTypeState(FrozenDictionary<string, PluginTypeEntry> ty
             .ToFrozenDictionary(
                 picked => Fold(picked.PluginTypeId),
                 picked => new PluginTypeEntry(
-                    picked.PluginTypeId, picked.RepositoryId, picked.InstalledVersion, picked.ArtifactSha256, picked.SignatureStatus),
+                    picked.PluginTypeId, picked.RepositoryId, picked.InstalledVersion, picked.ArtifactSha256, picked.SignatureStatus)
+                {
+                    ManifestJson = picked.ArtifactManifestJson,
+                },
                 StringComparer.Ordinal);
         return previous is not null && previous.Types.Count == entries.Count
             && entries.All(entry => previous.Types.GetValueOrDefault(entry.Key) == entry.Value)

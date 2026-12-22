@@ -563,22 +563,24 @@ single replica and in a composition without a silo it sends nothing.
   replica and sends the next message once that replica has taken the previous one, because Orleans does not keep the
   order of calls that are under way at the same time. The receiver has a queue per subscription, so a slow
   subscriber holds up nobody else.
-- **Loss.** A message that cannot be sent is logged and dropped, and nothing is repeated. A handler that throws is logged,
+- **Loss.** A message that cannot be sent is logged and dropped. Before anything else goes to that replica, the sender
+  tells it that it missed something (`messages_missed`), once a second until the replica takes it or leaves the cluster. A handler that throws is logged,
   and the next message is handled. While a replica is frozen, the messages for it wait in the sender's memory and each
   one is given up after 30 s; once the cluster declares the replica dead, its queue is dropped. The other replicas are
   served meanwhile.
 - **Reconcile.** A subscriber that mirrors other state passes a callback that reads it again. It runs when it subscribes
-  and whenever a replica appears among the active ones.
+  whenever a replica joins or leaves the active ones, and when a sender says that a message was missed. The replica that
+  left may have saved something and died before it told anyone.
 
 Publishes are best effort, and each channel has a database-authoritative backstop.
 
 | Hint | Backstop |
 |---|---|
 | Workload reconcile request | The leader's periodic drift pass |
-| Configuration group changed | The reload of every group once a minute and whenever a replica appears |
+| Configuration group changed | The reload of every group on a reconcile |
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Device ingest view changed | The view's absolute time to live |
-| Storage state changed | Each replica's reload every 60 s |
+| Storage state changed | Each replica's reload on a reconcile |
 | Live update of a hub (`hub_relay`) | The client's refetch after a reconnect, and the next push |
 | Adapter session list of a replica | The same list, sent again every 30 s |
 | Adapter session terminate | The session's own check of its token |
@@ -616,7 +618,7 @@ on this transport.
 ## Configuration writes
 
 Every replica keeps the configuration in memory. PostgreSQL holds the truth, a message on the
-[hint bus](#the-hint-bus) says what changed, and a reload once a minute repairs what a lost message left behind.
+[hint bus](#the-hint-bus) says what changed, and a replica that missed one reads every group again as soon as it learns of that ([loss and reconcile](#the-hint-bus)).
 
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
 workflows, Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane and workloads. Each group is
@@ -641,7 +643,10 @@ seconds. After two failed loads in a row it raises the alert `configuration.not_
 and serves. What needs that group is answered with 503 until the first load succeeds, a guarded outgoing request is
 refused, and background work waits.
 
-**Limits.** A replica that misses a message works with its earlier state for up to 60 seconds. A replica that is cut off
+**Limits.** A replica that misses a message works with its earlier state until the sender reaches it again or leaves the
+cluster. Two changes are announced by nobody: one made directly in the database, past Reeve, and the loss of committed
+writes in a database failover. A replica reads the database's state after them with the next change of the group or at its
+restart. A replica that is cut off
 from the database keeps the last rights, plugins and settings it loaded for as long as the cut lasts. It stays in the load
 balancer, and its clients are judged by that state.
 
@@ -680,7 +685,7 @@ replica as soon as it reloads the file.
 ### Saves are announced after they commit
 
 `ReeveDbContext` and `WorkflowDbContext` share one `ConfigChangeInterceptor`. It recognises the configuration tables a
-save or a statement writes and publishes their groups after the commit
+save or a statement writes and publishes their groups after the commit, and also after a save that failed or was cancelled, because the database may have committed it
 ([constraint](constraints.md#configuration-writes-are-announced-from-the-statements-themselves)). A workflow write that
 joins a transaction of the primary context is announced by that transaction's commit. A write service marks nothing.
 

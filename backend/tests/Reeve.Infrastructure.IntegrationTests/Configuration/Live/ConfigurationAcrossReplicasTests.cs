@@ -63,20 +63,23 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_replica_that_missed_the_message_reads_the_change_with_its_next_full_reload()
+    public async Task A_replica_that_missed_the_message_reads_the_change_once_it_can_be_reached()
     {
         messages.AreLost = true;
 
         await RenameHomeAsync("Hill House");
 
+        await Spin.UntilAsync(() => messages.Lost > 0, Generous);
         Home(second).Current.Name.Should().NotBe("Hill House");
-        await TickUntilAsync(() => Home(second).Current.Name == "Hill House");
+        messages.AreLost = false;
+        await Spin.UntilAsync(() => Home(second).Current.Name == "Hill House", Generous);
     }
 
     [Fact]
     public async Task A_group_that_does_not_load_raises_its_alert_and_leaves_the_others_working()
     {
         await ExecuteAsync("ALTER TABLE integration.egress_allowlist_entry RENAME TO egress_allowlist_entry_away");
+        await AnnounceAsync(ConfigGroup.Egress);
 
         await TickUntilAsync(() => alerts.Contains("Egress"));
         await RenameHomeAsync("Mill House");
@@ -94,6 +97,8 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         await Spin.UntilAsync(() => Home(second).Current.Name == "Lake House", Generous);
 
         await SetReachableAsync(false);
+        await AnnounceAsync(ConfigGroup.Home);
+        await AnnounceAsync(ConfigGroup.Egress);
         await TickUntilAsync(() => cluster.Silos.All(silo => Snapshots(silo).All(snapshot => snapshot.Status.FailedLoads > 0)));
         cluster.Silos.Should().OnlyContain(silo => Home(silo).Current.Name == "Lake House");
 
@@ -121,6 +126,9 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
             }
         }
     }
+
+    private Task AnnounceAsync(ConfigGroup group) =>
+        first.Main.GetRequiredService<IConfigChanges>().PublishAsync(group, CancellationToken.None);
 
     private async Task RenameHomeAsync(string name)
     {
@@ -163,7 +171,11 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
             (provider, options) => options.UseNpgsql(Database()).UseTimescaleDb().AddInterceptors(provider.GetServices<IInterceptor>()),
             optionsLifetime: ServiceLifetime.Singleton);
         services.AddClusterBus();
-        services.AddSingleton<IClusterBus>(provider => new LossyBus(provider.GetRequiredService<ClusterBus>(), messages));
+        services.AddSingleton<IClusterBus>(provider =>
+        {
+            provider.GetRequiredService<ReplicaLink>().Received += (_, _) => messages.Take();
+            return provider.GetRequiredService<ClusterBus>();
+        });
         services.AddSingleton(Registry());
         services.AddSingleton<IReplicaIdentity>(new ReplicaIdentity("replica"));
         services.AddConfigurationCore().AddConfigurationWatch().AddHomeConfigGroup().AddEgressConfigGroup();
@@ -181,15 +193,15 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
     private sealed class Messages
     {
         public volatile bool AreLost;
-    }
+        public volatile int Lost;
 
-    private sealed class LossyBus(IClusterBus bus, Messages messages) : IClusterBus
-    {
-        public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-            messages.AreLost ? Task.CompletedTask : bus.PublishAsync(channel, payload, cancellationToken);
-
-        public IDisposable Subscribe<T>(
-            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null) =>
-            bus.Subscribe(channel, handler, onReconcile);
+        public void Take()
+        {
+            if (AreLost)
+            {
+                Interlocked.Increment(ref Lost);
+                throw new InvalidOperationException("unreachable");
+            }
+        }
     }
 }

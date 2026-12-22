@@ -137,24 +137,6 @@ public sealed class ConfigHostTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Every_group_is_loaded_again_without_a_message()
-    {
-        await StartAsync();
-        var again = Task.WhenAll(access.NextAsync(), helpers.NextAsync());
-
-        while (!again.IsCompleted)
-        {
-            time.Advance(Retry);
-            await Task.Yield();
-        }
-
-        foreach (var load in await again)
-        {
-            load.SetResult([5]);
-        }
-    }
-
-    [Fact]
     public async Task A_stopped_host_listens_to_no_message()
     {
         await StartAsync();
