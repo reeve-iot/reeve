@@ -94,6 +94,7 @@ public sealed class InstanceHandOverThroughBackendTests
         await Guarded.For(InstanceMoveSilos.PlacedAsync(pool.Leaving, () => grain.Start(Build, 7)), "the start on the leaving silo");
         var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         pool.Backend.AnswerTheNextReleaseAfter(() => answer.Task);
+        pool.Stop.LocateTheSupervisor(pool.WhereTheSupervisorAnswersAsync);
 
         using var budget = new CancellationTokenSource();
         var stopping = pool.Leaving.StopUntilAsync(budget.Token);
@@ -101,7 +102,7 @@ public sealed class InstanceHandOverThroughBackendTests
         await Guarded.For(pool.Clock.ShareStarted, "the start of the share for the moves");
         pool.Clock.EndShare();
         var status = await Guarded.For(pool.Staying.WhenNoLongerActiveAsync(pool.Leaving.Address), "the announcement of the stop");
-        var supervisor = await pool.WhereTheSupervisorAnswersAsync();
+        var supervisor = await Guarded.For(pool.Stop.SupervisorAtTheAnnouncement, "the answer of the supervisor before the other grains deactivate");
         await budget.CancelAsync();
         answer.SetResult();
         await Guarded.For(stopping, "the graceful stop of the leaving silo");
@@ -135,7 +136,13 @@ public sealed class InstanceHandOverThroughBackendTests
     private sealed class LeavingSiloStop(Func<Task> releaseReceived, Func<FlowStepSilo> staying) : ILifecycleParticipant<ISiloLifecycle>
     {
         private readonly TaskCompletionSource returned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<SiloAddress?> located = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Guid watched;
+        private Func<Task<SiloAddress?>>? locateSupervisor;
+
+        public Task<SiloAddress?> SupervisorAtTheAnnouncement => located.Task;
+
+        public void LocateTheSupervisor(Func<Task<SiloAddress?>> locate) => locateSupervisor = locate;
 
         public Task ActiveStopReturned => returned.Task;
 
@@ -156,6 +163,10 @@ public sealed class InstanceHandOverThroughBackendTests
                 var instance = silo.Grains.GetGrain<IPluginInstanceGrain>(watched).GetGrainId();
                 var activations = await silo.Grains.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics(hostsIds: [silo.Address]).WaitAsync(cancellationToken);
                 ArrivedBeforeTheAnnouncement = activations.Any(activation => activation.GrainId == instance);
+                if (locateSupervisor is { } locate)
+                {
+                    located.TrySetResult(await locate().WaitAsync(cancellationToken));
+                }
             });
         }
     }

@@ -710,15 +710,16 @@ waiting: the hand-over is lost, the instance ends as after the death of its repl
 in the sweep that the departure of the silo starts. An instance that is still starting on the leaving replica when the
 last move ends is not moved either. A type scope is not moved and closes after the silo has announced its stop, so any
 host call that still runs in it then, from a running flow step or from plugin code while the scope is disposed, can lose
-its reply, and the silo's stop then lasts until its 18 s run out; the instances have moved by then. A start call that a
-backend's ensure sends during the moves can still reach the leaving replica just after the instance has left and break
-when that replica is gone; the supervisor then stops the instance and starts it again at once, with its drain kept. A
-stop that fails on the leaving silo can also leave an instance running briefly on both silos, which is the double
-activation of a membership change ([accepted gaps](../architecture/security/known-limitations.md#pool-replicas)).
-Several replicas that stop at once, as in a scale-down, can pick one another as the target of a move, so an instance can
-arrive on a replica that is stopping too and stay stopped only until that replica leaves too: its departure starts a
-sweep, and the supervisor starts the instance on a replica that remains. These cases are accepted and have no mechanism
-of their own.
+its reply, and the silo's stop then lasts until its 18 s run out; the instances have moved by then. A start call can
+still reach the leaving replica just after the instance has left and break when that replica is gone: one that a
+backend's ensure causes during the moves, or, in a pool of three or more replicas, one that the supervisor sends on
+arrival from a replica that still has the instance's old address cached. The supervisor then stops the instance and
+starts it again at once, with its drain kept. A stop that fails on the leaving silo can also leave an instance running
+briefly on both silos, which is the double activation of a membership change ([accepted
+gaps](../architecture/security/known-limitations.md#pool-replicas)). Several replicas that stop at once, as in a
+scale-down, can pick one another as the target of a move, so an instance can arrive on a replica that is stopping too
+and stay stopped only until that replica leaves too: its departure starts a sweep, and the supervisor starts the
+instance on a replica that remains. These cases are accepted and have no mechanism of their own.
 
 An unplanned death of a replica moves nothing: its instances start again on a surviving silo and lose their in-memory
 state and drain. The supervisor follows the pool's membership. When a silo of the pool is declared Dead, it sends a
