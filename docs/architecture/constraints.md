@@ -956,13 +956,11 @@ How each kind of holder learns of the loss:
 
 ### Exclusive work stops while the replica is fenced
 
-The cluster library stops every unit kind at fence step 0, and every held mutex fires `Lost` there. Everything else that acts for the fleet observes the singleton `ReplicaEligibility`, which is turned off at fence step 4. That covers plugin dispatch and the device-model job worker. While it is off the replica claims no job and hands no running plugin instance to a caller. Only `ReplicaReadmissionHostedService` turns it on again, after a `Serving` read of the cluster phase taken after the latest fence. Readiness is not an input.
+The cluster library stops every unit kind at fence step 0, and every held mutex fires `Lost` there. The workflow run grain reads the singleton `ReplicaEligibility` before each leaf, which is turned off at fence step 4; a leaf that is running when the replica is fenced finishes. Every commit of a run is conditioned on the run's row, so a fenced replica cannot overwrite what another one wrote. The activation then moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)). Only `ReplicaReadmissionHostedService` turns it on again, after a `Serving` read of the cluster phase taken after the latest fence. Readiness is not an input.
 
 The start of a run by a trigger does not read the flag. The lock or the slot that the run takes is refused while the replica is fenced, so the run does not start. No peer starts it instead, because only the replica that took the event knows it.
 
-A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
-
-The workflow run grain is the one exception: it reads the flag before each leaf, and a leaf that is running when the replica is fenced finishes. Every commit of a run is conditioned on the run's row, so a fenced replica cannot overwrite what another one wrote. The activation then moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)).
+A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Nothing outside the workflow engine reads the phase or the flag: a fence says that this replica lost its lease, not that its other work is wrong. Such work is made safe where it writes, as plugin dispatch (the pool's supervisor grain), helper evaluation (a lock per helper) and the device-model job worker (a claim with a lease in the database) are.
 
 The workflow grain and the two boot sweeps do not read the flag. Every decision of theirs is a transaction under the lock on the workflow's budget row and conditioned on the run's row, so a fenced replica decides nothing another one cannot see, and what they start is a run grain, which reads the flag.
 
@@ -978,7 +976,7 @@ Every ownership and liveness decision goes through PostgreSQL, judged on the dat
 
 Held slots on PostgreSQL are the workflow run slots; they admit when the database does not answer. A replica that is not serving takes no slot.
 
-Some short-lived state lives only in Redis and expires by itself. The camera motion gate keeps its motion stretches and pan-tilt-zoom quiet windows there and reports no motion while Redis is unreachable.
+The camera motion gate keeps the motion stretch and the pan-tilt-zoom quiet window of a camera in the memory of the camera's grain. It reports no motion while the backend cluster does not answer.
 
 The app always runs as a cluster, with one replica or many: the Matter bridge's state messages run at every replica count, and no setting declares a single replica. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
@@ -1070,7 +1068,7 @@ Every hub client opens its WebSocket without a negotiate call, so any replica ca
 
 #### Proxies resend only a 503 and read for at least `ProxyReadTimeout`
 
-A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a long request is cut off although it completes. The termination grace period exceeds `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s), and `Hosting:ShutdownTimeoutSeconds` (default 45, range 5 to 600) is set to at least that where the drain has to finish in full, as the chart and Compose do. The chart's render guards check these, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
+A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a long request is cut off although it completes. The grace period (60 s in the chart, 55 s in Compose) is longer than `Hosting:ShutdownTimeoutSeconds` (default 45, range 5 to 600), so a request that outlives the shutdown timeout is cut off. The chart's render guard checks that the grace period covers the timeout and the preStop sleep, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
 
 #### A replica keeps no plugin files
 

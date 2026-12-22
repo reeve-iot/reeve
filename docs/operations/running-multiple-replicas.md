@@ -36,18 +36,14 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 
 ## Requests between replicas
 
-A request one replica sends another travels over the cluster library's member ask, at every replica count. An example is a plugin's holder call. The Matter bridge's pairing actions and its resync go to the replica the bridge is connected to.
-
-A replica's logs and its restart go over the backend cluster instead, straight to the replica the request names ([logs and
-restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)), so they work while Redis is down.
-
-Each request and its answer are sealed with the replicas' shared Data Protection key ring before they reach Redis, and a handler's failure carries no text. Underneath, the relay authenticates every message with `Cluster:Redis:AskAuthenticationKey`, which every replica must share, so a writer of Redis can neither make a replica run a handler nor forge an answer or a decline ([authenticating requests between replicas](configuration.md#authenticating-requests-between-replicas)). A replica with another key sees none of the fleet's requests, and a keyed fleet ignores the requests of a replica with another key or none: they end `NotTaken`. The relay uses the Redis channels `reeve:ask:q:*` and `reeve:ask:r:*` and the keys `reeve:ask:c:*`, which a Redis ACL must allow.
+A request one replica sends another goes over the backend cluster, at every replica count and also while Redis is down. The Matter bridge's pairing actions and its resync go to the replica the bridge is connected to. A replica's logs and its restart go to the replica the request names ([logs and
+restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)).
 
 A replica is **running** while its member row reads `joining` or `active` with a valid lease, or `fenced` (the process lives and will be readmitted). A stopped replica (a `draining` row), a crashed one (an expired lease) and an id with no row are not running.
 
-**A stopping replica takes no new request.** It lets the requests it took from peers finish for up to a quarter of its shutdown timeout, cancels the rest and waits a sixteenth more. Only then does the library's own drain start. That drain hands over the owned work and ends by writing `draining`. The web server lets the HTTP requests that are still running finish before it stops.
+**A replica that stops** drains the cluster library first: it hands over the owned work and ends by writing `draining`. The web server lets the HTTP requests that are still running finish before it stops.
 
-A replica that crashed inside its lease reads as running until the lease expires, and one cut off from Redis keeps renewing its lease in PostgreSQL, so it reads as running for as long as it is cut off. A request to either waits its whole answer budget before it ends untaken.
+A replica that crashed inside its lease reads as running until the lease expires.
 
 Two cases are refused rather than supported:
 
@@ -140,23 +136,19 @@ Owned work and held mutexes run through the cluster library at every replica cou
 
 Unit kinds start after the replica serves. The placer puts every kind on the only replica one placement pass (2 s) after it serves, not at boot. A fence stops them at its first step, and they start again at the first placement pass after readmission, so a PostgreSQL outage long enough to fence the replica stops them for its length.
 
-No mutex is granted before the replica serves or while it is fenced, and its holder loses it at drain start. A `Single` workflow run triggered during start-up, a fence or a drain is skipped (see [the workflow run lock](#the-workflow-run-lock)). The workloads engine leads only once the replica serves, its units stop for the length of every fence and from drain start, and `switch-to-manual` answers 409 "Another replica is currently coordinating…" while the replica does not serve.
+No mutex is granted before the replica serves or while it is fenced, and its holder loses it at drain start. A `Single` workflow run triggered during start-up, a fence or a drain is skipped (see [the workflow run lock](#the-workflow-run-lock)).
 
 Every Parallel or Queued run pays a slot. The workflow library is told it has peers at every replica count, so a single node takes a PostgreSQL slot for each of them, renewed every 10 s while it runs. A Parallel or Queued run that would start during a fence or a drain is refused its slot.
 
-A plugin connection lease is refused whenever the replica is not serving. Plugin instances start only after the replica first serves, but a fence or a drain later refuses leases again, and a database error reaches the plugin as an exception from the acquire. A plugin must retry the acquire on a bounded interval, because one that reads `null` as final never opens its connection. A lease whose holder crashed is free after at most 30 s, the mutex's time to live.
+The workloads engine, the plugins, the helpers and the device-model jobs do not depend on the fence. The engine runs where its [home singleton grain](#the-workloads-engine) is active, and a plugin takes its connection lease from its pool, for as long as its instance runs there ([a pooled plugin's connection lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)).
 
-A plugin that runs in a pool takes its lease from the pool, for as long as its instance runs there. The backend holds no mutex for it, so it needs no retry on a fence or a drain of a backend replica, and a plugin that reads `null` is told that its own instance already holds the resource ([a pooled plugin's connection lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)).
-
-The mutex is per broker and topic. Two instances on different brokers that share a topic name each have a leader. Reeve's Home Assistant discovery plugin uses `homeassistant/status`, a topic Reeve stands in for. A real Home Assistant on the same broker writes its own `offline` Will there with the same payload, so the leader answers it with `online` and every device that listens to the topic republishes its discovery each time. Do not share that topic between Reeve and a real Home Assistant.
-
-A leader the broker cannot reach lets go. Its mutex is released when its link drops or a connect is refused, so a peer that can reach the broker takes over.
+Reeve's Home Assistant discovery plugin uses `homeassistant/status`, a topic Reeve stands in for. A real Home Assistant on the same broker writes its own `offline` Will there with the same payload, so the plugin answers it with `online` and every device that listens to the topic republishes its discovery each time. Do not share that topic between Reeve and a real Home Assistant.
 
 ## How coordination works
 
 PostgreSQL arbitrates ownership, liveness and held slots, so a partition collapses to one question for each replica: can it reach the database? Rate limits count in the memory of each replica.
 
-Locks that guard owned work (plugin operations, plugin connections, workflow runs) are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
+The locks of workflow runs are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
 
 One session advisory lock remains, the one of the database initializer (`BootLock`), which runs before the replica serves. It needs a database session that belongs to its client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
 
@@ -255,7 +247,6 @@ A readmitted replica takes new tenures. The units it held start again only if th
 
 - a unit with an effect outside the cluster: one call already past its ownership check
 - the workloads engine: it follows the backend cluster and not this fence, so it runs on until its grain leaves the replica
-- a plugin connection: its close time when it observes `Lost`, or its poll interval plus its close time when it polls `IsStillOwnedAsync`
 - a `Single` workflow run: up to 10 s of non-dispatch steps after step 0, plus the step's cancel time
 - the workflow library's sweeps: the rest of one pass
 - a flow: nothing, because a step that finishes after its turn or its flow ended is not written
@@ -269,7 +260,7 @@ The cluster library keeps owned work in its own schema, `reeve_cluster`. Read it
 | Table | Content |
 |---|---|
 | `reeve_cluster.owned` | One row per unit kind, keyed by the kind's name. `owner_replica` and `owner_epoch` name the holder and are null while the kind is free. `token` is the fencing token, drawn anew for every tenure. |
-| `reeve_cluster.slot` | One row per held slot. A mutex is a slot with a limit of one. `key` is the slot's key (`plugin-conn:…`, `WorkflowRunBudget_…`, `workflow-run-slot:…`). `holder_replica` and `holder_epoch` name the holder, and `expires_at` is its time to live, which each renewal pushes out. A slot counts only while `expires_at` is ahead and the holder's member row, in that epoch, is active or draining. A crashed holder's row stays until the next acquire of that key deletes it. |
+| `reeve_cluster.slot` | One row per held slot. A mutex is a slot with a limit of one. `key` is the slot's key (`WorkflowRunBudget_…`, `workflow-run-slot:…`). `holder_replica` and `holder_epoch` name the holder, and `expires_at` is its time to live, which each renewal pushes out. A slot counts only while `expires_at` is ahead and the holder's member row, in that epoch, is active or draining. A crashed holder's row stays until the next acquire of that key deletes it. |
 | `reeve_cluster.member` | One row per replica: epoch, state (`joining`, `active`, `draining`, `fenced`) and lease |
 | `reeve_cluster.member_status` | Each replica's status sections, written once per renew interval |
 
@@ -305,10 +296,10 @@ The values are the same on every replica and sized for a Raspberry Pi 4. The cha
 |---|---|---|
 | `Cluster:LeaseTtl` | 30 s | How long a crashed replica counts as running and keeps its owned work |
 | `Cluster:ProxyReadTimeout` | 120 s | The shortest read timeout of any proxy in front of a replica |
-| `Cluster:ActionTimeBudget` | 55 s | The deadline, less 2 s, of pool operations and of plugin calls passed to a lease holder |
+| `Cluster:ActionTimeBudget` | 55 s | The deadline, less 2 s, of pool operations |
 | `Hosting:ShutdownTimeoutSeconds`, grace period | 45 s, 60 s (chart, a 5 s preStop sleep included); 45 s, 55 s (Compose) | The whole stop, and when the orchestrator kills what is left |
 
-**One shutdown budget.** The member-ask dispatcher drains first, for a quarter of the host shutdown timeout plus a sixteenth of cancel grace, and then the library drains. Every hosted service shares the one timeout, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must be longer. A request that is still running when the budget is spent is cut off.
+**One shutdown budget.** The library's drain and every hosted service share the one timeout, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must be longer. A request that is still running when the budget is spent is cut off.
 
 With a synchronous PostgreSQL standby a commit waits for the standby before the save is answered. With an asynchronous one it does not, and every replica logs a warning (readiness is not affected). See [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg). The proxy rules (skip a replica that accepts no connection, resend only a `503`, read for at least `ProxyReadTimeout`) are in [deployment](deployment.md#ingress). A release with a migration upgrades by a [full stop](upgrading.md#the-full-stop). A release without one may replace the replicas [one at a time](upgrading.md#upgrading-one-replica-at-a-time).
 
@@ -316,7 +307,7 @@ With a synchronous PostgreSQL standby a commit waits for the standby before the 
 
 | Area | Behaviour |
 |---|---|
-| Plugins | Every replica reads every plugin's manifest. A plugin has one copy, which runs in its pool. A plugin holding a long-lived connection must take a connection-ownership lease before connecting and self-fence when it loses it, because a plugin that also runs in the backend has a copy on every replica, and a frozen pool process that was replaced can still run a copy. A follower is healthy with a follower annotation, not degraded. |
+| Plugins | Every replica reads every plugin's manifest. A plugin has one copy, which runs in its pool. A plugin holding a long-lived connection must take a connection-ownership lease before connecting and self-fence when it loses it, because a frozen pool process that was replaced can still run a copy. A follower is healthy with a follower annotation, not degraded. |
 | Device commands | The command goes from the replica that received it to the instance's grain in the pool ([plugins](../architecture/plugins.md#every-replica-runs-the-instances-of-a-pool)). A command to a workload whose session another replica holds is sent there once, as one request. It fails when that replica stops before it answers, and the adapter may still have carried it out. The holder of a plugin's connection lease is its own instance ([plugins](../reference/plugins.md)). |
 | Plugin updates | An update commits the new version in the database, and every replica then loads it by itself ([below](#a-plugin-update-reaches-every-replica-from-the-database)). |
 | Plugin code | Every replica registers the installed plugin types from the installation records: at boot, after a change of a record, every 60 seconds, and before it answers a request for a type it does not know. No file is copied between replicas. The install markers (*Rejected*, *Backend too old*) are per replica; the reload of an instance in a pool runs in the pool's supervisor, reached from the replica that took the call. The replica that served the install writes *Rejected*; *Backend too old* can be written by any replica that refuses a start ([the outcome table](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered)). Instance create, delete, enable, disable and edit reach every replica as a change of the plugin configuration. The pool's supervisor stops an instance whose row is disabled or gone and reloads one whose row an operator's edit has moved on. A plugin's own writes to its settings row advance no revision and restart nothing. |
@@ -338,7 +329,7 @@ With a synchronous PostgreSQL standby a commit waits for the standby before the 
 | Plugin object storage | Shared across replicas but last-write-wins with no version precondition. Pair it with a lease when mutual exclusion matters. A filesystem backend makes it per replica. |
 | MQTT client ids of plugins | Must be replica-unique; a plugin derives them from `ReplicaId` ([replica identity](#replica-identity-and-status)). For a plugin that has one copy, `ReplicaId` is the id of the replica that answered the instance's spec at its start, which can change when the instance starts again. An id derived from it stays unique because there is one copy. |
 | Telemetry | No replica is elected to write it ([telemetry de-duplication](#telemetry-de-duplication)). |
-| MQTT ingest | Zigbee2MQTT and Home Assistant MQTT discovery each take one ingest lease per instance: only the holder connects to the broker and ingests, and a command or Resync that reaches another replica is carried by the backend to the holder. A replica without the lease retries every 10 s, and a stopped instance releases it. |
+| MQTT ingest | Zigbee2MQTT and Home Assistant MQTT discovery each have one copy, the instance in its pool. It alone connects to the broker, and every replica sends its commands and a Resync there. |
 | A device's push | Who may receive it is read at broadcast time from the `access` state the replica holds. A revoked or disabled user is out of the audience of a replica once it has loaded the change. A replica that has not loaded the state skips the push. |
 | Replica status reports | See [replica identity and status](#replica-identity-and-status). |
 | The admin hub | Each replica rechecks its own admin connections against its access state in memory when it has loaded an access change and with the 60 s credential check. A database outage closes no socket and takes no connection out of a group. |
@@ -381,7 +372,7 @@ not started. A run that had started follows the recovery rules of the workflow e
 
 Redis is mandatory on every deployment. Start-up aborts if it does not answer PING within `Redis:StartupWaitSeconds` or reports a version below 8.4. Reeve keeps these in Redis:
 
-- the workflow engine's restart and debugger signals, and the member-ask relay
+- the workflow engine's restart and debugger signals
 
 Failure behaviour differs by feature:
 
@@ -391,7 +382,7 @@ Failure behaviour differs by feature:
 
 Redis Cluster is supported: Reeve avoids multi-key commands. The `redis` health check is degraded-tagged: `Degraded` on a failed ping, `Unhealthy` after three in a row, and it never pulls a replica out of rotation.
 
-**Protect Redis.** It carries requests between replicas. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it, read them and send its own. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
+**Protect Redis.** It carries the workflow engine's signals between replicas. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it, read them and send its own. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
 
 ### Telemetry de-duplication
 
@@ -462,14 +453,9 @@ Read-only is not replica-safe. Token revocation, one-time-code replay protection
 
 A fenced replica stays in the load balancer. It keeps its open connections, answers requests and hub calls, and its saves commit when the database answers.
 
-It stops its unit kinds at fence step 0 and leaves the rest of the coordination at once. It claims no device-model job and no automation fire, and hands no running plugin instance to commands, notifications, alert deliveries, peer plugin calls or discovery scans. It takes its share back once the cluster library reports it `Serving` after that fence (the unit kinds at the library's next placement pass). The log reads `This replica is fenced: it stops its cluster work…` at the fence and `This replica serves again after fence N…` at readmission.
+It stops its unit kinds at fence step 0, and its mutexes read lost from that step. It starts no workflow run, and a running one starts no further step on this replica: it moves to another. An automation fired by an event that only the fenced replica takes therefore does not run. An event a peer takes runs there. The replica takes its share back once the cluster library reports it `Serving` after that fence (the unit kinds at the library's next placement pass). The log reads `This replica is fenced: it stops its cluster work…` at the fence and `This replica serves again after fence N…` at readmission.
 
-Its plugin instances keep running and receiving device events, so an automation fired by an event that only the fenced
-replica hears does not run during the fence. An event a peer also hears runs there. A plugin connection lease reads lost
-from fence step 0: a plugin that observes `IPluginConnectionLease.Lost` or polls `IsStillOwnedAsync` closes its connection and disposes the lease,
-after which a peer may take the device. The plugin operation locks read lost from step 0 too, so an install, update
-or retention pass stops at its next step. A fire queued just before the fence is dropped. One race remains at the
-instant of the fence: an alert delivery already in flight spends an attempt.
+Everything else goes on. The replica keeps its connections to the plugin pools, so commands, notifications, alert deliveries, peer calls and discovery scans reach the plugins. It evaluates helpers, claims device-model jobs and passes what the pools report on. While the database does not answer, whatever needs it fails, as on any replica.
 
 ### Object-storage backend switch
 

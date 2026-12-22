@@ -65,6 +65,9 @@ Fixed:
   skip a backend that does not accept a connection in that time. The Compose balancer sends a GET once more when its
   replica left while the request waited.
 - **`docker compose up --wait` waits for the backend.** The Compose backend has a health check.
+- **A replica that lost its database lease keeps working with plugins and helpers.** It still sends commands and
+  notifications to plugins, and an expression helper no longer keeps an old value afterwards. Only automations pause on
+  it ([what a fenced replica does](docs/operations/running-multiple-replicas.md#what-a-fenced-replica-does)).
 - **A Redis outage no longer affects sign-in, sessions, dialogs or live updates**, and a database outage no longer
   disconnects open clients.
 - **One failing device no longer stops a scene.** Commands, scenes and location reports finish even if the client

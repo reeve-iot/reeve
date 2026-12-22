@@ -823,9 +823,13 @@ occurred in the cluster library, or the database has moved to a new timeline. It
 
 A fenced replica:
 
-- stops its unit kinds and mutexes, dispatches to no plugin instance and claims no job or trigger fire
-  ([eligibility](#eligibility-after-a-fence));
+- stops its unit kinds and loses its mutexes;
+- starts no workflow run and no further leaf of a running one ([eligibility](#eligibility-after-a-fence));
 - rejoins by itself.
+
+Everything else goes on: it reaches the plugins in their pools, evaluates helpers and claims device-model jobs. Each of
+these is safe on several replicas by itself: the pool's supervisor is one grain, a helper evaluation holds a lock per
+helper and reads its inputs again, and a job is claimed through a lease in the database.
 
 It stays ready, keeps its open connections and refuses no request or hub call: each one runs, and its database writes
 commit when the database answers. What
@@ -834,8 +838,8 @@ loses its automations until it rejoins.
 
 ### Eligibility after a fence
 
-Actors that act for the fleet but hold no tenure (background plugin dispatch, peer calls, discovery providers,
-device-model job claims, trigger fires) read the singleton `ReplicaEligibility`. The fence sink turns it off at fence step
+The [workflow run grain](#the-workflow-run-grain) reads the singleton `ReplicaEligibility` before each leaf. It is the
+only reader. The fence sink turns it off at fence step
 4 and `ReplicaReadmissionHostedService` turns it on again
 ([constraint](constraints.md#exclusive-work-stops-while-the-replica-is-fenced)). Readmission reads the local phase, never
 the readiness status, and requires that no fence was counted since the `Serving` read.
