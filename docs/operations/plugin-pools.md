@@ -125,8 +125,12 @@ with its host name, its state, when it started, and under it the instances that 
 fault. A replica is `Active`, `Not responding` (still listed as active, but silent for longer than the freshness bound),
 `Joining`, `Stopping` or `Gone`. A gone replica is listed only while the pool lists fewer replicas than it is set to run,
 newest first, at most as many as are missing. Below the replicas the page lists the instances placed on none of them and
-the types assigned to the pool that have no instance. The page also has the pool's actions, its deployment section and
-the log of its workload. With more than one replica the log comes from one of them only.
+the types assigned to the pool that have no instance. The page also has the pool's actions.
+
+Under **Deployment** the page shows whether the pool's application runs, the state of its workload, the version, the
+buttons that stop, start and configure it, and the reason and the message of the workload's state when there is one. Under
+**Logs** it shows the log of that workload where the workload provider offers it, and otherwise says why not. With more
+than one replica the log comes from one of them only.
 
 The page reads `GET api/plugins/pools/{id}/details` and reads it again every 10 seconds. The answer is the pool as the
 list gives it, the replicas, each identified by a key that says nothing about its address, and the instances. It is
@@ -765,8 +769,10 @@ A pool whose [required process count](#a-pools-required-process-count) is 0 rais
 `plugin.pool_not_connected` text names why the backend cannot connect, the degraded text says how many replicas are
 missing.
 
-What to do: open [the pool's page](#the-page-of-one-pool) and read which pod or process is missing and why (an eviction, an image
-that does not pull, a node without room). A pool that is rolling out to a new build is short of a replica for a moment
+What to do: open [the pool's page](#the-page-of-one-pool). Its replica list shows a replica that is not responding or
+gone, with when it was last seen; a replica that never joined the pool is not listed. Its Deployment part shows the state
+of the pool's workload with the reason and the message the workload provider reported. Where those do not name the cause
+(for example an eviction, an image that does not pull or a node without room), read the pod or process on the host. A pool that is rolling out to a new build is short of a replica for a moment
 only. If fewer replicas are meant, lower the count on the Pools tab, and the alert clears at the next pass.
 
 ### Stopping a replica
