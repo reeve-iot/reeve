@@ -55,6 +55,7 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
         }
 
         await using var provider = BuildProvider(connectionString, replacement: null);
+        await LoadWorkloadSettingsAsync(provider);
         var ended = await WalkUntilTerminalAsync(provider, intentId);
 
         ended.Outcome.Should().Be(WorkloadUpdateOutcome.Completed, ended.Error);
@@ -85,9 +86,7 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
         await provider.GetRequiredService<IClusterMigrationRunner>().MigrateAsync();
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IWorkloadsSchemaMigrator>().MigrateAsync();
-        await scope.ServiceProvider.GetServices<IConfigSnapshot>()
-            .Single(snapshot => snapshot.Group == ConfigGroup.Workloads)
-            .ReloadAsync(CancellationToken.None);
+        await LoadWorkloadSettingsAsync(provider);
         var now = DateTimeOffset.UtcNow;
         var added = await scope.ServiceProvider.GetRequiredService<IWorkloadGroupRepository>()
             .TryAddAsync(WorkloadGroup.Record(GroupId, repositoryId.ToString("D"), FromVersion, now));
@@ -95,6 +94,11 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
         await scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>()
             .AddAsync(WorkloadInstance.Create(Guid.NewGuid(), pluginInstanceId, GroupId, "adapter", now));
     }
+
+    private static Task LoadWorkloadSettingsAsync(IServiceProvider provider) =>
+        provider.GetServices<IConfigSnapshot>()
+            .Single(snapshot => snapshot.Group == ConfigGroup.Workloads)
+            .ReloadAsync(CancellationToken.None);
 
     private static async Task<WorkloadUpdateInitiationResult> InitiateAsync(
         IServiceProvider provider, Guid pluginInstanceId, string version)
