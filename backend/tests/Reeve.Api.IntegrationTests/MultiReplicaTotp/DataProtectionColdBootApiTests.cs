@@ -142,7 +142,7 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Concurrent_serving_bootstraps_without_migrations_converge_when_all_keys_are_expired()
+    public async Task Concurrent_boots_that_never_auto_create_a_key_converge_when_all_keys_are_expired()
     {
         await SeedKeyTableAsync(keyManager =>
         {
@@ -151,8 +151,8 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
         });
 
         var rendezvous = Rendezvous();
-        var replicaA = ColdServingReplica("A", rendezvous);
-        var replicaB = ColdServingReplica("B", rendezvous);
+        var replicaA = ColdReplicaThatNeverAutoCreatesKeys("A", rendezvous);
+        var replicaB = ColdReplicaThatNeverAutoCreatesKeys("B", rendezvous);
         await BootTogetherAsync(replicaA, replicaB);
 
         CurrentRing(replicaA).DefaultKeyId.Should().Be(CurrentRing(replicaB).DefaultKeyId,
@@ -163,7 +163,7 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Concurrent_serving_bootstraps_without_migrations_converge_when_only_key_is_revoked()
+    public async Task Concurrent_boots_that_never_auto_create_a_key_converge_when_only_key_is_revoked()
     {
         await SeedKeyTableAsync(keyManager =>
         {
@@ -173,8 +173,8 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
         });
 
         var rendezvous = Rendezvous();
-        var replicaA = ColdServingReplica("A", rendezvous);
-        var replicaB = ColdServingReplica("B", rendezvous);
+        var replicaA = ColdReplicaThatNeverAutoCreatesKeys("A", rendezvous);
+        var replicaB = ColdReplicaThatNeverAutoCreatesKeys("B", rendezvous);
         await BootTogetherAsync(replicaA, replicaB);
 
         CurrentRing(replicaA).DefaultKeyId.Should().Be(CurrentRing(replicaB).DefaultKeyId,
@@ -259,7 +259,6 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
         psi.Environment["BootstrapAdmin__InitialPassword"] = "MigrateOnlyJobPassword123!";
         psi.Environment["Authentication__Jwt__SigningKey"] = "MigrateOnlyJobJwtSigningKeyMustBeAtLeast32CharsLong0123";
         psi.Environment["Authentication__Oidc__StateSigningKey"] = "MigrateOnlyJobOidcStateSigningKeyMustBeAtLeast32CharsLong";
-        psi.Environment["Bootstrap__WatchdogEnabled"] = "false";
 
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();
@@ -322,10 +321,9 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
                     name, options.XmlRepository ?? throw new InvalidOperationException("no key store"))),
         });
 
-    private TotpReplicaApiFactory ColdServingReplica(string name, KeyStoreRendezvous rendezvous) => Track(
+    private TotpReplicaApiFactory ColdReplicaThatNeverAutoCreatesKeys(string name, KeyStoreRendezvous rendezvous) => Track(
         new TotpReplicaApiFactory(fixture)
         {
-            Settings = { ["Database:Startup:RunMigrationsOnStartup"] = "false" },
             ConfigureReplicaServices = services => services.PostConfigure<KeyManagementOptions>(options =>
             {
                 options.XmlRepository = rendezvous.Wrap(

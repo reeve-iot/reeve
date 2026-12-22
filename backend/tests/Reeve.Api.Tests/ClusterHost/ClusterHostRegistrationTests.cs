@@ -6,7 +6,6 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using NSubstitute;
 using Reeve.Api.ClusterHost;
@@ -41,7 +40,7 @@ public sealed class ClusterHostRegistrationTests
             .Build();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly);
+        services.AddReeveClusterHost(configuration, migrateOnly);
         return services.BuildServiceProvider();
     }
 
@@ -52,7 +51,7 @@ public sealed class ClusterHostRegistrationTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddReeveClusterHost(new ConfigurationBuilder().Build(), new StartupWatchdog(new FakeTimeProvider()), migrateOnly);
+        services.AddReeveClusterHost(new ConfigurationBuilder().Build(), migrateOnly);
 
         services.Any(item => item.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
             && item.ImplementationType == typeof(Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotUnmanageService)).Should().Be(registered);
@@ -100,36 +99,21 @@ public sealed class ClusterHostRegistrationTests
     }
 
     [Fact]
-    public void The_safe_mode_capability_is_advertised_before_the_library_joins()
+    public void The_applied_snapshot_capability_is_advertised_before_the_library_joins()
     {
         var configuration = new ConfigurationBuilder().Build();
         var services = new ServiceCollection();
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        services.AddReeveClusterHost(configuration, migrateOnly: false);
 
         var started = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType?.Name).ToList();
 
         started.Should().Contain("MembershipDriver");
-        started.IndexOf(nameof(SafeModeCapabilityAdvertiser)).Should().BeInRange(0, started.IndexOf("MembershipDriver") - 1,
+        started.IndexOf(nameof(AppliedSnapshotCapabilityAdvertiser)).Should().BeInRange(0, started.IndexOf("MembershipDriver") - 1,
             "hosted services start in registration order, and the join carries the set the advertiser has made by then");
     }
 
     [Fact]
-    public void The_redis_startup_wait_runs_while_the_watchdog_is_paused()
-    {
-        var services = new ServiceCollection();
-        services.AddReeveClusterHost(new ConfigurationBuilder().Build(), new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
-
-        var started = services.Where(d => d.ServiceType == typeof(IHostedService))
-            .Select(d => d.ImplementationType ?? d.ImplementationInstance?.GetType() ?? d.ImplementationFactory?.Method.ReturnType)
-            .ToList();
-
-        started.Should().ContainInOrder(
-            [typeof(PauseStartupWatchdog), typeof(RedisStartupValidator), typeof(ResumeStartupWatchdog)],
-            "lifecycle services start in registration order, and waiting for Redis must not spend the start-up budget");
-    }
-
-    [Fact]
-    public void A_concurrent_start_set_in_configuration_cannot_break_the_watchdog_pause()
+    public void A_concurrent_start_set_in_configuration_cannot_break_the_start_order()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -147,7 +131,7 @@ public sealed class ClusterHostRegistrationTests
         using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IOptions<HostOptions>>().Value.ServicesStartConcurrently.Should().BeFalse(
-            "the pause brackets the Redis wait and the join only while StartingAsync runs one service at a time");
+            "the Redis check comes before the join only while StartingAsync runs one service at a time");
     }
 
     [Fact]
@@ -264,7 +248,7 @@ public sealed class ClusterHostRegistrationTests
         services.AddLogging();
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        services.AddReeveClusterHost(configuration, migrateOnly: false);
         await using var provider = services.BuildServiceProvider();
 
         IClusterSlots? slots = null;
@@ -321,7 +305,7 @@ public sealed class ClusterHostRegistrationTests
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
         services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        services.AddReeveClusterHost(configuration, migrateOnly: false);
         var singletons = services
             .Where(d => d.Lifetime == ServiceLifetime.Singleton && !d.ServiceType.ContainsGenericParameters)
             .Select(d => d.ServiceType).Distinct().ToArray();
@@ -367,7 +351,7 @@ public sealed class ClusterHostRegistrationTests
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
         services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        services.AddReeveClusterHost(configuration, migrateOnly: false);
         await using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IOptions<ClusterRedisOptions>>().Value.AskMaxPayloadBytes
@@ -399,7 +383,7 @@ public sealed class ClusterHostRegistrationTests
         services.AddLogging();
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        services.AddReeveClusterHost(configuration, migrateOnly: false);
         var built = new List<Type>();
         foreach (var descriptor in services.Where(d => d.ServiceType.IsGenericType
                      && d.ServiceType.GetGenericTypeDefinition() == typeof(IFeatureConfig<>)).ToList())

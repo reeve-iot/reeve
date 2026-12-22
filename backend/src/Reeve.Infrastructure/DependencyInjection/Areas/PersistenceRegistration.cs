@@ -29,13 +29,6 @@ public static partial class ServiceCollectionExtensions
             .Bind(configuration.GetSection(DemoModeOptions.SectionName));
     }
 
-    private static void RegisterDatabaseStartup(IServiceCollection services, IConfiguration configuration)
-    {
-        services
-            .AddOptions<DatabaseStartupOptions>()
-            .Bind(configuration.GetSection(DatabaseStartupOptions.SectionName));
-    }
-
     private static void RefuseMissingStartupSettings(IConfiguration configuration, bool migrateOnly)
     {
         var bootstrapAdminOptions = configuration.GetSection(BootstrapAdminOptions.SectionName).Get<BootstrapAdminOptions>();

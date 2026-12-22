@@ -120,7 +120,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
-        builder.UseSetting("Bootstrap:WatchdogEnabled", "false");
         builder.UseSetting("BootstrapAdmin:InitialPassword", "TestPassword123!");
         builder.UseSetting("BabyMonitor:Enabled", "true");
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");

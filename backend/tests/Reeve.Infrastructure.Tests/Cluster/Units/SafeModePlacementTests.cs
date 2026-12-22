@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
@@ -25,10 +24,10 @@ namespace Reeve.Infrastructure.Tests.Cluster.Units;
 public sealed class SafeModePlacementTests
 {
     [Fact]
-    public async Task A_safe_mode_host_is_offered_no_kind_that_needs_plugins_and_still_the_database_only_ones()
+    public void A_safe_mode_host_is_offered_no_kind_that_needs_plugins_and_still_the_database_only_ones()
     {
         var kinds = LibraryKinds(Registered());
-        var offered = await OfferedAsync(kinds, safeMode: true);
+        var offered = Offered(kinds, safeMode: true);
 
         offered.Should().NotContain([TriggerHostOwnedUnit.Key, AlertDeliveryJob.Key, OAuthTokenRefreshOwnedUnit.Key],
             "the trigger host arms nothing in safe mode and an alert sink resolves to no plugin there");
@@ -39,33 +38,28 @@ public sealed class SafeModePlacementTests
     }
 
     [Fact]
-    public async Task A_normal_host_is_offered_every_kind()
+    public void A_normal_host_is_offered_every_kind()
     {
         var kinds = LibraryKinds(Registered());
 
-        (await OfferedAsync(kinds, safeMode: false)).Should().BeEquivalentTo(kinds.Keys);
+        Offered(kinds, safeMode: false).Should().BeEquivalentTo(kinds.Keys);
     }
 
     [Fact]
-    public async Task The_safe_mode_capability_is_advertised_in_safe_mode_only()
-    {
-        var safe = new RecordingCapabilities();
-        var normal = new RecordingCapabilities();
-
-        await new SafeModeCapabilityAdvertiser(new SafeModeState(true, "test"), safe).StartingAsync(CancellationToken.None);
-        await new SafeModeCapabilityAdvertiser(new SafeModeState(false, null), normal).StartingAsync(CancellationToken.None);
-
-        safe.Current.Should().BeEquivalentTo([AppliedSnapshotCapability.Name, SafeModeCapability.Name]);
-        normal.Current.Should().Equal(AppliedSnapshotCapability.Name);
-    }
-
-    private static async Task<IReadOnlyList<string>> OfferedAsync(IReadOnlyDictionary<string, EligibilityFilter> kinds, bool safeMode)
+    public async Task A_host_advertises_the_applied_snapshot_capability()
     {
         var capabilities = new RecordingCapabilities();
-        await new SafeModeCapabilityAdvertiser(new SafeModeState(safeMode, safeMode ? "test" : null), capabilities)
-            .StartingAsync(CancellationToken.None);
-        var advertised = capabilities.Current.Concat(kinds.Keys.Select(ClusterCapabilities.ForUnit)).ToArray();
-        return [.. kinds.Where(kind => kind.Value.IsEligible(advertised)).Select(kind => kind.Key)];
+
+        await new AppliedSnapshotCapabilityAdvertiser(capabilities).StartingAsync(CancellationToken.None);
+
+        capabilities.Current.Should().Equal(AppliedSnapshotCapability.Name);
+    }
+
+    private static IReadOnlyList<string> Offered(IReadOnlyDictionary<string, EligibilityFilter> kinds, bool safeMode)
+    {
+        var advertised = kinds.Keys.Select(ClusterCapabilities.ForUnit).Append(AppliedSnapshotCapability.Name);
+        var all = (safeMode ? advertised.Append(SafeModeCapability.Name) : advertised).ToArray();
+        return [.. kinds.Where(kind => kind.Value.IsEligible(all)).Select(kind => kind.Key)];
     }
 
     private static IReadOnlyDictionary<string, EligibilityFilter> LibraryKinds(IServiceCollection services)

@@ -82,7 +82,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
                 listed[id].GetProperty("expectedToReport").GetBoolean().Should().BeTrue($"{id} is live, so its silence would count");
             }
 
-            listed[safe.ReplicaId].GetProperty("safeMode").GetBoolean().Should().BeTrue("the peer booted past its threshold");
+            listed[safe.ReplicaId].GetProperty("safeMode").GetBoolean().Should().BeTrue("the peer is in safe mode");
             foreach (var id in faulting)
             {
                 listed[id].GetProperty("safeMode").GetBoolean().Should().BeFalse($"{id} booted normally");
@@ -244,13 +244,13 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
 
         var childId = $"acc-build-{Guid.NewGuid():N}";
         var environment = ChildHostEnvironment.Serving(
-            factory, childId, Interval(LeaseTtl), (int)AcceptanceSupport.ProcessTimeout.TotalSeconds, out var port);
+            factory, childId, Interval(LeaseTtl), out var port);
         var fleet = factory.Services.GetRequiredService<IOptions<ClusterOptions>>().Value;
         environment["Cluster__RetentionInterval"] = Interval(fleet.RetentionInterval);
         environment["Cluster__StabilisationWindow"] = Interval(fleet.StabilisationWindow);
         environment["Cluster__ReconcileTimeout"] = Interval(fleet.ReconcileTimeout!.Value);
         environment["Cluster__RejoinBackoff"] = Interval(fleet.RejoinBackoff);
-        var child = ChildHost.Start(environment, ["--roll-from-for-testing", "0.0.0"]);
+        var child = ChildHost.Start(environment, []);
         Exception? failure = null;
         try
         {
@@ -510,16 +510,8 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         return await AcceptanceSupport.AdministratorAsync(factory, name);
     }
 
-    private async Task<FencedReplica> StartSafeModePeerAsync(string name)
-    {
-        var id = $"{name}-{Guid.NewGuid():N}";
-        var threshold = factory.Services.GetRequiredService<IOptions<BootstrapOptions>>().Value.AutoEngageThreshold;
-        await AcceptanceSupport.ScalarAsync<object>(factory,
-            """INSERT INTO bootstrap.replica_boot_state ("ReplicaId", "ConsecutiveFailures") VALUES (@id, @n)""", ("id", id), ("n", threshold));
-        var replica = await factory.StartReplicaAsync(name, replicaId: id);
-        replica.Services.GetRequiredService<ISafeModeState>().IsActive.Should().BeTrue("the replica booted past its failure threshold");
-        return replica;
-    }
+    private Task<FencedReplica> StartSafeModePeerAsync(string name) => factory.StartReplicaAsync(
+        name, services => services.AddSingleton<ISafeModeState>(new SafeModeState(true, "test")));
 
     private async Task StopAllAsync(Exception? failure, params FencedReplica?[] replicas)
     {
@@ -785,7 +777,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
 
     private async Task<(int ExitCode, string Log)> RunSkipAsync(string verb, params string[] arguments)
     {
-        var environment = ChildHostEnvironment.Serving(factory, "acc-skip-cli", "00:00:45", 60, out _);
+        var environment = ChildHostEnvironment.Serving(factory, "acc-skip-cli", "00:00:45", out _);
         using var command = ChildHost.Start(environment, ["--cluster-skip", verb, .. arguments]);
         var exitCode = await command.WaitForExitAsync(AcceptanceSupport.ProcessTimeout);
         return (exitCode, command.Log);
