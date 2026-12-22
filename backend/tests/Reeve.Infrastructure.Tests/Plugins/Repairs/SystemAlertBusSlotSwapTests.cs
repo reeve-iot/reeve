@@ -437,7 +437,5 @@ public sealed class SystemAlertBusSlotSwapTests
             Refusals-- > 0 ? false : publish();
 
         public bool TryRegister(Guid instanceId, PluginConfig? builtOn, Func<bool> publish) => publish();
-
-        public IPluginDispatchView OpenDispatch() => throw new NotSupportedException();
     }
 }

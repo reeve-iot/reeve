@@ -15,29 +15,13 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginInstanceManagerPinnedVersionLookupTests
+public sealed class InstalledAssemblyPathsPinnedVersionTests
 {
     private const string TypeId = "acme";
 
-    private static PluginInstanceManager BuildManager(IServiceScopeFactory scopeFactory) => new(
-        new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
-        Options.Create(new PluginsOptions()),
-        new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-        new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-        new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-        Substitute.For<IPluginDeviceOwnershipIndex>(),
-        scopeFactory,
-        NullLoggerFactory.Instance,
-        Substitute.For<IPluginHostServicesFactory>(),
-        Substitute.For<IPluginSystemUserResolver>(),
-        Substitute.For<ISystemClock>(),
-        NullLogger<PluginInstanceManager>.Instance,
-        TestDomainMetrics.Create(),
-        Substitute.For<IPluginInstanceRowStore>(),
-        TimeProvider.System,
-        new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
-        Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-        poolHostRule: FixedPooledCopyRule.Never(), assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance), remotePlugins: Reeve.Tests.Shared.NoRemotePlugins.Lookup);
+    private static InstalledAssemblyPaths PathsOver(ReeveDbContext db) => new(
+        Options.Create(new PluginsOptions()), ScopeFactoryForTests.Handing(db),
+        Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance);
 
     [Fact]
     public async Task Returns_the_version_recorded_by_the_installation()
@@ -47,9 +31,9 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
             Guid.NewGuid(), TypeId, "2.7.4", Guid.NewGuid(), DateTimeOffset.UtcNow));
         await db.SaveChangesAsync();
 
-        var manager = BuildManager(ScopeFactoryForTests.Handing(db));
+        var paths = PathsOver(db);
 
-        manager.ResolvePinnedInstalledVersion(TypeId).Should().Be("2.7.4",
+        paths.ReadPinnedInstalledVersion(TypeId).Pin.Should().Be("2.7.4",
             "the installation record is the authoritative source of the pinned version");
     }
 
@@ -63,9 +47,9 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
             Guid.NewGuid(), TypeId, [], [], [], DateTimeOffset.UtcNow, installedVersion: "9.9.9"));
         await db.SaveChangesAsync();
 
-        var manager = BuildManager(ScopeFactoryForTests.Handing(db));
+        var paths = PathsOver(db);
 
-        manager.ResolvePinnedInstalledVersion(TypeId).Should().Be("3.1.0",
+        paths.ReadPinnedInstalledVersion(TypeId).Pin.Should().Be("3.1.0",
             "the installation record alone is authoritative — a grant that disagrees must never take precedence");
     }
 
@@ -77,9 +61,9 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
             Guid.NewGuid(), "other", "9.9.9", Guid.NewGuid(), DateTimeOffset.UtcNow));
         await db.SaveChangesAsync();
 
-        var manager = BuildManager(ScopeFactoryForTests.Handing(db));
+        var paths = PathsOver(db);
 
-        manager.ResolvePinnedInstalledVersion(TypeId)
+        paths.ReadPinnedInstalledVersion(TypeId).Pin
             .Should().BeNull("no installation for this type ⇒ nothing is pinned ⇒ the resolver falls back to newest-dir");
     }
 
@@ -96,9 +80,9 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
             new PluginInstallation(higherId, TypeId, "newer-from-higher-id", Guid.NewGuid(), newer));
         await db.SaveChangesAsync();
 
-        var manager = BuildManager(ScopeFactoryForTests.Handing(db));
+        var paths = PathsOver(db);
 
-        manager.ResolvePinnedInstalledVersion(TypeId)
+        paths.ReadPinnedInstalledVersion(TypeId).Pin
             .Should().Be("newer-from-higher-id",
                 "the most-recently-updated row wins — the operator's last install/rollback is the intended "
                 + "version, even though its RepositoryId sorts higher; ordering by the timestamp is provider-safe");
@@ -116,9 +100,9 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
             new PluginInstallation(lowerId, TypeId, "from-lower-id", Guid.NewGuid(), sameInstant));
         await db.SaveChangesAsync();
 
-        var manager = BuildManager(ScopeFactoryForTests.Handing(db));
+        var paths = PathsOver(db);
 
-        manager.ResolvePinnedInstalledVersion(TypeId)
+        paths.ReadPinnedInstalledVersion(TypeId).Pin
             .Should().Be("from-lower-id",
                 "with equal timestamps the final fallback is the lowest RepositoryId (ordinal) — still deterministic");
     }

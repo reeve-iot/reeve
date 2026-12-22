@@ -30,14 +30,14 @@ public sealed class SupervisedInstanceManagerTests
     public SupervisedInstanceManagerTests()
     {
         pooled.Owns(owned).Returns(true);
-        manager = SupervisionManagers.Build(Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), pooled);
+        manager = TestPluginInstanceManagers.Build(Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), pooled);
     }
 
     private void Answers(PoolOperationKind kind, PoolOperation answer) =>
         pooled.OperateAsync(owned, kind, Arg.Any<CancellationToken>()).Returns(Task.FromResult(answer));
 
     private PluginInstanceManager Waiting(PluginRuntimeRecords records, FakeTimeProvider time) =>
-        SupervisionManagers.Build(records, pooled, time: time);
+        TestPluginInstanceManagers.Build(records, pooled, time: time);
 
     [Fact]
     public async Task A_supervised_wait_nudges_the_pool_and_completes_once_the_instance_runs_the_target()
@@ -140,7 +140,7 @@ public sealed class SupervisedInstanceManagerTests
     }
 
     [Fact]
-    public async Task A_start_of_an_instance_its_pool_supervisor_runs_waits_for_its_proxy_and_loads_nothing_in_process()
+    public async Task A_start_of_an_instance_its_pool_supervisor_runs_waits_for_its_proxy()
     {
         pooled.WhenStartedAsync(owned, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(new PooledStart.Running());
 
@@ -181,10 +181,9 @@ public sealed class SupervisedInstanceManagerTests
         Answers(PoolOperationKind.Reload, new PoolOperation.Accepted());
 
         var reload = await manager.ReloadPluginInstanceWithResultAsync(owned, CancellationToken.None);
-        var restart = await manager.RestartInstanceWithResultAsync(owned, CancellationToken.None);
+        await manager.RestartInstanceAsync(owned, CancellationToken.None);
 
         reload.Should().BeOfType<CallResult.Ok>();
-        restart.Should().BeOfType<CallResult.Ok>();
         await pooled.Received(2).OperateAsync(owned, PoolOperationKind.Reload, Arg.Any<CancellationToken>());
     }
 
@@ -219,13 +218,13 @@ public sealed class SupervisedInstanceManagerTests
     }
 
     [Fact]
-    public async Task A_stop_of_a_supervised_instance_is_an_operate_stop_and_answers_stopped_only_when_the_supervisor_confirmed_it()
+    public async Task A_stop_of_a_supervised_instance_is_an_operate_stop_that_ends_when_the_supervisor_confirmed_it()
     {
         Answers(PoolOperationKind.Stop, new PoolOperation.Accepted());
 
-        var stop = await manager.StopInstanceWithResultAsync(owned, CancellationToken.None);
+        await manager.StopInstanceAsync(owned, CancellationToken.None);
 
-        stop.Should().BeOfType<CallResult.Stopped>();
+        await pooled.Received(1).OperateAsync(owned, PoolOperationKind.Stop, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -233,10 +232,8 @@ public sealed class SupervisedInstanceManagerTests
     {
         Answers(PoolOperationKind.Stop, new PoolOperation.Unconfirmed("The instance still runs."));
 
-        var result = await manager.StopInstanceWithResultAsync(owned, CancellationToken.None);
         var stop = () => manager.StopInstanceAsync(owned, CancellationToken.None);
 
-        result.Should().BeOfType<CallResult.FailedToStop>();
         await stop.Should().ThrowAsync<PluginOperationUnconfirmedException>();
     }
 
@@ -274,11 +271,13 @@ public sealed class SupervisedInstanceManagerTests
     }
 
     [Fact]
-    public async Task A_stop_of_an_instance_that_runs_in_no_pool_answers_stopped()
+    public async Task A_stop_of_an_instance_that_runs_in_no_pool_succeeds()
     {
         Answers(PoolOperationKind.Stop, new PoolOperation.NotPlaced("The plugin instance runs in no pool."));
 
-        (await manager.StopInstanceWithResultAsync(owned, CancellationToken.None)).Should().BeOfType<CallResult.Stopped>();
+        var stop = () => manager.StopInstanceAsync(owned, CancellationToken.None);
+
+        await stop.Should().NotThrowAsync();
     }
 
     [Fact]
@@ -286,14 +285,6 @@ public sealed class SupervisedInstanceManagerTests
     {
         manager.IsSupervised(owned).Should().BeTrue();
         manager.IsSupervised(foreign).Should().BeFalse();
-    }
-
-    [Fact]
-    public void The_recovery_sweep_never_selects_an_instance_the_supervisor_owns()
-    {
-        var selected = manager.SelectInstancesNeedingRecovery([(owned, Type), (foreign, Type)]);
-
-        selected.Should().Equal(foreign);
     }
 
     [Fact]
@@ -308,15 +299,7 @@ public sealed class SupervisedInstanceManagerTests
     }
 
     [Fact]
-    public void A_replica_that_reset_its_recovery_back_offs_after_a_grant_change_resets_the_pool_back_offs_too()
-    {
-        ((IRunningPluginGrants)manager).ResetRecoveryBackoffs();
-
-        pooled.Received(1).ResetBackoffs();
-    }
-
-    [Fact]
-    public void The_pools_running_instances_are_listed_with_their_pool_beside_the_in_process_ones()
+    public void The_running_instances_are_listed_with_their_pool()
     {
         pooled.Running().Returns([(owned, Type, "pool-a")]);
 

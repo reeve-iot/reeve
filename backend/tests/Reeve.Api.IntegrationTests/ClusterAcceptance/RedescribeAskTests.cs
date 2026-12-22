@@ -50,10 +50,8 @@ public sealed class RedescribeAskTests(ClusterAcceptanceFactory factory) : IDisp
             owner.Services.GetServices<IHostedService>().OfType<DeviceModelJobWorker>().Should().BeEmpty("the owner must not claim");
             plugin = RedescribePlugin.RegisterOnEvery(factory.Hosts, owner.ReplicaId);
             instanceId = await factory.CreatePluginInstanceAsync(plugin.PluginTypeId, "Redescribe acceptance");
-            await factory.PublishPluginInstanceAsync(instanceId.Value);
             var instance = instanceId.Value;
-            await Waits.UntilAsync(
-                () => factory.Hosts.All(host => Instances(host).GetInputPlugin(instance) is not null), "every host runs the instance", InstanceBound);
+            await factory.RunPluginInstanceAsync(instance, factory.Hosts);
             var sourceId = await SeedSourceAsync(instance);
 
             using var started = await onA.PostAsJsonAsync($"/api/devices/sources/{sourceId}/rediscover", new RediscoverRequest());
@@ -110,8 +108,6 @@ public sealed class RedescribeAskTests(ClusterAcceptanceFactory factory) : IDisp
         }
     }
 
-    private static IPluginInstanceManager Instances(IServiceProvider host) => host.GetRequiredService<IPluginInstanceManager>();
-
     private static string ReplicaIdOf(IServiceProvider host) => host.GetRequiredService<IReplicaRequestRelay>().Local.ReplicaId;
 
     private async Task<Guid> SeedSourceAsync(Guid instanceId)
@@ -143,8 +139,6 @@ public sealed class RedescribeAskTests(ClusterAcceptanceFactory factory) : IDisp
         }
 
         await factory.PublishPluginInstanceAsync(instanceId);
-        await Waits.UntilAsync(
-            () => factory.Hosts.All(host => !Instances(host).IsInstanceRunning(instanceId)), "every host stopped the retired instance", InstanceBound);
     }
 
     private async Task EndAsync(Exception? failure, Guid? instanceId, RedescribePlugin? plugin, FencedReplica? owner)
