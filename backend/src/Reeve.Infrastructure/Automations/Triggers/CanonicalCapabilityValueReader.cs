@@ -34,7 +34,8 @@ public static class CanonicalCapabilityValueReader
     {
         if (descriptor is not null)
         {
-            return descriptor.Capabilities.Select(capability => capability.Key);
+            return descriptor.Capabilities.SelectMany(capability =>
+                ChannelMemberDeclarations.DeclaredMemberKeys(capability).Select(member => member.Key).Prepend(capability.Key));
         }
 
         return CanonicalCapabilityCatalog.All.TryGetValue(state.Device.Type, out var entries)
