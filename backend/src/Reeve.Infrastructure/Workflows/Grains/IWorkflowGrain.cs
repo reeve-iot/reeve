@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Workflows.Grains;
 public interface IWorkflowGrain : IGrainWithGuidKey
 {
     [Alias("Open")]
-    Task<WorkflowStartOpening> Open(WorkflowFire? fire);
+    Task<WorkflowStartOpening> Open(WorkflowFire? fire, Guid? debugRunId = null);
 
     [Alias("Admit")]
     Task<WorkflowStartAnswer> Admit(Guid executionId);
@@ -20,6 +20,10 @@ public interface IWorkflowGrain : IGrainWithGuidKey
     [OneWay]
     [Alias("PlaceReleased")]
     Task PlaceReleased();
+
+    [OneWay]
+    [Alias("DebuggerAttached")]
+    Task DebuggerAttached(Guid executionId);
 
     [Alias("Reconcile")]
     Task Reconcile();

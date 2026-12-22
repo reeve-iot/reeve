@@ -14,6 +14,7 @@ using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
 using WorkflowFire = Reeve.Infrastructure.Workflows.Grains.WorkflowFire;
 
@@ -36,7 +37,9 @@ internal sealed class RecordingWorkflowGrain(PlaceRecorder places) : Grain, IWor
         return Task.CompletedTask;
     }
 
-    public Task<WorkflowStartOpening> Open(WorkflowFire? fire) => throw new NotSupportedException();
+    public Task<WorkflowStartOpening> Open(WorkflowFire? fire, Guid? debugRunId = null) => throw new NotSupportedException();
+
+    public Task DebuggerAttached(Guid executionId) => throw new NotSupportedException();
 
     public Task<WorkflowStartAnswer> Admit(Guid executionId) => throw new NotSupportedException();
 
@@ -476,6 +479,14 @@ internal sealed class HeldKernel(bool holdsStep) : IWorkflowRunKernel
         cancelled.TrySetResult();
         return MachineRunSignal.Noted;
     }
+
+    public MachineRunSignal BeginDebug(IReadOnlyList<string> breakpointNodeIds, WorkflowRunDebugger debugger) =>
+        MachineRunSignal.Dropped;
+
+    public MachineRunSignal SetBreakpoints(IReadOnlyList<string> breakpointNodeIds) => MachineRunSignal.Dropped;
+
+    public (MachineDebugCommandResult Result, MachineRunSignal Signal) Command(MachineDebugCommand command) =>
+        throw new NotSupportedException();
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

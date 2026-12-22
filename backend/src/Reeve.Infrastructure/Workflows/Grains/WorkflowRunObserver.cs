@@ -20,6 +20,8 @@ internal sealed partial class WorkflowRunObserver(
 
     public Task Published => liveView.Published;
 
+    public WorkflowRunDebugger? Debugger { get; set; }
+
     public ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken)
     {
         WorkflowId = committed.Row.WorkflowId;
@@ -31,6 +33,7 @@ internal sealed partial class WorkflowRunObserver(
 
         Count(committed.Row);
         liveView.Append(committed);
+        Debugger?.Committed(committed);
         return ValueTask.CompletedTask;
     }
 

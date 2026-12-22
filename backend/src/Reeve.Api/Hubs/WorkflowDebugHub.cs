@@ -1,33 +1,21 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
-using Reeve.Application.Automations;
+using Reeve.Application.Workflows;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
-using ReeveWorkflow.EntityFrameworkCore;
-using ReeveWorkflow.Debug;
 
 namespace Reeve.Api.Hubs;
 
 public sealed record WorkflowDebugCommandAnswer(string Outcome, string? Status)
 {
-    public static WorkflowDebugCommandAnswer From(WorkflowDebugCommandResult result) =>
-        new(result.Outcome.ToString(), result.Status?.ToString());
+    public static WorkflowDebugCommandAnswer From(WorkflowDebugSessionAnswer answer) =>
+        new(answer.Outcome.ToString(), answer.Status);
 }
 
 [Authorize(Policy = PermissionCodes.AutomationsManage)]
-public sealed class WorkflowDebugHub : Hub
+public sealed class WorkflowDebugHub(IWorkflowDebugSessions debugSessions) : Hub
 {
     public const string Route = "/hubs/workflow-debug";
-
-    private readonly WorkflowDbContext _db;
-    private readonly IWorkflowDebugSessionService _debugSessionService;
-
-    public WorkflowDebugHub(WorkflowDbContext db, IWorkflowDebugSessionService debugSessionService)
-    {
-        _db = db;
-        _debugSessionService = debugSessionService;
-    }
 
     public async Task JoinDebugSession(string sessionId)
     {
@@ -40,46 +28,46 @@ public sealed class WorkflowDebugHub : Hub
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, GroupName(sessionId));
     }
 
-    public async Task<WorkflowDebugCommandAnswer> Step(string sessionId)
-    {
-        await AuthorizeSessionAccessAsync(sessionId);
-        return WorkflowDebugCommandAnswer.From(await _debugSessionService.StepAsync(ParseSessionId(sessionId)));
-    }
+    public Task<WorkflowDebugCommandAnswer> Step(string sessionId) => CommandAsync(sessionId, WorkflowDebugSessionCommand.Step);
 
-    public async Task<WorkflowDebugCommandAnswer> StepInto(string sessionId)
-    {
-        await AuthorizeSessionAccessAsync(sessionId);
-        return WorkflowDebugCommandAnswer.From(await _debugSessionService.StepIntoAsync(ParseSessionId(sessionId)));
-    }
+    public Task<WorkflowDebugCommandAnswer> StepInto(string sessionId) => CommandAsync(sessionId, WorkflowDebugSessionCommand.Step);
 
-    public async Task<WorkflowDebugCommandAnswer> StepOver(string sessionId)
-    {
-        await AuthorizeSessionAccessAsync(sessionId);
-        return WorkflowDebugCommandAnswer.From(await _debugSessionService.StepOverAsync(ParseSessionId(sessionId)));
-    }
+    public Task<WorkflowDebugCommandAnswer> StepOver(string sessionId) => CommandAsync(sessionId, WorkflowDebugSessionCommand.Step);
 
-    public async Task<WorkflowDebugCommandAnswer> Resume(string sessionId)
-    {
-        await AuthorizeSessionAccessAsync(sessionId);
-        return WorkflowDebugCommandAnswer.From(await _debugSessionService.ResumeAsync(ParseSessionId(sessionId), TryGetCallerUserId()));
-    }
+    public Task<WorkflowDebugCommandAnswer> Resume(string sessionId) => CommandAsync(sessionId, WorkflowDebugSessionCommand.Resume);
 
-    public async Task<WorkflowDebugCommandAnswer> Kill(string sessionId)
-    {
-        await AuthorizeSessionAccessAsync(sessionId);
-        return WorkflowDebugCommandAnswer.From(await _debugSessionService.KillAsync(
-            ParseSessionId(sessionId),
-            TryGetCallerUserId(),
-            reason: "user_initiated_kill"));
-    }
+    public Task<WorkflowDebugCommandAnswer> Kill(string sessionId) => CommandAsync(sessionId, WorkflowDebugSessionCommand.Kill);
 
     public async Task SetBreakpoints(string sessionId, List<string> nodeIds)
     {
         await AuthorizeSessionAccessAsync(sessionId);
-        await _debugSessionService.SetBreakpointsAsync(ParseSessionId(sessionId), nodeIds);
+        await AnswerStartingAsync(async () =>
+        {
+            await debugSessions.SetBreakpointsAsync(ParseSessionId(sessionId), nodeIds, CancellationToken.None);
+            return true;
+        });
     }
 
     internal static string GroupName(string sessionId) => $"debug-session:{sessionId}";
+
+    private async Task<WorkflowDebugCommandAnswer> CommandAsync(string sessionId, WorkflowDebugSessionCommand command)
+    {
+        await AuthorizeSessionAccessAsync(sessionId);
+        return WorkflowDebugCommandAnswer.From(await AnswerStartingAsync(() => debugSessions.CommandAsync(
+            ParseSessionId(sessionId), command, TryGetCallerUserId(), CancellationToken.None)));
+    }
+
+    private static async Task<T> AnswerStartingAsync<T>(Func<Task<T>> call)
+    {
+        try
+        {
+            return await call();
+        }
+        catch (WorkflowHostStartingException starting)
+        {
+            throw new HubException(starting.Message);
+        }
+    }
 
     private static Guid ParseSessionId(string sessionId)
     {
@@ -108,10 +96,7 @@ public sealed class WorkflowDebugHub : Hub
         if (Context.User?.HasClaim(AuthenticationConstants.PermissionsClaim, PermissionCodes.HomeManage) == true)
             return;
 
-        var isOwner = await _db.WorkflowDebugSessions
-            .AnyAsync(s => s.Id == id && s.OwnerUserId == callerId);
-
-        if (!isOwner)
+        if (await AnswerStartingAsync(() => debugSessions.OwnerAsync(id, CancellationToken.None)) != callerId)
             throw new HubException("Access denied: you are not the owner of this debug session.");
     }
 }

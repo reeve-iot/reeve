@@ -33,7 +33,7 @@ internal sealed partial class WorkflowStarts(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var grain = cluster.Grains.GetGrain<IWorkflowGrain>(command.WorkflowId);
-        switch (await grain.Open(FireOf(command)))
+        switch (await grain.Open(FireOf(command), command.DebugSessionId))
         {
             case WorkflowStartOpening.Opened:
                 break;

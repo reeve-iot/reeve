@@ -1,17 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
-using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Automations;
+using Reeve.Application.Workflows;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Automations;
 using Reeve.Domain.Permissions;
 using Reeve.PluginAbstractions.Automations;
-using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Debug;
-using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Api.Controllers;
 
@@ -20,22 +15,18 @@ namespace Reeve.Api.Controllers;
 [ApiController]
 [Route("api/workflows")]
 [Authorize(Policy = PermissionCodes.AutomationsManage)]
-public sealed class WorkflowDebugController(
-    IWorkflowDebugSessionService debugSessionService,
-    IWorkflowDebugStarts debugStarts) : ReeveControllerBase
+public sealed class WorkflowDebugController(IWorkflowDebugSessions debugSessions) : ReeveControllerBase
 {
     internal const string DebugSessionNotFoundMessage = "Debug session not found";
 
     internal const string InputsNotAnObjectText = "inputParametersJson must be a JSON object.";
 
-    private readonly IWorkflowDebugSessionService _debugSessionService = debugSessionService;
-
     /// <summary>Create an Idle debug session for the given workflow. Returns the session with Status = Idle.</summary>
     [HttpPost("{workflowId:guid}/debug-sessions")]
-    [ProducesResponseType<WorkflowDebugSessionResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<WorkflowDebugSessionView>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<WorkflowDebugSessionResponse>> CreateDebugSession(
+    public async Task<ActionResult<WorkflowDebugSessionView>> CreateDebugSession(
         Guid workflowId,
         [FromBody] CreateDebugSessionRequest? request,
         CancellationToken cancellationToken)
@@ -43,13 +34,8 @@ public sealed class WorkflowDebugController(
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
 
-        var session = await _debugSessionService.CreateAsync(workflowId, userId, cancellationToken);
-
-        if (request?.BreakpointNodeIds is { Count: > 0 })
-        {
-            await _debugSessionService.SetBreakpointsAsync(session.Id, request.BreakpointNodeIds, cancellationToken);
-            session = (await _debugSessionService.GetAsync(session.Id, cancellationToken))!;
-        }
+        var session = await debugSessions.CreateAsync(
+            workflowId, userId, request?.BreakpointNodeIds ?? [], cancellationToken);
 
         return CreatedAtAction(nameof(GetDebugSession), new { sessionId = session.Id }, session);
     }
@@ -57,14 +43,14 @@ public sealed class WorkflowDebugController(
     /// <summary>Starts the session's run in the background and answers once admission has decided: 202, or the refusal
     /// with the session ended. The engine emits SignalR pause events as the run goes.</summary>
     [HttpPost("debug-sessions/{sessionId:guid}/execute")]
-    [ProducesResponseType<WorkflowDebugSessionResponse>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<WorkflowDebugSessionView>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult<WorkflowDebugSessionResponse>> ExecuteDebugSession(
+    public async Task<ActionResult<WorkflowDebugSessionView>> ExecuteDebugSession(
         Guid sessionId,
         [FromBody] ExecuteDebugSessionRequest? request,
         CancellationToken cancellationToken)
@@ -72,7 +58,7 @@ public sealed class WorkflowDebugController(
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
 
-        var session = await _debugSessionService.GetAsync(sessionId, cancellationToken);
+        var session = await debugSessions.FindAsync(sessionId, cancellationToken);
         if (session is null)
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage));
 
@@ -82,17 +68,16 @@ public sealed class WorkflowDebugController(
         if (!TryReadInputs(request?.InputParametersJson, out var inputs))
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, InputsNotAnObjectText));
 
-        var admission = await debugStarts.StartAsync(session.Id, session.WorkflowId, inputs, cancellationToken);
-        if (admission.Kind is WorkflowAdmissionDecisionKind.Failed or WorkflowAdmissionDecisionKind.Refused)
+        return await debugSessions.StartAsync(session, inputs, cancellationToken) switch
         {
-            if (admission.Exception is { } refusal)
-                ExceptionDispatchInfo.Capture(refusal).Throw();
-            return Conflict(CreateProblem(StatusCodes.Status409Conflict,
-                $"The run was not started: {admission.Outcome} ({admission.Reason})."));
-        }
-
-        var refreshed = await _debugSessionService.GetAsync(session.Id, cancellationToken) ?? session;
-        return Accepted(uri: (string?)null, refreshed);
+            WorkflowDebugStart.Started => Accepted(
+                uri: (string?)null, await debugSessions.FindAsync(session.Id, cancellationToken) ?? session),
+            WorkflowDebugStart.Refused refused => Conflict(CreateProblem(StatusCodes.Status409Conflict,
+                $"The run was not started: {refused.Outcome} ({refused.Reason}).")),
+            WorkflowDebugStart.AlreadyStarted started => Conflict(CreateProblem(StatusCodes.Status409Conflict,
+                $"The debug session was already started: it is {started.Status}.")),
+            var start => throw new InvalidOperationException($"Unknown debug start {start}."),
+        };
     }
 
     internal static bool TryReadInputs(string? inputParametersJson, out Dictionary<string, object?>? inputs)
@@ -113,17 +98,17 @@ public sealed class WorkflowDebugController(
 
     /// <summary>Return the current state of a debug session.</summary>
     [HttpGet("debug-sessions/{sessionId:guid}")]
-    [ProducesResponseType<WorkflowDebugSessionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<WorkflowDebugSessionView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<WorkflowDebugSessionResponse>> GetDebugSession(
+    public async Task<ActionResult<WorkflowDebugSessionView>> GetDebugSession(
         Guid sessionId,
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized();
 
-        var session = await _debugSessionService.GetAsync(sessionId, cancellationToken);
+        var session = await debugSessions.FindAsync(sessionId, cancellationToken);
         if (session is null)
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage));
 
@@ -140,17 +125,17 @@ public sealed class WorkflowDebugController(
 
     /// <summary>Return snapshots captured for a debug session, ordered by capture time ascending.</summary>
     [HttpGet("debug-sessions/{sessionId:guid}/snapshots")]
-    [ProducesResponseType<IReadOnlyList<WorkflowDebugSnapshotResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<IReadOnlyList<WorkflowDebugSnapshotView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<WorkflowDebugSnapshotResponse>>> GetDebugSessionSnapshots(
+    public async Task<ActionResult<IReadOnlyList<WorkflowDebugSnapshotView>>> GetDebugSessionSnapshots(
         Guid sessionId,
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized();
 
-        var session = await _debugSessionService.GetAsync(sessionId, cancellationToken);
+        var session = await debugSessions.FindAsync(sessionId, cancellationToken);
         if (session is null)
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage));
 
@@ -162,7 +147,7 @@ public sealed class WorkflowDebugController(
         if (!isOwner && !hasHomeManage)
             return Forbid();
 
-        var snapshots = await _debugSessionService.GetSnapshotsAsync(sessionId, cancellationToken);
+        var snapshots = await debugSessions.SnapshotsAsync(sessionId, cancellationToken);
         return Ok(snapshots);
     }
 
@@ -180,7 +165,7 @@ public sealed class WorkflowDebugController(
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
 
-        var session = await _debugSessionService.GetAsync(sessionId, cancellationToken);
+        var session = await debugSessions.FindAsync(sessionId, cancellationToken);
         if (session is null)
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage));
 
@@ -192,12 +177,12 @@ public sealed class WorkflowDebugController(
         if (!isOwner && !hasHomeManage)
             return Forbid();
 
-        var deleted = await _debugSessionService.DeleteAsync(sessionId, force: false, cancellationToken);
+        var deleted = await debugSessions.DeleteAsync(sessionId, cancellationToken);
         return deleted.Outcome switch
         {
-            WorkflowDebugCommandOutcome.Applied => NoContent(),
-            WorkflowDebugCommandOutcome.NotFound => NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage)),
-            WorkflowDebugCommandOutcome.Unconfirmed => StatusCode(StatusCodes.Status504GatewayTimeout,
+            WorkflowDebugAnswerOutcome.Applied => NoContent(),
+            WorkflowDebugAnswerOutcome.NotFound => NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage)),
+            WorkflowDebugAnswerOutcome.Unconfirmed => StatusCode(StatusCodes.Status504GatewayTimeout,
                 CreateProblem(StatusCodes.Status504GatewayTimeout, "The replica holding the run did not confirm the kill; read the session.")),
             _ => Conflict(CreateProblem(StatusCodes.Status409Conflict,
                 $"The debug session was not deleted: {deleted.Outcome} while {deleted.Status}.")),
