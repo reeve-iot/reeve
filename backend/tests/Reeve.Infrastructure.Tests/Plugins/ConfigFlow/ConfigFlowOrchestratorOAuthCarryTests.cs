@@ -13,7 +13,6 @@ using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Tests.Plugins.ConfigFlow;
 
@@ -180,10 +179,7 @@ public sealed partial class ConfigFlowOrchestratorTests
             var dataProtection = new ServiceCollection().AddDataProtection().Services.BuildServiceProvider()
                 .GetRequiredService<IDataProtectionProvider>();
             var protector = dataProtection.CreateProtector(PluginOAuthClientTokenStore.DataProtectorPurpose);
-            var claims = new FlowEndClaims();
-            var parked = new Dictionary<string, RedisValue>(StringComparer.Ordinal);
-            claims.Multiplexer.GetDatabase().StringGetDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
-                .Returns(ci => parked.Remove((string)ci.Arg<RedisKey>()!, out var value) ? value : RedisValue.Null);
+            var popup = PopupCallback();
             var factory = new OAuthThenPickPluginFactory(answer);
             var instanceId = Guid.NewGuid();
             var instance = new PluginInstanceResponse(instanceId, factory.PluginTypeId, factory.DisplayName,
@@ -211,17 +207,17 @@ public sealed partial class ConfigFlowOrchestratorTests
             var audit = Substitute.For<IAuditWriter>();
             var store = new InMemoryConfigFlowStore();
             var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), management, auditWriter: audit,
-                redis: claims.Multiplexer, dataProtection: dataProtection, database: database, issueRegistries: issueRegistries, logs: logs);
+                dataProtection: dataProtection, database: database, issueRegistries: issueRegistries, logs: logs, oneTimeTokens: popup.Tokens);
             var (flowId, _) = optionsFlowOfFlaggedInstance
                 ? await orchestrator.StartOptionsFlowAsync(TestUserId, instanceId, CancellationToken.None)
                 : await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
             await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
             if (parkTokens)
-                parked[OAuthStepHandler.BuildPendingTokensKey(flowId, "oauth-step")] = System.Text.Json.JsonSerializer.Serialize(
+                await popup.Handler.SavePendingTokensAsync(flowId, "oauth-step",
                     parkedTokensUndecryptable
                         ? new PendingOAuthTokens("not-a-ciphertext", null, DateTimeOffset.UtcNow.AddHours(1), "read")
                         : new PendingOAuthTokens(protector.Protect("access"), protector.Protect("refresh"), DateTimeOffset.UtcNow.AddHours(1), "read"),
-                    new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+                    CancellationToken.None);
             return new OAuthCarryHarness
             {
                 Store = store, Orchestrator = orchestrator, Factory = factory, Database = database, Audit = audit,

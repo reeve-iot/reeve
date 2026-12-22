@@ -1,43 +1,35 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Auditing;
+using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions.Configuration;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Tests.Plugins.OAuth;
 
 public sealed class OAuthStepHandlerTests
 {
-    private static OAuthStepHandler BuildHandler(PluginOAuthOptions? opts = null, Action<RedisValue>? onStateStored = null,
-        Action<IDatabase>? onDatabaseCreated = null)
+    private readonly InMemoryOneTimeTokens tokens = new();
+
+    private OAuthStepHandler BuildHandler(PluginOAuthOptions? opts = null) =>
+        new(tokens, Options.Create(opts ?? new PluginOAuthOptions()), Substitute.For<IAuditWriter>(),
+            NullLogger<OAuthStepHandler>.Instance, PluginOAuthEgressTests.Egress(_ => []));
+
+    private static OAuthStateBindingInput MakeBinding(params string[] grantedHosts) => new()
     {
-        var options = Options.Create(opts ?? new PluginOAuthOptions());
-        var redis = Substitute.For<IConnectionMultiplexer>();
-        var db = Substitute.For<IDatabase>();
-        redis.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(db);
-        db.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<When>(), Arg.Any<CommandFlags>())
-            .Returns(call =>
-            {
-                onStateStored?.Invoke(call.ArgAt<RedisValue>(1));
-                return Task.FromResult(true);
-            });
-        db.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<bool>(), Arg.Any<When>(), Arg.Any<CommandFlags>())
-            .Returns(call =>
-            {
-                onStateStored?.Invoke(call.ArgAt<RedisValue>(1));
-                return Task.FromResult(true);
-            });
-        onDatabaseCreated?.Invoke(db);
-        var auditWriter = Substitute.For<IAuditWriter>();
-        auditWriter.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        var logger = LoggerFactory.Create(_ => { }).CreateLogger<OAuthStepHandler>();
-        return new OAuthStepHandler(redis, options, auditWriter, logger,
-            PluginOAuthEgressTests.Egress(_ => []));
-    }
+        FlowId = "flow",
+        StepId = "oauth",
+        PluginTypeId = "spotify",
+        UserId = Guid.NewGuid(),
+        RedirectUri = "https://home.example/api/plugins/oauth/callback",
+        GrantedHosts = grantedHosts,
+    };
+
+    private static string StateOf(string authorizationUrl) =>
+        QueryHelpers.ParseQuery(new Uri(authorizationUrl).Query)["state"].ToString();
 
     private static OAuth2StepDefinition MakeDefinition(bool pkce = true, string? authEndpoint = null, string? tokenEndpoint = null) =>
         new(
@@ -49,53 +41,54 @@ public sealed class OAuthStepHandlerTests
             Pkce: pkce);
 
     [Fact]
-    public async Task Authorization_state_receives_the_resolved_client_secret_literal()
+    public async Task A_state_saved_by_one_handler_is_consumed_once_by_another()
     {
-        IDatabase? database = null;
-        var handler = BuildHandler(onDatabaseCreated: value => database = value);
-
-        await handler.BuildAuthorizationUrlAsync(
+        var url = await BuildHandler().BuildAuthorizationUrlAsync(
             MakeDefinition() with { ClientSecret = "resolved-client-secret-value" },
-            new OAuthStateBindingInput
-            {
-                FlowId = "flow",
-                StepId = "oauth",
-                PluginTypeId = "spotify",
-                UserId = Guid.NewGuid(),
-                RedirectUri = "https://home.example/api/plugins/oauth/callback",
-                GrantedHosts = ["provider.example.com"],
-            }, CancellationToken.None);
+            MakeBinding("provider.example.com", "api.example.com"), CancellationToken.None);
+        var other = BuildHandler();
 
-        var serializedState = database!.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(IDatabase.StringSetAsync))
-            .Select(call => call.GetArguments()[1]?.ToString())
-            .First(value => value?.Contains("flowId", StringComparison.Ordinal) == true);
-        serializedState.Should().Contain("resolved-client-secret-value");
+        var record = await other.ConsumeStateAsync(StateOf(url), CancellationToken.None);
+
+        record!.ClientSecret.Should().Be("resolved-client-secret-value");
+        record.CodeVerifier.Should().NotBeNullOrEmpty();
+        record.GrantedHosts.Should().Equal("provider.example.com", "api.example.com");
+        (await other.ConsumeStateAsync(StateOf(url), CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
-    public async Task The_consumed_state_carries_the_hosts_the_authorization_url_was_built_under()
+    public async Task Peeking_at_a_state_leaves_it_for_the_callback_that_consumes_it()
     {
-        IDatabase? database = null;
-        var handler = BuildHandler(onDatabaseCreated: value => database = value);
-        await handler.BuildAuthorizationUrlAsync(MakeDefinition(), new OAuthStateBindingInput
-        {
-            FlowId = "flow",
-            StepId = "oauth",
-            PluginTypeId = "spotify",
-            UserId = Guid.NewGuid(),
-            RedirectUri = "https://home.example/api/plugins/oauth/callback",
-            GrantedHosts = ["provider.example.com", "api.example.com"],
-        }, CancellationToken.None);
-        var stored = (RedisValue)database!.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(IDatabase.StringSetAsync))
-            .Select(call => call.GetArguments()[1])
-            .First()!;
-        database!.StringGetDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns(stored);
+        var handler = BuildHandler();
+        var state = StateOf(await handler.BuildAuthorizationUrlAsync(MakeDefinition(), MakeBinding("provider.example.com"), CancellationToken.None));
 
-        var record = await handler.ConsumeStateAsync("state", CancellationToken.None);
+        (await handler.PeekStateAsync(state, CancellationToken.None))!.FlowId.Should().Be("flow");
 
-        record!.GrantedHosts.Should().Equal("provider.example.com", "api.example.com");
+        (await handler.ConsumeStateAsync(state, CancellationToken.None))!.FlowId.Should().Be("flow");
+    }
+
+    [Fact]
+    public async Task Parked_tokens_are_handed_out_once_and_only_to_their_own_step()
+    {
+        var parked = new PendingOAuthTokens("access", "refresh", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), "read");
+        await BuildHandler().SavePendingTokensAsync("flow", "oauth", parked, CancellationToken.None);
+        var other = BuildHandler();
+
+        (await other.HasPendingTokensAsync("flow", "another-step", CancellationToken.None)).Should().BeFalse();
+        (await other.HasPendingTokensAsync("flow", "oauth", CancellationToken.None)).Should().BeTrue();
+        (await other.ConsumePendingTokensAsync("flow", "oauth", CancellationToken.None)).Should().Be(parked);
+        (await other.ConsumePendingTokensAsync("flow", "oauth", CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task State_and_parked_tokens_live_for_the_configured_lifetime()
+    {
+        var handler = BuildHandler(new PluginOAuthOptions { StateTtlSeconds = 120 });
+
+        await handler.BuildAuthorizationUrlAsync(MakeDefinition(), MakeBinding("provider.example.com"), CancellationToken.None);
+        await handler.SavePendingTokensAsync("flow", "oauth", new PendingOAuthTokens("access", null, default, "read"), CancellationToken.None);
+
+        tokens.Lifetimes.Should().Equal(TimeSpan.FromSeconds(120), TimeSpan.FromSeconds(120));
     }
 
     [Theory]
@@ -103,26 +96,16 @@ public sealed class OAuthStepHandlerTests
     [InlineData("other.example.com", true)]
     public async Task An_authorization_url_is_refused_when_the_token_endpoint_is_outside_the_plugin_grant(string granted, bool refused)
     {
-        IDatabase? database = null;
-        var handler = BuildHandler(onDatabaseCreated: value => database = value);
+        var handler = BuildHandler();
 
-        var build = () => handler.BuildAuthorizationUrlAsync(MakeDefinition(), new OAuthStateBindingInput
-        {
-            FlowId = "flow",
-            StepId = "oauth",
-            PluginTypeId = "spotify",
-            UserId = Guid.NewGuid(),
-            RedirectUri = "https://home.example/api/plugins/oauth/callback",
-            GrantedHosts = [granted],
-        }, CancellationToken.None);
+        var build = () => handler.BuildAuthorizationUrlAsync(MakeDefinition(), MakeBinding(granted), CancellationToken.None);
 
         if (refused)
             (await build.Should().ThrowAsync<PluginOAuthDefinitionRejectedException>())
                 .Which.Reason.Should().Be(PluginOAuthDefinitionRejectedException.TokenEndpointNotGranted);
         else
             await build.Should().NotThrowAsync();
-        database!.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IDatabase.StringSetAsync))
-            .Should().Be(!refused);
+        tokens.Lifetimes.Should().HaveCount(refused ? 0 : 1);
     }
 
     [Fact]
