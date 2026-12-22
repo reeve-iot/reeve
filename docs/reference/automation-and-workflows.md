@@ -122,8 +122,8 @@ replica holds, until that peer has reported its block ids. The answer carries `R
 filters it applied. A replica that cannot filter sends no such header, and the page then shows that instead of a list
 with Cancel.
 
-**The detail of a run** lists its steps and log entries. A run with a retry policy keeps every attempt in one detail,
-under a heading for each attempt when there are several. The steps of a called workflow stand under the call block they
+**The detail of a run** lists its steps and log entries. A run with a retry policy keeps every attempt in one detail:
+when there are several, the steps stand under a heading for each attempt and the log entries name theirs. The steps of a called workflow stand under the call block they
 ran in, with the name of that workflow, and the replay on the canvas shows only the blocks of the run's own workflow. A
 run that waited for its place says so, and since when it has been running. The live view follows the opened run only,
 also while other runs of the same workflow are under way. Attempts, called steps and the wait are recorded for the runs

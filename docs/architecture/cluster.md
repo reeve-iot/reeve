@@ -376,8 +376,8 @@ count.
 
 **Live view.** After each commit the activation publishes the commit's block starts and ends to `WorkflowExecutionHub`,
 in the order they happened, and the run does not wait for it. A start carries no inputs; they come with the end of the
-block. A block of a called workflow goes to the viewers of that workflow, with the execution id of the root run, and is
-not shown to the viewers of the caller, where the call block is running. A block that a cancel, the run's timeout or another early end
+block. The blocks of a called workflow are not published, because its canvas is not the one the viewer has open: the
+call block shows as running, and the steps inside it are in the history. A block that a cancel, the run's timeout or another early end
 of the run interrupts is published as failed, unless the run ends in a later activation than the one that started the
 block: then nothing is sent, and the view shows the block as running until it is opened again. A failed publish is
 logged and does not touch the run: the history, written in the commit, stays complete.
