@@ -12,13 +12,14 @@ internal sealed partial class E2EPluginAssetFixtureHandler(ILogger<E2EPluginAsse
     {
         if (request.RequestUri is { } uri
             && request.Method == HttpMethod.Get
-            && E2EPluginFixture.AssetUrlPattern.IsMatch(uri.ToString()))
+            && E2EStubPlugin.FromAssetUrl(uri) is { } stub)
         {
-            LogStubBinaryReturned(logger, E2EPluginFixture.StubBinary.Length, uri);
+            var binary = stub.Build();
+            LogStubBinaryReturned(logger, binary.Length, uri);
 
-            var content = new ByteArrayContent([.. E2EPluginFixture.StubBinary]);
+            var content = new ByteArrayContent(binary);
             content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-            content.Headers.ContentLength = E2EPluginFixture.StubBinary.Length;
+            content.Headers.ContentLength = binary.Length;
 
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
