@@ -20,7 +20,6 @@ public sealed class PoolObserverRegistrarTests
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
 
     private readonly CountingClock clock = new();
-    private readonly Reeve.Infrastructure.Automations.AutomationTriggerReloader reloader = new();
     private readonly List<ConnectedPool> connected = [];
     private readonly EndedCapture capture = new();
     private readonly RecordedRemovals removals = new();
@@ -60,25 +59,6 @@ public sealed class PoolObserverRegistrarTests
         await Registrar(() => ("fd00::1", 1080)).RoundAsync(CancellationToken.None);
 
         Registrations(registry).Select(registration => registration.EgressProxyAddress).Should().Equal(null, "[fd00::1]:1080");
-    }
-
-    [Fact]
-    public async Task A_registration_that_succeeded_asks_the_trigger_host_for_a_sync_and_one_that_failed_does_not()
-    {
-        var pool = Pool("garage");
-        var registry = RegistryOf(pool.Client, "garage");
-        var registrar = Registrar(() => null);
-        using var syncs = reloader.SubscribeSyncRequests();
-        registry.Register(Arg.Any<BackendRegistration>()).Returns(Task.FromException(new InvalidOperationException("gateway gone")));
-
-        await registrar.RoundAsync(CancellationToken.None);
-
-        syncs.TryTake().Should().BeFalse("the pool does not know this replica yet, so an arm now would fire into nothing");
-
-        registry.Register(Arg.Any<BackendRegistration>()).Returns(Task.CompletedTask);
-        await registrar.RoundAsync(CancellationToken.None);
-
-        syncs.TryTake().Should().BeTrue();
     }
 
     [Fact]
@@ -402,7 +382,7 @@ public sealed class PoolObserverRegistrarTests
         roster.NextConnectionAsync(Arg.Any<CancellationToken>()).Returns(call => connection.Task.WaitAsync(call.Arg<CancellationToken>()));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-1");
-        return new PoolObserverRegistrar(roster, removals, observers, identity, new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(identity), reloader, egress, phase, clock, NullLogger<PoolObserverRegistrar>.Instance);
+        return new PoolObserverRegistrar(roster, removals, observers, identity, new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(identity), egress, phase, clock, NullLogger<PoolObserverRegistrar>.Instance);
     }
 
     private sealed class EndedCapture : IPoolHostEndpoints

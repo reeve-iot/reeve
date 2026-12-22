@@ -281,6 +281,46 @@ public sealed class AlertTypeEndpointsTests
     }
 
     [Fact]
+    public async Task A_blocked_close_frees_its_inbound_slot()
+    {
+        using var probe = new ProbeFile();
+        var deadline = TimeSpan.FromSeconds(2);
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenActivatedAsync(BlockingDispose);
+        await rig.DeliverAsync(binding, Alert(PoolSubscriberCodes.BlockingDispose, probe.Path));
+        var other = Guid.NewGuid();
+        await rig.OpenScopeAsync(other);
+        var parking = rig.TypeProbe.Parking = new PoolRig.Hold();
+        var parks = new List<Task>();
+        try
+        {
+            var closing = rig.CloseScopeAsync(binding, deadline);
+            await probe.WaitForLineAsync("dispose-entered");
+            rig.Pair.TimeB.Advance(deadline);
+            await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(closing, "the close handler to answer its deadline"));
+
+            for (var call = 0; call < PoolCallLimits.MaxConcurrentInbound; call++)
+            {
+                parks.Add(rig.ParkAsync(other));
+            }
+
+            for (var call = 0; call < parks.Count; call++)
+            {
+                await Guarded.For(rig.TypeProbe.ParksEntered.WaitAsync(), "every further call to be admitted");
+            }
+
+            parks.Should().OnlyContain(park => !park.IsCompleted, "no further call is answered busy");
+        }
+        finally
+        {
+            parking.Release();
+            File.WriteAllText(probe.Path + ".gate", "released");
+        }
+
+        await Guarded.For(Task.WhenAll(parks), "the further calls to end");
+    }
+
+    [Fact]
     public async Task A_subscriber_that_is_async_disposable_is_disposed_asynchronously_once_when_its_scope_closes()
     {
         using var probe = new ProbeFile();
