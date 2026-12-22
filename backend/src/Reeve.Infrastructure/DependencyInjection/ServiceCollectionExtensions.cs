@@ -107,6 +107,7 @@ using Reeve.Infrastructure.Users;
 using Reeve.Infrastructure.Utility;
 using Reeve.Infrastructure.Widgets;
 using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Starts;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginAbstractions.Automations;
@@ -491,6 +492,7 @@ public static class ServiceCollectionExtensions
         RegisterWorkflowEngine(services, configuration, boundConnectionString);
         services.AddWorkflowGrains();
         services.AddWorkflowRunGrain();
+        services.AddWorkflowStarts();
 
         var replicaConnectionString = configuration.GetConnectionString("ReplicaDatabase");
         string readConnectionString;

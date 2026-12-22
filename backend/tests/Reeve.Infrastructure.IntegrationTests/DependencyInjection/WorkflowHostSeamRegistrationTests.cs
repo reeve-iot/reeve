@@ -93,6 +93,16 @@ public sealed class WorkflowHostSeamRegistrationTests
         provider.GetRequiredService<ReeveWorkflow.Machine.MachineLeafRunner>().Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task The_front_door_resolves_in_the_production_composition_and_captures_no_scoped_service()
+    {
+        var services = Collection();
+        services.AddSingleton(Substitute.For<Reeve.Infrastructure.BackendCluster.IBackendCluster>());
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        provider.GetRequiredService<Reeve.Infrastructure.Workflows.Starts.IWorkflowStarts>().Should().NotBeNull();
+    }
+
     [Theory]
     [InlineData(typeof(IWorkflowMetrics), typeof(ReeveWorkflowMetrics), ServiceLifetime.Singleton)]
     [InlineData(typeof(IWorkflowDebugNotifier), typeof(ReeveWorkflowDebugNotifier), ServiceLifetime.Singleton)]

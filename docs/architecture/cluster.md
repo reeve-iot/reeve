@@ -175,8 +175,8 @@ serializable type carries an `[Alias]`.
 
 ### The workflow grain
 
-`WorkflowGrain`, one per workflow, decides when the workflow library's kernel is asked about that workflow's budget. No
-start site calls it: runs are not started through it.
+`WorkflowGrain`, one per workflow, decides when the workflow library's kernel is asked about that workflow's budget. Only
+[the front door](#the-front-door) starts a run through it.
 
 - `Open` is the call before a run is admitted. It arms the backstop, then refuses a fire whose de-duplication key is
   held. `Admit` reconciles and answers what became of the run: started, queued, waiting for a restart, refused, cancelled
@@ -197,10 +197,65 @@ start site calls it: runs are not started through it.
 - `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
   It never delays or fails the start.
 
+### The front door
+
+`WorkflowStarts` is the entry that starts a run through the workflow grain. No start site calls it yet: every run of the
+installation is started by the workflow library's engine.
+
+It takes a start in this order, and each step runs only after the one before it passed:
+
+1. `Open` on the workflow grain claims the fire's de-duplication key, in every workflow mode. A key that names only a
+   payload is claimed for the replica that sends it, so that replica may repeat it.
+2. The call depth is checked.
+3. The root's current version and the current version of every workflow it may call are read, once each.
+4. The host's start admission is asked about the root.
+5. The scripting permission of the owner of each of those versions is asked.
+6. Each version is compiled from the text the store holds, so that a resume compiles the same program.
+7. The arguments are admitted, then the node validator judges each version.
+8. The program is linked, which asks the host's start admission about each called workflow.
+9. The run is stored as an admitted row, and `Admit` on the workflow grain answers what became of it.
+
+A called workflow that is switched off, whose owner may not use a privileged block it holds, or that has import
+references this installation could not resolve, refuses the whole start, not only the node that calls it.
+
+| What happened | The caller gets | History row |
+|---|---|---|
+| The fire is held | Not started, `dropped` with reason `fire_dedup` | No |
+| This replica is in safe mode, or its silo is not up | `WorkflowHostStartingException`; nothing was claimed | No |
+| Too deep | `WorkflowCallDepthExceededException` | No |
+| No such workflow, no published version or unresolved import references | The library's not-found or validation exception | No |
+| The host refuses the root or a called workflow | `WorkflowStartRefusedException` with the host's code | No |
+| The host's admission or a validator cannot answer | `WorkflowStartRefusedException`, `start-admission-faulted` | No |
+| A scripting permission is missing | `WorkflowScriptingPermissionException` | No |
+| A version does not compile, or the compile cannot be answered | The library's exception for it | Yes |
+| Arguments, a node or the link are refused | `WorkflowStartFindingsException` with the findings | Yes |
+| The run would end while it starts: no blocks, or a container refused at its entry | `WorkflowStartRefusedException`, `machine_run_ends_at_start` | No |
+| Admitted | Started, queued, restart pending or cancelled, with the run's id | When the run gets a place |
+| Skipped or dropped by the budget | Not started, with the outcome and reason | No |
+| Over the budget with overflow `Error` | `WorkflowConcurrencyException` | No |
+
+A history row of a refusal has ended, carries the reason and one entry for each diagnostic or finding, and belongs to no
+run. A run that would end while it starts and was asked for by a trigger writes the audit entry
+`automation.run.refused_at_start`, because no caller is there to read the error: give the workflow a block, or fix the
+container that refuses its entry.
+
+`WorkflowStartUnansweredException` carries the workflow's and the run's id and has two meanings, told apart by its
+message:
+
+- `Admit` failed. The run is stored and the workflow grain's `backstop` decides it, so do not start the workflow again.
+  Look the run up in the history of the workflow. A queued run appears there once it gets a place; one that never does
+  was refused by the budget or cancelled while it waited.
+- The grain no longer holds the run. It was refused or removed and did not start, and it may be started again.
+
+Two other faults reach the caller as they are. When `Open` fails with an Orleans error, the fire may be claimed already,
+so a repeat inside the window may answer `fire_dedup`. When the database fails while the run is stored, it is unknown
+whether the run was stored. The `backstop` decides a stored run within about a minute, and it appears in the history once
+it gets a place, so wait for that before starting the workflow again.
+
 ### The workflow run grain
 
-`WorkflowRunGrain`, keyed by the execution id, drives one machine run with the workflow library's driver kernel. No start
-creates a machine run, so none is driven yet.
+`WorkflowRunGrain`, keyed by the execution id, drives one machine run with the workflow library's driver kernel. Only
+[the front door](#the-front-door) creates a machine run, and no start site calls it yet, so none is driven.
 
 **Threads.** The calls the grain takes (`Run`, `Cancel`, `Deliver`, `HandBack`, a reminder) interleave with a running step:
 they only tell the kernel, which applies them between two instructions. A step runs off the grain's scheduler, so a block

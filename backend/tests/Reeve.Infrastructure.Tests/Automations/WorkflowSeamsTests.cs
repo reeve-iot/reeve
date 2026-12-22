@@ -25,6 +25,7 @@ public sealed class WorkflowSeamsTests
 
     [Theory]
     [InlineData(WorkflowAuditEventKinds.RunCancelledByDelete, "automation.run.cancelled_by_delete", "Workflow")]
+    [InlineData(ReeveWorkflowAuditSink.RefusedAtStart, "automation.run.refused_at_start", "Workflow")]
     [InlineData(WorkflowAuditEventKinds.RunCancelledByUpgrade, "automation.run.cancelled_by_upgrade", "WorkflowExecution")]
     [InlineData(WorkflowAuditEventKinds.ScriptingDenied, "workflow.scripting.denied", "Workflow")]
     [InlineData(WorkflowAuditEventKinds.ExecutionTransitioned, "workflow.execution.transitioned", "WorkflowExecution")]

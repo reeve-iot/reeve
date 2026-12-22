@@ -11,6 +11,7 @@ using Reeve.PluginAbstractions.Automations;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Kernel;
 using WorkflowFire = Reeve.Infrastructure.Workflows.Grains.WorkflowFire;
 
@@ -329,7 +330,12 @@ internal sealed class PermissionBook : IWorkflowAuthorization
 {
     private readonly ConcurrentDictionary<Guid, bool> revoked = new();
 
+    public bool Shared { get; set; }
+
     public void Revoke(Guid principalId) => revoked[principalId] = true;
+
+    public Task<bool> MayReferenceWorkflowAsync(Guid principalId, Workflow workflow, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Shared || workflow.CreatedByUserId == principalId);
 
     public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken = default) =>
         Task.FromResult(!revoked.ContainsKey(principalId));
