@@ -17,7 +17,9 @@ Added:
 - **A schedule that did not run says so.** The alert `automation.schedule_missed` names the automation and the first
   missed time when a `Cron` or `Sun` trigger could not start within 10 minutes of its due time. An occurrence missed by
   less runs late, once ([schedules](docs/reference/automation-and-workflows.md#schedules-and-missed-occurrences)).
-
+- **Spread plugins evenly over a pool's replicas.** A button on the card of a pool with more than one active replica
+  moves running plugins until the replicas' counts differ by at most one; each moved plugin restarts once
+  ([spreading the plugins](docs/operations/plugin-pools.md#spreading-the-plugins-over-the-replicas)).
 - **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
   ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
 

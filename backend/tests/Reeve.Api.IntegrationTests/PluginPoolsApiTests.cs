@@ -258,6 +258,7 @@ public sealed class PluginPoolsApiTests : IDisposable
             await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolDeployRequest { Id = NewPoolId(), Name = "Garage" }),
             await client.PostAsync($"/api/plugins/pools/{NewPoolId()}/token", null),
             await client.DeleteAsync($"/api/plugins/pools/{NewPoolId()}"),
+            await client.PostAsync($"/api/plugins/pools/{NewPoolId()}/spread", null),
         };
 
         responses.Select(r => r.StatusCode).Should().AllBeEquivalentTo(HttpStatusCode.Forbidden);

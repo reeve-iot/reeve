@@ -6,12 +6,14 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans;
+using Orleans.Configuration;
 using Orleans.Hosting;
 using Orleans.Providers;
 using Orleans.Runtime;
 using Orleans.Runtime.Hosting;
 using Orleans.Runtime.Placement;
 using Reeve.PluginHost.Envelope;
+using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Lifecycle;
 using Reeve.PluginHost.Protocol;
@@ -56,14 +58,15 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         bool unboundedStop = false,
         Func<string, IGrainFactory, BindingHomes, IPoolCaller>? hostCallers = null,
         TimeProvider? instanceSiloClock = null,
-        ILifecycleParticipant<ISiloLifecycle>? instanceSiloParticipant = null)
+        ILifecycleParticipant<ISiloLifecycle>? instanceSiloParticipant = null,
+        (string Scope, string Instance)? builds = null)
     {
         var ports = FreePorts(4);
         var shared = observations ?? new ScriptedObservations();
         var scopeCalls = new DeferredInstanceCalls();
         var instanceCalls = new DeferredInstanceCalls();
-        var scope = await StartAsync(ports[0], ports[1], null, scopeCalls, beforeScopeRigStarts, shared, storage, hostCallers: hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Target, grains, homes));
-        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared, storage, unboundedStop, hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Source, grains, homes), instanceSiloClock, instanceSiloParticipant);
+        var scope = await StartAsync(ports[0], ports[1], null, scopeCalls, beforeScopeRigStarts, shared, storage, hostCallers: hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Target, grains, homes), build: builds?.Scope);
+        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared, storage, unboundedStop, hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Source, grains, homes), instanceSiloClock, instanceSiloParticipant, builds?.Instance);
         await scope.WaitUntilSeesAsync(instance.Address);
         await instance.WaitUntilSeesAsync(scope.Address);
         scopeCalls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(scope.Grains, TimeProvider.System), instance.Address));
@@ -157,7 +160,7 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         await Rig.DisposeAsync();
     }
 
-    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null, SharedGrainStorage? storage = null, bool unboundedStop = false, Func<IGrainFactory, BindingHomes, IPoolCaller>? hostCallers = null, TimeProvider? clock = null, ILifecycleParticipant<ISiloLifecycle>? participant = null)
+    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null, SharedGrainStorage? storage = null, bool unboundedStop = false, Func<IGrainFactory, BindingHomes, IPoolCaller>? hostCallers = null, TimeProvider? clock = null, ILifecycleParticipant<ISiloLifecycle>? participant = null, string? build = null)
     {
         var homes = new BindingHomes();
         var rig = await PoolRig.StartAsync(beforeStart: started => beforeRigStarts?.Invoke(started, homes), instanceCalls: calls, homes: homes, observations: observations);
@@ -188,6 +191,11 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         builder.UseOrleans(orleans =>
         {
             orleans.UseLocalhostClustering(siloPort, gatewayPort, primary, ClusterId, ClusterId);
+            if (build is not null)
+            {
+                orleans.Configure<SiloOptions>(options => options.SiloName = PoolSiloName.Of(build));
+            }
+
             if (storage is null)
             {
                 orleans.AddMemoryGrainStorage(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME);
