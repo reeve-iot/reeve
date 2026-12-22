@@ -23,7 +23,6 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Authentication.Reconciling;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -390,29 +389,15 @@ public sealed class SessionCookieOidcRoleSyncTests
                 idpRoles));
 
             var harness = new RoleSyncHarness(dbContext, backchannel, sessionStore, commands, providerId, user.Id);
-            await harness.PublishOidcGenerationAsync();
+            await harness.PublishOidcConfigAsync();
             return harness;
         }
 
-        private async Task PublishOidcGenerationAsync()
-        {
-            await using var connection = new NpgsqlConnection(dbContext.Database.GetConnectionString());
-            await connection.OpenAsync();
-            await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
-            await using (var readOnly = new NpgsqlCommand("SET TRANSACTION READ ONLY", connection, transaction))
-            {
-                await readOnly.ExecuteNonQueryAsync();
-            }
-
-            await using var services = ReconcileTestServices.Create();
-            using var cache = new MemoryCache(new MemoryCacheOptions());
-            var reconciler = new OidcReconciler(
-                new ReconcileDbContextFactory(Options.Create(new ClusterOptions { ReconcileTimeout = TimeSpan.FromSeconds(30) }), services), cache,
+        private async Task PublishOidcConfigAsync() =>
+            oidcView.Publish(SignInConfigGroup.Build(
+                await SnapshotPass.ReadAsync(dbContext, db => SignInConfigGroup.LoadAsync(db, CancellationToken.None)),
                 new OidcSettingsResolver(TestDbContextFactory.DataProtectionProvider, NullLogger.Instance,
-                    new Reeve.Infrastructure.Observability.KnownSecretRegistry()));
-            var context = new ReconcileContext(OidcReconciler.Type, 0, 1, 1, true, null, null, transaction, _ => throw new NotSupportedException());
-            oidcView.Publish((OidcConfig)(await reconciler.ReconcileAsync(context, CancellationToken.None)).State);
-        }
+                    new Reeve.Infrastructure.Observability.KnownSecretRegistry())));
 
         public async Task<AuthenticateResult> AuthenticateAsync()
         {

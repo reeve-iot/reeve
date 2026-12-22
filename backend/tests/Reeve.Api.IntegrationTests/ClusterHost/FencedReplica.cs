@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Reeve.Cluster;
 
@@ -65,15 +66,7 @@ internal sealed class FencedReplica : IAsyncDisposable
 
     public async Task FenceAsync()
     {
-        var connectionString = host.Services.GetRequiredService<IConfiguration>().GetConnectionString("PrimaryDatabase");
-        await using (var connection = new NpgsqlConnection(connectionString))
-        {
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand("DELETE FROM reeve_cluster.member WHERE replica_id = @id", connection);
-            command.Parameters.AddWithValue("id", replicaId);
-            (await command.ExecuteNonQueryAsync()).Should().Be(1, "the replica holds exactly one member row");
-        }
-
+        await RemoveMemberAsync(host.Services);
         var health = host.Services.GetRequiredService<HealthCheckService>();
         using var bound = new CancellationTokenSource(Wait);
         string? phase;
@@ -88,6 +81,16 @@ internal sealed class FencedReplica : IAsyncDisposable
                 throw new TimeoutException($"The replica did not fence: it is {phase}.");
             }
         }
+    }
+
+    public static async Task RemoveMemberAsync(IServiceProvider services)
+    {
+        await using var connection = new NpgsqlConnection(
+            services.GetRequiredService<IConfiguration>().GetConnectionString("PrimaryDatabase"));
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("DELETE FROM reeve_cluster.member WHERE replica_id = @id", connection);
+        command.Parameters.AddWithValue("id", services.GetRequiredService<IOptions<ClusterOptions>>().Value.ReplicaId!);
+        (await command.ExecuteNonQueryAsync()).Should().Be(1, "the replica holds exactly one member row");
     }
 
     private static async Task<string?> PhaseAsync(HealthCheckService health, CancellationToken cancellationToken)

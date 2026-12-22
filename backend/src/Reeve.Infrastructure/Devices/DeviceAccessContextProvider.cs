@@ -48,7 +48,7 @@ public sealed class DeviceAccessContextProvider(
 
     private UserAccessContext WithHomeTimeZone(UserAccessContext context)
     {
-        var zone = (homeConfig.TryGet() ?? throw new ReplicaNotServingException()).TimeZoneId;
+        var zone = (homeConfig.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Home))).TimeZoneId;
         if (context.TimeWindows.Count > 0 && AccessTimeWindows.FindHomeTimeZone(zone) is null)
         {
             HouseholdTimeZone.ReportUnresolvable(zone, logger);

@@ -145,7 +145,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
         await StartFleetAsync("slots-fenced");
         var (b, _) = await factory.PeersAsync();
         var instance = await factory.CreatePluginInstanceAsync("virtual-devices", "Dispatch target");
-        await factory.PublishPluginInstanceAsync(instance);
+        await factory.PublishPluginInstancesAsync();
         await Waits.UntilAsync(
             () => factory.Hosts.All(host => host.GetRequiredService<IPluginInstanceManager>().IsInstanceRunning(instance)),
             "every host runs the dispatch target");
@@ -172,7 +172,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
                 "a peer takes B's place",
                 factory.AckTimeout + Cluster.RenewTimeout + stepsBound + Overrun,
                 asking.Token);
-            await factory.StallFenceAsync(b.Services);
+            await ClusterAcceptanceFactory.FenceAsync(b.Services);
             var fencedAt = await step0;
             var dispatchClosedAt = await step4.WaitAsync(Overrun);
             (await ValidSlotsAsync(RunSlotKey(held), b.ReplicaId)).Should().Be(0, "fence step 3 ended B's place");
@@ -349,7 +349,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
             var peer = AdmitUntilAsync(camera, factory.Services, factory.AckTimeout + camera.SlotTtl + Overrun, asking.Token);
             try
             {
-                await factory.StallFenceAsync(b.Services);
+                await ClusterAcceptanceFactory.FenceAsync(b.Services);
                 var fencedAt = await step0;
                 var abortAt = await step4.WaitAsync(Overrun);
                 var endedAt = await onB.Ended.WaitAsync(Overrun);

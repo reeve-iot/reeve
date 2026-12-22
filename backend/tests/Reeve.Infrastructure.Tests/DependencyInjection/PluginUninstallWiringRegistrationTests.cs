@@ -37,7 +37,7 @@ public sealed class PluginUninstallWiringRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         services.WithoutNativeBootLoad();
 
         services.RemoveAll<IConnectionMultiplexer>();

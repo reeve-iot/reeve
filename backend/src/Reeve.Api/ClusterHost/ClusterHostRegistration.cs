@@ -18,7 +18,6 @@ using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.HostWindow;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Cluster.Slots;
 using Reeve.Infrastructure.Cluster.Units;
@@ -50,7 +49,7 @@ internal static class ClusterHostRegistration
 
         services.AddSingleton<IHostedService, SafeModeCapabilityAdvertiser>();
         services.AddReeveCluster(
-            new ClusterPorts(ReeveReconcilers.Declared, typeof(ReeveFenceSink)),
+            new ClusterPorts([], typeof(ReeveFenceSink)),
             options => Configure(options, configuration));
         DecorateSlots(services);
 
@@ -64,28 +63,11 @@ internal static class ClusterHostRegistration
         services.AddClusterMutex(configuration);
         services.AddOidcRefreshLease();
 
-        services.AddReeveClusterCapture();
-        services.AddGenerationReaders();
-        services.AddConfigView<DeviceState>(DeviceReconciler.Type);
-        services.AddConfigView<AccessState>(AccessReconciler.Type);
-        services.AddConfigView<HelperState>(HelperReconciler.Type);
-        services.AddConfigView<UtilityMeterState>(UtilityMeterReconciler.Type);
-        services.AddConfigView<WorkloadSettingsState>(WorkloadSettingsReconciler.Type);
-        services.AddConfigView<AutomationState>(AutomationReconciler.Type);
-        services.AddConfigView<WorkflowState>(WorkflowReconciler.Type);
-        services.AddConfigView<OidcConfig>(OidcReconciler.Type);
         services.AddOidcFeatureConfig(configuration);
-        services.AddConfigView<StoredMediaPlaneSwitches>(MediaPlaneReconciler.Type);
         services.AddFeatureConfig(FeatureKeys.MediaPlane, configuration, ManagedMediaPlane.Binding);
-        services.AddConfigView<MatterBridgeState>(MatterBridgeReconciler.Type);
-        services.AddConfigView<AppliedSnapshotState>(AppliedSnapshotReconciler.Type);
-        services.AddConfigView<EgressAllowlistSnapshot>(EgressReconciler.Type);
         services.AddFeatureConfig(FeatureKeys.Egress, configuration, ManagedEgress.Binding);
-        services.AddConfigView<HomeConfig>(HomeReconciler.Type);
         services.AddHomeFeatureConfig(configuration);
-        services.AddConfigView<IndexesConfig>(IndexesReconciler.Type);
         services.AddFeatureConfig(FeatureKeys.Indexes, configuration, Reeve.Infrastructure.Repositories.ManagedIndexes.CreateBinding(configuration));
-        services.AddConfigView<ObjectStorageConfig>(ObjectStorageReconciler.Type);
         services.AddFeatureConfig(FeatureKeys.ObjectStorage, configuration, ManagedObjectStorage.Binding);
 
         services.AddHostedService<ReplicaReadmissionHostedService>();

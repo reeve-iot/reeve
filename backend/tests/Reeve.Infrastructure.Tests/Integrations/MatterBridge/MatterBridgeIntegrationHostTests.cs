@@ -545,7 +545,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         var sourceId = Guid.NewGuid();
-        var scopes = new AmbientClusterScopes();
+        var scopes = new AmbientContext();
         var reader = new MutableLiveStateReader();
         reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(sourceId, 3, true);
         reader.States[light.Id] = State(light.Id, sourceId, 3, true);
@@ -563,9 +563,9 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
         await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
         var scopeAtRead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        reader.OnRead = () => scopeAtRead.TrySetResult(scopes.Current is not null);
+        reader.OnRead = () => scopeAtRead.TrySetResult(scopes.Entered);
 
-        using (scopes.BeginUnitOfWork())
+        using (scopes.Enter())
         {
             host.OnBridgeSessionOpened();
         }

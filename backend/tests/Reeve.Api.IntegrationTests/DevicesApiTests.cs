@@ -153,7 +153,7 @@ public sealed class DevicesApiTests : IDisposable
             ["ClientId"] = "test-client"
         });
 
-        await factory.PublishPluginInstanceAsync(pluginId);
+        await factory.PublishPluginInstancesAsync();
         using (var scope = factory.Services.CreateScope())
         {
             var manager = scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstanceManager>();

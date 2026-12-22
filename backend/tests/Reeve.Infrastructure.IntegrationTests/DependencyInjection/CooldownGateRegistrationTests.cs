@@ -46,7 +46,7 @@ public sealed class CooldownGateRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         services.AddSingleton(claims);
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.BackendCluster.IBackendSilos>());
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());

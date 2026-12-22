@@ -123,7 +123,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         await peerGate.WaitForCallAsync();
 
         (await WaitUntilAsync(() => Registry(peer).IsLoaded(PluginTypeId)))
-            .Should().BeTrue("the generation's walk tries again after its backoff, and nothing else writes plugin_type");
+            .Should().BeTrue("the walk over the types tries again after its pause, and nothing else writes plugin_type");
     }
 
     [Fact]
@@ -132,13 +132,13 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         peerGate.Hold();
         await InstallOnOriginAsync();
         await peerGate.WaitForCallAsync();
-        var held = peer.Services.GetRequiredService<Reeve.Cluster.IClusterGenerations>().Current!.Head;
+        var held = peer.Services.GetRequiredService<IConfigView<PluginConfig>>().Current.Number;
 
         var uninstall = await origin.CreateClient().DeleteAsync($"/api/plugins/types/{PluginTypeId}");
         uninstall.StatusCode.Should().Be(HttpStatusCode.NoContent, await uninstall.Content.ReadAsStringAsync());
 
-        (await WaitUntilAsync(() => peer.Services.GetRequiredService<Reeve.Cluster.IClusterGenerations>().Current!.Head > held))
-            .Should().BeTrue("a prepare that is blocked on the peer must not hold back the next generation it publishes");
+        (await WaitUntilAsync(() => peer.Services.GetRequiredService<IConfigView<PluginConfig>>().Current.Number > held))
+            .Should().BeTrue("a prepare that is blocked on the peer must not hold back the next configuration it loads");
         peerGate.Release();
         await peerGate.WaitForFinishAsync();
         peerGate.InnerActivationRan.Should().BeTrue("the held install ran its activation and was refused, which is the decision the fact reads");

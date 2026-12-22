@@ -45,7 +45,7 @@ public sealed class FencedFlowOwnerTests(ClusterAcceptanceFactory factory) : IDi
 
             plugin.Log.SubmitsOf(flowId).Should().Equal([ownerId], "a submit landing on A is relayed to the owner");
 
-            await factory.StallFenceAsync(b.Services);
+            await ClusterAcceptanceFactory.FenceAsync(b.Services);
             using (var onB = await HeldFlowPlugin.SubmitAsync(b.Client, flowId))
             {
                 onB.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable, "a fenced replica serves no request; the balancer retries elsewhere");
@@ -61,7 +61,6 @@ public sealed class FencedFlowOwnerTests(ClusterAcceptanceFactory factory) : IDi
             (await HeldFlowPlugin.StoredOwnerAsync(factory.Services, flowId)).Should().Be(
                 owner, "the owner's process is still present, so nobody adopted its flow");
 
-            ClusterAcceptanceFactory.FaultsOf(b.Services).ClearAll();
             await ReplicaPhases.WaitForPhaseAsync(b.Services, Reeve.Cluster.ReplicaPhase.Serving, ReadmissionBound);
             using (var after = await HeldFlowPlugin.SubmitUntilAnsweredAsync(onA, flowId, SubmitBound))
             {

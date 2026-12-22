@@ -60,7 +60,7 @@ public sealed class AskPeerRequestsTests(ClusterAcceptanceFactory factory) : IDi
             safe.Services.GetRequiredService<ISafeModeState>().IsActive.Should().BeTrue("the replica booted past its failure threshold");
 
             fenced = await factory.StartReplicaAsync("ask-fenced-restart", StopRecorder.Install, LongRejoinBackoff);
-            await factory.StallFenceAsync(fenced.Services);
+            await ClusterAcceptanceFactory.FenceAsync(fenced.Services);
             await Waits.UntilAsync(
                 async () => await AcceptanceSupport.MemberStateAsync(factory, fenced.ReplicaId) == "fenced", "the peer's row reads fenced", AnswerBound);
             using (var refused = await RemoveAsync(fenced.ReplicaId))
@@ -238,30 +238,12 @@ public sealed class AskPeerRequestsTests(ClusterAcceptanceFactory factory) : IDi
     private async Task TakeTheLinkOnAsync(FencedReplica only)
     {
         var others = factory.Hosts.Where(host => host != only.Services).ToArray();
-        var stored = PinnedRead.Read<StoredMediaPlaneSwitches, StoredMediaPlaneSwitches>(only.Services, MediaPlaneReconciler.Type, state => state);
         foreach (var host in others)
         {
-            ClusterAcceptanceFactory.FaultsOf(host).Fail(MediaPlaneReconciler.Type);
-        }
-
-        var (write, elapsed) = await AcceptanceSupport.TimedAsync(() => only.Client.PutAsJsonAsync(
-            "api/admin/media-plane/switches",
-            new UpdateMediaPlaneSwitchesRequest(!stored.WebRtc, stored.Fmp4, stored.Transcoding, stored.ForceTranscode)));
-        using (write)
-        {
-            await AcceptanceSupport.AssertAcknowledgedAsync(factory, write, elapsed);
-        }
-
-        foreach (var host in others)
-        {
-            await ReplicaPhases.WaitUntilNotAsync(host, ReplicaPhase.Serving, ReadmissionBound);
+            await ClusterAcceptanceFactory.FenceAsync(host);
         }
 
         (await UnitKinds.WaitForHolderAsync(factory.Hosts, MatterBridgeLinkOwnedUnit.Key)).Should().BeSameAs(only.Services);
-        foreach (var host in others)
-        {
-            ClusterAcceptanceFactory.FaultsOf(host).ClearAll();
-        }
 
         await factory.AssertAllServingAsync(ReadmissionBound);
     }

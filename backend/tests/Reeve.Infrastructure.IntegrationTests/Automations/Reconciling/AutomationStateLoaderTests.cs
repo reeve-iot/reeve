@@ -4,10 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations.Reconciling;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 
@@ -29,7 +27,7 @@ public sealed class AutomationStateLoaderTests
         var disabled = await SeedAutomationAsync(db, workflowId, userId, isEnabled: false, null, ("Cron", "{}", true));
 
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
+        var read = pass.Db;
         var (automations, triggers) = await AutomationStateLoader.LoadAsync(read, CancellationToken.None);
         var state = AutomationState.Build(automations, triggers);
 
@@ -50,7 +48,7 @@ public sealed class AutomationStateLoaderTests
         var workflowId = await SeedWorkflowAsync(db, userId);
         var automationId = await SeedAutomationAsync(db, workflowId, userId, isEnabled: true, null, ("Cron", "{}", true));
         await using var pass = await SnapshotPass.BeginAsync(db);
-        await using var read = pass.CreateReadContext();
+        var read = pass.Db;
         var first = await AutomationStateLoader.LoadAsync(read, CancellationToken.None);
         first.Triggers.Should().ContainSingle();
 
@@ -79,31 +77,5 @@ public sealed class AutomationStateLoaderTests
             db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, type, configuration, triggerEnabled, Now));
         await db.SaveChangesAsync();
         return automation.Id;
-    }
-
-    private sealed class SnapshotPass(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
-    {
-        private readonly ServiceProvider services = ReconcileTestServices.Create();
-        private readonly ReconcileContext context = new("automation", 0, 1, 1, true, null, null, transaction, _ => throw new NotSupportedException());
-
-        internal static async Task<SnapshotPass> BeginAsync(ReeveDbContext source)
-        {
-            var connection = new NpgsqlConnection(source.Database.GetConnectionString());
-            await connection.OpenAsync();
-            var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
-            await using var command = new NpgsqlCommand("SET TRANSACTION READ ONLY", connection, transaction);
-            await command.ExecuteNonQueryAsync();
-            return new SnapshotPass(connection, transaction);
-        }
-
-        internal ReeveDbContext CreateReadContext() => new ReconcileDbContextFactory(
-            Options.Create(new ClusterOptions { ReconcileTimeout = TimeSpan.FromSeconds(30) }), services).Create(context);
-
-        public async ValueTask DisposeAsync()
-        {
-            await transaction.DisposeAsync();
-            await connection.DisposeAsync();
-            await services.DisposeAsync();
-        }
     }
 }

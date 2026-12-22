@@ -38,7 +38,7 @@ public sealed class TriggerLanesCompositionTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         services.WithoutNativeBootLoad();
         services.RemoveAll<ITriggerSyncSource>();
         services.AddSingleton(TestTriggerSync.FixedSource());

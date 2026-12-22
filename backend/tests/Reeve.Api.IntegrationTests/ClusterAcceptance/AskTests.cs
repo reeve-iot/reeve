@@ -309,7 +309,7 @@ public sealed partial class AskTests(ClusterAcceptanceFactory factory) : IDispos
                 first.StatusCode.Should().Be(HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
             }
 
-            await factory.StallFenceAsync(owner.Services);
+            await ClusterAcceptanceFactory.FenceAsync(owner.Services);
             await Waits.UntilAsync(
                 async () => await AcceptanceSupport.MemberStateAsync(factory, owner.ReplicaId) == "fenced", "the owner's row reads fenced", SubmitBound);
             (await IsRunningAsync(factory.Services, owner.ReplicaId)).Should().BeTrue("a fenced replica's process lives and is readmitted");
@@ -324,7 +324,6 @@ public sealed partial class AskTests(ClusterAcceptanceFactory factory) : IDispos
             plugin.Log.SubmitsOf(flowId).Should().HaveCount(1, "no step ran while the owner was fenced");
             (await HeldFlowPlugin.StoredOwnerAsync(factory.Services, flowId)).Should().Be(ownerProcess, "nobody adopts a fenced owner's flow");
 
-            ClusterAcceptanceFactory.FaultsOf(owner.Services).ClearAll();
             await ReplicaPhases.WaitForPhaseAsync(owner.Services, ReplicaPhase.Serving, ReadmissionBound);
             using (var after = await HeldFlowPlugin.SubmitUntilAnsweredAsync(onA, flowId, SubmitBound))
             {

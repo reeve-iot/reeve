@@ -58,20 +58,6 @@ public sealed class ObjectStorageProviderRuntimeTests
     }
 
     [Fact]
-    public async Task A_managed_object_storage_list_is_built_without_reading_the_database_and_holds_only_the_database_provider()
-    {
-        var reconciler = new ObjectStorageReconciler(
-            null!,
-            new ManagedFeatureSet([FeatureKeys.ObjectStorage]),
-            new RuntimeSettingsEncryptor(new EphemeralDataProtectionProvider()),
-            NullLogger<ObjectStorageReconciler>.Instance);
-
-        var result = await reconciler.ReconcileAsync(null!, CancellationToken.None);
-
-        result.State.Should().BeOfType<ObjectStorageConfig>().Which.Providers.Select(p => p.Name).Should().Equal("db");
-    }
-
-    [Fact]
     public void The_registry_builds_the_backend_of_the_kind_the_name_has_now()
     {
         var catalog = EmptyCatalog();

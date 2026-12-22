@@ -141,7 +141,7 @@ public sealed partial class OnboardingService(
                 return;
             }
 
-            await changeWriter.WriteAsync([new ChangeEntry(HomeReconciler.Type)], () => dbContext.SaveChangesAsync(cancellationToken), cancellationToken);
+            await changeWriter.WriteAsync([new ChangeEntry("home")], () => dbContext.SaveChangesAsync(cancellationToken), cancellationToken);
             homeChanged = false;
         }
 

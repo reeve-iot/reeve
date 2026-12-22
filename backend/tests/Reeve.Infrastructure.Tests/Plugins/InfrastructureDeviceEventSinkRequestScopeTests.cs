@@ -9,12 +9,10 @@ using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Authorization.Reconciling;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -22,33 +20,24 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class InfrastructureDeviceEventSinkRequestScopeTests
 {
-    private const string AccessType = "access";
-
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(20);
     private static readonly Guid Member = Guid.NewGuid();
     private static readonly Guid Device = Guid.NewGuid();
 
-    private readonly FakeGenerationStore store = new();
-    private readonly AmbientClusterScopes scopes = new();
-    private readonly PinningGenerations generations;
-
-    public InfrastructureDeviceEventSinkRequestScopeTests()
-    {
-        generations = new PinningGenerations(store, scopes);
-        store.Publish((AccessType, AccessOf(UserStatus.Active)));
-    }
+    private readonly SettableConfigView<AccessState> access = new(AccessOf(UserStatus.Active));
+    private readonly AmbientContext scopes = new();
 
     [Fact]
     public async Task A_realtime_push_after_access_is_revoked_does_not_reach_the_user_while_the_sink_built_in_a_request_stays_connected()
     {
         var deliveries = Channel.CreateUnbounded<IReadOnlyCollection<Guid>>();
-        var provider = new DeviceViewerSnapshotProvider(new ConfigView<AccessState>(scopes, generations, AccessType));
+        var provider = new DeviceViewerSnapshotProvider(access);
         await using var sink = BuildSinkInsideRequestScope();
 
         sink.EnqueueRealtimePushForTest(_ => Deliver(provider, deliveries), 1);
         (await deliveries.Reader.ReadAsync().AsTask().WaitAsync(Bound)).Should().Contain(Member);
 
-        store.Publish((AccessType, AccessOf(UserStatus.Disabled)));
+        access.Set(AccessOf(UserStatus.Disabled));
         sink.EnqueueRealtimePushForTest(_ => Deliver(provider, deliveries), 1);
 
         (await deliveries.Reader.ReadAsync().AsTask().WaitAsync(Bound)).Should().NotContain(Member);
@@ -62,7 +51,7 @@ public sealed class InfrastructureDeviceEventSinkRequestScopeTests
 
         sink.EnqueueFeedPublishForTest("source", _ =>
         {
-            observed.TrySetResult(scopes.Current is not null);
+            observed.TrySetResult(scopes.Entered);
             return Task.CompletedTask;
         }, 1);
 
@@ -91,7 +80,7 @@ public sealed class InfrastructureDeviceEventSinkRequestScopeTests
             new InstalledDeviceState()));
         var provider = services.BuildServiceProvider();
 
-        using var requestScope = scopes.BeginUnitOfWork();
+        using var requestScope = scopes.Enter();
         generations.TryPin();
         return new InfrastructureDeviceEventSink(
             Guid.NewGuid(),

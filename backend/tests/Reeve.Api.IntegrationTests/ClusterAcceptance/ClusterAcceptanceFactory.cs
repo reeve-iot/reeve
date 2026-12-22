@@ -57,7 +57,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         {
             services.AddSingleton<IBackendSilos>(
                 provider => new ClusterStatusSilos(provider.GetRequiredService<IClusterStatus>()));
-            ReconcilerFaults.Install(services);
             Mutexes.Install(services);
             ArmedTriggers.Install(services);
             CapturedWarnings.Install(services);
@@ -232,23 +231,10 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         }
     }
 
-    internal async Task StallFenceAsync(IServiceProvider holder)
+    internal static async Task FenceAsync(IServiceProvider host)
     {
-        var (b, _) = await PeersAsync();
-        var writerHost = holder == Services ? b.Services : Services;
-        var stored = PinnedRead.Read<StoredMediaPlaneSwitches, StoredMediaPlaneSwitches>(writerHost, MediaPlaneReconciler.Type, state => state);
-        FaultsOf(holder).Fail(MediaPlaneReconciler.Type);
-        using var own = holder == Services ? null : CreateClient();
-        var writer = own ?? b.Client;
-        var (write, elapsed) = await AcceptanceSupport.TimedAsync(() => writer.PutAsJsonAsync(
-            "api/admin/media-plane/switches",
-            new UpdateMediaPlaneSwitchesRequest(!stored.WebRtc, stored.Fmp4, stored.Transcoding, stored.ForceTranscode)));
-        using (write)
-        {
-            await AcceptanceSupport.AssertAcknowledgedAsync(this, write, elapsed);
-        }
-
-        await ReplicaPhases.WaitUntilNotAsync(holder, ReplicaPhase.Serving, FleetServing);
+        await FencedReplica.RemoveMemberAsync(host);
+        await ReplicaPhases.WaitUntilNotAsync(host, ReplicaPhase.Serving, FleetServing);
     }
 
     internal async Task<FencedReplica> StoppableHolderAsync(string kind)
@@ -256,9 +242,8 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         var holder = await UnitKinds.WaitForHolderAsync(Hosts, kind);
         if (holder == Services)
         {
-            await StallFenceAsync(holder);
+            await FenceAsync(holder);
             holder = await UnitKinds.WaitForHolderAsync(Hosts.Where(host => host != Services).ToArray(), kind);
-            FaultsOf(Services).ClearAll();
             await ReplicaPhases.WaitForPhaseAsync(Services, ReplicaPhase.Serving, FleetServing);
         }
 
@@ -298,26 +283,8 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         }
     }
 
-    internal static ReconcilerFaults FaultsOf(IServiceProvider host) => host.GetRequiredService<ReconcilerFaults>();
-
     internal static RecordingTriggerFactory TriggersOf(IServiceProvider host) =>
         host.GetServices<ITriggerPluginFactory>().OfType<RecordingTriggerFactory>().Single();
-
-    internal void ArmEverywhere(string aggregateType)
-    {
-        foreach (var host in Hosts)
-        {
-            FaultsOf(host).Fail(aggregateType);
-        }
-    }
-
-    internal void DisarmAll()
-    {
-        foreach (var host in Hosts)
-        {
-            FaultsOf(host).ClearAll();
-        }
-    }
 
     internal void OnRestore(Func<Task> undo)
     {
@@ -339,7 +306,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
             }
 
             ReconnectAll();
-            DisarmAll();
             foreach (var undo in undos)
             {
                 await undo();
@@ -485,5 +451,5 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         Directory.CreateDirectory(Path.Combine(pluginRoots, $"{name}-{Guid.NewGuid():N}")).FullName;
 
     private static void RecordHelperEvaluations(IServiceCollection services) =>
-        services.AddSingleton<IHelperEvaluationQueue>(new HelperReconcilerReplicaTests.RecordingHelperQueue());
+        services.AddSingleton<IHelperEvaluationQueue>(new HelpersAcrossReplicasTests.RecordingHelperQueue());
 }

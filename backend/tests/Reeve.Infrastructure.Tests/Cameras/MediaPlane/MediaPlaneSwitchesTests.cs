@@ -31,7 +31,7 @@ public sealed class MediaPlaneSwitchesTests
     {
         var switches = Create(Substitute.For<IFeatureConfig<StoredMediaPlaneSwitches>>(), new MediaPlaneSettings());
         var act = () => switches.DeclaredAsync(CancellationToken.None);
-        await act.Should().ThrowAsync<ReplicaNotServingException>();
+        await act.Should().ThrowAsync<ConfigurationNotLoadedException>();
     }
 
     [Fact]

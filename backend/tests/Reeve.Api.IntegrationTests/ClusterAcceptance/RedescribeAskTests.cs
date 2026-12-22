@@ -50,7 +50,7 @@ public sealed class RedescribeAskTests(ClusterAcceptanceFactory factory) : IDisp
             owner.Services.GetServices<IHostedService>().OfType<DeviceModelJobWorker>().Should().BeEmpty("the owner must not claim");
             plugin = RedescribePlugin.RegisterOnEvery(factory.Hosts, owner.ReplicaId);
             instanceId = await factory.CreatePluginInstanceAsync(plugin.PluginTypeId, "Redescribe acceptance");
-            await factory.PublishPluginInstanceAsync(instanceId.Value);
+            await factory.PublishPluginInstancesAsync();
             var instance = instanceId.Value;
             await Waits.UntilAsync(
                 () => factory.Hosts.All(host => Instances(host).GetInputPlugin(instance) is not null), "every host runs the instance", InstanceBound);
@@ -142,7 +142,7 @@ public sealed class RedescribeAskTests(ClusterAcceptanceFactory factory) : IDisp
             await db.SaveChangesAsync();
         }
 
-        await factory.PublishPluginInstanceAsync(instanceId);
+        await factory.PublishPluginInstancesAsync();
         await Waits.UntilAsync(
             () => factory.Hosts.All(host => !Instances(host).IsInstanceRunning(instanceId)), "every host stopped the retired instance", InstanceBound);
     }

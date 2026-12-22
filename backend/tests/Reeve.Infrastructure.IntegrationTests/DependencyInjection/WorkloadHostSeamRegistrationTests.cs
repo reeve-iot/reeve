@@ -52,7 +52,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         return services.BuildServiceProvider();
     }
 
@@ -175,7 +175,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
 
@@ -192,7 +192,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
 
@@ -210,7 +210,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         await using var provider = services.BuildServiceProvider(
             new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateScopes = true });
 
@@ -305,7 +305,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
-        services.AddClusterCapture(Configuration());
+        services.AddClusterServices(Configuration());
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
@@ -320,7 +320,7 @@ public sealed class WorkloadHostSeamRegistrationTests
         services.AddInfrastructure(Configuration(), new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
-        services.AddClusterCapture(Configuration());
+        services.AddClusterServices(Configuration());
         services.AddScoped<ICurrentUserAccessor, StubCurrentUser>();
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();

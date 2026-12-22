@@ -23,9 +23,11 @@ using Reeve.Api.IntegrationTests.BackendCluster;
 using Reeve.Application.Authentication;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Discovery.Mdns;
@@ -744,7 +746,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             if (devicesMayBeStale)
             {
-                await AppendDeviceResetAndAcknowledgeAsync();
+                await PublishEveryConfigurationAsync();
             }
 
             await DeleteRateLimitCountersAsync();
@@ -925,90 +927,23 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await truncate.ExecuteNonQueryAsync();
     }
 
-    private async Task AppendDeviceResetAndAcknowledgeAsync()
+    private async Task PublishEveryConfigurationAsync()
     {
-        await using var scope = Services.CreateAsyncScope();
-        var changeLog = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeLog>();
-        var ack = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeAck>();
-        long seq;
-        await using (var connection = new NpgsqlConnection(PostgresConnectionString))
+        var changes = Services.GetRequiredService<IConfigChanges>();
+        foreach (var group in Enum.GetValues<ConfigGroup>())
         {
-            await connection.OpenAsync();
-            await using var transaction = await connection.BeginTransactionAsync();
-            seq = await changeLog.AppendAsync(transaction,
-            [
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Devices.Reconciling.DeviceReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Authorization.Reconciling.AccessReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Helpers.Reconciling.HelperReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Automations.Reconciling.AutomationReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Workflows.Reconciling.WorkflowReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Utility.Reconciling.UtilityMeterReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Security.Reconciling.EgressReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Household.Reconciling.HomeReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Authentication.Reconciling.OidcReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Cameras.MediaPlane.Reconciling.MediaPlaneReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Workloads.Reconciling.WorkloadSettingsReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Integrations.MatterBridge.Reconciling.MatterBridgeReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Repositories.Reconciling.IndexesReconciler.Type),
-                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentState.AggregateType),
-            ]);
-            await transaction.CommitAsync();
-        }
-
-        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var outcome = await ack.WaitAppliedAsync(seq, bound.Token);
-        if (outcome is not Reeve.Cluster.AckOutcome.Acknowledged)
-        {
-            throw new InvalidOperationException($"The device reset was not acknowledged: {outcome}.");
+            await changes.PublishAsync(group, CancellationToken.None);
         }
     }
 
-    public async Task PublishPluginInstanceAsync(Guid instanceId)
-    {
-        await using var scope = Services.CreateAsyncScope();
-        var changeLog = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeLog>();
-        var ack = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeAck>();
-        long seq;
-        await using (var connection = new NpgsqlConnection(PostgresConnectionString))
-        {
-            await connection.OpenAsync();
-            await using var transaction = await connection.BeginTransactionAsync();
-            seq = await changeLog.AppendAsync(transaction, [new Reeve.Cluster.ChangeEntry(
-                Reeve.Infrastructure.Plugins.Cluster.PluginInstanceConvergence.AggregateType, instanceId.ToString())]);
-            await transaction.CommitAsync();
-        }
-
-        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var outcome = await ack.WaitAppliedAsync(seq, bound.Token);
-        if (outcome is not Reeve.Cluster.AckOutcome.Acknowledged)
-        {
-            throw new InvalidOperationException($"The plugin instance entry was not acknowledged: {outcome}.");
-        }
-    }
+    public Task PublishPluginInstancesAsync() =>
+        Services.GetRequiredService<IConfigChanges>().PublishAsync(ConfigGroup.Plugins, CancellationToken.None);
 
     public async Task AwaitAppliedAsync(IServiceProvider? services = null)
     {
-        await using var scope = (services ?? Services).CreateAsyncScope();
-        var ack = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeAck>();
-        long seq;
-        await using (var connection = new NpgsqlConnection(PostgresConnectionString))
-        {
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand("SELECT COALESCE(max(seq), 0) FROM reeve_cluster.change_log", connection);
-            seq = Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        if (seq < 1)
-        {
-            return;
-        }
-
         using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var outcome = await ack.WaitAppliedAsync(seq, bound.Token);
-        if (outcome is not Reeve.Cluster.AckOutcome.Acknowledged)
-        {
-            throw new InvalidOperationException($"The change log up to {seq} was not acknowledged: {outcome}.");
-        }
+        await Task.WhenAll((services ?? Services).GetServices<IConfigSnapshot>().Select(snapshot => snapshot.ReloadAsync(bound.Token)))
+            .WaitAsync(bound.Token);
     }
 
     private static async Task RetryOnTransientErrorAsync(Func<Task> action, int maxAttempts = 3, int delayMs = 2000)
@@ -1388,7 +1323,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     public static string? ReadDeviceName(IServiceProvider services, Guid logicalDeviceId) =>
-        services.GetRequiredService<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Devices.Reconciling.DeviceState>>()
+        services.GetRequiredService<IConfigView<Reeve.Infrastructure.Devices.Reconciling.DeviceState>>()
             .TryGet()?.NameOf(logicalDeviceId);
 
     public async Task<Guid> CreateMergeSuggestionAsync(Guid leftId, Guid rightId, Reeve.Domain.Entities.MergeMatchKind kind, string value)

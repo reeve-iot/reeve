@@ -128,7 +128,7 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
             await db.SaveChangesAsync();
         }
 
-        await factory.PublishPluginInstanceAsync(instanceId);
+        await factory.PublishPluginInstancesAsync();
     }
 
     private async Task<(SourceHealth Health, bool OfflineByHost)> SourceOfAsync(Guid instanceId)

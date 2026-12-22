@@ -9,12 +9,10 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using NSubstitute;
 using Reeve.Application.Configuration;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication.Reconciling;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -119,27 +117,16 @@ public sealed class SettingsStateLoaderTests
         (await LoadMediaAsync(pass)).Should().Be(new StoredMediaPlaneSwitches(true, true, true), "the media_plane row was committed after the snapshot");
     }
 
-    private static async Task<EgressAllowlistSnapshot> LoadEgressAsync(SnapshotPass pass)
-    {
-        var reconciler = new EgressReconciler(pass.Contexts,
-            Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, NullLogger<EgressReconciler>.Instance);
-        return (EgressAllowlistSnapshot)(await reconciler.ReconcileAsync(pass.ContextFor(EgressReconciler.Type), CancellationToken.None)).State;
-    }
+    private static async Task<EgressAllowlistSnapshot> LoadEgressAsync(SnapshotPass pass) =>
+        EgressAllowlistSnapshot.Build(await EgressConfigGroup.LoadAsync(pass.Db, CancellationToken.None), NullLogger.Instance);
 
-    private static async Task<OidcConfig> LoadOidcAsync(SnapshotPass pass)
-    {
-        using var cache = new MemoryCache(new MemoryCacheOptions());
-        var reconciler = new OidcReconciler(pass.Contexts, cache,
+    private static async Task<OidcConfig> LoadOidcAsync(SnapshotPass pass) =>
+        SignInConfigGroup.Build(await SignInConfigGroup.LoadAsync(pass.Db, CancellationToken.None),
             new OidcSettingsResolver(TestDbContextFactory.DataProtectionProvider, NullLogger.Instance,
                 new Reeve.Infrastructure.Observability.KnownSecretRegistry()));
-        return (OidcConfig)(await reconciler.ReconcileAsync(pass.ContextFor(OidcReconciler.Type), CancellationToken.None)).State;
-    }
 
-    private static async Task<StoredMediaPlaneSwitches> LoadMediaAsync(SnapshotPass pass)
-    {
-        var reconciler = new MediaPlaneReconciler(pass.Contexts);
-        return (StoredMediaPlaneSwitches)(await reconciler.ReconcileAsync(pass.ContextFor(MediaPlaneReconciler.Type), CancellationToken.None)).State;
-    }
+    private static Task<StoredMediaPlaneSwitches> LoadMediaAsync(SnapshotPass pass) =>
+        MediaPlaneConfigGroup.LoadAsync(pass.Db, CancellationToken.None);
 
     private static EgressAllowlistEntry Entry(string host, bool enabled) =>
         new(Guid.NewGuid(), EgressAllowlistEntryKind.Host, host, enabled, null, null, Now, Now);
@@ -154,43 +141,4 @@ public sealed class SettingsStateLoaderTests
     private static IntegrationSettingsStore.StoredOidcProvider Provider(Guid id, bool useRoles) =>
         new(id, "provider", "https://" + id.ToString("N") + ".example", string.Empty, "https://auth.example", "https://token.example",
             "client", null, "openid", "/callback", false, useRoles, null);
-
-    private sealed class SnapshotPass : IAsyncDisposable
-    {
-        private readonly NpgsqlConnection connection;
-        private readonly NpgsqlTransaction transaction;
-        private readonly ServiceProvider services = ReconcileTestServices.Create();
-
-        private SnapshotPass(NpgsqlConnection connection, NpgsqlTransaction transaction)
-        {
-            this.connection = connection;
-            this.transaction = transaction;
-            Contexts = new ReconcileDbContextFactory(Options.Create(new ClusterOptions { ReconcileTimeout = TimeSpan.FromSeconds(30) }), services);
-        }
-
-        public ReconcileDbContextFactory Contexts { get; }
-
-        public ReconcileContext ContextFor(string type) =>
-            new(type, 0, 1, 1, true, null, null, transaction, _ => throw new NotSupportedException());
-
-        public static async Task<SnapshotPass> BeginAsync(ReeveDbContext source)
-        {
-            var connection = new NpgsqlConnection(source.Database.GetConnectionString());
-            await connection.OpenAsync();
-            var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
-            await using (var readOnly = new NpgsqlCommand("SET TRANSACTION READ ONLY", connection, transaction))
-            {
-                await readOnly.ExecuteNonQueryAsync();
-            }
-
-            return new SnapshotPass(connection, transaction);
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await transaction.DisposeAsync();
-            await connection.DisposeAsync();
-            await services.DisposeAsync();
-        }
-    }
 }

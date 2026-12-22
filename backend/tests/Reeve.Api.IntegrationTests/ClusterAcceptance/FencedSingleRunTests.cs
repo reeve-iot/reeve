@@ -36,7 +36,7 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         await factory.AssertAllServingAsync(ServingBound);
         await AcceptanceSupport.AdministratorAsync(factory, "fenced-run");
         var instance = await factory.CreatePluginInstanceAsync("virtual-devices", "Dispatch target");
-        await factory.PublishPluginInstanceAsync(instance);
+        await factory.PublishPluginInstancesAsync();
         await Waits.UntilAsync(
             () => factory.Hosts.All(host => host.GetRequiredService<IPluginInstanceManager>().IsInstanceRunning(instance)),
             "every host runs the dispatch target");
@@ -60,7 +60,7 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
             var others = () => (IReadOnlyList<IServiceProvider>)[.. factory.Hosts.Where(host => host != holder)];
             var peerRun = held.TriggerUntilAsync(
                 others, run => run.ReplicaId != old.ReplicaId, "a peer runs the workflow", factory.AckTimeout + cluster.RenewTimeout + stepsBound + Overrun);
-            await factory.StallFenceAsync(holder);
+            await ClusterAcceptanceFactory.FenceAsync(holder);
             var fencedAt = await step0;
             var dispatchClosedAt = await step4.WaitAsync(Overrun);
             await Waits.UntilAsync(() => oldLock.LostAt is not null, "the run's lock fired Lost");
@@ -82,7 +82,6 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
             Stopwatch.GetElapsedTime(next.EnteredAt, lastStep).Should().BeLessThanOrEqualTo(
                 stepsBound, "the two runs' non-dispatch steps overlap by at most the heartbeat and the cancel time");
 
-            ClusterAcceptanceFactory.FaultsOf(holder).ClearAll();
             await ReplicaPhases.WaitForPhaseAsync(holder, ReplicaPhase.Serving, ReadmissionBound);
             await HeldWorkflow.WaitDecidedAsync(held.TriggerOn(holder), Overrun);
             held.Journal.Runs.Where(run => run.ReplicaId == old.ReplicaId).Should().ContainSingle(

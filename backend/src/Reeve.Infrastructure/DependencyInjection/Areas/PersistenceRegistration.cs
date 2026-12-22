@@ -84,8 +84,6 @@ public static partial class ServiceCollectionExtensions
             {
                 options.AddInterceptors(interceptors);
             }
-
-            options.UseReeveClusterCapture(serviceProvider);
         }
 
         services.AddDbContextPool<ReeveDbContext>((serviceProvider, options) =>
@@ -138,10 +136,7 @@ public static partial class ServiceCollectionExtensions
             {
                 options.AddInterceptors(readInterceptors);
             }
-            options.UseReeveClusterCapture(serviceProvider);
         });
-
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.ReconcileDbContextFactory>();
     }
 
     private static void RegisterDatabaseSeeding(IServiceCollection services)

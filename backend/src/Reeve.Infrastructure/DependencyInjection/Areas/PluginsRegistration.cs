@@ -92,11 +92,6 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterPluginInstances(IServiceCollection services)
     {
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>();
-        services.AddSingleton<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Plugins.Cluster.PluginConfig>>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>());
-        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.IGenerationView>(
-            sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginAssemblyPaths,
             Reeve.Infrastructure.Plugins.InstalledAssemblyPaths>();
         services.AddSingleton<PluginInstanceManager>();

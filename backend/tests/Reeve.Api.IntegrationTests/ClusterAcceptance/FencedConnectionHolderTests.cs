@@ -42,7 +42,7 @@ public sealed class FencedConnectionHolderTests(ClusterAcceptanceFactory factory
             var holder = FenceSteps.HostOf(factory, old.ReplicaId);
             var step0 = FenceSteps.LeavesServingAsync(holder);
 
-            await factory.StallFenceAsync(holder);
+            await ClusterAcceptanceFactory.FenceAsync(holder);
             var fencedAt = await step0;
             await Waits.UntilAsync(() => old.LostAt is not null, "the fenced holder's lease fired Lost");
             Stopwatch.GetElapsedTime(fencedAt, old.LostAt!.Value).Duration().Should().BeLessThanOrEqualTo(
@@ -62,7 +62,6 @@ public sealed class FencedConnectionHolderTests(ClusterAcceptanceFactory factory
             Stopwatch.GetElapsedTime(next.OpenedAt, old.ClosedAt!.Value).Should().BeLessThanOrEqualTo(
                 closeTime + slack, "a connection that observes Lost overlaps its successor by at most its close time");
 
-            ClusterAcceptanceFactory.FaultsOf(holder).ClearAll();
             await ReplicaPhases.WaitForPhaseAsync(holder, ReplicaPhase.Serving, ReadmissionBound);
             await Task.Delay(3 * ConnectionHolder.RetryInterval);
             old.Lease.Lost.IsCancellationRequested.Should().BeTrue("Lost is final");

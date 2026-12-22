@@ -257,7 +257,7 @@ public sealed class ClusterHostRegistrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task The_production_composition_resolves_the_reconcilers_and_their_readers(bool trustedKeysManaged)
+    public async Task The_production_composition_resolves_the_cluster_services_and_the_configuration_readers(bool trustedKeysManaged)
     {
         var configuration = ProductionConfiguration(trustedKeysManaged);
         var services = new ServiceCollection();
@@ -272,8 +272,6 @@ public sealed class ClusterHostRegistrationTests
         object? fireDedup = null;
         var resolution = Task.Run(() =>
         {
-            var reconcilers = provider.GetRequiredService<IEnumerable<IReconciler>>().Select(r => r.AggregateType).ToArray();
-            provider.GetRequiredService<IClusterGenerations>();
             slots = provider.GetRequiredService<IClusterSlots>();
             provider.GetRequiredService<IClusterStatus>();
             provider.GetRequiredService<Reeve.Application.Authentication.IOidcRefreshLease>();
@@ -387,39 +385,6 @@ public sealed class ClusterHostRegistrationTests
         catch (Exception)
         {
         }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Resolving_the_reconcilers_never_builds_the_feature_config(bool trustedKeysManaged)
-    {
-        var configuration = ProductionConfiguration(trustedKeysManaged);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
-        var built = new List<Type>();
-        foreach (var descriptor in services.Where(d => d.ServiceType.IsGenericType
-                     && d.ServiceType.GetGenericTypeDefinition() == typeof(IFeatureConfig<>)).ToList())
-        {
-            var original = descriptor.ImplementationFactory!;
-            services.Remove(descriptor);
-            services.Insert(0, ServiceDescriptor.Describe(descriptor.ServiceType, sp =>
-            {
-                built.Add(descriptor.ServiceType);
-                return original(sp);
-            }, descriptor.Lifetime));
-        }
-        await using var provider = services.BuildServiceProvider();
-
-        await Task.Run(() => provider.GetRequiredService<IEnumerable<IReconciler>>().Select(r => r.AggregateType).ToArray());
-
-        built.Should().BeEmpty("a reconciler sits on IConfigView, and the feature config is the request-side reader");
-        provider.GetRequiredService<IFeatureConfig<Reeve.Infrastructure.Security.EgressAllowlistSnapshot>>();
-        provider.GetRequiredService<IFeatureConfig<Reeve.Application.Plugins.TrustedKeysConfig>>();
-        built.Should().HaveCount(2, "the recorder sees each feature config being built");
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

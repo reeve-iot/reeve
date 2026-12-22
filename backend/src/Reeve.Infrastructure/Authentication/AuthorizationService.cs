@@ -139,7 +139,7 @@ public sealed partial class AuthorizationService(
     private IReadOnlyCollection<string> CodesOf(AccessState state, Guid userId) => OwnTokenCodesOf(userId) ?? state.RoleCodesOf(userId);
 
     private Lazy<HomeLocalMoment?> HomeNow() => new(() =>
-        HouseholdTimeZone.LocalMomentAt(clock.UtcNow, (homeConfig.TryGet() ?? throw new ReplicaNotServingException()).TimeZoneId, logger));
+        HouseholdTimeZone.LocalMomentAt(clock.UtcNow, (homeConfig.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Home))).TimeZoneId, logger));
 
     private static EffectiveDeviceAccessResponse ToResponse(Guid deviceId, EffectiveDeviceAccess resolved) => new(
         deviceId,

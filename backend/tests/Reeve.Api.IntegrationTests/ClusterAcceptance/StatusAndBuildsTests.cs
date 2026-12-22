@@ -66,7 +66,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
             safe = await StartSafeModePeerAsync("st-safe");
             var absent = await factory.CreatePluginInstanceAsync($"acc-absent-{Guid.NewGuid():N}", "Absent plugin");
             instance = absent;
-            await factory.PublishPluginInstanceAsync(absent);
+            await factory.PublishPluginInstancesAsync();
             var faulting = new[] { FenceSteps.ReplicaIdOf(factory.Services), b.ReplicaId, c.ReplicaId };
             await PageWhenAsync(page => FaultsOf(page, absent).IsSupersetOf(faulting), "every host reports the instance's fault");
 
@@ -125,7 +125,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         {
             fenced = await factory.StartReplicaAsync("st-fenced", settings: LongRejoinBackoff);
             var fencedId = fenced.ReplicaId;
-            await factory.StallFenceAsync(fenced.Services);
+            await ClusterAcceptanceFactory.FenceAsync(fenced.Services);
             await Waits.UntilAsync(
                 async () => await AcceptanceSupport.MemberStateAsync(factory, fencedId) == "fenced", "the row reads fenced");
             await Waits.UntilAsync(() => LeaseEndedAsync(fencedId, TimeSpan.Zero), "the fenced replica's lease ends", RowsBound);
@@ -397,7 +397,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
             }
 
             AcceptanceIdentity.Set(admin);
-            await factory.StallFenceAsync(fenced.Services);
+            await ClusterAcceptanceFactory.FenceAsync(fenced.Services);
             await ReplicaPhases.WaitForPhaseAsync(fenced.Services, ReplicaPhase.Fenced, RowsBound);
             var seenByFenced = await ClusterMembersAsync(fenced.Client);
             seenByFenced.Keys.Should().Contain(fleet, "the fenced replica still reads the whole registry");
@@ -417,44 +417,6 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         {
             AcceptanceIdentity.Set(admin);
             await StopAllAsync(failure, fenced);
-        }
-    }
-
-    [Fact]
-    public async Task the_skip_command_lists_an_open_skip_and_no_longer_lists_it_once_closed()
-    {
-        await PrepareAsync("status-skips");
-        await factory.PeersAsync();
-        Exception? failure = null;
-        try
-        {
-            var from = await AcceptanceSupport.ChangeLogHeadAsync(factory) + 1_000_000;
-            var opened = await RunSkipAsync("open", "--type", MediaPlaneReconciler.Type, "--from", Text(from), "--reason", "listed", "--by", "operator");
-            opened.ExitCode.Should().Be(0, opened.Log);
-            var skipId = long.Parse(OpenedSkip().Match(opened.Log).Groups[1].Value, CultureInfo.InvariantCulture);
-            factory.OnRestore(async () => await CloseIfOpenAsync(skipId));
-
-            await Waits.UntilAsync(async () => await EveryMemberReadListsAsync(skipId, true), "every member's skips read lists the open skip");
-            var listed = await RunSkipAsync("list");
-            listed.ExitCode.Should().Be(0, listed.Log);
-            listed.Log.Should().Contain($"Skip {skipId}: type {MediaPlaneReconciler.Type}, from seq {from}, opened by operator at ")
-                .And.Contain(": listed");
-
-            var closed = await RunSkipAsync("close", "--id", Text(skipId), "--by", "operator");
-            closed.ExitCode.Should().Be(0, closed.Log);
-            await Waits.UntilAsync(async () => await EveryMemberReadListsAsync(skipId, false), "every member's skips read drops the closed skip");
-            var after = await RunSkipAsync("list");
-            after.ExitCode.Should().Be(0, after.Log);
-            after.Log.Should().NotContain($"Skip {skipId}:");
-        }
-        catch (Exception exception)
-        {
-            failure = exception;
-            throw;
-        }
-        finally
-        {
-            await factory.RestoreFleetAsync(failure);
         }
     }
 
@@ -531,7 +493,6 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
             {
                 if (replica is not null)
                 {
-                    ClusterAcceptanceFactory.FaultsOf(replica.Services).ClearAll();
                     await factory.StopReplicaAsync(replica);
                     if (await AcceptanceSupport.MemberStateAsync(factory, replica.ReplicaId) == "fenced")
                     {
@@ -563,7 +524,7 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
                 await db.SaveChangesAsync();
             }
 
-            await factory.PublishPluginInstanceAsync(instanceId);
+            await factory.PublishPluginInstancesAsync();
             await Waits.UntilAsync(
                 () => factory.Hosts.All(host =>
                     host.GetRequiredService<IPluginFaultSnapshot>().Faulted().All(fault => fault.InstanceId != instanceId)),
@@ -677,30 +638,6 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
             member => member.GetProperty("replicaId").GetString()!, member => member.GetProperty("state").GetString()!, StringComparer.Ordinal);
     }
 
-    private async Task<bool> EveryMemberReadListsAsync(long skipId, bool listed)
-    {
-        var read = await factory.Services.GetRequiredService<IClusterStatus>().ReadAsync(CancellationToken.None);
-        var reads = read.Members.Where(member => ReplicaRunning.IsRunning(member))
-            .SelectMany(member => member.Sections.Where(section => section.Name == "skips"))
-            .Where(section => section.Values.ValueKind == JsonValueKind.Object
-                && section.Values.TryGetProperty("open", out var open) && open.ValueKind == JsonValueKind.Array)
-            .ToList();
-        return reads.Count > 0 && reads.All(section => section.Values.GetProperty("open").EnumerateArray()
-            .Any(skip => skip.GetProperty("id").GetInt64() == skipId) == listed);
-    }
-
-    private async Task CloseIfOpenAsync(long skipId)
-    {
-        var open = await AcceptanceSupport.ScalarAsync<bool?>(factory,
-            "SELECT closed_at IS NULL FROM reeve_cluster.change_skip WHERE id = @id", ("id", skipId));
-        if (open == true)
-        {
-            (await RunSkipAsync("close", "--id", Text(skipId), "--by", "operator")).ExitCode.Should().Be(0);
-        }
-    }
-
-    private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
-
     private static string Interval(TimeSpan value) => value.ToString("c", CultureInfo.InvariantCulture);
 
     private static Guid ProcessOf(FencedReplica replica) => replica.Services.GetRequiredService<ReplicaProcessIdentity>().Local.ProcessId;
@@ -784,15 +721,4 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
             PluginInstallEvent installEvent, RegistryCommit commit, CancellationToken cancellationToken) =>
             EnsureLocalAndActivateAsync(installEvent, cancellationToken);
     }
-
-    private async Task<(int ExitCode, string Log)> RunSkipAsync(string verb, params string[] arguments)
-    {
-        var environment = ChildHostEnvironment.Serving(factory, "acc-skip-cli", "00:00:45", 60, out _);
-        using var command = ChildHost.Start(environment, ["--cluster-skip", verb, .. arguments]);
-        var exitCode = await command.WaitForExitAsync(AcceptanceSupport.ProcessTimeout);
-        return (exitCode, command.Log);
-    }
-
-    [GeneratedRegex(@"Opened (\d+)")]
-    private static partial Regex OpenedSkip();
 }

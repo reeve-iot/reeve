@@ -85,7 +85,7 @@
     <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
     <Compile Include="..\Shared\Pools\InertFileLists.cs" Link="Shared\Pools\InertFileLists.cs" />
     <Compile Include="..\Shared\Pools\InMemoryObjectStorage.cs" Link="Shared\Pools\InMemoryObjectStorage.cs" />
-    <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
+    <Compile Include="..\Shared\ClusterComposition.cs" Link="Shared\ClusterComposition.cs" />
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
     <Compile Include="..\Shared\OidcConfigFromStore.cs" Link="Shared\OidcConfigFromStore.cs" />
@@ -155,9 +155,8 @@
     <Compile Include="..\Shared\Fakes\FakeAlertSubscriberSlots.cs" Link="Shared\Fakes\FakeAlertSubscriberSlots.cs" />
     <Compile Include="..\Shared\Fakes\TestMeterFactory.cs" Link="Shared\Fakes\TestMeterFactory.cs" />
     <Compile Include="..\Shared\Fakes\FakeConfigView.cs" Link="Shared\Fakes\FakeConfigView.cs" />
-    <Compile Include="..\Shared\Fakes\FakeGenerationStore.cs" Link="Shared\Fakes\FakeGenerationStore.cs" />
     <Compile Include="..\Shared\Fakes\FakePluginConfigView.cs" Link="Shared\Fakes\FakePluginConfigView.cs" />
-    <Compile Include="..\Shared\Fakes\AmbientClusterScopes.cs" Link="Shared\Fakes\AmbientClusterScopes.cs" />
+    <Compile Include="..\Shared\Fakes\AmbientContext.cs" Link="Shared\Fakes\AmbientContext.cs" />
     <Compile Include="..\Shared\Fakes\FakeEnabledPluginInstanceIds.cs" Link="Shared\Fakes\FakeEnabledPluginInstanceIds.cs" />
     <Compile Include="..\Shared\Fakes\FakePluginInstallationRecords.cs" Link="Shared\Fakes\FakePluginInstallationRecords.cs" />
   </ItemGroup>

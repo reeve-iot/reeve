@@ -99,7 +99,7 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
     public async Task The_pool_service_is_constructible_from_a_scope_of_the_registered_container()
     {
         var services = Registered();
-        services.AddClusterCapture(services.BuildServiceProvider().GetRequiredService<IConfiguration>());
+        services.AddClusterServices(services.BuildServiceProvider().GetRequiredService<IConfiguration>());
         services.AddSingleton(Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Plugins.Cluster.PluginTypeState>>());
         services.AddSingleton(Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>());
         services.WithoutNativeBootLoad();

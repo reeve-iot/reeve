@@ -38,7 +38,7 @@ public sealed class PluginDiagnosticsCustomDataTests
             ["ClientId"] = $"probe-200-{instanceId:N}",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
+        await factory.PublishPluginInstancesAsync();
         using (var scope = factory.Services.CreateScope())
         {
             var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
@@ -132,7 +132,7 @@ public sealed class PluginDiagnosticsCustomDataTests
             ["MdnsScanIntervalMinutes"] = "5",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
+        await factory.PublishPluginInstancesAsync();
         using (var scope = factory.Services.CreateScope())
         {
             var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
@@ -184,7 +184,7 @@ public sealed class PluginDiagnosticsCustomDataTests
             [k4] = $"{v4}-{instanceId:N}",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
+        await factory.PublishPluginInstancesAsync();
         using (var scope = factory.Services.CreateScope())
         {
             var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
@@ -239,7 +239,7 @@ public sealed class PluginDiagnosticsCustomDataTests
             ["MdnsScanIntervalMinutes"] = "5",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
+        await factory.PublishPluginInstancesAsync();
         using (var scope = factory.Services.CreateScope())
         {
             var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
@@ -293,8 +293,8 @@ public sealed class PluginDiagnosticsCustomDataTests
             ["ClientId"] = $"isolation-ha-{haId:N}",
         });
 
-        await factory.PublishPluginInstanceAsync(z2mId);
-        await factory.PublishPluginInstanceAsync(haId);
+        await factory.PublishPluginInstancesAsync();
+        await factory.PublishPluginInstancesAsync();
         using (var scope = factory.Services.CreateScope())
         {
             var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();

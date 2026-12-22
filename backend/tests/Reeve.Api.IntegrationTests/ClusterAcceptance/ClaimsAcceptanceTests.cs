@@ -195,7 +195,7 @@ public sealed class ClaimsAcceptanceTests(ClusterAcceptanceFactory factory) : ID
 
     private async Task<(Guid Device, Guid Workflow, Guid Trigger)> ArmedAutomationAsync(string triggerType, string name, int? cooldownSeconds)
     {
-        var device = await HelperReconcilerReplicaTests.CreateDeviceAsync(factory, $"{name}-{Guid.NewGuid():N}");
+        var device = await HelpersAcrossReplicasTests.CreateDeviceAsync(factory, $"{name}-{Guid.NewGuid():N}");
         var workflow = await ParallelWorkflowAsync(name);
         await factory.AwaitAppliedAsync();
 

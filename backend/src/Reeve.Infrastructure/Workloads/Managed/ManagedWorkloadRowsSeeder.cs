@@ -97,7 +97,7 @@ internal sealed class EfWorkloadRowsSeedSession : IWorkloadRowsSeedSession
     {
         await using var scope = services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IChangeLog>().AppendAsync(
-            db.Database.CurrentTransaction!.GetDbTransaction(), [new ChangeEntry(WorkloadSettingsReconciler.Type)], cancellationToken)
+            db.Database.CurrentTransaction!.GetDbTransaction(), [new ChangeEntry("workload_settings")], cancellationToken)
             .ConfigureAwait(false);
     }
 }

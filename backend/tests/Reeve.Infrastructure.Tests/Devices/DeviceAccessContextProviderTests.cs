@@ -102,14 +102,14 @@ public sealed class DeviceAccessContextProviderTests
     }
 
     [Fact]
-    public async Task A_replica_whose_home_is_not_installed_refuses_with_ReplicaNotServingException()
+    public async Task A_replica_whose_home_is_not_installed_refuses_with_ConfigurationNotLoadedException()
     {
         var sut = new DeviceAccessContextProvider(view, authorization, accessor,
             HomeConfigs.NotServing(), NullLogger<DeviceAccessContextProvider>.Instance);
 
         var act = () => sut.GetAsync(userId, CancellationToken.None);
 
-        await act.Should().ThrowAsync<ReplicaNotServingException>();
+        await act.Should().ThrowAsync<ConfigurationNotLoadedException>();
     }
 
     [Fact]

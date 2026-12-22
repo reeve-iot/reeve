@@ -34,7 +34,7 @@ public sealed class ObservationSessionFactoryRegistrationTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddClusterCapture(configuration);
+        services.AddClusterServices(configuration);
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());

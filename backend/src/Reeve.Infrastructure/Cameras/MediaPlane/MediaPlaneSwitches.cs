@@ -25,7 +25,7 @@ public sealed class MediaPlaneSwitches(
     public const string SettingName = "switches";
 
     public Task<StoredMediaPlaneSwitches> DeclaredAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(feature.TryGet() ?? throw new ReplicaNotServingException());
+        Task.FromResult(feature.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.MediaPlane)));
 
     public async Task<MediaPlaneEffectiveSwitches> CurrentAsync(CancellationToken cancellationToken)
     {

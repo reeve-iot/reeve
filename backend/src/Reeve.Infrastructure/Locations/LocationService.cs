@@ -130,7 +130,7 @@ public sealed class LocationService(
 
         var (logicalDevice, createdInThisReport) = await ResolveReporterDeviceAsync(existingDevice, sourceId, userId, request, now, cancellationToken);
 
-        var home = homeConfig.TryGet() ?? throw new ReplicaNotServingException();
+        var home = homeConfig.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Home));
 
         var (presenceValue, previousPresence, previousChangeId) = await ReadPresenceAsync(home, logicalDevice, request, cancellationToken);
 

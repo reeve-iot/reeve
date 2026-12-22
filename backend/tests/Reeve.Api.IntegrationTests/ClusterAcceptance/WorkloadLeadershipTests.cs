@@ -64,24 +64,15 @@ public sealed class WorkloadLeadershipTests(ClusterAcceptanceFactory factory) : 
             old = await ElectionOf(stalled.Services).TryAcquireAsync(CancellationToken.None);
             old.Should().NotBeNull();
 
-            var faults = ClusterAcceptanceFactory.FaultsOf(stalled.Services);
-            faults.Fail(MediaPlaneReconciler.Type);
-            var (write, elapsed) = await AcceptanceSupport.TimedAsync(() => host.PutAsJsonAsync(
-                "api/admin/media-plane/switches", new UpdateMediaPlaneSwitchesRequest(false, true, false)));
-            using (write)
-            {
-                await AcceptanceSupport.AssertAcknowledgedAsync(factory, write, elapsed);
-            }
+            await ClusterAcceptanceFactory.FenceAsync(stalled.Services);
 
             await LostWithinAsync(Bound, old!.Lost);
-            await ReplicaPhases.WaitForPhaseAsync(stalled.Services, ReplicaPhase.Fenced, Bound);
 
             await Waits.UntilAsync(
                 async () => (onA = await ElectionOf(factory.Services).TryAcquireAsync(CancellationToken.None)) is not null,
                 "a peer leads once the fenced host's slot ended",
                 Bound);
 
-            faults.Clear(MediaPlaneReconciler.Type);
             await ReplicaPhases.WaitForPhaseAsync(stalled.Services, ReplicaPhase.Serving, Bound + TimeSpan.FromSeconds(30));
             old.Lost.IsCancellationRequested.Should().BeTrue("readmission never revives the old leadership");
             await old.DisposeAsync();
@@ -104,7 +95,6 @@ public sealed class WorkloadLeadershipTests(ClusterAcceptanceFactory factory) : 
             {
                 if (stalled is not null)
                 {
-                    ClusterAcceptanceFactory.FaultsOf(stalled.Services).ClearAll();
                     await factory.StopReplicaAsync(stalled);
                 }
             }

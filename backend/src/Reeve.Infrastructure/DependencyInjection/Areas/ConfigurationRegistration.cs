@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Cluster.Units;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Configuration.Live;
+using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.RuntimeSettings;
@@ -15,6 +17,8 @@ public static partial class ServiceCollectionExtensions
     private static void RegisterConfigurationSnapshots(IServiceCollection services)
     {
         services.AddConfigurationCore();
+        services.AddConfigurationWatch();
+        services.AddConfigurationGroups();
         services.AddManagedConfigurationReporting();
         services.AddAppliedSnapshotKernel();
         services.AddReeveJob<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotExecutor>(

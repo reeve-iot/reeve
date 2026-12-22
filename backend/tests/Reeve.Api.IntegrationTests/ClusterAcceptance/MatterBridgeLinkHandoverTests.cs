@@ -26,7 +26,7 @@ public sealed class MatterBridgeLinkHandoverTests(ClusterAcceptanceFactory facto
     public async Task One_link_runs_on_one_host_and_is_built_fresh_on_another_when_its_holder_fences()
     {
         await factory.ResetDatabaseAsync();
-        var (b, _) = await factory.PeersAsync();
+        await factory.PeersAsync();
         var admin = await AcceptanceSupport.AdministratorAsync(factory, "matter-handover");
         var hosts = factory.Hosts;
         Exception? failure = null;
@@ -40,16 +40,7 @@ public sealed class MatterBridgeLinkHandoverTests(ClusterAcceptanceFactory facto
             var first = LinkOf(holder)!;
             first.Options.InstanceId.Should().Be("handover-instance");
 
-            ClusterAcceptanceFactory.FaultsOf(holder).Fail(MediaPlaneReconciler.Type);
-            var writer = ClientOf(holder, b);
-            var (write, elapsed) = await AcceptanceSupport.TimedAsync(() => writer.PutAsJsonAsync(
-                "api/admin/media-plane/switches", new UpdateMediaPlaneSwitchesRequest(false, true, false)));
-            using (write)
-            {
-                await AcceptanceSupport.AssertAcknowledgedAsync(factory, write, elapsed);
-            }
-
-            await ReplicaPhases.WaitUntilNotAsync(holder, ReplicaPhase.Serving, Bound);
+            await ClusterAcceptanceFactory.FenceAsync(holder);
 
             await Waits.UntilAsync(
                 () => LinkOf(holder) is null && Linked(hosts).Count == 1, "the link moved to exactly one other host");
@@ -77,7 +68,4 @@ public sealed class MatterBridgeLinkHandoverTests(ClusterAcceptanceFactory facto
 
     private static MatterBridgeIntegrationHost.RunningLink? LinkOf(IServiceProvider candidate) =>
         candidate.GetRequiredService<MatterBridgeIntegrationHost>().LinkForTest;
-
-    private HttpClient ClientOf(IServiceProvider holder, FencedReplica b) =>
-        holder == factory.Services ? b.Client : host;
 }

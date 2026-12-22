@@ -25,7 +25,7 @@ public sealed class LaneRunsOutsideTheCallersContextTests : PluginInstanceManage
 {
     private readonly string _database = "lane_context_" + Guid.NewGuid().ToString("N");
     private readonly FakePluginConfigView _store = new();
-    private readonly AmbientClusterScopes _scopes = new();
+    private readonly AmbientContext _scopes = new();
     private readonly PluginGenerationGuard _guard;
 
     public LaneRunsOutsideTheCallersContextTests() =>
@@ -64,7 +64,7 @@ public sealed class LaneRunsOutsideTheCallersContextTests : PluginInstanceManage
             Plugin = new StubPlugin { OnStart = _ => scopeInStart = _scopes.Current },
         });
 
-        using var caller = _scopes.BeginBackground();
+        using var caller = _scopes.Enter();
         var result = await manager.StartInstanceWithResultAsync(id, default);
 
         result.Should().BeOfType<CallResult.Ok>(result.ToString());

@@ -73,9 +73,4 @@ internal static class AcceptanceSupport
     public static async Task<long> ChangeLogHeadAsync(ClusterAcceptanceFactory factory) =>
         await ScalarAsync<long?>(factory, "SELECT max(seq) FROM reeve_cluster.change_log") ?? 0;
 
-    public static async Task<long> FirstEntryAfterAsync(ClusterAcceptanceFactory factory, string aggregateType, long after) =>
-        await ScalarAsync<long?>(
-            factory, "SELECT min(seq) FROM reeve_cluster.change_log WHERE aggregate_type = @type AND seq > @after",
-            ("type", aggregateType), ("after", after))
-        ?? throw new InvalidOperationException($"No entry of {aggregateType} was appended after seq {after}.");
 }

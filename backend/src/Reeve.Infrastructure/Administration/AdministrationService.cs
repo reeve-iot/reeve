@@ -1288,7 +1288,7 @@ public sealed class AdministrationService(
     }
 
     private HomeLocalMoment? LoadHomeLocalMoment() =>
-        HouseholdTimeZone.LocalMomentAt(systemClock.UtcNow, (homeConfig.TryGet() ?? throw new ReplicaNotServingException()).TimeZoneId, logger);
+        HouseholdTimeZone.LocalMomentAt(systemClock.UtcNow, (homeConfig.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Home))).TimeZoneId, logger);
 
     private AuditEntry CreateAudit(Guid actorUserId, string eventType, string scope, string description, object metadata)
     {

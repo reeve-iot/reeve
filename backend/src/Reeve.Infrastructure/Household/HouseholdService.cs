@@ -475,7 +475,7 @@ public sealed class HouseholdService(
 
         home.UpdateLocation(request.Latitude.Value, request.Longitude.Value, request.RadiusMeters);
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "home.location.updated", "home", "Home location updated.", new { home.Id, home.Latitude, home.Longitude, home.RadiusMeters }));
-        await changeWriter.WriteAsync([new ChangeEntry(HomeReconciler.Type)], () => dbContext.SaveChangesAsync(cancellationToken), cancellationToken);
+        await changeWriter.WriteAsync([new ChangeEntry("home")], () => dbContext.SaveChangesAsync(cancellationToken), cancellationToken);
 
         return ToResponse(home);
     }
@@ -507,7 +507,7 @@ public sealed class HouseholdService(
         home.SetTimeZone(request.TimeZoneId);
         home.UpdateLocation(request.Latitude, request.Longitude, request.RadiusMeters);
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "home.settings.updated", "home", "Home settings updated.", new { home.Id, home.TimeZoneId, home.Latitude, home.Longitude, home.RadiusMeters }));
-        await changeWriter.WriteAsync([new ChangeEntry(HomeReconciler.Type)], () => dbContext.SaveChangesAsync(cancellationToken), cancellationToken);
+        await changeWriter.WriteAsync([new ChangeEntry("home")], () => dbContext.SaveChangesAsync(cancellationToken), cancellationToken);
 
         return ToResponse(home);
     }
