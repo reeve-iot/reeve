@@ -42,6 +42,7 @@ internal static class PoolSupervisionRegistration
         services.AddSingleton<IPoolObservationSink>(sp => new PoolObservationApplier(
             () => sp.GetRequiredService<PluginInstanceManager>(),
             sp.GetRequiredService<IConfigView<PluginConfig>>(),
+            sp.GetRequiredService<Reeve.Application.Telemetry.DomainMetrics>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PoolObservationApplier>>()));
         return services;
     }
