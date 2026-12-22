@@ -750,6 +750,7 @@ Budget PostgreSQL `max_connections` for every replica's pools, at their caps:
 | Application | `Database__Pool__MaxSize` |
 | Object-storage gate | `Database__ObjectStoragePool__MaxSize` (8) |
 | Cluster library | four pools capped at `Database__Pool__MaxSize`, a renewal pool of 8, a read-index pool of 16, and unpooled applier connections |
+| Cluster store | two pools, the backend cluster's silo and the plugin pools' clusters, capped at 10 each when the store is in the application's database; a `ConnectionStrings__ClusterStore` you write keeps its own `Maximum Pool Size` (100 unless it names one) |
 
 Real use is a handful of connections, but a burst can reach the caps.
 

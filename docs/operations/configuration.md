@@ -291,8 +291,11 @@ at render time for this reason; a value passed through `backend.extraEnv` goes a
 **Budget the connections.** Every pool counts against the server's `max_connections` on every replica: the
 primary pool, the object-storage pool, the optional replica pool, and the cluster library's own pools (four
 bounded by `Database:Pool:MaxSize` for membership, member writes, acknowledgements and the owned store, a
-renewal pool of 8, a read-index pool of 16, and unpooled applier connections; real use is a handful, but
-budget for the caps). Keep each pool's maximum at most 80 percent of `max_connections`, less superuser slots,
+renewal pool of 8, a read-index pool of 16, and unpooled applier connections) and the two pools of the
+[cluster store](deployment.md#the-cluster-store), one for the silo of the backend cluster and one for the plugin
+pools' clusters. Each of those two is capped at 10 when the store is in the application's database; a
+`ConnectionStrings:ClusterStore` you write is taken as written, with Npgsql's `Maximum Pool Size` of 100 unless it
+names one. Real use is a handful, but budget for the caps. Keep each pool's maximum at most 80 percent of `max_connections`, less superuser slots,
 health probes and backup tooling. The Compose stack runs Postgres with `max_connections=100`; raise it
 together with both pools.
 
