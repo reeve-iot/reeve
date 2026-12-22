@@ -184,17 +184,17 @@ public sealed class NativeBlockSwapTests : IDisposable
     [Fact]
     public async Task A_swap_records_the_blocks_version_and_keeps_the_versions_of_the_other_parts()
     {
-        _ledger.RecordPartsLoaded(LazyTypeId, PluginPartKinds.Triggers | PluginPartKinds.WorkflowBlocks, Booted);
+        _ledger.RecordPartsLoaded(LazyTypeId, PluginPartKinds.AlertSubscribers | PluginPartKinds.WorkflowBlocks, Booted);
         Boot(LazyTypeId, TestBlockFactory.Int(LazyBlock, "Count"));
 
         var outcome = await RegisterAsync("PluginWithLazyDependency", "PluginWithLazyDependency.dll", LazyTypeId);
-        (await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate)).BlocksOutcome!.Swapped.Should().BeTrue();
+        outcome.Blocks!.Complete([], null, RegistryCommits.Immediate)!.Swapped.Should().BeTrue();
 
         var parts = _ledger.RegisteredPartsOf(LazyTypeId)!;
         parts.TryGetVersion(PluginPartKinds.WorkflowBlocks, out var blocks).Should().BeTrue();
         blocks.Should().Be(Target);
-        parts.TryGetVersion(PluginPartKinds.Triggers, out var triggers).Should().BeTrue();
-        triggers.Should().Be(Booted);
+        parts.TryGetVersion(PluginPartKinds.AlertSubscribers, out var alertSubscribers).Should().BeTrue();
+        alertSubscribers.Should().Be(Booted);
     }
 
     [Fact]

@@ -266,11 +266,11 @@ The idempotent-script generator wraps every `migrationBuilder.Sql()` body in a P
 
 The idempotent-script test checks both.
 
-### Builds in a rolling window
+### Migrations and running replicas
 
-A migration that drops, renames or tightens something the previous build reads is a contract step. It carries a
-`// CONTRACT (expand X.Y.Z)` comment, and its release raises `ReeveRollFrom` above that core version. See
-[the overlap rule](../architecture/constraints.md#a-change-is-measured-against-every-build-in-the-window).
+A release with a migration needs every replica stopped, so a migration may drop, rename or tighten what the previous
+build reads. A change of a message between replicas stays additive, or its release ships an empty migration, which
+keeps builds from running side by side.
 
 ## Workflow context tooling
 

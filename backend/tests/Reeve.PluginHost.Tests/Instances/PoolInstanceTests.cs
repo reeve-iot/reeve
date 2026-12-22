@@ -28,7 +28,7 @@ public sealed class PoolInstanceTests
         context.Unloading += _ => unloaded = true;
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
         var services = NewServices(slot.InstanceId);
-        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new FailingPlugin(), context, services, slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new FailingPlugin(), context, services, slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null)));
         slot.Publish(instance);
         var call = slot.ContinueDispose();
 
@@ -45,7 +45,7 @@ public sealed class PoolInstanceTests
     {
         var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-slot-test");
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, NewServices(slot.InstanceId), slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, NewServices(slot.InstanceId), slot, new InstanceCapabilities([], new InstanceFacts(null, null, null, null)));
         slot.Publish(instance);
         var running = slot.BeginCall(LifecycleKind.Start);
         var presenceBefore = slot.Presence;
@@ -71,7 +71,7 @@ public sealed class PoolInstanceTests
         var context = new PluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-menu-test");
         var plugin = new HangingViewsPlugin();
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(slot.InstanceId), slot, new InstanceCapabilities([InstanceContracts.Views], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(slot.InstanceId), slot, new InstanceCapabilities([InstanceContracts.Views], new InstanceFacts(null, null, null, null)));
         using var first = new CancellationTokenSource();
         using var second = new CancellationTokenSource();
 

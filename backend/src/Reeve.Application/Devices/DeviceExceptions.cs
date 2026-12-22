@@ -27,7 +27,7 @@ public sealed class DeviceCommandTimeoutException(Guid deviceId, string? pluginT
     : Exception(Describe(deviceId, pluginTypeId), innerException)
 {
     public static string Describe(Guid deviceId, string? pluginTypeId) =>
-        $"The device adapter{(pluginTypeId is null ? "" : $" ('{pluginTypeId}')")} did not respond in time for device '{deviceId}'. The device may be offline or unreachable.";
+        $"The device adapter{(pluginTypeId is null ? "" : $" ('{pluginTypeId}')")} did not respond in time for device '{deviceId}'. The device may be offline or unreachable, and the command may still have been carried out.";
 
     public Guid DeviceId { get; } = deviceId;
 
