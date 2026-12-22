@@ -268,7 +268,7 @@ reaches the exporters up to five seconds after the plugin records it.
   instrument that carries it out of its report and logs the instrument with the reason in its own log, and drops a
   measurement that carries it and counts it in the dropped warning below. A pool process that restarts has a new
   generation, so its series are new and a counter starts from zero. The series of a process stop within 15 s after
-  its silo is dead or gone from the pool's membership, and those of a pool that has ended stop with its session. A
+  its silo is dead or gone from the pool's membership, and those of a pool that has ended stop the same way. A
   silo that is stopping keeps reporting until it ends, so its series stay until then. A backend replica holds the
   series of at most 20 processes of one pool, and refuses the reports of a further process with `busy` (the pool logs
   `busy` as the reason a report was not delivered); the backend logs one warning naming the pool and the cap, and again
@@ -285,7 +285,7 @@ reaches the exporters up to five seconds after the plugin records it.
 - **A restart of the pool resets the plugin's counters**, as a restart of the backend does.
 - **Spans and runtime metrics of code in the pool are not exported.** See [Traces](#traces).
 - **The measurements of the last seconds before a pool stops are lost.** The pool sends no final report: it tears down
-  after its session has ended.
+  after its silo has stopped.
 - **A pool collects at most 256 meters and 1024 instruments** of the namespace, with bounded names, tags and series per
   instrument (the limits are listed in
   [plugin authoring](../development/plugin-authoring.md#user-interface-diagnostics-and-telemetry)). What is over a
