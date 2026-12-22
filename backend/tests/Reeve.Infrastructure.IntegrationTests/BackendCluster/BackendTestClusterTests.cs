@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using NSubstitute;
 using Orleans;
 using Orleans.Configuration;
@@ -93,6 +94,16 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
         var hosts = await silo.Grains.GetGrain<IManagementGrain>(0).GetHosts(true);
 
         hosts.Should().HaveCount(cluster.Silos.Count);
+    }
+
+    [Fact]
+    public async Task A_database_error_in_a_grain_reaches_a_caller_on_another_silo_as_that_error()
+    {
+        await cluster.Silos[1].Grains.GetGrain<ILocalProbeGrain>("database").WhereAsync();
+
+        var call = () => cluster.Silos[0].Grains.GetGrain<ILocalProbeGrain>("database").OpenUnreachableDatabaseAsync();
+
+        await call.Should().ThrowAsync<NpgsqlException>().WithMessage("Failed to connect to 127.0.0.1:1");
     }
 
     [Fact]

@@ -2495,6 +2495,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | A release of a type reaches every active silo, a silo that left is departed, and a silo that stays active without releasing fails the call | `TypeReleaseFanOutTests`, `PoolWideSilosTests` |
 | A scope grain answers open for its binding only while it holds it, an empty activation answers not open, a pool that cannot be asked is not open, and a scope whose home refused its binding is closed by its grain | `GrainTypeScopesTests` (the grain half: a refused binding closes its scope and later probes answer not held), `ObserverHostCallerTests` (the marking half: only an `instance_unknown` answer of the home marks the binding). No test drives the two together through a real home |
 | A home that registers again under the same replica id with another incarnation is lost at once, and a binding that was refused by its home or forgotten leaves no state | `HomeLossTests`, `GrainTypeScopesTests`, `ObserverHostCallerTests` |
+| An instance that starts on another silo gets the answers of a backend that is connected to a silo which knew its former place | `HostCallAnswersAfterAMoveTests` |
 | Every pool process has its own 64 inbound host calls on an observer, and a process leaves no entry once its calls ended | `InboundSlotsTests`, `EnvelopeDispatcherTests`, `PoolHostObserverTests` |
 | A type is released through the cluster in every connected pool when it is uninstalled and in the pools it left when it moved | `PoolTypeReleasesTests` |
 | An alert raised while the silo is away is delivered after the pool connects again | `PoolHostAlertsAcrossReplicasTests` |
@@ -3484,6 +3485,11 @@ deadline or without one, such as `host.script.workflows.trigger`, is cut at that
 reaches the caller as `deadline_exceeded`; its lane is free at once, so the calls behind it are not held until the
 response timeout of the transport. A scope open marks its home as live again at once, and the next read settles the
 others.
+
+A `HostCall` is sent outside the grain that makes it. Orleans addresses the answer of an observer to the grain that sent
+the call, and the silo the backend is connected to finds that grain through its directory cache. For an instance that has
+moved, the cache can still name its former silo, which drops the answer. A call that is sent outside a grain is answered
+to the silo that sent it.
 
 The ordered calls of an instance share one lane, and those of a scope or a viewer the lane of their binding. Calls that share a
 `PoolCallOptions.Lane` are sent one after the other: a call starts when the send before it on the lane has finished, so

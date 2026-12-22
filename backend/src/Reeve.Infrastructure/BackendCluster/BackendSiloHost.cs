@@ -8,8 +8,10 @@ internal sealed class BackendSiloHost(
     BackendReplicas replicas) : IHostedLifecycleService, IAsyncDisposable
 {
     private readonly CancellationTokenSource stopping = new();
+    private readonly Lock stopGate = new();
     private BackendSilo? silo;
     private Task following = Task.CompletedTask;
+    private Task? stop;
 
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
@@ -34,15 +36,23 @@ internal sealed class BackendSiloHost(
         stopping.Dispose();
     }
 
-    private async Task StopSiloAsync()
+    private Task StopSiloAsync()
     {
-        if (Interlocked.Exchange(ref silo, null) is not { } running)
+        lock (stopGate)
+        {
+            return stop ??= StopOnceAsync();
+        }
+    }
+
+    private async Task StopOnceAsync()
+    {
+        if (silo is null)
         {
             return;
         }
 
         await stopping.CancelAsync().ConfigureAwait(false);
-        await running.DisposeAsync().ConfigureAwait(false);
+        await silo.DisposeAsync().ConfigureAwait(false);
         await following.ConfigureAwait(false);
     }
 }

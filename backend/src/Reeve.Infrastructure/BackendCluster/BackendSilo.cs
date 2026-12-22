@@ -9,6 +9,7 @@ using Orleans;
 using Orleans.Configuration;
 using Orleans.Hosting;
 using Orleans.Runtime;
+using Orleans.Serialization;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Grains.PoolCluster;
@@ -93,6 +94,7 @@ internal sealed partial class BackendSilo : IAsyncDisposable
             options.SiloListeningEndpoint = new IPEndPoint(listenOn, plan.SiloPort);
         });
         silo.Configure<ClusterMembershipOptions>(SiloMembership.Apply);
+        silo.Configure<ExceptionSerializationOptions>(options => options.SupportedNamespacePrefixes.Add(nameof(Npgsql)));
         silo.UseAdoNetClustering(options =>
         {
             options.Invariant = AdoNetInvariant;

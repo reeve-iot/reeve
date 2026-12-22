@@ -171,6 +171,9 @@ internal sealed class ObserverHostCaller(IHostReplicas replicas, BindingHomes ho
         var lost = homes.LostOf(replica.ReplicaId, replica.Incarnation);
         return lost.IsCancellationRequested
             ? new EnvelopeCall(Task.FromResult<CallResult>(new CallResult.Unreachable()), Task.CompletedTask)
-            : EnvelopeSend.Start(token => replica.Observer.HostCall(call, token), call.Deadline, clock, cancellationToken, lost, LossReach.EveryCall);
+            : EnvelopeSend.Start(token => SendOutsideGrainAsync(call, replica, token), call.Deadline, clock, cancellationToken, lost, LossReach.EveryCall);
     }
+
+    private static Task<CallResult> SendOutsideGrainAsync(HostCall call, LiveReplica replica, CancellationToken cancellationToken) =>
+        Task.Run(() => replica.Observer.HostCall(call, cancellationToken), CancellationToken.None);
 }
