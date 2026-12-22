@@ -177,9 +177,9 @@ public sealed class WorkflowService(
             ? await DisableAutomationsBrokenByAsync(workflowId, previousInputs, result.Workflow, cancellationToken).ConfigureAwait(false)
             : null;
 
-        IReadOnlyList<CompilationDiagnostic> shown = result.VersionPublished
-            ? [.. result.Diagnostics, .. calledPolicy, .. await ReadCalleePolicyFindingsAsync(workflowId, request.DefinitionJson, cancellationToken).ConfigureAwait(false)]
-            : [.. result.Diagnostics, .. calledPolicy];
+        var callerFindings = await ReadCalleePolicyFindingsAsync(workflowId, request.DefinitionJson, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<CompilationDiagnostic> shown =
+            [.. result.Diagnostics, .. calledPolicy, .. callerFindings.Where(finding => !result.Diagnostics.Any(held => SameSite(held, finding)))];
         return new UpdateWorkflowResponse(result.Workflow, cascade, outcome, result.VersionId, result.VersionNumber,
             CompilationDiagnosticResponses.From(shown));
     }
@@ -235,8 +235,16 @@ public sealed class WorkflowService(
     {
         var definition = JsonSerializer.Deserialize<WorkflowDefinition>(definitionJson, WorkflowGraphHelpers.JsonOptions)!;
         var refusals = await CalledRunPolicies.FindAsync(workflowDb, workflowId, definition, cancellationToken).ConfigureAwait(false);
-        return [.. refusals.Select(refusal => new CompilationDiagnostic(refusal.Code, refusal.Message, refusal.Site.NodeId))];
+        return [.. refusals.Select(refusal => new CompilationDiagnostic(
+            refusal.Code, refusal.Message, refusal.Site.NodeId, CanvasPath: CanvasPathOf(refusal.Site)))];
     }
+
+    private static IReadOnlyList<CanvasPathSegment> CanvasPathOf(MachineNodePath site) =>
+        [.. site.Segments.Zip(site.Segments.Skip(1), (parent, child) => new CanvasPathSegment(parent.NodeId, child.Branch!))];
+
+    private static bool SameSite(CompilationDiagnostic held, CompilationDiagnostic finding) =>
+        held.RuleId == finding.RuleId && held.NodeId == finding.NodeId
+        && (held.CanvasPath ?? []).SequenceEqual(finding.CanvasPath ?? []);
 
     private static CreateWorkflowResponse Created(Editor.WorkflowEditResult result)
     {
@@ -634,6 +642,12 @@ public sealed class WorkflowService(
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(workflowId, cancellationToken).ConfigureAwait(false);
 
         var result = await TranslateAsync(() => editor.RollbackAsync(userId, workflowId, versionNumber, cancellationToken)).ConfigureAwait(false);
+        if (!result.VersionPublished)
+        {
+            await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, cancellationToken).ConfigureAwait(false);
+            throw new WorkflowDoesNotCompileException(result.Diagnostics);
+        }
+
         await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, workflowId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.rolledback", WorkflowVersionEntityType, result.VersionId!.Value, new { Id = result.Workflow.Id, From = previousVersionNumber, To = versionNumber, NewVersion = result.VersionNumber }), cancellationToken).ConfigureAwait(false);

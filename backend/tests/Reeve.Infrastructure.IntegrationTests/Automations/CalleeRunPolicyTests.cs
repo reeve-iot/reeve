@@ -1,5 +1,6 @@
 #pragma warning disable RWMACHINE001
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,8 +47,9 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
 
     private static readonly DateTimeOffset Now = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private readonly WorkflowBlockRegistry blocks = new([new SubWorkflowBlockFactory(), new BoundedWaitBlockFactory()], [], true);
+    private readonly WorkflowBlockRegistry blocks = new([new SubWorkflowBlockFactory(), new BoundedWaitBlockFactory(), new IfElseBlockFactory()], [], true);
     private readonly Guid userId = Guid.NewGuid();
+    private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
     private ReeveDbContext db = null!;
     private ServiceProvider services = null!;
     private ReeveWorkflowNodeValidator validator = null!;
@@ -71,7 +73,7 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
             TestWorkflowEngine.CompilerOver(db.WorkflowStore(), blocks), secrets, blocks: blocks, nodeValidator: validator);
         service = new WorkflowService(
             db, db.WorkflowStore(), editor, WorkflowContextForTests.CatalogOver(db, blocks), clock, blocks, new([], []),
-            Substitute.For<IAuditWriter>(), Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(),
+            audit, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(),
             secrets, Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
     }
 
@@ -111,7 +113,7 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
 
         saved.Diagnostics.Should().ContainSingle().Which.RuleId.Should().Be(MachineLinkRules.CalleeRunPolicy);
         publishing.Diagnostics.Should().ContainSingle().Which.RuleId.Should().Be(MachineLinkRules.CalleeRunPolicy);
-        await publish.Should().ThrowAsync<Exception>().Where(refused => refused.Message.Contains(callee.ToString()));
+        await publish.Should().ThrowAsync<Exception>().Where(refused => refused.Message.Contains("the workflow 'Callee'"));
         (await CurrentDefinitionAsync(caller)).Should().NotContain(callee.ToString());
     }
 
@@ -142,6 +144,63 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
 
         kept.Diagnostics.Should().ContainSingle().Which.RuleId.Should().Be(MachineLinkRules.CalleeRunPolicy);
         removed.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_rollback_that_brings_back_a_call_to_a_policy_bearing_workflow_is_refused_and_not_audited()
+    {
+        var callee = await SeedAsync("Callee", SeededWorkflow.StartOnly);
+        var caller = await SeedAsync("Caller", SeededWorkflow.StartOnly);
+        await UpdateAsync(caller, "Caller", Calling(callee), null, null, publish: true);
+        await UpdateAsync(caller, "Caller", SeededWorkflow.WellFormed(SeededWorkflow.StartOnly), null, null, publish: true);
+        await db.WorkflowStore().Workflows.Where(workflow => workflow.Id == callee)
+            .ExecuteUpdateAsync(set => set.SetProperty(workflow => workflow.ExecutionTimeoutSeconds, 60));
+        db.ChangeTracker.Clear();
+        db.WorkflowStore().ChangeTracker.Clear();
+        var current = await CurrentVersionAsync(caller);
+
+        var rollback = () => service.RollbackWorkflowAsync(userId, caller, 2);
+
+        (await rollback.Should().ThrowAsync<WorkflowDoesNotCompileException>()).Which.Diagnostics
+            .Should().ContainSingle().Which.RuleId.Should().Be(MachineLinkRules.CalleeRunPolicy);
+        (await CurrentVersionAsync(caller)).Should().Be(current);
+        await audit.DidNotReceive().WriteAsync(
+            Arg.Is<AuditEntry>(entry => entry.Action == "workflow.version.rolledback"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_rename_alone_returns_the_finding_to_the_caller_and_to_the_called_workflow()
+    {
+        var callee = await SeedAsync("Callee", SeededWorkflow.StartOnly, timeout: 60);
+        var definition = SeededWorkflow.WellFormed(Calling(callee));
+        var caller = await SeedAsync("Caller", definition);
+
+        var renamedCaller = await UpdateAsync(caller, "Renamed caller", definition, null, null, publish: true);
+        var renamedCallee = await UpdateAsync(callee, "Renamed callee", SeededWorkflow.WellFormed(SeededWorkflow.StartOnly), 60, null, publish: true);
+
+        renamedCaller.VersionId.Should().BeNull();
+        renamedCaller.Diagnostics.Should().ContainSingle().Which.Message.Should().Contain("the workflow 'Callee'");
+        renamedCallee.VersionId.Should().BeNull();
+        renamedCallee.Diagnostics.Should().ContainSingle().Which.Message.Should().Contain("'Renamed caller'");
+    }
+
+    [Fact]
+    public async Task A_call_inside_a_branch_is_blocked_at_publish_and_reported_with_its_canvas_path()
+    {
+        var callee = await SeedAsync("Callee", SeededWorkflow.StartOnly, timeout: 60);
+        var caller = await SeedAsync("Caller", SeededWorkflow.StartOnly);
+
+        var publishing = await UpdateAsync(caller, "Caller", CallingInABranch(callee), null, null, publish: true);
+        var publish = () => service.PublishWorkflowAsync(userId, caller);
+        var renamed = await UpdateAsync(caller, "Renamed", CallingInABranch(callee), null, null, publish: false);
+
+        await publish.Should().ThrowAsync<WorkflowDoesNotCompileException>();
+        foreach (var finding in new[] { publishing, renamed }.Select(answer => answer.Diagnostics.Should().ContainSingle().Subject))
+        {
+            finding.RuleId.Should().Be(MachineLinkRules.CalleeRunPolicy);
+            finding.NodeId.Should().Be("call");
+            finding.CanvasPath.Should().Equal(new CanvasPathSegmentResponse("if", "Then"));
+        }
     }
 
     [Fact]
@@ -187,6 +246,23 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
         .Select(workflow => workflow.CurrentVersion!.DefinitionJson)
         .SingleAsync())!;
 
+    private async Task<Guid?> CurrentVersionAsync(Guid workflowId) => await db.WorkflowStore().Workflows.AsNoTracking()
+        .Where(workflow => workflow.Id == workflowId)
+        .Select(workflow => workflow.CurrentVersionId)
+        .SingleAsync();
+
+    private static string CallingInABranch(Guid callee) => Graph(
+        "if", "IfElse", new Dictionary<string, object> { ["Condition"] = true },
+        new Dictionary<string, object>
+        {
+            ["Then"] = new
+            {
+                nodes = new[] { new { id = "call", blockTypeId = "SubWorkflow", position = new { x = 0, y = 0 }, configuration = new { WorkflowId = callee.ToString() } } },
+                edges = Array.Empty<object>(),
+            },
+            ["Else"] = new { nodes = Array.Empty<object>(), edges = Array.Empty<object>() },
+        });
+
     private async Task<Guid> SeedAsync(string name, string definition, int? timeout = null)
     {
         var workflow = SeededWorkflow.New(
@@ -201,13 +277,14 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
     private static string Waiting(int? bound) => Graph(
         "wait", "TestBoundedWait", bound is { } value ? new Dictionary<string, object> { ["Bound"] = value } : []);
 
-    private static string Graph(string node, string blockTypeId, Dictionary<string, object> configuration) => JsonSerializer.Serialize(new
+    private static string Graph(
+        string node, string blockTypeId, Dictionary<string, object> configuration, Dictionary<string, object>? subCanvases = null) => JsonSerializer.Serialize(new
     {
         nodes = new object[]
         {
             new { id = "__workflow_input__", blockTypeId = "WorkflowInput", position = new { x = 0, y = 0 }, configuration = new { } },
-            new { id = node, blockTypeId, position = new { x = 100, y = 0 }, configuration },
+            new { id = node, blockTypeId, position = new { x = 100, y = 0 }, configuration, subCanvases },
         },
         edges = new[] { new { id = "e", sourceNodeId = "__workflow_input__", targetNodeId = node, mappings = new { } } },
-    });
+    }, new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
 }

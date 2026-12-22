@@ -16,15 +16,23 @@ internal static class CalledRunPolicies
         if (called.Count == 0)
             return [];
 
-        var policies = await db.Workflows.AsNoTracking()
+        var callees = await db.Workflows.AsNoTracking()
             .Where(workflow => called.Contains(workflow.Id))
-            .Select(workflow => new { workflow.Id, workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson })
-            .ToDictionaryAsync(
-                workflow => workflow.Id,
-                workflow => new MachineCalleeRunPolicy(workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson),
-                cancellationToken).ConfigureAwait(false);
-        return MachineCalleeRunPolicies.Find(callerId, definition, policies);
+            .Select(workflow => new { workflow.Id, workflow.Name, workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson })
+            .ToDictionaryAsync(workflow => workflow.Id, cancellationToken).ConfigureAwait(false);
+        var policies = callees.ToDictionary(
+            callee => callee.Key,
+            callee => new MachineCalleeRunPolicy(callee.Value.ExecutionTimeoutSeconds, callee.Value.RetryPolicyJson));
+        return [.. MachineCalleeRunPolicies.Find(callerId, definition, policies).Select(refusal => refusal with
+        {
+            Message = MessageFor(callees[refusal.CalleeWorkflowId].Name, refusal.Site.NodeId),
+        })];
     }
+
+    private static string MessageFor(string callee, string callNode) =>
+        $"Node '{callNode}' calls the workflow '{callee}', and a called workflow may not have an execution timeout or a retry policy "
+        + $"of more than one attempt. Remove the setting from '{callee}', or set 'timeoutSeconds', 'retryCount' and 'retryEnabled' "
+        + "on the call node instead.";
 
     public static async Task<IReadOnlySet<Guid>> CurrentCalleesAsync(WorkflowDbContext db, Guid workflowId, CancellationToken cancellationToken) =>
         SubWorkflowReferences.Read(await db.Workflows.AsNoTracking()
