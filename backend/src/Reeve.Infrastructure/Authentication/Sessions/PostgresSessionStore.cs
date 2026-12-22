@@ -121,23 +121,6 @@ public sealed partial class PostgresSessionStore : ISessionStore, IDisposable
         return session;
     }
 
-    public async Task<SessionReadResult> GetSessionReadResultAsync(
-        IReadOnlyCollection<string> sessionIds, CancellationToken cancellationToken = default)
-    {
-        var idByKey = sessionIds.Distinct(StringComparer.Ordinal).ToDictionary(SessionKeys.Of, StringComparer.Ordinal);
-        var keys = idByKey.Keys.ToArray();
-        var now = time.GetUtcNow();
-
-        await using var scope = scopes.CreateAsyncScope();
-        var rows = await DatabaseOf(scope).UserSessions.AsNoTracking()
-            .Where(row => keys.Contains(row.Key) && row.ExpiresAt > now)
-            .ToListAsync(cancellationToken);
-
-        return new SessionReadResult(
-            rows.ToDictionary(row => idByKey[row.Key], SessionOf, StringComparer.Ordinal),
-            new HashSet<string>(StringComparer.Ordinal));
-    }
-
     public async Task DeleteSessionAsync(string sessionId, Guid userId, CancellationToken cancellationToken = default)
     {
         var key = SessionKeys.Of(sessionId);

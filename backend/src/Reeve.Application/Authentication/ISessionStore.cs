@@ -13,7 +13,6 @@ public interface ISessionStore
         CancellationToken cancellationToken = default);
 
     Task<StoredSession?> GetSessionAsync(string sessionId, CancellationToken cancellationToken = default);
-    Task<SessionReadResult> GetSessionReadResultAsync(IReadOnlyCollection<string> sessionIds, CancellationToken cancellationToken = default);
     Task DeleteSessionAsync(string sessionId, Guid userId, CancellationToken cancellationToken = default);
     Task DeleteAllUserSessionsAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<bool> SlideSessionAsync(string sessionId, CancellationToken cancellationToken = default);
@@ -26,5 +25,3 @@ public sealed record StoredSession(
     DateTimeOffset ExpiresAt,
     Guid? OidcProviderId = null,
     DateTimeOffset? LastOidcRoleSyncAt = null);
-
-public sealed record SessionReadResult(IReadOnlyDictionary<string, StoredSession> Sessions, IReadOnlySet<string> UnreadableSessionIds);

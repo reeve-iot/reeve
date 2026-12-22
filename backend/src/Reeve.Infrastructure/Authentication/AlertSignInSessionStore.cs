@@ -30,9 +30,6 @@ public sealed class AlertSignInSessionStore(
 
     public Task<StoredSession?> GetSessionAsync(string sessionId, CancellationToken cancellationToken = default) => inner.GetSessionAsync(sessionId, cancellationToken);
 
-    public Task<SessionReadResult> GetSessionReadResultAsync(IReadOnlyCollection<string> sessionIds, CancellationToken cancellationToken = default) =>
-        inner.GetSessionReadResultAsync(sessionIds, cancellationToken);
-
     public Task DeleteSessionAsync(string sessionId, Guid userId, CancellationToken cancellationToken = default) => inner.DeleteSessionAsync(sessionId, userId, cancellationToken);
 
     public Task DeleteAllUserSessionsAsync(Guid userId, CancellationToken cancellationToken = default) => inner.DeleteAllUserSessionsAsync(userId, cancellationToken);

@@ -233,22 +233,6 @@ public sealed class PostgresSessionStoreTests : IAsyncLifetime
         replica.Store.CopyCount.Should().Be(1);
     }
 
-    [Fact]
-    public async Task A_batch_read_asks_the_database_and_not_the_copies()
-    {
-        var replica = replicas.Add();
-        var living = await SignInAsync(replica);
-        var ended = await SignInAsync(replica);
-        await replica.Store.GetSessionAsync(ended, Token);
-        var endedKey = SessionKeys.Of(ended);
-        await db.UserSessions.Where(row => row.Key == endedKey).ExecuteDeleteAsync(Token);
-
-        var result = await replica.Store.GetSessionReadResultAsync([living, ended, "unknown"], Token);
-
-        result.Sessions.Should().ContainSingle().Which.Key.Should().Be(living);
-        result.UnreadableSessionIds.Should().BeEmpty();
-    }
-
     private static Task<string> SignInAsync(SessionReplica replica) =>
         replica.Store.CreateSessionAsync(UserId, SessionReplicas.UserFor(UserId), cancellationToken: Token);
 }
