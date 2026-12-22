@@ -95,7 +95,7 @@ export async function ensureVirtualDevicesPlugin(
   return instanceId
 }
 
-async function readSimulatorSessionIds(api: APIRequestContext) {
+export async function readSimulatorSessionIds(api: APIRequestContext) {
   const workloads = await json<{ instances: Array<{ id: string; workloadId: string }> }>(
     await api.get('/api/workloads'),
     'get workloads',

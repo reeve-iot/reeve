@@ -212,7 +212,7 @@ internal sealed class FlowStepSilo : IAsyncDisposable
                 homes,
                 TimeProvider.System,
                 NullLogger.Instance,
-                new PoolLifecycle(new PoolInstanceRuntime(rig.Host), new HostInstanceSpecs(hostCallers?.Invoke(services.GetRequiredService<IGrainFactory>(), homes) ?? rig.Caller, homes), "build-1"),
+                new PoolLifecycle(new PoolInstanceRuntime(rig.Host), new HostInstanceSpecs(hostCallers?.Invoke(services.GetRequiredService<IGrainFactory>(), homes) ?? rig.Caller), "build-1"),
                 rig.Types));
         });
         var started = builder.Build();

@@ -4,6 +4,7 @@ using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -35,8 +36,8 @@ public sealed class WorkloadSessionOwnershipTests
     {
         var instance = Instance(Guid.NewGuid());
         var (sender, registry) = Build(instance);
-        registry.GetLocalityAsync(instance.Id, Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<WorkloadSessionLocality>(WorkloadSessionLocality.Local));
+        registry.LocateAsync(instance.Id, Arg.Any<CancellationToken>())
+            .Returns(new AdapterSessionLocation.Here());
 
         var ownership = await sender.GetSessionOwnershipAsync(WorkloadId);
 
@@ -48,8 +49,8 @@ public sealed class WorkloadSessionOwnershipTests
     {
         var instance = Instance(Guid.NewGuid());
         var (sender, registry) = Build(instance);
-        registry.GetLocalityAsync(instance.Id, Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<WorkloadSessionLocality>(WorkloadSessionLocality.Remote));
+        registry.LocateAsync(instance.Id, Arg.Any<CancellationToken>())
+            .Returns(new AdapterSessionLocation.At("replica-peer"));
 
         var ownership = await sender.GetSessionOwnershipAsync(WorkloadId);
 
@@ -64,7 +65,7 @@ public sealed class WorkloadSessionOwnershipTests
         var ownership = await sender.GetSessionOwnershipAsync(WorkloadId);
 
         ownership.Should().Be(WorkloadSessionOwnership.NoTarget);
-        await registry.DidNotReceiveWithAnyArgs().GetLocalityAsync(default, default);
+        await registry.DidNotReceiveWithAnyArgs().LocateAsync(default, default);
     }
 
     [Fact]
@@ -72,8 +73,8 @@ public sealed class WorkloadSessionOwnershipTests
     {
         var instance = Instance(Guid.NewGuid());
         var (sender, registry) = Build(instance);
-        registry.GetLocalityAsync(instance.Id, Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<WorkloadSessionLocality>(WorkloadSessionLocality.NoSession));
+        registry.LocateAsync(instance.Id, Arg.Any<CancellationToken>())
+            .Returns(new AdapterSessionLocation.Nowhere());
 
         var ownership = await sender.GetSessionOwnershipAsync(WorkloadId);
 
@@ -85,8 +86,8 @@ public sealed class WorkloadSessionOwnershipTests
     {
         var instance = Instance(Guid.NewGuid());
         var (sender, registry) = Build(instance);
-        registry.GetLocalityAsync(instance.Id, Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<WorkloadSessionLocality>(WorkloadSessionLocality.Unknown));
+        registry.LocateAsync(instance.Id, Arg.Any<CancellationToken>())
+            .Returns(new AdapterSessionLocation.NotKnownYet());
 
         var ownership = await sender.GetSessionOwnershipAsync(WorkloadId);
 
@@ -99,10 +100,10 @@ public sealed class WorkloadSessionOwnershipTests
         var mine = Instance(Guid.NewGuid());
         var theirs = Instance(Guid.NewGuid());
         var (sender, registry) = Build(theirs, mine);
-        registry.GetLocalityAsync(theirs.Id, Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<WorkloadSessionLocality>(WorkloadSessionLocality.Remote));
-        registry.GetLocalityAsync(mine.Id, Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<WorkloadSessionLocality>(WorkloadSessionLocality.Local));
+        registry.LocateAsync(theirs.Id, Arg.Any<CancellationToken>())
+            .Returns(new AdapterSessionLocation.At("replica-peer"));
+        registry.LocateAsync(mine.Id, Arg.Any<CancellationToken>())
+            .Returns(new AdapterSessionLocation.Here());
 
         var ownership = await sender.GetSessionOwnershipAsync(WorkloadId);
 

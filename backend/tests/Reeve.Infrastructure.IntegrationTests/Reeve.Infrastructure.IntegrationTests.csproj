@@ -40,6 +40,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Sentry.AspNetCore" ExcludeAssets="compile" />
+    <ProjectReference Include="..\..\src\Reeve.Api\Reeve.Api.csproj" />
     <ProjectReference Include="..\..\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
@@ -101,9 +103,7 @@
     <Compile Include="..\Shared\Pools\FixedPoolClientFaults.cs" Link="Shared\Pools\FixedPoolClientFaults.cs" />
     <Compile Include="..\Shared\Pools\FixedPartsPlacement.cs" Link="Shared\Pools\FixedPartsPlacement.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\TestPoolRows.cs" Link="Shared\Pools\TestPoolRows.cs" />
-    <Compile Include="..\Shared\Pools\FixedPooledCopyRule.cs" Link="Shared\Pools\FixedPooledCopyRule.cs" />
     <Compile Include="..\Shared\NoRemotePlugins.cs" Link="Shared\NoRemotePlugins.cs" />
-    <Compile Include="..\Shared\InertMatterBridgeRelays.cs" Link="Shared\InertMatterBridgeRelays.cs" />
     <Compile Include="..\Shared\FixedBackendSilos.cs" Link="Shared\FixedBackendSilos.cs" />
     <Compile Include="..\Shared\Pools\NoPoolClients.cs" Link="Shared\Pools\NoPoolClients.cs" />
     <Compile Include="..\Shared\Pools\RecordingPoolClusterErasure.cs" Link="Shared\Pools\RecordingPoolClusterErasure.cs" />
@@ -112,7 +112,6 @@
     <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />
     <Compile Include="..\Shared\ScriptPluginBlock.cs" Link="Shared\ScriptPluginBlock.cs" />
     <Compile Include="..\Shared\SubstituteBlockFactory.cs" Link="Shared\SubstituteBlockFactory.cs" />
-    <Compile Include="..\Shared\ObservationTestPlugin.cs" Link="Shared\ObservationTestPlugin.cs" />
     <Compile Include="..\Shared\Pools\ConnectedPoolProcess.cs" Link="Shared\Pools\ConnectedPoolProcess.cs" />
     <Compile Include="..\Shared\Pools\ProbeFile.cs" Link="Shared\Pools\ProbeFile.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />

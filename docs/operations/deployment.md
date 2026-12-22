@@ -926,7 +926,7 @@ the apply, and one that does not keep the previous release's digests makes rollb
 
 The Docker provider manages the one daemon its backend reaches and has no identity for that daemon, so a
 leader that moves to another machine would talk to another daemon and fork the containers and their gateway
-sessions: run it where every backend replica reaches the same daemon. Docker has no replicas, so a plugin pool on
+sessions: either every backend replica reaches the same Docker socket, or only one replica runs. Docker has no replicas, so a plugin pool on
 Docker runs one process. A remote daemon over the network is not supported; Podman works best-effort through its
 Docker-compatible socket.
 

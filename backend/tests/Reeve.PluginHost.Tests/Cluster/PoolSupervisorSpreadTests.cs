@@ -8,7 +8,6 @@ namespace Reeve.PluginHost.Tests.Cluster;
 public sealed class PoolSupervisorSpreadTests
 {
     private const string PoolId = "pool-spread";
-    private const long Generation = 7;
 
     private static readonly InstanceBuild Build = new(InstanceMoveSilos.PluginType, "sha", null, 0);
 
@@ -24,7 +23,7 @@ public sealed class PoolSupervisorSpreadTests
         var moved = silos.Pulls.Where(pull => pull.Silo == InstanceMoveSilos.Target).Select(pull => pull.InstanceId).ToList();
         foreach (var id in moved)
         {
-            await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start(), Generation), "the settling of a moved instance");
+            await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start()), "the settling of a moved instance");
         }
 
         var second = await Guarded.For(supervisor.Spread(), "the second spread");
@@ -57,7 +56,7 @@ public sealed class PoolSupervisorSpreadTests
         silos.ReleaseSpecsOn(InstanceMoveSilos.Target);
         foreach (var id in moving)
         {
-            await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start(), Generation), "the settling of a moved instance");
+            await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start()), "the settling of a moved instance");
         }
 
         var after = await Guarded.For(supervisor.Observe(), "the observation after the move");
@@ -100,15 +99,15 @@ public sealed class PoolSupervisorSpreadTests
     {
         foreach (var id in ids)
         {
-            await Guarded.For(InstanceMoveSilos.PlacedAsync(silos.Leaving, () => silos.GrainOn(silos.Leaving, id).Start(Build, Generation)), "the start on the first silo");
+            await Guarded.For(InstanceMoveSilos.PlacedAsync(silos.Leaving, () => silos.GrainOn(silos.Leaving, id).Start(Build)), "the start on the first silo");
         }
 
         var supervisor = silos.Staying.Grains.GetGrain<IPoolSupervisorGrain>(PoolId);
-        var desired = new DesiredInstances(Generation, [.. ids.Select(id => new DesiredInstance(id, Build))]);
+        var desired = new DesiredInstances([.. ids.Select(id => new DesiredInstance(id, Build))]);
         await Guarded.For(InstanceMoveSilos.PlacedAsync(silos.Staying, () => supervisor.Ensure(desired)), "the ensure of the desired instances");
         foreach (var id in ids)
         {
-            await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start(), Generation), "the settling of the instance in the supervisor");
+            await Guarded.For(supervisor.Operate(id, new InstanceOperation.Start()), "the settling of the instance in the supervisor");
         }
 
         return supervisor;

@@ -6,8 +6,6 @@ using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -16,10 +14,7 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
 {
     private static readonly string[] Moved =
     [
-        WorkloadPresenceSweepOwnedUnit.Key,
-        ObservationSweepOwnedUnit.Key,
         WorkflowJournalReconcileOwnedUnit.Key,
-        MatterBridgeLinkOwnedUnit.Key,
         ConfigFlowReconciliationJob.Key,
         PluginGrantRestoreJob.Key,
         TrustedKeysRevalidationJob.Key,

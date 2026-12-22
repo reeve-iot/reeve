@@ -89,7 +89,7 @@ public sealed class PooledCapabilityLookupTests
     }
 
     private void Runs(params ObservedInstance[] instances) =>
-        proxies.Apply(Pool, new PoolObserved(1, "build", instances, ObservationStamps.Fixed));
+        proxies.Apply(Pool, new PoolObserved("build", instances, ObservationStamps.Fixed));
 
     private static ObservedInstance Running(Guid instance, string type, params string[] contracts) => new(
         instance, 7,

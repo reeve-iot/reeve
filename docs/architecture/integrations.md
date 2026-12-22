@@ -51,9 +51,7 @@ removes broker access control for sidecars, and gives one transport instead of t
 per-attempt diagnostics. A manual operator exposes nothing beyond the backend URL they already expose.
 
 When a plugin instance starts, each of its workload sessions whose socket this replica holds is asked to reconnect for
-a fresh snapshot. That includes a session whose presence was evicted for missed heartbeats while its socket stayed
-open, so the start does not wait for the orphan check to close it. A session a peer replica holds is left to that
-replica.
+a fresh snapshot. A session a peer replica holds is left to that replica.
 
 Standing obligations on a sidecar:
 
@@ -97,9 +95,11 @@ checks the same before the build is installed.
 A plugin that talks to a broker follows these rules, because a pool that is replaced or moved can run two processes of
 it for a while:
 
-- Every client id is replica-unique, built from `IPluginHostServices.ReplicaId` (for a plugin that has one copy, the id of the replica that answered the instance's spec (its binding's home), which changes when the instance reloads). The broker disconnects the older of
-  two connections sharing an id, so a fixed id across replicas is a permanent reconnect storm
-  ([Transport identity is per replica](constraints.md#transport-identity-is-per-replica-and-nothing-may-depend-on-affinity)).
+- Every client id is replica-unique, built from `IPluginHostServices.ReplicaId` (for a plugin that has one copy, the id
+  of the replica that answered the instance's spec at its start, which can change when the instance starts again). The
+  broker disconnects the older of two connections sharing an id, so a fixed id across replicas is a permanent reconnect
+  storm ([Transport identity is per
+  replica](constraints.md#transport-identity-is-per-replica-and-nothing-may-depend-on-affinity)).
 - A connection that publishes a retained status topic with a will is opened only by the replica holding the
   instance's connection-ownership lease, so one replica's dropped link cannot flip the topic offline for all. A
   will is published only on an *ungraceful* disconnect, so a deliberate stop publishes the offline status itself.
@@ -125,7 +125,7 @@ it for a while:
 - A fleet-wide sweep (re-interviewing every stored node) runs only on the replica that owns the
   adapter's session; individual commands stay available everywhere. If locality cannot be determined,
   sweeping fails **open** (every replica sweeps, wastefully) rather than closed (nobody sweeps, and
-  devices never settle). Locality follows shared presence, never a lingering local socket handle. A
+  devices never settle). Locality follows the newest session, never a lingering local socket handle. A
   pooled plugin on a cluster has one copy, which the session counts as its own whenever any backend
   holds it, so that copy sweeps once.
 - A synchronous command await is honest or absent. When the owning socket is not local, return "no
@@ -134,20 +134,11 @@ it for a while:
   protocol supplies one, or a replayed state fires an automation for something that happened hours
   ago. The freshness check gates *side effects*, not persistence, and fails open on a missing or
   skewed timestamp.
-- State built from adapter frames is observable; effects stay in the ingestor. The replica
-  holding an adapter's session receives its frames. A pooled plugin on a cluster has one copy: the
-  replica that holds the session sends each telemetry, discovery and data frame to the instance in its pool, so that copy receives
-  the frames of every session, one call per frame and in order within a session. With observation replication on, a plugin that
-  opts in also receives, on every other replica, the frame kinds it lists, through an observer that
-  applies state and nothing else. That one copy replicates nothing. The ingestor on the owner keeps every effect (device events,
-  key-value replies, commands), so a frame is acted on once, never once per replica. Never opt in a
-  correlated reply or a frame carrying a secret, such as a key-value store holding fabric credentials
-  or camera signalling carrying ICE credentials. A kind not listed never leaves the owner's process. A
-  replica's view can lag or be incomplete, and says so; a command path that needs current state asks
-  for a catch-up and, when the view cannot vouch for itself (the wait ended at its timeout with frames
-  unapplied, or the status is incomplete), reads what it translates against as it would without
-  replication. The plugin-side contract is in the
-  [plugin authoring guide](../development/plugin-authoring.md).
+- State built from adapter frames and the effects they cause both belong in the ingestor. A plugin has one
+  copy, an instance in its pool. The replica that holds an adapter's session sends each telemetry, discovery
+  and data frame to that instance, one call per frame and in order within a session, so the copy receives
+  the frames of every session and acts on each frame once. The plugin-side contract is in the
+  [plugin authoring guide](../development/plugin-authoring.md#adapter-frames).
 - Plugin endpoints gate on the generic integration-management and device-management codes with
   imperative claim checks, because policy-name authorization only works for policies the host itself
   registers; no core permission code is named after a plugin's protocol
@@ -260,6 +251,9 @@ controller commission once per ecosystem and then drive over the LAN. Cloud voic
 product. How the bridge works is in [Matter bridge](../reference/matter-bridge.md); running it is in
 [the operator guide](../operations/matter-bridge.md).
 
+Its backend half, the bridge link, runs on the replica that holds the bridge's session. The other replicas publish the
+state changes and button presses they see to it, and ask it to run a pairing action.
+
 ## Other protocol traps
 
 - **Unicast discovery to a device's own address crosses subnet boundaries; broadcast discovery does
@@ -285,7 +279,7 @@ product. How the bridge works is in [Matter bridge](../reference/matter-bridge.m
 | Symptom | Cause |
 |---|---|
 | A plugin's shared subscription makes state worse on a single replica | Sharding costs retained-on-reconnect delivery and buys nothing below two replicas. |
-| Commands from a non-owning replica take longer than expected | They are written as durable rows and the owner delivers on its local socket. Delivery is reliable but the latency is real. |
+| A command fails although the device carried it out | A command goes to the replica that holds the session once and is stored nowhere. That replica stopped, or did not answer, before the response came back. |
 | The same physical device appears twice | It is heard by two sources. Reconciled at the logical-device layer by attaching several single-writer sources to one device, never by de-duplicating on signal strength inside a driver. |
 | A discovery candidate keeps coming back after dismissal | Dismissal hides one row until it expires, and a device whose advertised identifier is unstable produces a fresh candidate each rotation. Stable identifiers dismiss once and stay dismissed. |
 | An MQTT status topic reads `offline` briefly after a restart | The takeover window between leaders; the next leader publishes `online`. |

@@ -76,9 +76,8 @@ internal sealed class PooledPluginFactory(
         throw new InvalidOperationException($"The plugin type '{pluginTypeId}' runs in a pool: its instances start through the supervisor of the pool, not in this process.");
 
     internal async Task<AssembledSpec> AssembleSpecAsync(
-        Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host, PoolReplicaId replicaId, string assemblySha256, CancellationToken cancellationToken)
+        Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host, string poolId, PoolReplicaId replicaId, string assemblySha256, CancellationToken cancellationToken)
     {
-        var poolId = assignments.PoolOf(pluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(pluginTypeId);
         var list = await lists.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, instanceId, replicaId, host);
         var settings = PooledSpecs.Bind(egress, bindings, bound, poolId, static () => { });

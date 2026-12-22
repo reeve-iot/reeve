@@ -30,11 +30,11 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
         OnReplicasChanged();
     }
 
-    public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-        PublishCountedAsync(channel, payload, cancellationToken);
-
-    public Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Send(channel, payload));
+    public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default)
+    {
+        Send(channel, payload);
+        return Task.CompletedTask;
+    }
 
     public IDisposable Subscribe<T>(
         string channel,
@@ -79,7 +79,7 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
         }
     }
 
-    private long Send<T>(string channel, T payload)
+    private void Send<T>(string channel, T payload)
     {
         SerialQueue<Message>[] receivers;
         lock (gate)
@@ -89,7 +89,7 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
 
         if (receivers.Length == 0)
         {
-            return 0;
+            return;
         }
 
         try
@@ -101,12 +101,10 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
             }
 
             metrics.RecordClusterBusPublished(channel);
-            return receivers.Length;
         }
         catch (Exception exception)
         {
             LogPublishFailed(logger, exception, channel);
-            return 0;
         }
     }
 

@@ -1,6 +1,5 @@
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
@@ -14,18 +13,4 @@ public sealed class PluginDataFrameRouter(IPluginInstanceManager pluginInstanceM
 
     public IAdapterDataFrameIngestor? ResolveDataFrameIngestor(Guid pluginInstanceId)
         => PluginCapabilities.Of<IAdapterDataFrameIngestor>(pluginInstanceManager.GetLoadedOrRemotePlugin(pluginInstanceId));
-
-    public IAdapterObservationConsumer? ResolveObservationConsumer(Guid pluginInstanceId)
-        => PluginCapabilities.Of<IAdapterObservationConsumer>(pluginInstanceManager.GetLoadedPlugin(pluginInstanceId));
-
-    public PluginIncarnation? ResolvePluginIncarnation(Guid pluginInstanceId) =>
-        pluginInstanceManager.GetPluginIncarnation(pluginInstanceId);
-
-    public bool IsSingleCopy(Guid pluginInstanceId) => pluginInstanceManager.IsSingleCopy(pluginInstanceId);
-
-    public string? GetPluginVersion(Guid pluginInstanceId)
-    {
-        if (pluginInstanceManager.GetLoadedPlugin(pluginInstanceId) is not { } plugin) return null;
-        return plugin is IPluginVersionFact fact ? fact.PluginVersion : PluginAssemblyVersion.Of(plugin.GetType().Assembly);
-    }
 }

@@ -45,8 +45,8 @@ internal sealed partial class PoolFacades
             AddUngranted(outputPlugins);
         }
 
-        PoolEgressFacades.Register(this, identity, grant, calls, timeProvider, pluginLogger ?? logger);
-        Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(identity.SubjectId, calls, timeProvider)));
+        PoolEgressFacades.Register(this, identity, grant, calls, replicas, timeProvider, pluginLogger ?? logger);
+        Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(identity.SubjectId, calls, timeProvider, identity.ForInstance ? replicas : null)));
         if (identity.ForInstance)
         {
             Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(identity.SubjectId, timeProvider, pluginLogger ?? logger));

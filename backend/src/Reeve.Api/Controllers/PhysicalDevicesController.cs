@@ -18,9 +18,7 @@ namespace Reeve.Api.Controllers;
 public sealed class PhysicalDevicesController(
     IPhysicalDeviceService physicalDeviceService,
     ISourceTargetedCommandDispatcher commandDispatcher,
-    ILogicalDeviceService logicalDeviceService,
-    IWorkloadObservationDiagnostics observationDiagnostics,
-    IAuthorizationService authorizationService) : ReeveControllerBase
+    ILogicalDeviceService logicalDeviceService) : ReeveControllerBase
 {
     private const string InvalidAccessTokenMessage = "Invalid access token";
     private const string PhysicalDeviceNotFoundMessage = "Physical device not found";
@@ -50,8 +48,7 @@ public sealed class PhysicalDevicesController(
 
         try
         {
-            var detail = await physicalDeviceService.GetPhysicalDeviceAsync(userId, sourceId, cancellationToken);
-            return Ok(await WithObservationAsync(detail, cancellationToken));
+            return Ok(await physicalDeviceService.GetPhysicalDeviceAsync(userId, sourceId, cancellationToken));
         }
         catch (DeviceNotFoundException)
         {
@@ -74,17 +71,6 @@ public sealed class PhysicalDevicesController(
         {
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
-    }
-
-    private async Task<PhysicalDeviceDetailResponse> WithObservationAsync(
-        PhysicalDeviceDetailResponse detail, CancellationToken cancellationToken)
-    {
-        var allowed = await authorizationService.AuthorizeAsync(User, resource: null, PermissionCodes.IntegrationsManage);
-        if (!allowed.Succeeded) return detail;
-        return detail with
-        {
-            WorkloadObservation = await observationDiagnostics.GetForDeviceSourceAsync(detail.DeviceSourceId, cancellationToken),
-        };
     }
 
     [HttpPost("{sourceId:guid}/canonical-commands")]
@@ -232,8 +218,7 @@ public sealed class PhysicalDevicesController(
         try
         {
             await logicalDeviceService.RenameSourceAsync(sourceId, request.FriendlyName, cancellationToken);
-            var detail = await physicalDeviceService.GetPhysicalDeviceAsync(userId, sourceId, cancellationToken);
-            return Ok(await WithObservationAsync(detail, cancellationToken));
+            return Ok(await physicalDeviceService.GetPhysicalDeviceAsync(userId, sourceId, cancellationToken));
         }
         catch (DeviceSourceNotFoundException)
         {
@@ -265,8 +250,7 @@ public sealed class PhysicalDevicesController(
         try
         {
             await logicalDeviceService.RenameSourceChannelsAsync(sourceId, request.ChannelFriendlyNames, cancellationToken);
-            var detail = await physicalDeviceService.GetPhysicalDeviceAsync(userId, sourceId, cancellationToken);
-            return Ok(await WithObservationAsync(detail, cancellationToken));
+            return Ok(await physicalDeviceService.GetPhysicalDeviceAsync(userId, sourceId, cancellationToken));
         }
         catch (ArgumentException exception)
         {

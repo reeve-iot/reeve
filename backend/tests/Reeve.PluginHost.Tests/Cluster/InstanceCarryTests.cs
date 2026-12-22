@@ -15,15 +15,15 @@ public sealed class InstanceCarryTests
     private ILogger Logger => logs.CreateLogger("carry");
 
     [Fact]
-    public void A_running_instance_is_written_and_read_back_with_its_build_and_generation()
+    public void A_running_instance_is_written_and_read_back_with_its_build()
     {
         var written = new HeldDehydrationContext();
 
-        InstanceCarryContext.Write(written, new InstanceCarry.Running(Build, 7));
+        InstanceCarryContext.Write(written, new InstanceCarry.Running(Build));
         var read = InstanceCarryContext.Read(HeldRehydrationContext.Of(written), Logger);
 
         written.Keys.Should().NotBeEmpty();
-        read.Should().Be(new InstanceCarry.Running(Build, 7));
+        read.Should().Be(new InstanceCarry.Running(Build));
         logs.Entries.Should().BeEmpty();
     }
 
@@ -56,7 +56,7 @@ public sealed class InstanceCarryTests
     public void A_carry_that_cannot_be_read_arrives_idle_and_is_logged_once()
     {
         var written = new HeldDehydrationContext();
-        InstanceCarryContext.Write(written, new InstanceCarry.Running(Build, 7));
+        InstanceCarryContext.Write(written, new InstanceCarry.Running(Build));
 
         var read = InstanceCarryContext.Read(HeldRehydrationContext.Of(written, unreadable: true), Logger);
 

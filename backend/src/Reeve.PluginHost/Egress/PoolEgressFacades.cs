@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
 
@@ -7,7 +8,7 @@ namespace Reeve.PluginHost.Egress;
 
 internal static class PoolEgressFacades
 {
-    public static void Register(PoolFacades facades, HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger)
+    public static void Register(PoolFacades facades, HostCallIdentity identity, ScopeGrant grant, HostCalls calls, IHostReplicas replicas, TimeProvider timeProvider, ILogger logger)
     {
         var shared = new SharedPieces(identity.SubjectId, calls, timeProvider, logger);
         facades.Own(shared);
@@ -16,7 +17,7 @@ internal static class PoolEgressFacades
         {
             facades.Add<IHttpEgress>(
                 HostFacades.HttpEgress,
-                () => new PoolHttpEgress(identity.SubjectId, egress, calls, logger, shared.Trust(), shared.Reports(), timeProvider, transport: PoolHttpEgress.SocketsTransport));
+                () => new PoolHttpEgress(identity.SubjectId, egress, calls, replicas, logger, shared.Trust(), shared.Reports(), timeProvider, transport: PoolHttpEgress.SocketsTransport));
         }
     }
 

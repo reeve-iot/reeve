@@ -227,8 +227,9 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
         var guard = new Reeve.Infrastructure.Security.SsrfGuard(
             ssrf, NullLogger<Reeve.Infrastructure.Security.SsrfGuard>.Instance, Reeve.Infrastructure.Security.HostTlsTrust.None,
             Reeve.Infrastructure.Security.CertificateRejectionAlertReporter.None);
+        var instances = new Reeve.Infrastructure.Plugins.Pools.Egress.PoolInstanceCredentials(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), static () => throw new NotSupportedException(), grants);
         var proxy = new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy(
-            grants, guard, ssrf, Options.Create(new Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions()),
+            grants, instances, guard, ssrf, Options.Create(new Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions()),
             TimeProvider.System,
             NullLogger<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy>.Instance);
         return new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories(
@@ -239,7 +240,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             new Reeve.Infrastructure.Plugins.Pools.PoolFailures(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings(),
             TimeProvider.System,
-            new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess(grants, proxy, ssrf, NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginGrantStore>(), NSubstitute.Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()),
+            new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess(grants, instances, proxy, ssrf, NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginGrantStore>(), NSubstitute.Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()),
             NullLoggerFactory.Instance,
             Options.Create(new PluginsOptions()),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets(

@@ -2,11 +2,16 @@ using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.PluginHost.Grains.Envelope;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Reeve.Api.IntegrationTests.ClusterHost;
+using Reeve.Application.Abstractions;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
 
@@ -15,7 +20,14 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 [Collection("ClusterAcceptance")]
 public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory factory) : IDisposable
 {
-    private static readonly TimeSpan DepartedHomeReloaded = HostRegistryTimings.Expiry - HostRegistryTimings.RegisterInterval;
+    private const string StartedBy = "started-by ";
+
+    private static readonly IReadOnlyDictionary<string, string> EgressProxySettings = new Dictionary<string, string>
+    {
+        ["Plugins:Pools:EgressProxy:ListenAddress"] = "127.0.0.1",
+        ["Plugins:Pools:EgressProxy:Port"] = "0",
+        ["Plugins:Pools:EgressProxy:AdvertisedHost"] = "127.0.0.1",
+    };
 
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
 
@@ -107,62 +119,88 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
     }
 
     [Fact]
-    public async Task A_replica_restarted_while_the_pool_keeps_running_has_the_instances_homed_on_it_reloaded_and_their_commands_and_host_calls_answer_again()
+    public async Task A_replica_restarted_while_the_pool_keeps_running_leaves_the_instance_running_and_commands_and_host_calls_answer_from_both()
     {
-        await RunAsync("pooled-home-restart", async (rig, instanceId, deviceId) =>
+        await RunAsync("pooled-restart", async (rig, instanceId, deviceId) =>
         {
-            await rig.HomeOnAsync(rig.C, instanceId);
             var before = PoolHostArrangement.RunningOf(rig.B.Services, instanceId)!.Incarnation;
 
             await rig.RestartCAsync();
-            await Waits.UntilAsync(
-                () => PoolHostArrangement.RunningOf(rig.B.Services, instanceId) is { } running && running.Incarnation != before,
-                "the instance whose bindings died with the former run of its home is reloaded while its pool keeps running",
-                PoolHostBounds.Settled);
             await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId);
             using var fromB = await rig.SendEchoAsync(rig.B, deviceId);
             using var fromC = await rig.SendEchoAsync(rig.C, deviceId);
 
             fromB.StatusCode.Should().Be(HttpStatusCode.OK, await fromB.Content.ReadAsStringAsync());
             fromC.StatusCode.Should().Be(HttpStatusCode.OK, await fromC.Content.ReadAsStringAsync());
-            await Waits.UntilAsync(
-                async () => (await PoolHostArrangement.RawStateOfAsync(rig.B.Services, deviceId))?.Contains("ping", StringComparison.Ordinal) == true,
-                "the state the plugin reported through its host call is stored",
-                PoolHostBounds.Settled);
+            await WaitStoredAsync(rig.B, deviceId, "ping");
+            PoolHostArrangement.RunningOf(rig.C.Services, instanceId)!.Incarnation.Should().Be(before);
         });
     }
 
     [Fact]
-    public async Task A_replica_that_stops_for_good_has_the_instances_homed_on_it_reloaded_by_a_live_replica_and_the_next_device_event_arrives_there()
+    public async Task An_instance_outlives_the_replica_that_started_it_and_works_on_through_the_other_and_a_state_reported_while_none_was_up_arrives_with_its_time()
     {
-        await RunAsync("pooled-home-departed", async (rig, instanceId, deviceId) =>
+        await using var target = await LocalHttpTarget.StartAsync();
+        await RunRigAsync("pooled-kill", ResolvingLocallyOnRealTime, EgressProxySettings, async rig =>
         {
-            await rig.HomeOnAsync(rig.C, instanceId);
-            var before = PoolHostArrangement.RunningOf(rig.B.Services, instanceId)!.Incarnation;
+            await rig.ServeOnlyFromBAndCAsync();
+            var pool = await rig.CreatePoolAsync();
+            await PoolHostArrangement.WaitPoolListsAsync(rig.B, pool, rig.B, rig.C);
+            await rig.InstallWithEgressAsync();
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var gate = Path.Combine(Path.GetDirectoryName(rig.Probe.Path)!, "report.gate");
+            var instanceId = await rig.CreateInstanceAsync(enabled: true, settings: new Dictionary<string, string>
+            {
+                ["http"] = target.UrlAt("example.org"),
+                ["facade"] = "devices.report-when",
+                ["report-gate"] = gate,
+                ["report-device"] = PoolHostArrangement.DeviceSourceId,
+            });
+            var deviceId = await rig.SeedDeviceAsync(instanceId);
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId);
+            var (starter, survivor) = StarterOf(rig);
+            var before = PoolHostArrangement.RunningOf(survivor.Services, instanceId)!.Incarnation;
+            await FetchUntilAsync(rig, survivor, instanceId, "fetch 200");
 
-            await PoolHostArrangement.WaitRegistryKnowsLiveReplicasAsync(rig.B);
-            await rig.StopAsync(rig.C);
-
-            await Waits.UntilAsync(
-                () => PoolHostArrangement.RunningOf(rig.B.Services, instanceId) is { } running && running.Incarnation != before && running.HomeReplicaId != rig.C.ReplicaId,
-                "a live replica reloaded the instance that was homed on the replica that stopped",
-                DepartedHomeReloaded);
-            using var echo = await rig.SendEchoAsync(rig.B, deviceId);
+            await rig.KillAsync(starter);
+            using var echo = await rig.SendEchoAsync(survivor, deviceId);
 
             echo.StatusCode.Should().Be(HttpStatusCode.OK, await echo.Content.ReadAsStringAsync());
+            await WaitStoredAsync(survivor, deviceId, "ping");
+            await FetchUntilAsync(rig, survivor, instanceId, "fetch 200");
+
+            await PoolHostArrangement.WaitPoolListsAsync(survivor, pool, survivor);
+            await PoolHostArrangement.LeavePoolAsync(survivor, pool);
+            await FetchUntilAsync(rig, survivor, instanceId, "fetch HttpRequestException");
+            var opened = DateTimeOffset.UtcNow;
+            await File.WriteAllTextAsync(gate, string.Empty);
+            await rig.Probe.WaitForLineAsync("late-reported");
+            var reported = DateTimeOffset.UtcNow;
+            (await PoolHostArrangement.RawStateOfAsync(survivor.Services, deviceId)).Should().NotContain("late", "no replica could take the report");
+            await PoolHostArrangement.ReturnToPoolAsync(survivor);
+
+            await WaitStoredAsync(survivor, deviceId, "late");
             await Waits.UntilAsync(
-                async () => (await PoolHostArrangement.RawStateOfAsync(rig.B.Services, deviceId))?.Contains("ping", StringComparison.Ordinal) == true,
-                "the state the plugin reported through its host call reached a live replica",
+                async () => await PoolHostArrangement.RecordedAtOfAsync(survivor.Services, deviceId, "late") is not null,
+                "the late state is in the history of the device",
                 PoolHostBounds.Settled);
+            (await PoolHostArrangement.RecordedAtOfAsync(survivor.Services, deviceId, "late")).Should()
+                .BeOnOrAfter(opened.AddMilliseconds(-1)).And.BeOnOrBefore(reported, "the state keeps the time at which the plugin reported it");
+            PoolHostArrangement.RunningOf(survivor.Services, instanceId)!.Incarnation.Should().Be(before, "nothing restarted the instance");
+            rig.Probe.Lines().Count(line => line == "starting").Should().Be(1);
         });
     }
 
     [Fact]
-    public async Task An_upload_in_progress_when_its_home_stops_for_good_ends_with_an_error_and_leaves_nothing_stored()
+    public async Task An_upload_in_progress_when_its_replica_is_killed_ends_with_an_error_and_leaves_nothing_stored_while_the_instance_runs_on()
     {
-        await RunRigAsync("pooled-home-upload", async rig =>
+        await RunRigAsync("pooled-kill-upload", async rig =>
         {
+            await rig.ServeOnlyFromBAndCAsync();
             var pool = await rig.CreatePoolAsync();
+            await PoolHostArrangement.WaitPoolListsAsync(rig.B, pool, rig.B, rig.C);
             await rig.InstallAsync(PoolHostArrangement.RemoteTypeId);
             await rig.AssignAsync(rig.B, pool, PoolHostArrangement.RemoteTypeId);
             await rig.WaitAssignedEverywhereAsync(pool, PoolHostArrangement.RemoteTypeId);
@@ -173,28 +211,23 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
                 PoolHostArrangement.RemoteTypeId,
                 new Dictionary<string, string> { ["facade"] = "storage.hold-upload", ["upload-key"] = key, ["upload-gate"] = gate });
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
-            await rig.HomeOnAsync(rig.C, instanceId);
-            await rig.Probe.WaitForLineAsync("upload-held", rig.Probe.Lines().Count(line => line.StartsWith("started ", StringComparison.Ordinal)));
-            var before = PoolHostArrangement.RunningOf(rig.B.Services, instanceId)!.Incarnation;
+            await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId);
+            await rig.Probe.WaitForLineAsync("upload-held");
+            var (holder, survivor) = StarterOf(rig);
+            var before = PoolHostArrangement.RunningOf(survivor.Services, instanceId)!.Incarnation;
 
-            await PoolHostArrangement.WaitRegistryKnowsLiveReplicasAsync(rig.B);
-            await rig.StopAsync(rig.C);
-            await Waits.UntilAsync(
-                () => PoolHostArrangement.RunningOf(rig.B.Services, instanceId) is { } running && running.Incarnation != before && running.HomeReplicaId != rig.C.ReplicaId,
-                "a live replica reloaded the instance that was homed on the replica that stopped",
-                DepartedHomeReloaded);
-            using var disabled = await rig.B.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(false));
-            disabled.StatusCode.Should().Be(HttpStatusCode.OK, await disabled.Content.ReadAsStringAsync());
+            await rig.KillAsync(holder);
             await File.WriteAllTextAsync(gate, string.Empty);
-            var held = rig.Probe.Lines().Count(line => line == "upload-held");
             await Waits.UntilAsync(
-                () => rig.Probe.Lines().Count(line => line.StartsWith("upload-ended:", StringComparison.Ordinal)) >= held,
-                "every upload the plugin held ended once its source was released",
+                () => rig.Probe.Lines().Any(line => line.StartsWith("upload-ended:", StringComparison.Ordinal)),
+                "the upload ended once its source was released",
                 PoolHostBounds.Settled);
 
             rig.Probe.Lines().Should().NotContain("upload-ended:committed");
-            var storage = new ScopedObjectStorageAdapter(rig.B.Services.GetRequiredService<IServiceScopeFactory>(), PoolHostArrangement.RemoteTypeId);
-            (await storage.ExistsAsync(key, CancellationToken.None)).Should().BeFalse("an upload whose home stopped stored nothing");
+            var storage = new ScopedObjectStorageAdapter(survivor.Services.GetRequiredService<IServiceScopeFactory>(), PoolHostArrangement.RemoteTypeId);
+            (await storage.ExistsAsync(key, CancellationToken.None)).Should().BeFalse("an upload whose replica was killed stored nothing");
+            await PoolHostArrangement.WaitPoolListsAsync(survivor, pool, survivor);
+            PoolHostArrangement.RunningOf(survivor.Services, instanceId)!.Incarnation.Should().Be(before);
         });
     }
 
@@ -254,9 +287,52 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
     private static async Task<Reeve.Application.ReplicaStatus.PluginInstanceHealthStatus?> HealthIfKnownAsync(IServiceProvider host, Guid instanceId) =>
         (await host.GetRequiredService<IPluginFaultSnapshot>().HealthOfAsync([instanceId], CancellationToken.None)).SingleOrDefault();
 
-    private async Task RunRigAsync(string name, Func<PoolHostArrangement, Task> history)
+    private static void ResolvingLocallyOnRealTime(IServiceCollection services)
     {
-        var rig = await PoolHostArrangement.StartAsync(factory, name);
+        services.AddSingleton<ISystemClock, SystemClock>();
+        services.AddSingleton(sp => new SsrfGuard(
+            sp.GetRequiredService<IOptions<SsrfGuardOptions>>(),
+            sp.GetRequiredService<ILogger<SsrfGuard>>(),
+            sp.GetRequiredService<IHostTlsTrust>(),
+            sp.GetRequiredService<CertificateRejectionAlertReporter>(),
+            allowlistProvider: sp.GetRequiredService<IEgressAllowlistProvider>())
+        {
+            ResolveHost = (_, _) => Task.FromResult(new[] { IPAddress.Loopback }),
+        });
+    }
+
+    private static (FencedReplica Starter, FencedReplica Other) StarterOf(PoolHostArrangement rig)
+    {
+        var starter = rig.Probe.Lines().Single(line => line.StartsWith(StartedBy, StringComparison.Ordinal))[StartedBy.Length..];
+        starter.Should().BeOneOf(rig.B.ReplicaId, rig.C.ReplicaId);
+        return starter == rig.B.ReplicaId ? (rig.B, rig.C) : (rig.C, rig.B);
+    }
+
+    private static async Task FetchUntilAsync(PoolHostArrangement rig, FencedReplica at, Guid instanceId, string outcome)
+    {
+        var input = PoolHostArrangement.ManagerOf(at.Services).GetInputPlugin(instanceId)!;
+        await Waits.UntilAsync(
+            async () =>
+            {
+                await input.SendDeviceCommandAsync(PoolHostArrangement.DeviceSourceId, "fetch", "{}", CancellationToken.None);
+                return rig.Probe.Lines().LastOrDefault(line => line.StartsWith("fetch ", StringComparison.Ordinal)) == outcome;
+            },
+            $"the HTTP request of the plugin ends as '{outcome}'",
+            PoolHostBounds.Settled);
+    }
+
+    private static Task WaitStoredAsync(FencedReplica at, Guid deviceId, string part) =>
+        Waits.UntilAsync(
+            async () => (await PoolHostArrangement.RawStateOfAsync(at.Services, deviceId))?.Contains(part, StringComparison.Ordinal) == true,
+            $"the state '{part}' the plugin reported through its host call is stored",
+            PoolHostBounds.Settled);
+
+    private Task RunRigAsync(string name, Func<PoolHostArrangement, Task> history) => RunRigAsync(name, null, null, history);
+
+    private async Task RunRigAsync(
+        string name, Action<IServiceCollection>? services, IReadOnlyDictionary<string, string>? settings, Func<PoolHostArrangement, Task> history)
+    {
+        var rig = await PoolHostArrangement.StartAsync(factory, name, services, services, settings);
         Exception? failure = null;
         try
         {

@@ -23,10 +23,10 @@ internal sealed class PooledEgressParts : IAsyncDisposable
             allowlistProvider: TestEgressAllowlistProvider.FromOptions(new TestAllowlist()));
         Grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
         Proxy = new PoolEgressProxy(
-            Grants, guard, options, Options.Create(new PluginPoolsOptions { EgressProxy = section }),
+            Grants, InstanceCredentials.WithoutHosts(Grants), guard, options, Options.Create(new PluginPoolsOptions { EgressProxy = section }),
             TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
         Access = new PoolEgressAccess(
-            Grants, Proxy, options, grantStore ?? Substitute.For<IPluginGrantStore>(), scopes ?? EmptyScopes());
+            Grants, InstanceCredentials.WithoutHosts(Grants), Proxy, options, grantStore ?? Substitute.For<IPluginGrantStore>(), scopes ?? EmptyScopes());
     }
 
     public PoolEgressGrants Grants { get; }

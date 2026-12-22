@@ -316,9 +316,6 @@ public sealed class RedisWorkflowWatcherRegistryTests
         public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
             network.PublishAsync(this, channel, payload);
 
-        public Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
         public IDisposable Subscribe<T>(string channel, Func<T, CancellationToken, Task> handler,
             Func<CancellationToken, Task>? onReconcile = null)
         {
