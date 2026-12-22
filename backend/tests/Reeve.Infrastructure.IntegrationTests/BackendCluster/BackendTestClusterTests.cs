@@ -24,9 +24,7 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
     private BackendTestCluster cluster = null!;
 
     public async ValueTask InitializeAsync() =>
-        cluster = await BackendTestCluster.StartAsync(
-            3,
-            new SiloSetup(BridgeProbeServices.For(recorder), [typeof(BridgeProbeGrain).Assembly]));
+        cluster = await BackendTestCluster.StartAsync(3, BridgeProbeServices.For(recorder));
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
@@ -49,7 +47,7 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
 
         (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(3);
 
-        await cluster.StopUngracefullyAsync(cluster.Silos[2]);
+        await cluster.KillAsync(cluster.Silos[2]);
 
         var counted = 0;
         await Spin.UntilAsync(
@@ -78,7 +76,7 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
         var silos = new BackendSilos(backend, TimeProvider.System);
         (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(3);
 
-        await cluster.StopGracefullyAsync(cluster.Silos[2]);
+        await cluster.StopAsync(cluster.Silos[2]);
 
         (await silos.CountActiveAsync(CancellationToken.None)).Should().Be(2);
     }
@@ -123,7 +121,7 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
     [Fact]
     public async Task A_silo_with_the_production_allow_list_starts_and_answers_orleans_management_grain()
     {
-        var silo = await cluster.AddSiloAsync(new SiloSetup(BridgeProbeServices.For(recorder), BackendSilo.GrainAssemblies));
+        var silo = await cluster.AddSiloAsync(new SiloSetup { GrainAssemblies = BackendSilo.GrainAssemblies });
 
         var hosts = await silo.Grains.GetGrain<IManagementGrain>(0).GetHosts(true);
 
@@ -136,7 +134,7 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
         var registeringSilo = cluster.Silos[1];
         var otherSilo = cluster.Silos[2];
 
-        await registeringSilo.Grains.GetGrain<IBridgeProbeGrain>("reminder-owner").RegisterReminderAsync("tick");
+        await registeringSilo.Grains.GetGrain<IBridgeProbeGrain>("reminder-owner").RegisterReminderAsync("tick", TimeSpan.FromSeconds(1));
 
         (await cluster.StoredReminderCountAsync("tick")).Should().Be(1);
         (await otherSilo.Grains.GetGrain<IBridgeProbeGrain>("reminder-owner").HasReminderAsync("tick")).Should().BeTrue();
@@ -151,7 +149,7 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
         var survivor = cluster.Silos[0];
         var key = await KeyActivatedOnAsync(survivor, victim.Name);
 
-        await cluster.StopUngracefullyAsync(victim);
+        await cluster.KillAsync(victim);
 
         BridgeProbeAnswer? answer = null;
         await Spin.UntilAsync(
@@ -189,7 +187,7 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
             }
         }
 
-        await cluster.StopGracefullyAsync(leaving);
+        await cluster.StopAsync(leaving);
         await Spin.UntilAsync(
             () => remaining.All(silo =>
                 silo.Services.GetRequiredService<IClusterMembershipService>().CurrentSnapshot.GetSiloStatus(leavingAddress) == SiloStatus.Dead),
