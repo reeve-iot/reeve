@@ -1,10 +1,14 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Tests.Cluster;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 
@@ -12,6 +16,8 @@ internal static class StorageSwitchTestServices
 {
     public static IServiceCollection AddStorageSwitch(this IServiceCollection services, string replicaId = "replica-1")
     {
+        services.TryAddSingleton<IConfigView<ObjectStorageConfig>>(new SettableConfigView<ObjectStorageConfig>());
+        services.TryAddSingleton<IManagedFeatures>(ManagedFeatureSet.None);
         services.TryAddSingleton<ObjectStorageProviderCatalog>();
         services.AddSingleton<FakeClusterBus>();
         services.AddSingleton<IClusterBus>(sp => sp.GetRequiredService<FakeClusterBus>());

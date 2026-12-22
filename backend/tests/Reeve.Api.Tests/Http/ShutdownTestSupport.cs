@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Reeve.Cluster.AspNetCore;
 
 namespace Reeve.Api.Tests.Http;
 
@@ -24,7 +23,6 @@ internal sealed class StoppingHost : IHostApplicationLifetime
     {
         var services = new ServiceCollection();
         services.AddSingleton<IHostApplicationLifetime>(this);
-        services.AddSingleton<ClusterConnections>();
         configure?.Invoke(services);
         return services.BuildServiceProvider();
     }
