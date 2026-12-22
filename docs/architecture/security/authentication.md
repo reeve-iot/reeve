@@ -108,30 +108,24 @@ same index by their session, so a hint ends them too; the Matter-bridge stream h
 indexed by its bridge user only, which hints reach and the backstop pass skips
 ([camera media](../camera-media.md#access-is-checked-when-a-stream-opens-and-a-revocation-ends-it)).
 
-The raw session id stays in the connection registry's process-local entry only so the backstop can read
-the raw-id Redis key. It is never logged or sent in a cluster hint; Redis session keys and set members
-keep their raw-id schema.
+Each replica checks the credentials of its open sockets every `SignalR:CredentialRevalidation:Interval`
+(60 seconds by default) and after the cluster bus reconnects. One PostgreSQL query answers for all of them:
 
-Each replica revalidates live credentials at `SignalR:CredentialRevalidation:Interval` (60 seconds by
-default). Authority is evaluated by credential kind:
+| Credential | Stays open while |
+|---|---|
+| Session | Its row in `auth.user_sessions` exists, belongs to the connection's user and has not expired, and the user is Active |
+| PAT | The token exists, belongs to the connection's user, is neither revoked nor expired, and the user is Active |
 
-| Credential | Revoked when | Verified when | Ages toward abort when |
-|---|---|---|---|
-| Session | Redis has no record, the record belongs to another user, or a successful Postgres read says the user is not Active | Redis read succeeds with a record for the connection's user; a Postgres outage does not change this | Redis read fails or the record cannot be deserialized |
-| PAT | A successful Postgres read finds it missing, revoked, expired, owned by another user, or its user not Active | Postgres read succeeds and finds a live PAT for an Active user | Postgres read fails |
+A socket whose credential the query does not return is closed. A query that fails is logged with the exception
+type only and closes nothing, so a database outage of any length ends no socket. The next check that succeeds
+closes what was revoked in the meantime. The registry holds the session's fingerprint, never the raw session id.
 
-The stores are independent for this decision: Postgres can accelerate session revocation while readable,
-but Redis is authoritative for sessions. A Postgres outage therefore does not age valid Redis sessions;
-a Redis outage does not age PATs whose Postgres records remain valid. An unreadable credential is aborted
-on the first pass at or after two intervals from its last successful verification; no per-connection delay
-is added. A credential that cannot be verified from connect is aborted in about three intervals plus the
-sequential Redis and Postgres read durations and scheduler delay. Lost hints are detected within one
-interval plus the sequential read durations of two ticks. Failed store reads are logged with the exception
-type only, because Redis timeout details can include the raw session key. Malformed records are counted
-separately, and unverified aborts produce one aggregate warning per tick.
+Each replica also applies every change of its access state to its open sockets, and repeats that with the
+60-second check. It closes the sockets of users who are not Active and takes admin connections out of the
+groups their user may no longer see. This works from the access state in memory and reads no database.
 
-Credential expiry is checked in the backstop, so expiry without an explicit revocation hint closes within
-the lost-hint bound. Hints cover logout, logout-all, password change, OIDC refresh termination, PAT revoke
+A lost hint, and a credential that expires without one, therefore takes effect within one interval while the
+database answers. Hints cover logout, logout-all, password change, OIDC refresh termination, PAT revoke
 and revoke-all, user disable, and user deletion. A user hint closes all credentials for that user.
 
 ### A credential re-check inside a live session

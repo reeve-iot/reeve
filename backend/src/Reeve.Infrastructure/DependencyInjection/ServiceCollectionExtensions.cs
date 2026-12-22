@@ -15,7 +15,6 @@ public static partial class ServiceCollectionExtensions
         RegisterAlertSources(services);
         RegisterSecretProviders(services, configuration);
         RegisterKnownSecrets(services, configuration);
-        RegisterHubCredentials(services);
         RegisterCredentialProtection(services, configuration);
         RegisterRedis(services, configuration);
         RegisterSessions(services, configuration);

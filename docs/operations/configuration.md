@@ -546,10 +546,7 @@ no migration.
 | Setting | Default | Effect |
 |---|---|---|
 | `Authorization:Cache:AccessContextTtl` | `00:00:05` | How long a replica keeps the cached context of what a user may see and control. The entry is keyed by the access state's version, so this only limits how long a superseded version stays in memory. A revocation reaches a replica when it applies the change, which a write waits for before it is acknowledged. 100 ms to 5 min, or the replica refuses to boot |
-| `AdminPermissionRevalidation:Interval` | `00:00:05` | How often an open administrative session (a debug session, a live log stream) re-checks that its user still holds the permission it opened with |
-| `AdminPermissionRevalidation:RecheckGrace` | `00:00:15` | How long a check may keep failing to answer before the session is closed |
-| `AdminPermissionRevalidation:CheckTimeout` | `00:00:05` | Bound on one check |
-| `SignalR:CredentialRevalidation:Interval` | `00:01:00` | How often a realtime hub connection re-validates the session or token it was opened with; a revoked one is disconnected |
+| `SignalR:CredentialRevalidation:Interval` | `00:01:00` | How often a replica checks the sessions and tokens of its open realtime connections, and the admin groups they are in. A revoked one is disconnected. A check the database does not answer disconnects nothing |
 
 ## HTTP surface
 

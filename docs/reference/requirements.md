@@ -853,8 +853,8 @@ Several backend replicas can run behind a load balancer with no session affinity
   itself instead of serving stale configuration.
 - Every upgrade stops the whole fleet first. A replica exits with code 76, without counting toward safe mode,
   while a replica outside its build window holds a lease. The migration job does the same.
-- Admin hub membership is rechecked when an access change is applied and every 5 seconds, so a revoked user
-  leaves the broadcast group within one interval.
+- Admin hub membership is rechecked when an access change is applied and every 60 seconds, so a user who loses
+  a permission leaves its broadcast group once the replica has applied the change.
 - Any replica serves a request for an installed plugin type. An instance runs in its pool.
   Enabling, disabling, editing or deleting an instance, or changing its grant, takes effect on every replica once
   the write is acknowledged. For a moment the instance can read "not running", and the plugins page refetches

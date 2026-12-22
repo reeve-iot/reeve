@@ -125,8 +125,7 @@ public sealed class AccessReconcilerReplicaTests : IDisposable
         var homeManage = await PermissionIdAsync(PermissionCodes.HomeManage);
         var role = await SeedRoleAsync("Home managers", homeManage);
         var user = await factory.CreateUserAsync($"recheck-{Guid.NewGuid():N}", role);
-        await using var replica = await FencedReplica.StartServingAsync(factory,
-            settings: new Dictionary<string, string> { ["AdminPermissionRevalidation:Interval"] = "01:00:00" });
+        await using var replica = await FencedReplica.StartServingAsync(factory);
         var registry = replica.Services.GetRequiredService<AdminConnectionRegistry>();
         TestAuthHandler.UserId = user;
         await using var connection = new HubConnectionBuilder()

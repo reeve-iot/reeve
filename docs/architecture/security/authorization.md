@@ -300,10 +300,10 @@ acknowledged revocation.
 
 `AdminUpdatesHub` admits any signed-in user but adds the connection only to the groups of permissions it
 holds; alert pushes carry an id, and the client refetches its own filtered view. Membership is decided at
-connect and rechecked against PostgreSQL when an applied access change requests it and every 5 s, so a user
-who loses `integrations.manage` leaves the group at the next recheck, not at once. A PAT connection is
-bounded by the permission codes its claims carried at connect and is dropped once the token stops being
-live.
+connect and rechecked against the replica's access state in memory when an access change is applied and every
+60 s, so a user who loses `integrations.manage` leaves the group once the replica has applied the change. A
+PAT connection is bounded by the permission codes its claims carried at connect and is closed once the token
+stops being live.
 
 On `DeviceUpdatesHub` a connection receives pushes for every device it may access and cannot narrow them
 ([delivery](../../reference/signalr.md#delivery)). Debugger hub commands

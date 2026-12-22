@@ -17,12 +17,10 @@ internal static class RealtimeRegistration
         services.AddSingleton<Reeve.Api.Flows.FlowSubmitRouter>();
         services.AddHostedService<Reeve.Api.Flows.FlowSubmitRelayHandlers>();
         services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();
-        services.AddSingleton<IUserConnectionRegistry, UserConnectionRegistry>();
         services.AddSingleton<Reeve.Api.Hubs.CredentialConnectionRegistry>();
         services.AddSingleton<Reeve.Api.Hubs.AdminConnectionRegistry>();
-        services.AddAdminPermissionRevalidationOptions(configuration);
-        services.AddScoped<Reeve.Api.Hubs.IAdminPermissionLookup, Reeve.Api.Hubs.DatabaseAdminPermissionLookup>();
-        services.AddHostedService<Reeve.Api.Hubs.AdminPermissionRevalidationService>();
+        services.AddSingleton<Reeve.Api.Hubs.SocketAccessRecheckService>();
+        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Api.Hubs.SocketAccessRecheckService>());
         services.AddSingleton<Reeve.Application.Authentication.IHubCredentialRevocationNotifier, Reeve.Api.Hubs.HubCredentialRevocationNotifier>();
         services.AddHostedService<Reeve.Api.Hubs.HubCredentialRevocationListener>();
         services.AddOptions<Reeve.Api.Hubs.HubCredentialRevalidationOptions>()

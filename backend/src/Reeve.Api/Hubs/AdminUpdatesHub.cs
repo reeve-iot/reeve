@@ -29,13 +29,11 @@ public sealed class AdminUpdatesHub : Hub
 
     private readonly AdminConnectionRegistry registry;
     private readonly IHubContext<AdminUpdatesHub> hubContext;
-    private readonly TimeProvider timeProvider;
 
-    public AdminUpdatesHub(AdminConnectionRegistry registry, IHubContext<AdminUpdatesHub> hubContext, TimeProvider timeProvider)
+    public AdminUpdatesHub(AdminConnectionRegistry registry, IHubContext<AdminUpdatesHub> hubContext)
     {
         this.registry = registry;
         this.hubContext = hubContext;
-        this.timeProvider = timeProvider;
     }
 
     public override async Task OnConnectedAsync()
@@ -52,7 +50,7 @@ public sealed class AdminUpdatesHub : Hub
                 var scope = ScopeOf(user, held);
                 foreach (var group in AdminConnectionRegistry.GroupsFor(userId, held, scope)) await Groups.AddToGroupAsync(connectionId, group);
                 registry.Add(userId, connectionId, held, group => hubContext.Groups.AddToGroupAsync(connectionId, group),
-                    group => hubContext.Groups.RemoveFromGroupAsync(connectionId, group), timeProvider.GetUtcNow(), scope);
+                    group => hubContext.Groups.RemoveFromGroupAsync(connectionId, group), scope);
             }
         }
 
@@ -61,8 +59,8 @@ public sealed class AdminUpdatesHub : Hub
 
     private static AdminConnectionScope ScopeOf(System.Security.Claims.ClaimsPrincipal user, IReadOnlySet<string> held)
     {
-        if (!Guid.TryParse(user.FindFirst(PatScopeClaims.TokenIdClaim)?.Value, out var tokenId)) return AdminConnectionScope.Session;
-        return new AdminConnectionScope(held, tokenId, Reeve.Infrastructure.Authentication.TokenPrincipalScope.AllowsAllDevices(user));
+        if (!Guid.TryParse(user.FindFirst(PatScopeClaims.TokenIdClaim)?.Value, out _)) return AdminConnectionScope.Session;
+        return new AdminConnectionScope(held, Reeve.Infrastructure.Authentication.TokenPrincipalScope.AllowsAllDevices(user));
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
