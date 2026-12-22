@@ -1242,7 +1242,7 @@ A built-in role's default grants are given once, when the role is created or a c
 
 **Failed sign-ins.** Repeated failed password sign-ins block the source address, five attempts for fifteen minutes by default (`Auth:Lockout`). Every name gets the same 429, so nobody can lock another person's account.
 
-**Federated sessions.** A request never waits for the identity provider, and an unreachable provider ends no session. A provider's new signing key is picked up on the first token that names it.
+**Federated sessions.** A request never waits for the identity provider, and an unreachable provider ends no session. When a provider supplies the roles, a role changed there takes effect while the session is used, about five minutes later, and a session whose refresh token the provider refuses ends. A provider's new signing key is picked up on the first token that names it.
 
 **Cross-site requests.** A write or realtime connection that carries the session cookie and that the browser marks `Sec-Fetch-Site: same-site` or `cross-site` is refused with 403 `cross_site_request_refused`, unless its origin is in `Cors:AllowedOrigins`. A request without that header, as plain-HTTP addresses and the phone app produce, is let through.
 

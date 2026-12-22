@@ -18,7 +18,7 @@ public static partial class ServiceCollectionExtensions
         RegisterCredentialProtection(services, configuration);
         RegisterRedis(services, configuration);
         RegisterSessions(services, configuration);
-        RegisterOidcRefresh(services);
+        services.AddOidcSessionRefresh();
         RegisterOidcSettings(services);
         RegisterObservationReplicationMode(services);
         RegisterMatterRelays(services);

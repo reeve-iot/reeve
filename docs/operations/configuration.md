@@ -525,10 +525,10 @@ whether to trust the provider's e-mail claim, and whether to skip Reeve's own se
 signing in through a provider is sent with `prompt=login`, and the form warns when a provider's settings would
 let an administrator in without a fresh credential. **Role sync from an identity provider is authoritative and
 destructive:** every sync strips the account's roles and re-grants whatever the claim matched, falling back to
-the default household role, so a mistyped claim name demotes every federated user, administrators included, on
-their next sign-in. Only the built-in administrator keeps its Administrator role, so group membership alone
-cannot revoke that role from an identity linked to it; see
-[authentication](../architecture/security/authentication.md) for how to revoke it instead.
+the default household role, so a mistyped claim name demotes every federated user, administrators included,
+within minutes: a sync runs at sign-in and again about every five minutes while a session is used. Only
+the built-in administrator keeps its Administrator role, so group membership alone cannot revoke that role from an
+identity linked to it; see [authentication](../architecture/security/authentication.md) for how to revoke it instead.
 
 Failed password sign-ins block the source address, never the account; wrong authenticator codes at sign-in are also counted per account:
 

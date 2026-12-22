@@ -130,8 +130,8 @@ Each replica also applies every change of its access state to its open sockets, 
 groups their user may no longer see. This works from the access state in memory and reads no database.
 
 A lost hint, and a credential that expires without one, therefore takes effect within one interval while the
-database answers. Hints cover logout, logout-all, password change, PAT revoke
-and revoke-all, user disable, and user deletion. A user hint closes all credentials for that user.
+database answers. Hints cover logout, logout-all, a refresh token the identity provider refused, password change,
+PAT revoke and revoke-all, user disable, and user deletion. A user hint closes all credentials for that user.
 
 ### A credential re-check inside a live session
 
@@ -502,10 +502,11 @@ Turning it on is audited on its own.
 **Role sync is destructive and authoritative.** When "use roles from the identity provider" is on, every
 sync strips the account's roles and re-grants whatever the claim matched, falling back to the default
 household role when nothing matched rather than refusing the sign-in, so a claim typo cannot lock the
-operator out. A mistyped claim name therefore demotes every federated user, administrators included, on
-their next sign-in. The one exception is the built-in administrator, which keeps Administrator (see
-below). Claim values are upper-cased for matching. The sync writes its audit entry in the same save and only when the role set
-changes; the entry distinguishes `claim_empty` (a configuration fault) from `no_match`, and records the
+operator out. A sync runs at every sign-in through the provider and
+[while a session is used](#a-request-never-waits-for-the-identity-provider), so a mistyped claim name demotes every
+federated user, administrators included, within minutes. The one exception is the built-in administrator, which
+keeps Administrator (see below). Claim values are upper-cased for matching. The sync writes its audit entry in the
+same save and only when the role set changes; the entry distinguishes `claim_empty` (a configuration fault) from `no_match`, and records the
 values the provider actually sent.
 
 Roles must always be loaded with their permissions attached. A bare role resolves to an empty
@@ -526,9 +527,26 @@ metadata address changes, reconciliation drops that provider's cached provider d
 ### A request never waits for the identity provider
 
 When a session came from a provider and its last role sync, or else its sign-in, is more than five minutes old,
-the cookie handler passes the session's hash to `IOidcSessionRefresh` and answers the request at once, so an
-unreachable provider fails no request and ends no session. The registered implementation does not contact the
-provider: a role changed at the provider takes effect at the user's next sign-in.
+the cookie handler passes the session's hash to `IOidcSessionRefresh` and answers the request at once. That sends a
+one-way call to `IOidcSessionRefreshGrain`, a grain of the [backend cluster](../cluster.md#the-backend-cluster) with
+the hash as its key. Orleans runs one such grain per session in the whole cluster and one call at a time, so however
+many requests ask on however many replicas, a refresh token is spent once.
+
+The grain reads the session's row and does nothing if the row is gone, holds no refresh token or was synced less than
+five minutes ago, or if its provider does not supply the roles. Otherwise it asks the provider, for ten seconds at
+most:
+
+| The provider | Result |
+|---|---|
+| Answers | The grain first stores the new refresh token, encrypted, and the access token's expiry in the row. Then it validates the ID token, applies the roles and records the time of the sync. The role change reaches every replica as a change of the `access` configuration, like one made by an administrator. |
+| Refuses the refresh token (`invalid_grant`) | The session ends: its row is deleted, and the revocation hint makes every replica drop its copy and close the session's sockets. The log names the session's fingerprint. |
+| Does not answer, answers with another error, or sends an ID token that fails validation | The session and the roles stay as they are. The grain does not ask again for 60 seconds. |
+
+A session deleted while the provider answers stays deleted, and its roles are not touched. The grain never keeps a
+token: it lives encrypted in the row and in memory only during the call. A replica that dies between the provider's
+answer and the write of the row loses the new token, and that user signs in again. A session without a refresh token,
+because the provider issued none, keeps the roles of its sign-in. A replica in safe mode has no silo and syncs no
+roles.
 
 **A new signing key is fetched when a token names one.** Each replica caches a provider's metadata and key
 set for 15 minutes. An ID token whose key is not in the cached set makes the replica refetch it once and
@@ -678,6 +696,8 @@ described in [clients](../clients.md); the security-relevant rules are these.
 | Symptom | Cause |
 |---|---|
 | Every federated user is suddenly an ordinary member | The roles claim name is wrong, or its values name no role here. Read the role-sync audit entry. |
+| A federated user is signed out in the middle of a session | The identity provider refused the session's refresh token, because it expired, was revoked, or the user was disabled there. The backend log says so and names the session's fingerprint. |
+| A role changed at the identity provider does not arrive | The provider issued no refresh token, so the roles are those of the last sign-in; many providers issue one only when the scope contains `offline_access`. Or the sync fails: the backend logs a warning for each attempt, which says whether the provider or the stored token is the cause. |
 | Every signed-in request answers 503 with `database_unavailable` | The database does not answer, and this replica has no copy of the session from the last fifteen minutes. The session itself is kept; requests succeed again once the database answers. |
 | Federated sign-in refused with "ask an administrator to attach this identity" | The matched account has a password, or the e-mail already belongs to an account. |
 | Two accounts for one person | The subject matched no link and no authoritative e-mail matched an account, so the identity was auto-provisioned; a provider username never selects an account. Resolve the duplicate and attach the link by hand. |

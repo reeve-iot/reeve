@@ -135,6 +135,24 @@ public sealed partial class PostgresSessionStore : ISessionStore, IDisposable
         await revocations.RevokeCredentialAsync(HubCredentialKind.Session, sessionId, CancellationToken.None);
     }
 
+    internal async Task<bool> DeleteRefusedSessionAsync(string key, string refusedTokenProtected)
+    {
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var deleted = await DatabaseOf(scope).UserSessions
+                .Where(row => row.Key == key && row.IdpRefreshTokenProtected == refusedTokenProtected)
+                .ExecuteDeleteAsync();
+            if (deleted == 0)
+            {
+                return false;
+            }
+        }
+
+        Drop([key]);
+        await revocations.RevokeSessionAsync(key);
+        return true;
+    }
+
     public async Task DeleteAllUserSessionsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         await using (var scope = scopes.CreateAsyncScope())
