@@ -2,6 +2,7 @@ using InfraDispatch = Reeve.Infrastructure.Workloads.Gateway.WorkloadCommandDisp
 using Reeve.Adapters.Protocol;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 using SdkDispatch = Reeve.PluginAbstractions.WorkloadCommandDispatch;
@@ -103,18 +104,15 @@ internal sealed class WorkloadCommandSender(
 
         foreach (var target in targets)
         {
-            var locality = await sessionRegistry.GetLocalityAsync(target.Id, ct).ConfigureAwait(false);
-            switch (locality)
+            switch (await sessionRegistry.LocateAsync(target.Id, ct).ConfigureAwait(false))
             {
-                case WorkloadSessionLocality.Local:
+                case AdapterSessionLocation.Here:
                     return WorkloadSessionOwnership.Local;
-                case WorkloadSessionLocality.Remote:
+                case AdapterSessionLocation.At:
                     sawRemote = true;
                     break;
-                case WorkloadSessionLocality.Unknown:
+                case AdapterSessionLocation.NotKnownYet:
                     sawUnknown = true;
-                    break;
-                default:
                     break;
             }
         }

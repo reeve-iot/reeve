@@ -54,7 +54,7 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         };
         Grants = new PoolEgressGrants(loggers.CreateLogger<PoolEgressGrants>());
         Proxy = new PoolEgressProxy(
-            Grants, Guard, options, Options.Create(new PluginPoolsOptions { EgressProxy = section }),
+            Grants, InstanceCredentials.WithoutHosts(Grants), Guard, options, Options.Create(new PluginPoolsOptions { EgressProxy = section }),
             Time, loggers.CreateLogger<PoolEgressProxy>());
     }
 

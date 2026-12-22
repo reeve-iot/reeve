@@ -9,7 +9,6 @@ public sealed record DesiredInstance(
 
 [GenerateSerializer, Immutable, Alias("reeve.pool.DesiredInstances")]
 public sealed record DesiredInstances(
-    [property: Id(0)] long Generation,
     [property: Id(1)] IReadOnlyList<DesiredInstance> Instances)
 {
     [Id(2)]

@@ -3,7 +3,7 @@ using Reeve.Egress;
 
 namespace Reeve.PluginHost.Egress;
 
-internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvider timeProvider, string proxyHost, int proxyPort) : DelegatingHandler
+internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvider timeProvider, PoolEgressProxyAddress proxy) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -27,7 +27,7 @@ internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvide
         {
             if (logger.IsEnabled(LogLevel.Warning))
             {
-                LogTimedOut(logger, method, host, path, Proxy(), DurationMs(started));
+                LogTimedOut(logger, method, host, path, proxy.Text, DurationMs(started));
             }
 
             throw;
@@ -40,7 +40,7 @@ internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvide
                 var durationMs = DurationMs(started);
                 if (exception is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError })
                 {
-                    LogProxyUnreachable(logger, method, host, path, Proxy(), error, durationMs);
+                    LogProxyUnreachable(logger, method, host, path, proxy.Text, error, durationMs);
                 }
                 else
                 {
@@ -51,8 +51,6 @@ internal sealed partial class PoolHttpCallLogHandler(ILogger logger, TimeProvide
             throw;
         }
     }
-
-    private string Proxy() => proxyHost.Contains(':', StringComparison.Ordinal) ? $"[{proxyHost}]:{proxyPort}" : $"{proxyHost}:{proxyPort}";
 
     private long DurationMs(long started) => (long)timeProvider.GetElapsedTime(started).TotalMilliseconds;
 

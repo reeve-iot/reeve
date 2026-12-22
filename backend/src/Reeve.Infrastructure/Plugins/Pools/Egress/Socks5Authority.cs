@@ -21,7 +21,7 @@ internal readonly record struct Socks5Dial(Socket? Socket, Socks5Reply Reply)
 
 internal interface ISocks5Authority
 {
-    ISocks5Session? Authenticate(ReadOnlySpan<byte> username, ReadOnlySpan<byte> password);
+    Task<ISocks5Session?> AuthenticateAsync(byte[] username, byte[] password, CancellationToken cancellationToken);
 }
 
 internal interface ISocks5Session

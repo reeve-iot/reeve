@@ -1,7 +1,5 @@
 using Reeve.Tests.Shared;
 using AwesomeAssertions;
-using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Xunit;
 
@@ -9,15 +7,10 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
 public sealed class PoolAssignmentsTests
 {
-    private static readonly DateTimeOffset Now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
-
-    private static PluginPoolAssignmentState Held(params (string Type, string Pool)[] rows) =>
-        PluginPoolAssignmentState.Build([.. rows.Select(row => new PluginPoolAssignment(row.Type, row.Pool, Now))], null);
-
     [Fact]
-    public void Before_the_first_generation_no_type_has_a_pool()
+    public void Before_the_configuration_is_read_no_type_has_a_pool()
     {
-        var assignments = new PoolAssignments(new FakePluginConfigView());
+        var assignments = new PoolAssignments(new FixedPluginConfig { Value = null });
 
         assignments.PoolOf("acme.driver").Should().BeNull();
     }
@@ -25,30 +18,30 @@ public sealed class PoolAssignmentsTests
     [Fact]
     public void A_type_with_a_row_is_in_the_pool_of_the_row()
     {
-        var generations = new FakePluginConfigView();
-        generations.Publish(assignments: Held(("acme.driver", "edge")));
+        var config = new FixedPluginConfig();
+        config.Assign(("acme.driver", "edge"));
 
-        new PoolAssignments(generations).PoolOf("Acme.Driver").Should().Be("edge");
+        new PoolAssignments(config).PoolOf("Acme.Driver").Should().Be("edge");
     }
 
     [Fact]
     public void A_type_with_no_row_has_no_pool_and_nothing_stands_in()
     {
-        var generations = new FakePluginConfigView();
-        generations.Publish(assignments: Held(("acme.driver", "edge")));
+        var config = new FixedPluginConfig();
+        config.Assign(("acme.driver", "edge"));
 
-        new PoolAssignments(generations).PoolOf("acme.other").Should().BeNull();
+        new PoolAssignments(config).PoolOf("acme.other").Should().BeNull();
     }
 
     [Fact]
-    public void A_later_generation_is_read_at_the_next_question()
+    public void A_later_configuration_is_read_at_the_next_question()
     {
-        var generations = new FakePluginConfigView();
-        generations.Publish(assignments: Held(("acme.driver", "edge")));
-        var assignments = new PoolAssignments(generations);
+        var config = new FixedPluginConfig();
+        config.Assign(("acme.driver", "edge"));
+        var assignments = new PoolAssignments(config);
         assignments.PoolOf("acme.driver").Should().Be("edge");
 
-        generations.Publish(assignments: Held(("acme.driver", "far")));
+        config.Assign(("acme.driver", "far"));
 
         assignments.PoolOf("acme.driver").Should().Be("far");
     }

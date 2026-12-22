@@ -31,10 +31,6 @@ public sealed partial class WorkloadSessionResyncRequester(
         {
             try
             {
-                var locality = await sessionRegistry.GetLocalityAsync(workloadInstanceId, cancellationToken).ConfigureAwait(false);
-                if (locality is WorkloadSessionLocality.Remote)
-                    continue;
-
                 var delivered = await sessionRegistry.SendFrameAsync(
                     workloadInstanceId,
                     SessionProtocol.CreateClose(new CloseFrame("reeve: plugin instance started, reconnect for a fresh snapshot")),

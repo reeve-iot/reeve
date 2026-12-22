@@ -8,7 +8,7 @@ public interface IPluginInstanceGrain : IGrainWithGuidKey
 {
     [ResponseTimeout(Supervision.SupervisorTimings.LifecycleCeiling)]
     [Alias("Start")]
-    Task<InstanceState> Start(InstanceBuild build, long generation);
+    Task<InstanceState> Start(InstanceBuild build);
 
     [ResponseTimeout(Supervision.SupervisorTimings.LifecycleCeiling)]
     [Alias("Stop")]
@@ -16,7 +16,7 @@ public interface IPluginInstanceGrain : IGrainWithGuidKey
 
     [ResponseTimeout(Supervision.SupervisorTimings.LifecycleCeiling)]
     [Alias("Reload")]
-    Task<InstanceState> Reload(InstanceBuild build, long generation);
+    Task<InstanceState> Reload(InstanceBuild build);
 
     [Alias("Health")]
     Task<InstanceHealth> Health();

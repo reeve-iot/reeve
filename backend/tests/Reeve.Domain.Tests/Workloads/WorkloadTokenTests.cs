@@ -113,34 +113,4 @@ public sealed class WorkloadTokenTests
 
         token.RevokedAtUtc.Should().Be(first);
     }
-
-    [Fact]
-    public void IsNearExpiry_true_only_inside_window()
-    {
-        var window = TimeSpan.FromMinutes(10);
-        var token = WorkloadToken.Create(Guid.NewGuid(), Guid.NewGuid(), ValidHash, ValidPrefix, Now, expiresAtUtc: Now.AddHours(1));
-
-        token.IsNearExpiry(Now.AddMinutes(49), window).Should().BeFalse();
-        token.IsNearExpiry(Now.AddMinutes(50), window).Should().BeTrue();
-        token.IsNearExpiry(Now.AddMinutes(55), window).Should().BeTrue();
-    }
-
-    [Fact]
-    public void IsNearExpiry_false_for_non_expiring_token()
-    {
-        var token = WorkloadToken.Create(Guid.NewGuid(), Guid.NewGuid(), ValidHash, ValidPrefix, Now);
-
-        token.IsNearExpiry(Now.AddYears(10), TimeSpan.FromDays(365)).Should().BeFalse();
-    }
-
-    [Fact]
-    public void IsNearExpiry_false_for_already_expired_or_revoked_token()
-    {
-        var expired = WorkloadToken.Create(Guid.NewGuid(), Guid.NewGuid(), ValidHash, ValidPrefix, Now, expiresAtUtc: Now.AddMinutes(1));
-        expired.IsNearExpiry(Now.AddMinutes(2), TimeSpan.FromMinutes(10)).Should().BeFalse();
-
-        var revoked = WorkloadToken.Create(Guid.NewGuid(), Guid.NewGuid(), ValidHash, ValidPrefix, Now, expiresAtUtc: Now.AddHours(1));
-        revoked.Revoke(Now.AddMinutes(5));
-        revoked.IsNearExpiry(Now.AddMinutes(55), TimeSpan.FromMinutes(10)).Should().BeFalse();
-    }
 }

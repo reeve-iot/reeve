@@ -1,19 +1,21 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
-public sealed class RedescribeJobHandler(
+internal sealed class RedescribeJobHandler(
     IDeviceModelRedescribeSourceResolver sources,
     IPluginInstanceManager plugins,
     IDeviceModelJobStore jobs,
-    IReplicaRequestRelay relay,
+    IPooledInstanceHosts hosts,
     IOptions<DeviceModelOptions> modelOptions,
     ILogger<RedescribeJobHandler> logger) : IDeviceModelRedescribeHandler
 {
@@ -23,37 +25,24 @@ public sealed class RedescribeJobHandler(
 
     public async Task HandleAsync(DeviceModelJob job, CancellationToken cancellationToken)
     {
-        var result = await RunLocalAsync(job, cancellationToken).ConfigureAwait(false);
-        if (result.Kind == RunKind.NotOwner)
+        var result = await RunAsync(job, cancellationToken).ConfigureAwait(false);
+        switch (result.Kind)
         {
-            await ForwardAsync(job, result.PluginMissing ? PluginNotRunning : "unreachable", cancellationToken).ConfigureAwait(false);
-            return;
+            case RunKind.Failed:
+                await FailAsync(job, result.Reason!, cancellationToken).ConfigureAwait(false);
+                break;
+            case RunKind.Retry:
+                await ScheduleRetryAsync(job, result.Reason!, cancellationToken).ConfigureAwait(false);
+                break;
         }
-        if (result.Kind == RunKind.Failed)
-            await FailAsync(job, result.Reason!, cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task<string> HandlePeerAsync(DeviceModelJob job, CancellationToken cancellationToken)
-    {
-        if (job.State is not (DeviceModelJobStates.Queued or DeviceModelJobStates.Running)) return job.State;
-        var result = await RunLocalAsync(job, cancellationToken).ConfigureAwait(false);
-        return result.Kind switch
-        {
-            RunKind.NotOwner => "not-owner",
-            RunKind.Failed => "failed:" + result.Reason,
-            RunKind.Completed => result.State!,
-            _ => "failed:unknown-result"
-        };
-    }
-
-    private async Task<RunResult> RunLocalAsync(DeviceModelJob job, CancellationToken cancellationToken)
+    private async Task<RunResult> RunAsync(DeviceModelJob job, CancellationToken cancellationToken)
     {
         if (job.SourceId is not { } sourceId) return RunResult.Failed(PluginNotRunning);
         var source = await sources.ResolveAsync(sourceId, cancellationToken).ConfigureAwait(false);
         if (source is null) return RunResult.Failed(PluginNotRunning);
-        if (plugins.GetDeviceEventSink(source.PluginInstanceId) is null) return RunResult.NoPlugin;
-        var plugin = plugins.GetInputPlugin(source.PluginInstanceId);
-        if (plugin is null) return RunResult.NoPlugin;
+        if (plugins.GetInputPlugin(source.PluginInstanceId) is not { } plugin) return RunResult.Failed(PluginNotRunning);
         RedescribeOptions options;
         try { options = JsonSerializer.Deserialize<RedescribeOptions>(job.Options, JsonOptions) ?? new RedescribeOptions(); }
         catch (JsonException) { return RunResult.Failed("invalid-options"); }
@@ -72,6 +61,11 @@ public sealed class RedescribeJobHandler(
                 return RunResult.Failed("timeout");
             }
             catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (PooledCallFailures.MetNoPoolOrLostIt(ex))
+            {
+                logger.LogInformation("The pool of the plugin of source {SourceId} is not connected; the redescribe job is tried again.", sourceId);
+                return RunResult.Retry(PluginNotRunning);
+            }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Plugin redescribe call failed for source {SourceId}.", sourceId);
@@ -83,10 +77,8 @@ public sealed class RedescribeJobHandler(
         {
             case RedescribeResult.NotSupported:
                 return RunResult.Failed("not-supported");
-            case RedescribeResult.Unreachable:
+            case RedescribeResult.Unreachable or RedescribeResult.NotOwner:
                 return RunResult.Failed("unreachable");
-            case RedescribeResult.NotOwner:
-                return RunResult.NotOwner;
             case RedescribeResult.Described described:
                 return await ApplyDescribedAsync(job, source, described, cancellationToken).ConfigureAwait(false);
             default:
@@ -100,16 +92,28 @@ public sealed class RedescribeJobHandler(
         LogUnclaimedReplacements(jobSource, described);
         var summaryIds = described.Devices.Count == 1 ? described.ReplacesSourceIds : null;
         LogIgnoredReplacedSources(jobSource, described);
-        if (plugins.GetDeviceEventSink(jobSource.PluginInstanceId) is not IRedescribeDeviceEventSink sink)
+        if (await SinkOfAsync(jobSource.PluginInstanceId, cancellationToken).ConfigureAwait(false) is not { } sink)
             return RunResult.Failed(PluginNotRunning);
         var (ownResult, ownReported, ownApplyFailed) = await ApplyDevicesAsync(job, jobSource, described, sink, summaryIds, cancellationToken).ConfigureAwait(false);
         if (!ownReported) return RunResult.Failed("invalid-descriptor");
         var read = await jobs.ReadWithRevalidationAsync(job.Id, cancellationToken).ConfigureAwait(false);
         if (read?.Job.State is DeviceModelJobStates.Applied or DeviceModelJobStates.Unchanged)
-            return RunResult.Completed(read.Job.State, read.Job.ModelEventId);
+            return RunResult.Completed;
         if (ownResult is null) return RunResult.Failed(ownApplyFailed ? "apply-failed" : "registration-failed");
-        return RunResult.Completed(ownResult.EventId is null ? DeviceModelJobStates.Unchanged : DeviceModelJobStates.Applied,
-            ownResult.EventId);
+        return RunResult.Completed;
+    }
+
+    private async Task<IRedescribeDeviceEventSink?> SinkOfAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var host = await hosts.GetAsync(instanceId, null, cancellationToken).ConfigureAwait(false);
+            return host.DeviceEvents as IRedescribeDeviceEventSink;
+        }
+        catch (PoolCallException exception) when (exception.Code == PluginCallCodes.InstanceUnknown)
+        {
+            return null;
+        }
     }
 
     private void LogUnclaimedReplacements(DeviceModelRedescribeSource jobSource, RedescribeResult.Described described)
@@ -178,83 +182,12 @@ public sealed class RedescribeJobHandler(
         return device with { Replacements = merged };
     }
 
-    private async Task ForwardAsync(DeviceModelJob job, string noPeerReason, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<string> peers;
-        try { peers = await relay.ListLivePeersAsync().ConfigureAwait(false); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Could not list live replicas for redescribe job {JobId}.", job.Id);
-            await RememberRetryReasonAsync(job, "relay-unavailable", cancellationToken).ConfigureAwait(false);
-            await ScheduleRetryAsync(job, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-        if (peers.Count == 0)
-        {
-            await FailAsync(job, noPeerReason, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-        foreach (var peer in peers)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            ReplicaRelayOutcome outcome;
-            try
-            {
-                outcome = await relay.SendToReplicaAsync(peer, "device.redescribe", job.Id.ToString("D"),
-                    modelOptions.Value.RedescribeCallTimeout, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Could not relay redescribe job {JobId} to replica {ReplicaId}.", job.Id, peer);
-                await RememberRetryReasonAsync(job, "relay-unavailable", cancellationToken).ConfigureAwait(false);
-                await ScheduleRetryAsync(job, cancellationToken).ConfigureAwait(false);
-                return;
-            }
-
-            switch (outcome)
-            {
-                case ReplicaRelayOutcome.TargetGone:
-                case ReplicaRelayOutcome.NotTaken:
-                    continue;
-                case ReplicaRelayOutcome.NoAnswer:
-                    await RememberRetryReasonAsync(job, "timeout", cancellationToken).ConfigureAwait(false);
-                    return;
-                case ReplicaRelayOutcome.Failed:
-                    await RememberRetryReasonAsync(job, "relay-unavailable", cancellationToken).ConfigureAwait(false);
-                    return;
-                case ReplicaRelayOutcome.Answered { Reply: "not-owner" }:
-                    continue;
-                case ReplicaRelayOutcome.Answered { Reply: "applied" or "unchanged" or "failed" }:
-                    return;
-                case ReplicaRelayOutcome.Answered { Reply: var reply } when reply.StartsWith("failed:", StringComparison.Ordinal):
-                    await FailAsync(job, reply[7..], cancellationToken).ConfigureAwait(false);
-                    return;
-                case ReplicaRelayOutcome.Answered:
-                    await FailAsync(job, "unknown-result", cancellationToken).ConfigureAwait(false);
-                    return;
-                default:
-                    await FailAsync(job, "unknown-result", cancellationToken).ConfigureAwait(false);
-                    return;
-            }
-        }
-
-        await RememberRetryReasonAsync(job, "no-owner", cancellationToken).ConfigureAwait(false);
-        await ScheduleRetryAsync(job, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task ScheduleRetryAsync(DeviceModelJob job, CancellationToken cancellationToken)
-    {
-        if (job.ClaimedBy is null) return;
-        var delay = TimeSpan.FromSeconds(Math.Min(30, Math.Max(1, 5 * Math.Pow(2, Math.Min(job.Attempts, 3)))));
-        await jobs.ScheduleRetryAsync(job.Id, job.ClaimedBy, delay, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task RememberRetryReasonAsync(DeviceModelJob job, string reason, CancellationToken cancellationToken)
+    private async Task ScheduleRetryAsync(DeviceModelJob job, string reason, CancellationToken cancellationToken)
     {
         if (job.ClaimedBy is null) return;
         await jobs.SetRedescribeRetryReasonAsync(job.Id, job.ClaimedBy, reason, cancellationToken).ConfigureAwait(false);
+        var delay = TimeSpan.FromSeconds(Math.Min(30, Math.Max(1, 5 * Math.Pow(2, Math.Min(job.Attempts, 3)))));
+        await jobs.ScheduleRetryAsync(job.Id, job.ClaimedBy, delay, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task FailAsync(DeviceModelJob job, string reason, CancellationToken cancellationToken)
@@ -264,13 +197,12 @@ public sealed class RedescribeJobHandler(
             reason, null, cancellationToken).ConfigureAwait(false);
     }
 
-    private enum RunKind { Completed, Failed, NotOwner }
-    private sealed record RunResult(RunKind Kind, string? State = null, string? Reason = null, Guid? EventId = null,
-        bool PluginMissing = false)
+    private enum RunKind { Completed, Failed, Retry }
+
+    private sealed record RunResult(RunKind Kind, string? Reason = null)
     {
-        public static RunResult Completed(string state, Guid? eventId = null) => new(RunKind.Completed, state, EventId: eventId);
-        public static RunResult Failed(string reason) => new(RunKind.Failed, Reason: reason);
-        public static RunResult NotOwner { get; } = new(RunKind.NotOwner);
-        public static RunResult NoPlugin { get; } = new(RunKind.NotOwner, PluginMissing: true);
+        public static RunResult Completed { get; } = new(RunKind.Completed);
+        public static RunResult Failed(string reason) => new(RunKind.Failed, reason);
+        public static RunResult Retry(string reason) => new(RunKind.Retry, reason);
     }
 }

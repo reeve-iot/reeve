@@ -20,8 +20,6 @@ public static partial class ServiceCollectionExtensions
         RegisterSessions(services, configuration);
         services.AddOidcSessionRefresh();
         RegisterOidcSettings(services);
-        RegisterObservationReplicationMode(services);
-        RegisterMatterRelays(services);
         RegisterReplicaRequests(services);
         services.AddAutomationFires();
         services.AddTriggerMatching();
@@ -68,8 +66,9 @@ public static partial class ServiceCollectionExtensions
         RegisterApplications(services);
         var workloads = RegisterWorkloadEngine(services, configuration, boundConnectionString);
         RegisterWorkloadSettings(services, configuration);
-        RegisterWorkloadObservation(services);
-        RegisterWorkloadSessions(services);
+        RegisterAdapterSessions(services);
+        RegisterAdapterGateway(services);
+        RegisterAdapterOutage(services);
         RegisterWorkloadConsent(services);
         RegisterWorkloadJobs(services, configuration);
         RegisterModuleSwap(services);

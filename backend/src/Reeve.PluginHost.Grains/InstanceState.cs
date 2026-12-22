@@ -18,8 +18,7 @@ public abstract record InstanceState
         [property: Id(1)] InstanceBuild LoadedBuild,
         [property: Id(2)] ReadOnlyMemory<byte> Facts,
         [property: Id(3)] InstanceHealth Health,
-        [property: Id(4)] long Incarnation,
-        [property: Id(5)] string? HomeReplicaId = null) : InstanceState;
+        [property: Id(4)] long Incarnation) : InstanceState;
 
     [GenerateSerializer, Immutable, Alias("reeve.pool.InstanceState.Failed")]
     public sealed record Failed([property: Id(0)] Fault Fault) : InstanceState;

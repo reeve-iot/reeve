@@ -18,25 +18,15 @@ public static class ClusterChannels
 
     public const string ObjectStorageMigrationTriggered = "object_storage_migration_triggered";
 
-    public const string MatterBridgeInboundFrame = "matter_bridge_inbound_frame";
-
     public const string MatterBridgeLiveState = "matter_bridge_live_state";
 
-    public const string GatewayPresenceEvents = "workload_presence_events";
-
-    public const string GatewayCommandNudge = "workload_command_nudge";
-
-    public const string GatewayCommandCompleted = "workload_command_completed";
+    public const string GatewaySessionLists = "workload_session_lists";
 
     public const string GatewaySessionTerminate = "workload_session_terminate";
-
-    public const string GatewayFrameNudge = "workload_frame_nudge";
 
     public const string WorkloadReconcileRequest = "workload_reconcile_request";
 
     public const string ModuleSwapAck = "workload_module_swap_ack";
-
-    public const string ObservationAppended = "observation_appended";
 
     public const string HubCredentialRevoked = "hub_credential_revoked";
 
@@ -60,16 +50,11 @@ public static class ClusterChannels
         WorkflowDebugBreakpoints,
         WorkflowDebugCommandAcks,
         ObjectStorageMigrationTriggered,
-        MatterBridgeInboundFrame,
         MatterBridgeLiveState,
-        GatewayPresenceEvents,
-        GatewayCommandNudge,
-        GatewayCommandCompleted,
+        GatewaySessionLists,
         GatewaySessionTerminate,
-        GatewayFrameNudge,
         WorkloadReconcileRequest,
         ModuleSwapAck,
-        ObservationAppended,
         HubCredentialRevoked,
         HubRelay,
         DeviceIngestViewChanged,
@@ -85,8 +70,6 @@ public sealed record SecretRefreshCandidateMessage(IReadOnlyList<string> Referen
 public interface IClusterBus
 {
     Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default);
-
-    Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default);
 
     IDisposable Subscribe<T>(
         string channel,

@@ -67,6 +67,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private int _disposed;
     private readonly Task _processingTask;
 
+    internal static readonly TimeSpan LastWriteBound = TimeSpan.FromSeconds(5);
     private const int RealtimePushCapacity = 10000;
     private const int RealtimeLogicalDevicePushBytes = 4096;
     private const int RealtimeCanonicalValueBytes = 128;
@@ -333,6 +334,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _motionRepeaters.DisposeAsync();
+        await _ingestQueue.WriteWaitingStatesAsync(LastWriteBound);
         await _cts.CancelAsync();
         _ingestQueue.Complete();
         try

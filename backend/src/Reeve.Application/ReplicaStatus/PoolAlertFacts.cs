@@ -11,7 +11,10 @@ public abstract record PoolSilos
     public sealed record Unreadable : PoolSilos;
 }
 
-public sealed record ConnectingPoolFact(string PoolId, int RequiredProcesses, int Replicas, PoolSilos? Silos);
+public sealed record ConnectingPoolFact(string PoolId, int RequiredProcesses, int Replicas, PoolSilos? Silos)
+{
+    public IReadOnlyList<string> StartingInstances { get; init; } = [];
+}
 
 public sealed record PoolAlertFacts(IReadOnlyList<ConnectingPoolFact> ConnectingPools);
 

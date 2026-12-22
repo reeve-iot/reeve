@@ -41,6 +41,16 @@ internal static class PoolFixtureManifest
 
     public static string Json(string version, string sha256) => Json(ExportedTypeId, version, sha256);
 
+    public static string JsonWithEgress(string typeId, string version, string sha256)
+    {
+        var manifest = JsonNode.Parse(Json(typeId, version, sha256))!.AsObject();
+        manifest["permissions"] = new JsonArray(
+            JsonValue.Create(Reeve.PluginAbstractions.PluginPermissions.DevicesRead),
+            JsonValue.Create(Reeve.PluginAbstractions.PluginPermissions.HttpOutbound));
+        manifest["hosts"] = new JsonArray(JsonValue.Create("example.org"));
+        return manifest.ToJsonString();
+    }
+
     public static string Json(string typeId, string version, string sha256)
     {
         var remote = string.Equals(typeId, RemoteTypeId, StringComparison.Ordinal);

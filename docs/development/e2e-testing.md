@@ -301,7 +301,7 @@ the host, so keep the machine off untrusted networks while it runs.
 The seed takes about three minutes. It empties the simulator and the database, pins the backend's test clock to a
 fixed day, creates the devices, scenes, rooms, two accounts (`anna` in Basic mode and `tom` in Advanced mode) and five
 automations each, replays 24 hourly steps of device history through the real command path, then waits until the
-physical-device details and the workload session diagnostics have stayed unchanged for 35 seconds. A capture never
+physical-device details and the simulator's gateway session have stayed unchanged for 35 seconds. A capture never
 seeds. It reads the world from the stack and refuses a stack seeded by a different version of the harness. A seed
 stamp in the accounts' preferences and a `stamp.json` in each capture directory let `compare` warn when its two sets
 come from different seedings.

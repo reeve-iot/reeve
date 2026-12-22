@@ -532,16 +532,6 @@ export const unmappedPropertyResponseSchema = z.object({
 })
 export type UnmappedPropertyResponse = z.infer<typeof unmappedPropertyResponseSchema>
 
-export const workloadObservationDiagnosticsResponseSchema = z.object({
-  workloadInstanceId: guidSchema,
-  workloadId: z.string(),
-  availability: z.string(),
-  complete: z.boolean(),
-  behindOwnerMs: z.number().int().nullable().optional(),
-  ownerPaused: z.boolean(),
-})
-export type WorkloadObservationDiagnosticsResponse = z.infer<typeof workloadObservationDiagnosticsResponseSchema>
-
 export const physicalDeviceDetailResponseSchema = z.object({
   deviceSourceId: guidSchema,
   logicalDeviceId: guidSchema,
@@ -570,7 +560,6 @@ export const physicalDeviceDetailResponseSchema = z.object({
   recentCommands: z.array(deviceCommandLogResponseSchema),
   availabilityDescriptor: capabilityAvailabilityDescriptorSchema.nullable().optional(),
   canonicalState: z.record(z.string(), canonicalCapabilityStateValueSchema.nullable()).nullable().optional(),
-  workloadObservation: z.array(workloadObservationDiagnosticsResponseSchema).nullable().optional(),
   supportsRedescribe: z.boolean().optional(),
 })
 export type PhysicalDeviceDetailResponse = z.infer<typeof physicalDeviceDetailResponseSchema>

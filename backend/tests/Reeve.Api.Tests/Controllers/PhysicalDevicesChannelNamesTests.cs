@@ -17,8 +17,7 @@ public sealed class PhysicalDevicesChannelNamesTests
     private readonly ILogicalDeviceService devices = Substitute.For<ILogicalDeviceService>();
 
     private PhysicalDevicesController Controller() => new(
-        Substitute.For<IPhysicalDeviceService>(), Substitute.For<ISourceTargetedCommandDispatcher>(), devices,
-        Substitute.For<IWorkloadObservationDiagnostics>(), Substitute.For<IAuthorizationService>())
+        Substitute.For<IPhysicalDeviceService>(), Substitute.For<ISourceTargetedCommandDispatcher>(), devices)
     {
         ControllerContext = new ControllerContext
         {

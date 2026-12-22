@@ -18,7 +18,6 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(CreateInstanceResponse))]
 [JsonSerializable(typeof(InstanceSpecRequest))]
 [JsonSerializable(typeof(InstanceSpecResponse))]
-[JsonSerializable(typeof(InstanceReleaseRequest))]
 [JsonSerializable(typeof(InstanceRef))]
 [JsonSerializable(typeof(OpenScopeRequest))]
 [JsonSerializable(typeof(ScopeRef))]

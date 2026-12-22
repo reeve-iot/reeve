@@ -26,16 +26,16 @@ internal sealed partial class InstanceLifecycle(
 
     public bool IsRunning => Volatile.Read(ref live) is not null;
 
-    public (InstanceBuild Build, long Generation)? RunningBuild => Volatile.Read(ref live) is { } running ? (running.Build, running.Generation) : null;
+    public InstanceBuild? RunningBuild => Volatile.Read(ref live)?.Build;
 
-    public Task<InstanceState> StartAsync(InstanceBuild build, long generation) =>
-        SerializedAsync(async () => live is { } running ? await ConfirmAsync(running, build, generation).ConfigureAwait(true) : await BeginAsync(build, generation, null).ConfigureAwait(true));
+    public Task<InstanceState> StartAsync(InstanceBuild build) =>
+        SerializedAsync(async () => live is { } running ? await ConfirmAsync(running, build).ConfigureAwait(true) : await BeginAsync(build, null).ConfigureAwait(true));
 
     public Task<InstanceState> StopAsync() =>
         SerializedAsync(async () => live is null ? new InstanceState.Stopped() : await StopLiveAsync().ConfigureAwait(true));
 
-    public Task<InstanceState> ReloadAsync(InstanceBuild build, long generation) =>
-        SerializedAsync(() => ReloadCoreAsync(build, generation));
+    public Task<InstanceState> ReloadAsync(InstanceBuild build) =>
+        SerializedAsync(() => ReloadCoreAsync(build));
 
     public async Task<InstanceHealth> HealthAsync()
     {
@@ -58,11 +58,11 @@ internal sealed partial class InstanceLifecycle(
         }
     }
 
-    private async Task<InstanceState> ConfirmAsync(Live running, InstanceBuild build, long generation)
+    private async Task<InstanceState> ConfirmAsync(Live running, InstanceBuild build)
     {
         try
         {
-            var refreshed = running with { Health = HealthOf(await BoundAsync(token => runtime.HealthAsync(instanceId, token)).ConfigureAwait(true)), Generation = generation };
+            var refreshed = running with { Health = HealthOf(await BoundAsync(token => runtime.HealthAsync(instanceId, token)).ConfigureAwait(true)) };
             Volatile.Write(ref live, refreshed);
             return RunningState(refreshed);
         }
@@ -70,8 +70,7 @@ internal sealed partial class InstanceLifecycle(
         {
             LogSlotGone(logger, instanceId);
             Volatile.Write(ref live, null);
-            await QuietlyAsync(BoundAsync(token => specs.ReleaseAsync(instanceId, running.Binding, token))).ConfigureAwait(true);
-            return await BeginAsync(build, generation, null).ConfigureAwait(true);
+            return await BeginAsync(build, null).ConfigureAwait(true);
         }
         catch (Exception exception)
         {
@@ -92,7 +91,7 @@ internal sealed partial class InstanceLifecycle(
         return new InstanceState.Stopped();
     }
 
-    private async Task<InstanceState> ReloadCoreAsync(InstanceBuild build, long generation)
+    private async Task<InstanceState> ReloadCoreAsync(InstanceBuild build)
     {
         var captured = live is null ? null : await CaptureAsync().ConfigureAwait(true);
         if (await DisposeLiveAsync().ConfigureAwait(true) is { } failed)
@@ -100,7 +99,7 @@ internal sealed partial class InstanceLifecycle(
             return failed;
         }
 
-        var began = await BeginAsync(build, generation, captured).ConfigureAwait(true);
+        var began = await BeginAsync(build, captured).ConfigureAwait(true);
         if (began is InstanceState.Failed && captured is not null)
         {
             await QuietlyAsync(BoundAsync(_ => KeepAsync(captured))).ConfigureAwait(true);
@@ -109,25 +108,24 @@ internal sealed partial class InstanceLifecycle(
         return began;
     }
 
-    private async Task<InstanceState> BeginAsync(InstanceBuild build, long generation, byte[]? carried)
+    private async Task<InstanceState> BeginAsync(InstanceBuild build, byte[]? carried)
     {
-        Guid? binding = null;
         var attempted = false;
+        LogStarting(logger, instanceId, build.PluginTypeId);
         try
         {
             var description = await DescribeAsync(build).ConfigureAwait(true);
-            var pulled = await BoundAsync(token => specs.PullAsync(instanceId, build, generation, description, token)).ConfigureAwait(true) switch
+            var pulled = await BoundAsync(token => specs.PullAsync(instanceId, build, description, token)).ConfigureAwait(true) switch
             {
                 InstanceSpecResult.Spec issued => issued,
                 InstanceSpecResult.Refused refused => throw new StartRefused(refused.Fault),
                 var other => throw new InvalidOperationException($"The spec result {other.GetType().Name} is not a known case."),
             };
             var spec = pulled.Create;
-            binding = spec.BindingId;
             attempted = true;
             var capabilities = await BoundAsync(token => runtime.CreateAsync(spec, token)).ConfigureAwait(true);
             var health = await BoundAsync(token => runtime.StartAsync(instanceId, token)).ConfigureAwait(true);
-            var running = new Live(build, generation, spec.BindingId, pulled.HomeReplicaId, capabilities, HealthOf(health), Interlocked.Increment(ref tokens));
+            var running = new Live(build, capabilities, HealthOf(health), Interlocked.Increment(ref tokens));
             Volatile.Write(ref live, running);
             await RestoreAsync(carried).ConfigureAwait(true);
             return RunningState(running);
@@ -136,7 +134,11 @@ internal sealed partial class InstanceLifecycle(
         {
             LogStartFailed(logger, exception, instanceId);
             Volatile.Write(ref live, null);
-            await AbandonAsync(attempted, binding).ConfigureAwait(true);
+            if (attempted)
+            {
+                await QuietlyAsync(BoundAsync(token => runtime.DisposeAsync(instanceId, token))).ConfigureAwait(true);
+            }
+
             return new InstanceState.Failed(FaultOf(exception));
         }
     }
@@ -154,19 +156,6 @@ internal sealed partial class InstanceLifecycle(
                 PluginCallCodes.TypeNotFound => new TypeDescription.NotExported(new DescribeRefusal(exception.Code, exception.Message)),
                 _ => throw new StartRefused(new Fault(InstanceFaults.NotStartable, exception.Message, exception.Data)),
             };
-        }
-    }
-
-    private async Task AbandonAsync(bool attempted, Guid? binding)
-    {
-        if (attempted)
-        {
-            await QuietlyAsync(BoundAsync(token => runtime.DisposeAsync(instanceId, token))).ConfigureAwait(true);
-        }
-
-        if (binding is { } bound)
-        {
-            await QuietlyAsync(BoundAsync(token => specs.ReleaseAsync(instanceId, bound, token))).ConfigureAwait(true);
         }
     }
 
@@ -210,7 +199,6 @@ internal sealed partial class InstanceLifecycle(
         }
 
         Volatile.Write(ref live, null);
-        await QuietlyAsync(BoundAsync(token => specs.ReleaseAsync(instanceId, running.Binding, token))).ConfigureAwait(true);
         return null;
     }
 
@@ -281,8 +269,7 @@ internal sealed partial class InstanceLifecycle(
             running.Build,
             JsonSerializer.SerializeToUtf8Bytes(running.Capabilities.Facts, PoolPluginJson.Default.InstanceFacts),
             running.Health,
-            running.Incarnation,
-            running.Home);
+            running.Incarnation);
 
     private static InstanceHealth HealthOf(PluginHealthReport report) =>
         new(Enum.Parse<InstanceHealthStatus>(report.Status.ToString()), report.Message, report.CheckedAtUtc);
@@ -294,6 +281,9 @@ internal sealed partial class InstanceLifecycle(
         TimeoutException => new Fault(InstanceFaults.LifecycleTimeout, $"A lifecycle step of the instance did not finish within {SupervisorTimings.StepBudget}.", NoData),
         _ => new Fault(InstanceFaults.StartFailed, $"Starting the instance failed: {exception.GetType().Name}.", NoData),
     };
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The instance {InstanceId} of the plugin type '{PluginTypeId}' is starting.")]
+    private static partial void LogStarting(ILogger logger, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool holds no slot for the instance {InstanceId} that the grain believed running; it is begun again.")]
     private static partial void LogSlotGone(ILogger logger, Guid instanceId);
@@ -316,7 +306,7 @@ internal sealed partial class InstanceLifecycle(
     [LoggerMessage(Level = LogLevel.Debug, Message = "A cleanup step of the instance {InstanceId} failed.")]
     private static partial void LogCleanupFailed(ILogger logger, Exception exception, Guid instanceId);
 
-    private sealed record Live(InstanceBuild Build, long Generation, Guid Binding, string Home, InstanceCapabilities Capabilities, InstanceHealth Health, long Incarnation);
+    private sealed record Live(InstanceBuild Build, InstanceCapabilities Capabilities, InstanceHealth Health, long Incarnation);
 
     private sealed class StartRefused(Fault fault) : Exception(fault.Message)
     {

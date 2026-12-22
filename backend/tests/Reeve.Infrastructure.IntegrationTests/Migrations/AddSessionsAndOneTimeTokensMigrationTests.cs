@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 [Collection("InfrastructureIntegration")]
 public sealed class AddSessionsAndOneTimeTokensMigrationTests
 {
-    private const string BeforeMigration = "20261222154537_AddTriggerMarks";
+    private const string BeforeMigration = "20261222162953_DropWorkloadCommands";
 
     [Fact]
     public async Task A_user_that_existed_gets_sessions_that_go_when_the_user_is_deleted()
