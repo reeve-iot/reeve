@@ -130,7 +130,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
     {
         const string json = "{\"offsetMinutes\":30,\"enabled\":true,\"label\":\"test\"}";
 
-        var result = TriggerSyncRunner.ParseTriggerConfiguration(json);
+        var result = TriggerConfiguration.Parse(json);
 
         result["offsetMinutes"].Should().Be("30");
         result["enabled"].Should().Be("true");

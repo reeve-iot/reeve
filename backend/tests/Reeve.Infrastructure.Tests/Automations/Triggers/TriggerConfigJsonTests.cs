@@ -15,5 +15,5 @@ public sealed class TriggerConfigJsonTests
     [InlineData("""{"value":true}""")]
     public void Admission_reads_each_value_kind_as_the_trigger_runtime_does(string payload) =>
         TriggerConfigJson.Text(TriggerConfigJson.Parse(payload), "value")
-            .Should().Be(TriggerSyncRunner.ParseTriggerConfiguration(payload).GetValueOrDefault("value"));
+            .Should().Be(TriggerConfiguration.Parse(payload).GetValueOrDefault("value"));
 }

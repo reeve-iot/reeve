@@ -121,7 +121,7 @@ public sealed partial class AutomationTriggerMatchGate(
         CancellationToken cancellationToken)
     {
         var onDevices = siblings
-            .Where(sibling => TriggerSyncRunner.IsDeviceBoundTriggerType(sibling.TriggerTypeId))
+            .Where(sibling => BuiltInTriggerTypes.IsDeviceBound(sibling.TriggerTypeId))
             .Select(sibling => (sibling.Id, Device: TriggerDeviceReference.Read(sibling.ConfigurationJson)))
             .Where(sibling => sibling.Device is not null)
             .Select(sibling => (sibling.Id, Device: sibling.Device!.Value))
@@ -164,7 +164,7 @@ public sealed partial class AutomationTriggerMatchGate(
 
         try
         {
-            var config = TriggerSyncRunner.ParseTriggerConfiguration(sibling.ConfigurationJson);
+            var config = TriggerConfiguration.Parse(sibling.ConfigurationJson);
             var satisfied = await condition.IsSatisfiedAsync(config, cancellationToken).ConfigureAwait(false);
             return satisfied switch
             {

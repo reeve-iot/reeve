@@ -77,7 +77,7 @@ public sealed class StateChangeTriggerOperatorTests
         var deviceId = harness.SeedSensor(21);
         var payload = $$"""{"deviceId":"{{deviceId}}","fromValue":null,"toValue":"22","operator":"gt","canonicalCapabilityKey":"sensor.temperature"}""";
         StateChangeComparison.DescribeConfigurationRefusal(TriggerConfigJson.Parse(payload)).Should().BeNull();
-        var plugin = harness.CreatePlugin(Reeve.Infrastructure.Automations.TriggerSyncRunner.ParseTriggerConfiguration(payload), out var fires);
+        var plugin = harness.CreatePlugin(Reeve.Infrastructure.Automations.TriggerConfiguration.Parse(payload), out var fires);
         await plugin.StartAsync(harness.Context, CancellationToken.None);
 
         await harness.Observe(deviceId);

@@ -1206,7 +1206,7 @@ public sealed partial class DemoContentBuilderTests
                 $"'{automationName}' fires on {expectedEvent}");
             cfg.RootElement.GetProperty("offsetMinutes").ValueKind.Should().Be(JsonValueKind.Number,
                 "the sun-trigger editor writes the offset as a number");
-            Reeve.Infrastructure.Automations.Triggers.SunTriggerPlugin.OffsetMinutesOf(TriggerSyncRunner.ParseTriggerConfiguration(trigger.ConfigurationJson))
+            Reeve.Infrastructure.Automations.Triggers.SunTriggerPlugin.OffsetMinutesOf(TriggerConfiguration.Parse(trigger.ConfigurationJson))
                 .Should().Be(expectedOffset);
         }
 
