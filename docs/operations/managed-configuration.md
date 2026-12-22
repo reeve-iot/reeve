@@ -101,7 +101,7 @@ A secret in a managed file takes the forms `X`, `X_FILE` and `X_REF`, like a sec
 - A plain `X` is read from the file and follows its reloads.
 - An `X_FILE` or `X_REF` is resolved when the host starts.
 - The database and Redis passwords and the data-protection key-encryption keys are read once at start, so a
-  change to them in a directory file needs a restart. The Helm migration Job reads no managed directory.
+  change to them in a directory file needs a restart.
 
 In a managed list, a resolved file or reference secret belongs to the entry that declared it, identified by its key
 (the index `Key`, the provider `Name`), the field, the form and the path or reference. Reordering, inserting and removing entries needs no restart.

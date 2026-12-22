@@ -10,9 +10,6 @@ public static class RollFaultKey
     public static string Of(OccurrenceKey key) =>
         Encode(key.ReplicaId, key.Incarnation, Subject(key.Subject), key.Version);
 
-    public static string SafeMode(string replicaId, Guid incarnation, string targetVersion) =>
-        Encode(replicaId, incarnation, "safe-mode", targetVersion);
-
     private static string Subject(FaultSubject subject) => subject switch
     {
         FaultSubject.Instance instance => $"instance:{instance.InstanceId:D}",
@@ -30,7 +27,6 @@ public sealed record RollFaultWrite(
 public static class RollFaults
 {
     private const int ReasonLimit = 500;
-    private const string SafeModeReason = "in safe mode after boot failures";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static bool IsUnacknowledged(string key, long latestSequence, IReadOnlyDictionary<string, long> acknowledged) =>
@@ -40,17 +36,15 @@ public static class RollFaults
         string targetVersion,
         IReadOnlyList<ReplicaTypeReport> censusReports,
         TypeRuntimeState ownState,
-        string ownReplicaId,
-        Guid ownIncarnation,
         IReadOnlyDictionary<string, long> acknowledged)
     {
         var seen = new Dictionary<string, RollFaultEntry>(StringComparer.Ordinal);
         foreach (var report in censusReports)
         {
-            Collect(seen, targetVersion, report.Occurrences, report.SafeMode, report.ReplicaId, report.Incarnation);
+            Collect(seen, targetVersion, report.Occurrences);
         }
 
-        Collect(seen, targetVersion, ownState.Occurrences, ownState.SafeMode, ownReplicaId, ownIncarnation);
+        Collect(seen, targetVersion, ownState.Occurrences);
         return seen
             .Where(f => IsUnacknowledged(f.Key, f.Value.LatestSequence, acknowledged))
             .ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
@@ -114,8 +108,7 @@ public static class RollFaults
             StringComparer.Ordinal);
 
     private static void Collect(
-        Dictionary<string, RollFaultEntry> seen, string targetVersion, IEnumerable<FaultOccurrences> occurrences,
-        SafeModeCause safeMode, string replicaId, Guid incarnation)
+        Dictionary<string, RollFaultEntry> seen, string targetVersion, IEnumerable<FaultOccurrences> occurrences)
     {
         foreach (var occurrence in occurrences)
         {
@@ -124,11 +117,6 @@ public static class RollFaults
                 Keep(seen, RollFaultKey.Of(occurrence.Key), new RollFaultEntry(
                     occurrence.LatestSequence, occurrence.Count, Truncate(occurrence.LatestReason), occurrence.Key.ReplicaId));
             }
-        }
-
-        if (safeMode == SafeModeCause.AutoAfterBootFailures)
-        {
-            Keep(seen, RollFaultKey.SafeMode(replicaId, incarnation, targetVersion), new RollFaultEntry(0, 1, SafeModeReason, replicaId));
         }
     }
 

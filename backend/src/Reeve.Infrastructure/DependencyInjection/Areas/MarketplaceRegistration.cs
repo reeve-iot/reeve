@@ -84,7 +84,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<BlueprintRepositoryService>();
         services.AddScoped<IBlueprintRepositoryService>(sp => sp.GetRequiredService<BlueprintRepositoryService>());
         services.AddScoped<IBlueprintMarketplaceService, BlueprintMarketplaceService>();
-        services.AddReeveJob<BlueprintValidationJob>(BlueprintValidationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
     }
 
     private static void RegisterWidgets(IServiceCollection services, IConfiguration configuration)

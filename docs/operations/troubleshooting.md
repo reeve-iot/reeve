@@ -45,11 +45,11 @@ and problems seen while building images or plugins, are in the [FAQ](../faq.md).
 | 0 | A clean stop, and also a race at shutdown or a faulted background service after the host started |
 | other | An operator command (`--migrate-only`, `--cluster-floor`, `--cluster-skip`, the compilation sweep) keeps its own codes |
 
-Only one replica may apply migrations at a time. With `Database:Startup:RunMigrationsOnStartup=true` on every
-replica of a cluster they collide on DDL and on the seed (a `23505` primary-key race) and crash-loop: let one
-replica or the migration Job migrate. A replica that migrates nothing still checks its cluster window, raises the
-floor and requires the workflow schema at the library head before it serves. The migration Job and the compilation
-sweep never join the cluster.
+Only one replica applies migrations at a time: it holds a database lock, and the others wait up to 2 minutes for it
+and then go on without it. A migration that takes longer can then collide on DDL and on the seed (a `23505`
+primary-key race): start one replica first, or migrate with `--migrate-only` before the replicas start. A replica that
+migrates nothing still checks its cluster window, raises the floor and requires the workflow schema at the library
+head before it serves. `--migrate-only` and the compilation sweep never join the cluster.
 
 Readiness covers PostgreSQL, safe mode and the replica's cluster state (a fenced or not yet admitted replica fails it). The read-replica health check is tagged `degraded`, not `ready`, because
 services that may read from a replica fall back to the primary. `/health/details` answers in full only to an
@@ -62,7 +62,7 @@ A safe-mode replica fails `/health/ready`, so the backend Service has no endpoin
 
 - **Port-forward to the pod's API.** `kubectl port-forward pod/<backend-pod> 8080` ignores readiness, so the API is reachable and the page is not. Sign in with `POST /api/auth/login` (body `{"userName": ..., "password": ...}`) and keep the session cookie (`curl -c jar -b jar`). List and switch plugins with `GET /api/admin/recovery/plugins` and `POST /api/admin/recovery/plugins/{id}/toggle`, then `POST /api/admin/recovery/restart` with the body `{"confirm": true}` (without it the answer is 400). The restart resets the failure count and stops the pod. Every other route answers 503 `replica_not_serving`.
 - **Delete the pod.** The replacement boots normally if the failure count was reset, which a safe-mode boot does once it has started.
-- **Wait, with the Helm chart's default startup probe only.** That probe checks `/health/ready` and never passes in safe mode, so the kubelet restarts the container after about 7 minutes (10 s plus 41 probes of 10 s) into a normal boot. If the fault is still there it fails twice (exit 75, growing back-off) and the next boot is safe mode again. With a manifest of your own whose startup probe is `/health/live`, with `startupProbe.enabled=false` or with another path there is no reset: the pod stays unready until you delete it or restart it through the port-forward.
+- **Wait, with the Helm chart's default startup probe only.** That probe checks `/health/ready` and never passes in safe mode, so the kubelet restarts the container after about 30 minutes (10 s plus 180 probes of 10 s) into a normal boot. If the fault is still there it fails twice (exit 75, growing back-off) and the next boot is safe mode again. With a manifest of your own whose startup probe is `/health/live`, with `startupProbe.enabled=false` or with another path there is no reset: the pod stays unready until you delete it or restart it through the port-forward.
 
 With the `--safe-mode` flag every restart is safe mode again; unset it first. Docker Compose has no probe and no reset: `docker restart` the container, or call the exempt recovery endpoints.
 
@@ -76,7 +76,7 @@ With the `--safe-mode` flag every restart is safe mode again; unset it first. Do
 | Brute-force protection allows several times the configured attempts | Replicas count under different `RateLimiting:KeyPrefix` values or against different Redis instances | Give every replica the same prefix and the same Redis |
 | A save takes up to a minute and then says not every server has confirmed it | The write answered `202 write_unconfirmed`: a replica crashed and its lease had not run out, or its applier stalled and had not fenced yet. The write is committed | Find the replica: `reeve_cluster_fences_total` by trigger, and the pods that restarted. Later saves are quick once it has fenced or its lease has expired |
 | A backend never starts listening and its pod or container restarts again and again (it exits with code 75 after `Hosting__StartupTimeoutSeconds`, 300 s by default), or a replica that rejoined after a fence stays out of rotation with readiness `loading.failed` | A configuration type's full load keeps failing there; the Error log names the type and the first entry it could not apply | When no replica has applied that entry, open a skip (`--cluster-skip`, see [running multiple replicas](running-multiple-replicas.md#readiness-and-degradation)). When others have, the fix is a release. Safe mode does not help |
-| Every replica logs that an acknowledged write may be lost on a failover | The cluster library's synchronous-replication check: the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`. It is a warning in the log and the `replication` status section; readiness is not affected | Make the standby synchronous; see [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg) |
+| Every replica logs that an acknowledged write may be lost on a failover | The cluster library's synchronous-replication check: the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`. It is a warning in the log and the `replication` status section; readiness is not affected | Nothing to do when you chose asynchronous replication: set `Cluster:CheckSynchronousReplication` to `false` to silence it. Otherwise make the standby synchronous; see [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg) |
 | A host just added to the egress allowlist is still refused, but only sometimes | The replica may not have applied the `egress` generation yet | Check reconciliation status and retry after it applies |
 | Users signed in through an identity provider are signed out at random | The provider answered `invalid_grant` for the token the session held: the refresh token was revoked, or a replica crashed in the milliseconds between the provider issuing a new one and storing it | Check the provider's session list for the account. Parallel requests do not cause this: the refresh is single-flighted across replicas, and a refusal is only acted on while the session still holds the refused token |
 | The plugin reload dialog reports success, but some requests still see the old build | The dialog reloads one replica and then polls whichever replica answers | Roll the deployment to converge plugin code on every replica |
@@ -492,12 +492,13 @@ type and no code ([automation reference](../reference/automation-and-workflows.m
 
 The orphaned-workload sweep removes workload rows whose owner, a plugin instance or an application, is gone; the
 workloads schema has no foreign key back to either, so nothing else notices one. A pass is refused while there is
-no plugin instance and no application at all, since every row would then read as orphaned. It runs on the leader only, every
-`Workloads:OrphanSweep:Interval` (5 minutes), and tears a row down only when it sees the same row on two consecutive
+no plugin instance and no application at all, since every row would then read as orphaned. It runs on one replica at a
+time, every `Workloads:OrphanSweep:Interval` (5 minutes), and tears a row down only when it sees the same row on two consecutive
 passes, so an orphan survives about two intervals and a restore caught mid-flight is not mistaken for a leak. When
 more than `Workloads:OrphanSweep:MaxOrphansPerPass` (5) rows qualify in one pass, it reports them and acts on none:
 a leak produces one row, and a fleet of orphans means a half-restored or wrong database. A refused pass forgets what
-it saw. A leadership hand-off costs one more pass. Set `Workloads:OrphanSweep:Enabled=false` to be told instead.
+it saw. A move to another replica costs one more pass. A pass that could not tear a row down fails and names the
+workload. Set `Workloads:OrphanSweep:Enabled=false` to switch the sweep off.
 
 Uninstalling a plugin type keeps its workload volumes; the uninstall dialog says where the retained data lives. A
 retained volume is bound again at install through an `existingClaim.<volumeId>` restore binding. Uninstalling a type
@@ -633,9 +634,7 @@ Once there are two flagged accounts, the "Disabled" recovery SQL below re-enable
 `"IsBuiltInAdministrator"` alone, not on a single row.
 
 **Where the initializer runs.** It runs at every start where `Database:Startup:RunMigrationsOnStartup`
-is true. That is the default, and it is how Compose runs. The Helm chart defaults
-`databaseMigration.runMigrationsOnStartup` to false, and then the initializer runs only in the
-migrate-only Job. That Job runs on `helm upgrade` or an Argo CD sync, so restarting a pod does not run it.
+is true. That is the default, and it is how Compose and the Helm chart run, so restarting the backend runs it.
 Running the backend image once with `--migrate-only`, with the same configuration but its own `REPLICA_ID` (not a live replica's), does the same.
 
 **Disabled.** Re-enable it offline, then sign in. No restart is needed.

@@ -207,6 +207,7 @@ import {
   type UpdateAutomationTriggerRequest,
   type UpdateSceneRequest,
   type UpdateWorkflowRequest,
+  userNotificationListResponseSchema,
   webhookInvocationResponseSchema,
   webhookResponseSchema,
   workflowBlockTypeResponseSchema,
@@ -2620,6 +2621,14 @@ export const apiClient = {
           url: `/api/geofences/${id}`,
         },
         z.undefined(),
+      ),
+  },
+  notifications: {
+    list: (after: number | undefined, signal?: AbortSignal) =>
+      apiRequest(
+        { method: 'GET', url: '/api/notifications', params: { after, limit: 50 } },
+        userNotificationListResponseSchema,
+        signal,
       ),
   },
   babyMonitor: {

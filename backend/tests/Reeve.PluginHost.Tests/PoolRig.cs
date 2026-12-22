@@ -50,9 +50,9 @@ internal sealed class PoolRig : IAsyncDisposable
         filesDirectory.Prepare();
         PluginFiles = new PoolPluginFiles(filesDirectory, Caller, HostTime, Logs.CreateLogger<PoolPluginFiles>());
         var calls = instanceCalls ?? new LoopbackInstanceCalls(Pair);
-        Host = new PoolInstanceHost(Caller, PluginFiles, new PoolOutputLocators(observations ?? new ScriptedObservations(), calls), HostTime, Logs) { ContextCreated = contextCreated, Homes = homes };
+        Host = new PoolInstanceHost(Caller, NoHostReplicas.Instance, PluginFiles, new PoolOutputLocators(observations ?? new ScriptedObservations(), calls), HostTime, Logs) { ContextCreated = contextCreated, Homes = homes };
         Host.Register(Pair.B);
-        Types = new PoolTypeHost(Caller, PluginFiles, Host, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired, InstanceCalls = calls, Homes = homes };
+        Types = new PoolTypeHost(Caller, NoHostReplicas.Instance, PluginFiles, Host, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired, InstanceCalls = calls, Homes = homes };
         Types.Register(Pair.B);
         foreach (var endpoints in PoolEndpointSets.All)
         {
@@ -343,13 +343,6 @@ internal sealed class PoolRig : IAsyncDisposable
     {
         var answers = new RevealAnswers();
         Pair.A.Handle(BlockHostTargets.RevealSecret, PoolPluginJson.Default.BlockSecretRevealRequest, PoolPluginJson.Default.BlockSecretRevealResponse, (request, _, cancellationToken) => answers.AnswerAsync(request, cancellationToken));
-        return answers;
-    }
-
-    public TriggerFireAnswers AnswerTriggerFires()
-    {
-        var answers = new TriggerFireAnswers();
-        Pair.A.Handle(TriggerHostTargets.Fire, PoolPluginJson.Default.TriggerFireRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) => answers.AnswerAsync(request));
         return answers;
     }
 

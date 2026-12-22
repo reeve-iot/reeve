@@ -114,6 +114,19 @@ describe('adminHub — shared connection', () => {
     }
   })
 
+  it('starts again at once when the browser is back online', async () => {
+    subscribe(['AlertsChanged'], () => {})
+    await flushAsync()
+    const conn = getLastConn()
+    const onclose = conn.onclose.mock.calls[0][0] as () => void
+    onclose()
+    expect(conn.start).toHaveBeenCalledTimes(1)
+
+    window.dispatchEvent(new Event('online'))
+
+    expect(conn.start).toHaveBeenCalledTimes(2)
+  })
+
   it('tells a subscriber joining a live connection that this is not a first start', async () => {
     subscribe(['AlertsChanged'], () => {})
     await flushAsync()

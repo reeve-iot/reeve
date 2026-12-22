@@ -49,8 +49,7 @@ public sealed class PluginOAuthClientTokenStore : IPluginOAuthClientTokenStore
         }
         else
         {
-            existing.Update(encryptedAccess, encryptedRefresh, tokens.ExpiresAt, tokens.ScopeSpaceSeparated, now,
-                preserveRefreshTokenIfNull: false);
+            existing.Update(encryptedAccess, encryptedRefresh, tokens.ExpiresAt, tokens.ScopeSpaceSeparated, now);
         }
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -82,12 +81,6 @@ public sealed class PluginOAuthClientTokenStore : IPluginOAuthClientTokenStore
         {
             yield return (record.PluginInstanceId, Decrypt(record));
         }
-    }
-
-    internal static async Task<OAuthClientTokenRecord?> LoadRawAsync(Guid pluginInstanceId, ReeveDbContext db, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(db);
-        return await db.OAuthClientTokens.FirstOrDefaultAsync(t => t.PluginInstanceId == pluginInstanceId, cancellationToken);
     }
 
     internal OAuthClientTokenSet Decrypt(OAuthClientTokenRecord record)

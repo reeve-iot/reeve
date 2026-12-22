@@ -403,9 +403,9 @@ marker and a removal shows no notice, and its delivery is logged as failed and n
 
 Its `IPluginDrainable` works in a pool (see [limits of a pooled instance](#limits-of-a-pooled-instance)), and so do its
 `IAdapterTelemetryIngestor` and `IAdapterDataFrameIngestor`, whose calls each end after 30 s there (see
-[adapter frames](#adapter-frames-and-observation)). So do its `IAdapterObservationConsumer` and
-`IAdapterObservationCheckpointSource` (see [opting in](#opting-in-iadapterobservationconsumer) and
-[checkpoints](#checkpoints-iadapterobservationcheckpointsource)). Its `ICameraWebRtcSource`, `ICameraMediaSource` and
+[adapter frames](#adapter-frames-and-observation)). Its
+`IAdapterObservationConsumer` and `IAdapterObservationCheckpointSource` do not stop it from loading, but the host never
+calls them. Its `ICameraWebRtcSource`, `ICameraMediaSource` and
 `ICameraPlaneIngestSource` work, but each read ends after 10 s, and so
 does `CanNegotiateAsync`; an open and a send of a WebRTC session end after 30 s and its close after 10 s (see [limits of
 a pooled instance](#limits-of-a-pooled-instance)). A signal you raise before `OpenWebRtcSessionAsync` returns reaches
@@ -602,8 +602,7 @@ failure is logged, as one that throws is, and the adapter session stays open. Th
 dispatch closes a session only when one envelope's dispatch outlasts it, for example a snapshot whose frames each wait
 their 30 s. Each frame call that waits holds one of the instance's 16 places until it answers or its 30 s end, one per
 adapter session, so a plugin that hangs in its ingest with many adapter sessions delays its own commands by up to 30 s.
-An observation and a gap notice hold a place the same way, for up to 30 s, and a checkpoint call for up to the handover
-drain timeout plus 10 s, at least 30 s. The payload of a data frame crosses as a string and must fit one 1 MiB call once
+The payload of a data frame crosses as a string and must fit one 1 MiB call once
 JSON has escaped it: a frame that does not is refused before it reaches you and dropped the same way. The backend's
 proxy escapes the payload when it writes the call: a quotation mark and each of the HTML-sensitive characters `<`, `>`,
 `&` and `'` grow sixfold under the default encoder, and non-ASCII characters grow by less, so the practical ceiling of a
@@ -1098,7 +1097,7 @@ The tokens reach your submit of the OAuth step in `ConfigFlowContext.OAuth` and 
 
 A token response without a positive `expires_in` counts as valid for 3600 seconds.
 
-A background service refreshes tokens ahead of expiry and honours refresh-token rotation. When the provider rejects the refresh grant, or after repeated transient failures, it marks the instance as requiring re-authentication, audits `plugin.oauth.reauth_required` and raises the `oauth.reauth_required` issue on the instance. That is an Error alert that tells the operator to sign in again through Edit configuration. A successful refresh, or an options flow that saves new tokens, clears the flag and the alert.
+The host refreshes the token when the plugin asks for it and it is about to expire, and honours refresh-token rotation, so ask for the token before each use instead of keeping it. While the provider cannot be reached or refuses, the plugin gets the stored token until it expires, and then an `InvalidOperationException` that names the cause. When the provider answers `invalid_grant`, or the stored sign-in cannot be decrypted, the host marks the instance as requiring re-authentication, audits `plugin.oauth.reauth_required` and raises the `oauth.reauth_required` issue on the instance. That is an Error alert that tells the operator to sign in again through Edit configuration. A successful refresh, or an options flow that saves new tokens, clears the flag and the alert.
 
 ## Discovery matchers
 

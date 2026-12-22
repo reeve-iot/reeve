@@ -45,12 +45,8 @@ public static partial class ServiceCollectionExtensions
                 sp.GetRequiredService<IPluginAssemblyPaths>(),
                 sp.GetRequiredService<ReeveWorkflow.Core.Compilation.IWorkflowTypeRegistry>(),
                 sp.GetRequiredService<WorkflowBlockRegistry>(),
-                sp.GetRequiredService<TriggerPluginRegistry>(),
-                sp.GetRequiredService<AutomationTriggerReloader>(),
                 sp.GetRequiredService<NativeBootLedger>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
-                sp.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>(),
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerServices>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginTypeActivationGate>(),
@@ -96,6 +92,11 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterPluginInstances(IServiceCollection services)
     {
+        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>();
+        services.AddSingleton<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Plugins.Cluster.PluginConfig>>(
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>());
+        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.IGenerationView>(
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginAssemblyPaths,
             Reeve.Infrastructure.Plugins.InstalledAssemblyPaths>();
         services.AddSingleton<PluginInstanceManager>();
@@ -188,7 +189,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<PluginOAuthClientTokenStore>();
         services.AddSingleton<IPluginOAuthClientTokenStore>(sp => sp.GetRequiredService<PluginOAuthClientTokenStore>());
         services.AddSingleton<IPluginOAuthEgress, PluginOAuthEgress>();
-        services.AddHttpClient(Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner.RefreshClientName, c =>
+        services.AddHttpClient(PluginOAuthRefresh.ClientName, c =>
         {
             c.Timeout = TimeSpan.FromSeconds(10);
         })
@@ -203,9 +204,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.OAuth.IRemoteOAuthRefreshContexts>(sp =>
             ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.OAuth.RemoteOAuthRefreshContexts>(
                 sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner>();
-        services.AddReeveTenureUnit<Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        services.AddScoped<PluginOAuthRefresh>();
     }
 
     internal static IServiceCollection AddPluginsOptions(this IServiceCollection services, IConfiguration configuration)

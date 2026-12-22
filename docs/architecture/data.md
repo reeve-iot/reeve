@@ -346,8 +346,8 @@ hard-deleted only through `LogicalDeviceRemoval`
 ### Device history sweep
 
 **Removing a device never deletes its history; a sweep does.** A hard device delete (an instance delete, a plugin reporting its last source removed, or the operator removing the device)
-commits the device, its merge suggestions and its small per-device sets in one transaction, signals the sweep and
-returns. `DeviceHistoryOrphanSweepJob` is the only code that deletes telemetry, state-event and event-log history and
+commits the device, its merge suggestions and its small per-device sets in one transaction and
+returns. `DeviceHistoryOrphansStep` is the only code that deletes telemetry, state-event and event-log history and
 the hourly aggregate's buckets for a removed device.
 
 Removal must cost time bounded by the device's configuration, not by the size of its history. These histories have
@@ -355,21 +355,19 @@ no foreign key and can be millions of rows, so a delete on the removal's call pa
 timeout or hold the plugin's per-device lock, or the update lock during an uninstall, for as long as the history is
 long.
 
-- The sweep wakes on the signal (a one-slot coalescing signal, relayed to peers over the cluster bus) and every ten
-  minutes, starting one minute after boot. One replica sweeps: the owner of the `device-history-orphan-sweep` kind.
+- The sweep is the maintenance step `device-history-orphans`. It runs once in the home, every ten minutes, and a minute
+  after a run that deleted something.
 - It finds devices with history but no device row by walking the device-id index. The hourly aggregate is a source of
   its own, walked through its materialisation hypertable, so a device whose raw rows have aged out still has its
   buckets deleted; buckets are deleted from the materialisation hypertable, not the view, and a later refresh does not
   bring them back because the raw rows are gone.
 - It deletes in batches of a few thousand rows, each its own short statement outside any transaction, holding no
   device or plugin lock. Limits are per table per pass so one backlog cannot hold up others. It checks cancellation
-  between batches and logs and skips an orphan whose delete fails. Batches are raw SQL: EF's `Take().ExecuteDelete()`
-  renders `DELETE … WHERE EXISTS`, which PostgreSQL plans with an extra aggregate, so a batch is chosen through the
-  device index and deleted by key, one device at a time.
-- A removed device's history is normally gone within seconds, not when the call returns. A wake sent while no replica
-  owns the kind, or a replica that dies between the commit and the sweep, waits for the new owner's first pass, one
-  minute after its tenure starts. Rows written for a device after its removal are orphans too. A failed removal
-  signals nothing, and a live device's history is never an orphan's.
+  between batches. An orphan whose delete fails does not stop the others, and the run then reports the failure.
+  Batches are raw SQL: EF's `Take().ExecuteDelete()` renders `DELETE … WHERE EXISTS`, which PostgreSQL plans
+  with an extra aggregate, so a batch is chosen through the device index and deleted by key, one device at a time.
+- A removed device's history normally starts to go within ten minutes, not when the call returns. Rows written for a
+  device after its removal are orphans too, and a live device's history is never an orphan's.
 
 ### Refusals
 
@@ -569,9 +567,7 @@ provider is state, not configuration. The kinds are:
 - Refusals. Removing `db`, the active provider, the target of a running migration or
   the source of a migration awaiting purge; editing the target of a running migration, the source of a migration awaiting
   purge, or the location (bucket, endpoint, prefix, path style, root path) of the active provider, while credentials and
-  region may change; switching to an unknown provider, to the active one, or while a migration runs; aborting when no migration runs (`storage_abort_nothing_running`); adding, editing or
-  removing any provider, any switch and any abort, while the replicas run more than one build
-  (`storage_mixed_fleet`, decided with `IHostBuildConsensus`, failing closed when the fleet cannot be read). One pure
+  region may change; switching to an unknown provider, to the active one, or while a migration runs; aborting when no migration runs (`storage_abort_nothing_running`). One pure
   decision function holds these rules. Every state conflict is a `409` with an `errorCode` naming the reason
   (`storage_provider_active`, `storage_provider_in_migration`,
   `storage_provider_location_locked`, `storage_provider_migration_target`, `storage_provider_built_in`,
@@ -701,23 +697,17 @@ dedicated tables.
   a 500.
 - The onboarding time zone is the client's own (IANA) and is persisted, so cron triggers resolve wall-clock
   schedules in the user's zone; a blank value resets to `Etc/UTC`. Language says nothing about location.
-- Demo content is seeded by a durable cluster command. Completing onboarding with demo content, and the Home
-  settings "Seed demo content" button, send a command of the kind `demo-content-seed` and answer at once with its run
-  id; the kind's owner runs the seeder. Installing the plugin and waiting on the simulator can take minutes, longer than
-  a proxy timeout. A run whose owner is lost is run again (`InDoubtPolicy.ReRun`), every seeder step resumes from what
-  the first attempt left, and one key serialises runs per owner. Any replica reads a run's state (queued, running,
-  succeeded or failed, with the seeder's outcome and reason) from the command row, long-polling up to two seconds.
-  Progress has no stage between running and the outcome.
-- Completion starts the run only after home and room edits are saved, so the run sees them. The onboarding run id
-  is derived from the user, so a repeated completion finds the same run; a Home settings run gets a fresh id. The Home
-  settings reseed is gated by `home.manage`, not by onboarding state, so an operator who onboarded against a down
-  simulator can recover; with no home there is nothing to attach demo content to.
-- The household's latest run is named by the newest audit row a start wrote (`home.demo-content.requested`, or
-  `user.onboarding.completed` with demo chosen), because the command store cannot list runs. A run is considered only
-  for the command retention (24 hours) after its start, which keeps the read a short range of the `created_at_utc`
-  index; a run still in progress after that reads as none. "Newest" is the audit row's time, written from each replica's
-  clock, then its id, so two starts on two replicas within their clock skew may resolve to either. A start whose audit
-  write failed is not found until the next run.
+- Demo content is seeded by one grain of the backend cluster (`DemoContentGrain`, key `home`). Completing onboarding
+  with demo content, the Home settings "Seed demo content" button and demo mode ask it to start a run, and it answers at
+  once with the run id. Installing the plugin and waiting on the simulator can take minutes, longer than a proxy timeout,
+  so the run is a background task of the grain. There is one run at a time: a start during a run answers that run.
+- The grain keeps the last run (queued, running, succeeded or failed, with the seeder's outcome and reason) in grain
+  storage, so any replica reads it and it survives a restart. A run that was active when its replica ended reads as
+  failed and is not resumed; a new run reuses what it left. The API reports a run for 24 hours after its start and
+  answers `none` after that. The audit entries of a start and of an outcome are records only.
+- Completion starts the run only after home and room edits are saved, so the run sees them. The Home settings reseed is
+  gated by `home.manage`, not by onboarding state, so an operator who onboarded against a down simulator can recover;
+  with no home there is nothing to attach demo content to.
 - Demo devices come from a plugin's own sync, never from database-only device rows, which would have no live
   integration source and fail telemetry and command paths silently.
 
@@ -896,7 +886,7 @@ per-workflow or bundle export, and automation patterns by blueprints. See
 | Audit cleanup spikes CPU rather than dropping chunks | Audit retention is a bulk delete on a regular table, so it bloats. |
 | Replicas collide on start-up with duplicate-key errors | Several are applying schema and seed at once without the boot lock; the lock serialises them and the loser re-runs the idempotent initializer. |
 | Devices and their history are gone after a plugin was removed | The removal was an instance delete: every source of those devices belonged to that instance, so the aggregates were hard-deleted and the sweep removed their history. Devices with a second source only lost that source. Uninstalling the type cascades nothing and is refused while any instance exists. |
-| A removed device's history is still in the database | The sweep runs on the owner of `device-history-orphan-sweep`; without an owner the rows wait for the next owner's first pass. |
+| A removed device's history is still in the database | The maintenance step `device-history-orphans` deletes it, every ten minutes and in bounded amounts. |
 | The instance will not boot | After two consecutive failed boots it engages safe mode, with non-essential subsystems disabled and the Cluster tab of System status for recovery. Boot state is kept only in the database: a boot that fails because the database cannot be reached waits for it first (`Database:StartupWaitSeconds`), then exits uncounted. |
 | The status line shows Attention while the Alerts badge is zero | A box is in `Attention` on its own facts (for example a version split), which raises no alert. |
 

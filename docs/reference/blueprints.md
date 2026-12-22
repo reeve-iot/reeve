@@ -313,7 +313,6 @@ last success, and a failed one after 5, 10, 20 minutes and so on, up to six hour
 
 | Option | Default | Meaning |
 |---|---|---|
-| `Blueprints:ValidationHourOfDay` | `3` | Hour of the daily re-validation pass |
 | `Blueprints:MaxManifestSizeBytes` | `2097152` | Largest accepted manifest |
 | `Blueprints:Marketplace:KeepLastVersions` | `5` | Install history rows kept per user and blueprint |
 | `Blueprints:Marketplace:MarketplacePageSize` | `30` | Gallery page size |

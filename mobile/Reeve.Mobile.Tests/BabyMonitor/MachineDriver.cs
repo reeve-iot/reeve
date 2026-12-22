@@ -14,7 +14,7 @@ internal sealed class MachineDriver
 
     public Guid ProfileId { get; } = Guid.NewGuid();
 
-    public MonitorTimings T { get; } = MonitorTimings.Default;
+    public MonitorTimings T { get; init; } = MonitorTimings.Default;
 
     public TimeSpan Now { get; set; } = TimeSpan.FromSeconds(100);
 

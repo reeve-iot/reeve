@@ -5,7 +5,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -127,7 +126,6 @@ public sealed class DiscoveryServicePersistenceIntegrationTests
             instanceManager,
             Options.Create(new DiscoveryOptions { CandidateTtlMinutes = TtlMinutes }),
             TestDomainMetrics.Create(),
-            Substitute.For<ISafeModeState>(),
             clock,
             log);
 

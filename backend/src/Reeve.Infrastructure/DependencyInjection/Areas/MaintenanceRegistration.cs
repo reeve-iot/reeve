@@ -50,12 +50,10 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IAuditWriter>(sp => sp.GetRequiredService<AuditWriter>());
         services.AddScoped<IAuditWriteConfirmation>(sp => sp.GetRequiredService<AuditWriter>());
         services.AddSingleton<IPluginAuditSink, HostEndpointAuditSink>();
-        services.AddHostedService<AuditRetentionHostedService>();
 
         services.AddSingleton<Reeve.Infrastructure.Security.BlockedEgressRecorder>();
         services.AddSingleton<Reeve.Infrastructure.Security.IBlockedEgressRecorder>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Security.BlockedEgressRecorder>());
         services.AddHostedService<Reeve.Infrastructure.Security.BlockedEgressWriter>();
-        services.AddHostedService<Reeve.Infrastructure.Security.BlockedEgressRetentionHostedService>();
     }
 }

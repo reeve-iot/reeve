@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.ObjectStorage;
@@ -33,7 +32,6 @@ public sealed partial class DiscoveryService : BackgroundService
     private readonly IPluginInstanceManager pluginInstanceManager;
     private readonly DiscoveryOptions options;
     private readonly DomainMetrics metrics;
-    private readonly ISafeModeState safeModeState;
     private readonly ISystemClock systemClock;
     private readonly ILogger<DiscoveryService> logger;
 
@@ -48,7 +46,6 @@ public sealed partial class DiscoveryService : BackgroundService
         IPluginInstanceManager pluginInstanceManager,
         IOptions<DiscoveryOptions> options,
         DomainMetrics metrics,
-        ISafeModeState safeModeState,
         ISystemClock systemClock,
         ILogger<DiscoveryService> logger)
     {
@@ -58,7 +55,6 @@ public sealed partial class DiscoveryService : BackgroundService
         this.pluginInstanceManager = pluginInstanceManager;
         this.options = options.Value;
         this.metrics = metrics;
-        this.safeModeState = safeModeState;
         this.systemClock = systemClock;
         this.logger = logger;
     }
@@ -72,11 +68,6 @@ public sealed partial class DiscoveryService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (safeModeState.IsActive)
-        {
-            logger.LogInformation("Safe mode is active. DiscoveryService is idle.");
-            return;
-        }
         LogDiscoveryServiceStarting(logger, providers.Count, options.IntervalSeconds);
 
         if (providers.Count == 0)

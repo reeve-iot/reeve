@@ -28,6 +28,7 @@ public sealed class BabyMonitorAlarmActivity : Activity
     private Guid profileId;
     private int slot;
     private Guid? episodeId;
+    private RingKind kind;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -83,6 +84,8 @@ public sealed class BabyMonitorAlarmActivity : Activity
         Guid.TryParse(intent?.GetStringExtra(DeviceDeepLinkKeys.BabyMonitorProfileId), out profileId);
         slot = intent?.GetIntExtra(DeviceDeepLinkKeys.BabyMonitorSlot, 0) ?? 0;
         episodeId = Guid.TryParse(intent?.GetStringExtra(DeviceDeepLinkKeys.BabyMonitorEpisodeId), out var episode) ? episode : null;
+
+        kind = (RingKind)(intent?.GetIntExtra(BabyMonitorAndroid.KindExtra, (int)RingKind.Episode) ?? (int)RingKind.Episode);
 
         var layout = new LinearLayout(this) { Orientation = Orientation.Vertical };
         layout.SetGravity(GravityFlags.Center);
@@ -152,7 +155,7 @@ public sealed class BabyMonitorAlarmActivity : Activity
     private void Refresh()
     {
         var view = sessions?.Snapshot.FirstOrDefault(candidate => candidate.ProfileId == profileId);
-        if (view?.Ring is null)
+        if (view?.Ring != kind)
         {
             Finish();
         }
