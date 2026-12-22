@@ -173,7 +173,7 @@ asked.
 ### The proxy
 
 Each replica runs one proxy, started with the host, with one listener. The listener exists only when the section
-`Plugins:Pools:EgressProxy` is set and the host is not in safe mode (the chart sets the section on every backend pod,
+`Plugins:Pools:EgressProxy` is set (the chart sets the section on every backend pod,
 listening on every address and advertised as the pod's own address, the Compose files set it to the service name of each
 backend, and a developer's run sets a loopback address with the port 0). It listens on the configured address and port
 and serves the [pools](../plugins.md#the-connection-of-a-pool). It speaks SOCKS5 `CONNECT` only, offers
@@ -218,7 +218,7 @@ a port that is then advertised, is accepted only with a loopback `ListenAddress`
 IP address literal of at most 253 characters, and a bracketed IPv6 literal such as `[::1]` is accepted. A partial or
 invalid section stops the backend at start with a message that names the key, as every option of `Plugins:Pools` does. A
 bind that fails stops the start of the host with one message that names `Plugins:Pools:EgressProxy:ListenAddress`,
-`Plugins:Pools:EgressProxy:Port`, the address and the socket error, and counts as a failed boot toward safe mode. A
+`Plugins:Pools:EgressProxy:Port`, the address and the socket error. A
 multi-replica host takes the section on every replica, each advertising its own address, because a scope dials the
 replica that opened it and an instance any live one. A host without the section refuses a type whose effective grant
 includes `http.outbound` in such a pool (`egress_proxy_not_configured`). The options are read once, so a change needs a

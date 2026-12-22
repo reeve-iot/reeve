@@ -33,7 +33,7 @@ public sealed class InstalledAssemblyPathsPinnedVersionTests
 
         var paths = PathsOver(db);
 
-        paths.ReadPinnedInstalledVersion(TypeId).Pin.Should().Be("2.7.4",
+        paths.ReadInstallation(TypeId).Installation!.InstalledVersion.Should().Be("2.7.4",
             "the installation record is the authoritative source of the pinned version");
     }
 
@@ -49,7 +49,7 @@ public sealed class InstalledAssemblyPathsPinnedVersionTests
 
         var paths = PathsOver(db);
 
-        paths.ReadPinnedInstalledVersion(TypeId).Pin.Should().Be("3.1.0",
+        paths.ReadInstallation(TypeId).Installation!.InstalledVersion.Should().Be("3.1.0",
             "the installation record alone is authoritative — a grant that disagrees must never take precedence");
     }
 
@@ -63,7 +63,7 @@ public sealed class InstalledAssemblyPathsPinnedVersionTests
 
         var paths = PathsOver(db);
 
-        paths.ReadPinnedInstalledVersion(TypeId).Pin
+        paths.ReadInstallation(TypeId).Installation
             .Should().BeNull("no installation for this type ⇒ nothing is pinned ⇒ the resolver falls back to newest-dir");
     }
 
@@ -82,7 +82,7 @@ public sealed class InstalledAssemblyPathsPinnedVersionTests
 
         var paths = PathsOver(db);
 
-        paths.ReadPinnedInstalledVersion(TypeId).Pin
+        paths.ReadInstallation(TypeId).Installation!.InstalledVersion
             .Should().Be("newer-from-higher-id",
                 "the most-recently-updated row wins — the operator's last install/rollback is the intended "
                 + "version, even though its RepositoryId sorts higher; ordering by the timestamp is provider-safe");
@@ -102,7 +102,7 @@ public sealed class InstalledAssemblyPathsPinnedVersionTests
 
         var paths = PathsOver(db);
 
-        paths.ReadPinnedInstalledVersion(TypeId).Pin
+        paths.ReadInstallation(TypeId).Installation!.InstalledVersion
             .Should().Be("from-lower-id",
                 "with equal timestamps the final fallback is the lowest RepositoryId (ordinal) — still deterministic");
     }

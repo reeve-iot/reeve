@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220233140_AddPluginPoolReplicas";
+    public override string LastMigrationId => "20261222152156_TmpDrop";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2797,6 +2797,12 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsEnabled")
                     .HasColumnType("boolean");
 
+                b.Property<bool>("IsNotificationSink")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("is_notification_sink");
+
                 b.Property<string>("PluginTypeId")
                     .IsRequired()
                     .HasMaxLength(100)
@@ -2835,6 +2841,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                         CreatedAtUtc = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                         DisplayName = "System",
                         IsEnabled = true,
+                        IsNotificationSink = false,
                         PluginTypeId = "system",
                         RequiresReauth = false,
                         SignatureStatus = 0,
@@ -5111,7 +5118,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
-                b.Property<Guid>("AlertId")
+                b.Property<Guid?>("AlertId")
                     .HasColumnType("uuid")
                     .HasColumnName("alert_id");
 
@@ -5137,8 +5144,13 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("created_at_utc")
                     .HasDefaultValueSql("now()");
 
+                b.Property<DateTimeOffset>("ExpiresAtUtc")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at_utc")
+                    .HasDefaultValueSql("now() + interval '24 hours'");
+
                 b.Property<string>("Fingerprint")
-                    .IsRequired()
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("fingerprint");
@@ -5166,11 +5178,11 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("next_attempt_at_utc")
                     .HasDefaultValueSql("now()");
 
-                b.Property<int>("Occurrence")
+                b.Property<int?>("Occurrence")
                     .HasColumnType("integer")
                     .HasColumnName("occurrence");
 
-                b.Property<int>("Severity")
+                b.Property<int?>("Severity")
                     .HasColumnType("integer")
                     .HasColumnName("severity");
 
@@ -5190,6 +5202,10 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(200)")
                     .HasColumnName("title");
 
+                b.Property<long?>("UserNotificationId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("user_notification_id");
+
                 b.HasKey("Id");
 
                 b.HasIndex("CompletedAtUtc")
@@ -5203,12 +5219,19 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("SinkInstanceId")
                     .HasDatabaseName("ix_alert_delivery_outbox_sink_instance");
 
+                b.HasIndex("UserNotificationId", "SinkInstanceId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_alert_delivery_outbox_user_notification_sink")
+                    .HasFilter("user_notification_id IS NOT NULL");
+
                 b.HasIndex("AlertId", "Occurrence", "Severity", "SinkInstanceId")
                     .IsUnique()
                     .HasDatabaseName("ux_alert_delivery_outbox_alert_occurrence_severity_sink");
 
                 b.ToTable("alert_delivery_outbox", "core", t =>
                     {
+                        t.HasCheckConstraint("ck_alert_delivery_outbox_parent", "num_nonnulls(alert_id, user_notification_id) = 1");
+
                         t.HasCheckConstraint("ck_alert_delivery_outbox_severity", "severity BETWEEN 0 AND 3");
 
                         t.HasCheckConstraint("ck_alert_delivery_outbox_state", "state IN ('Pending', 'Sent', 'Failed', 'Skipped', 'Superseded')");
@@ -5543,42 +5566,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasAnnotation("TimescaleDB:WithNoData", true);
             });
 
-        modelBuilder.Entity("Reeve.Infrastructure.Bootstrap.BootStateEntity", b =>
-            {
-                b.Property<bool>("Singleton")
-                    .HasColumnType("boolean")
-                    .HasColumnName("Singleton");
-
-                b.Property<int>("ConsecutiveFailures")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(0);
-
-                b.Property<string>("LastFailureReason")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
-
-                b.Property<DateTimeOffset?>("LastFailureUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTimeOffset?>("LastSuccessfulBootUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.HasKey("Singleton");
-
-                b.ToTable("boot_state", "bootstrap", t =>
-                    {
-                        t.HasCheckConstraint("CK_boot_state_singleton", "\"Singleton\" = true");
-                    });
-
-                b.HasData(
-                    new
-                    {
-                        Singleton = true,
-                        ConsecutiveFailures = 0
-                    });
-            });
-
         modelBuilder.Entity("Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotHeadEntity", b =>
             {
                 b.Property<string>("Feature")
@@ -5676,6 +5663,55 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_applied_snapshot_versions_superseded_at_utc");
 
                 b.ToTable("applied_snapshot_versions", "core");
+            });
+
+        modelBuilder.Entity("Reeve.Infrastructure.Notifications.UserNotificationRow", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("CameraMediaJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("camera_media");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc")
+                    .HasDefaultValueSql("now()");
+
+                b.Property<string>("Level")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("level");
+
+                b.Property<string>("Message")
+                    .IsRequired()
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("message");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("title");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId", "Id")
+                    .HasDatabaseName("ix_user_notifications_user");
+
+                b.ToTable("user_notifications", "core");
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.ObjectStorage.Migration.ObjectStorageMigrationEntity", b =>
@@ -6582,14 +6618,18 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Reeve.Infrastructure.Alerts.AlertRow", null)
                     .WithMany()
                     .HasForeignKey("AlertId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.Cascade);
 
                 b.HasOne("Reeve.Domain.Entities.PluginInstance", null)
                     .WithMany()
                     .HasForeignKey("SinkInstanceId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.HasOne("Reeve.Infrastructure.Notifications.UserNotificationRow", null)
+                    .WithMany()
+                    .HasForeignKey("UserNotificationId")
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.Alerts.AlertRow", b =>
@@ -6634,6 +6674,15 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.Alerts.AlertUserStateRow", b =>
+            {
+                b.HasOne("Reeve.Domain.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Reeve.Infrastructure.Notifications.UserNotificationRow", b =>
             {
                 b.HasOne("Reeve.Domain.Entities.User", null)
                     .WithMany()

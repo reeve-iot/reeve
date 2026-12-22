@@ -1,7 +1,8 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using Reeve.Cluster;
+using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Alerts.Delivery;
@@ -15,7 +16,8 @@ public sealed class AlertDeliveryDispatcherTests
     private static readonly DateTimeOffset Now = new(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid SinkId = Guid.NewGuid();
 
-    private readonly TestOwnedContext _owner = new("alert-delivery");
+    private readonly FakeTimeProvider _time = new(Now);
+    private IFeatureConfig<HomeConfig> _home = HomeConfigs.Default;
     private readonly FakeOutbox _outbox = new();
     private readonly FakeRecheck _recheck = new();
     private readonly INotificationSink _sink = Substitute.For<INotificationSink>();
@@ -25,8 +27,10 @@ public sealed class AlertDeliveryDispatcherTests
     {
         var resolver = Substitute.For<IAlertNotificationSinkResolver>();
         resolver.Resolve(Arg.Any<Guid>()).Returns(call => _running.GetValueOrDefault(call.Arg<Guid>()));
-        return new AlertDeliveryDispatcher(_outbox, _recheck, resolver, NullLogger<AlertDeliveryDispatcher>.Instance);
+        return new AlertDeliveryDispatcher(_outbox, _recheck, resolver, _home, _time, NullLogger<AlertDeliveryDispatcher>.Instance);
     }
+
+    private Task DeliverAsync(CancellationToken cancellationToken) => Dispatcher().DeliverAsync(_outbox.Claimable, cancellationToken);
 
     private AlertDeliveryOutboxRow Row(long id, int attempts = 0, Guid? sink = null)
     {
@@ -34,9 +38,18 @@ public sealed class AlertDeliveryDispatcherTests
         {
             Id = id, AlertId = Guid.NewGuid(), Fingerprint = "fp" + id, Occurrence = 1, Severity = IssueSeverity.Error,
             SinkInstanceId = sink ?? SinkId, Title = "Title " + id, Message = "Message " + id, Level = "error",
-            State = "Pending", Attempts = attempts, ClaimToken = Guid.NewGuid(),
+            State = "Pending", Attempts = attempts, ClaimToken = Guid.NewGuid(), CreatedAtUtc = Now, ExpiresAtUtc = Now.AddHours(24),
         };
         _outbox.Claimable.Add(row);
+        return row;
+    }
+
+    private AlertDeliveryOutboxRow UserRow(long id, Guid userId)
+    {
+        var row = Row(id);
+        (row.AlertId, row.Fingerprint, row.Occurrence, row.Severity) = (null, null, null, null);
+        row.UserNotificationId = id * 100;
+        _outbox.Recipients[row.UserNotificationId.Value] = userId;
         return row;
     }
 
@@ -46,81 +59,99 @@ public sealed class AlertDeliveryDispatcherTests
         var row = Row(1);
         _running[SinkId] = _sink;
 
-        var claimed = await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
+        await DeliverAsync(CancellationToken.None);
 
-        claimed.Should().Be(1);
         await _sink.Received(1).SendNotificationAsync("Title 1", "Message 1", "error", null, Arg.Any<CancellationToken>());
         _outbox.Outcomes.Should().ContainSingle().Which.Should().Be(("Sent", row.Id, row.ClaimToken, (string?)null));
     }
 
-    [Fact]
-    public async Task A_send_is_asked_of_the_tenure_and_a_refusal_sends_nothing_and_settles_nothing()
-    {
-        Row(1);
-        _running[SinkId] = _sink;
-        _owner.Revoke();
-
-        var pass = () => Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
-
-        await pass.Should().ThrowAsync<OwnershipLostException>();
-        await _sink.DidNotReceiveWithAnyArgs().SendNotificationAsync(default!, default!, default!, default, default);
-        _outbox.Outcomes.Should().BeEmpty("a refused check is not a sink failure; the claim expires and the next owner sends the row");
-    }
-
-    [Fact]
-    public async Task A_stop_that_begins_between_two_rows_stops_the_pass_before_the_second_send()
-    {
-        Row(1);
-        Row(2);
-        _running[SinkId] = _sink;
-        _owner.OnCheck = check => { if (check == 2) throw new OwnershipLostException(); };
-
-        var pass = () => Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
-
-        await pass.Should().ThrowAsync<OwnershipLostException>();
-        await _sink.Received(1).SendNotificationAsync("Title 1", "Message 1", "error", null, Arg.Any<CancellationToken>());
-        _outbox.Outcomes.Should().ContainSingle().Which.Kind.Should().Be("Sent");
-    }
-
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    public async Task A_failing_send_is_rescheduled_with_the_attempt_it_failed_on(int attempts)
+    [InlineData(1, 30)]
+    [InlineData(2, 120)]
+    [InlineData(3, 600)]
+    [InlineData(4, 1800)]
+    [InlineData(40, 1800)]
+    public async Task A_failing_send_waits_longer_with_each_attempt_up_to_half_an_hour(int attempts, int seconds)
     {
         Row(1, attempts - 1);
         _running[SinkId] = _sink;
         _sink.SendNotificationAsync(default!, default!, default, default, default).ReturnsForAnyArgs(Task.FromException(new HttpRequestException("down")));
 
-        await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
+        await DeliverAsync(CancellationToken.None);
 
-        _outbox.Outcomes.Should().ContainSingle().Which.Kind.Should().Be($"Reschedule:{attempts}");
+        _outbox.Outcomes.Should().ContainSingle().Which.Should().Match<(string Kind, long Id, Guid? Token, string? Error)>(
+            o => o.Kind == $"Reschedule:{seconds}" && o.Error!.Contains("HttpRequestException") && o.Error.Contains("down"));
     }
 
     [Fact]
-    public async Task The_fifth_failed_attempt_ends_in_failed_with_the_exception_recorded()
+    public async Task A_sink_that_is_not_running_gets_its_row_back_for_30_seconds_and_no_attempt_is_counted()
     {
-        Row(1, 4);
+        Row(1, 7);
+
+        await DeliverAsync(CancellationToken.None);
+
+        _outbox.AttemptsBegun.Should().BeEmpty();
+        var outcome = _outbox.Outcomes.Should().ContainSingle().Which;
+        outcome.Kind.Should().Be("Reschedule:30");
+        outcome.Error.Should().Contain(nameof(SinkNotRunningException));
+    }
+
+    [Fact]
+    public async Task A_row_is_retried_until_it_is_a_day_old_and_then_fails_with_its_last_error()
+    {
+        var row = Row(1, 47);
+        row.LastError = "HttpRequestException: down";
         _running[SinkId] = _sink;
         _sink.SendNotificationAsync(default!, default!, default, default, default).ReturnsForAnyArgs(Task.FromException(new HttpRequestException("down")));
 
-        await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
+        _time.Advance(TimeSpan.FromHours(24) - TimeSpan.FromSeconds(1));
+        await DeliverAsync(CancellationToken.None);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await DeliverAsync(CancellationToken.None);
 
-        _outbox.Outcomes.Should().ContainSingle().Which.Should().Match<(string Kind, long Id, Guid? Token, string? Error)>(
-            o => o.Kind == "Failed" && o.Error!.Contains("HttpRequestException") && o.Error.Contains("down"));
+        _outbox.Outcomes.Select(o => o.Kind).Should().Equal("Reschedule:1800", "Failed");
+        _outbox.Outcomes[1].Error.Should().Be("HttpRequestException: down");
+        await _sink.ReceivedWithAnyArgs(1).SendNotificationAsync(default!, default!, default, default, default);
     }
 
     [Fact]
-    public async Task A_sink_that_is_not_running_is_rescheduled_and_fails_on_the_last_attempt()
+    public async Task A_user_row_is_sent_to_its_user_with_the_message_as_written()
     {
-        Row(1, 1);
-        Row(2, 4);
+        var user = Guid.NewGuid();
+        UserRow(1, user);
+        _running[SinkId] = _sink;
 
-        await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        await DeliverAsync(CancellationToken.None);
 
-        _outbox.Outcomes.Select(o => o.Kind).Should().Equal("Reschedule:2", "Failed");
-        _outbox.Outcomes[1].Error.Should().Contain(nameof(SinkNotRunningException));
+        await _sink.Received(1).SendNotificationAsync("Title 1", "Message 1", "error", user, Arg.Any<CancellationToken>());
+        _outbox.Outcomes.Should().ContainSingle().Which.Kind.Should().Be("Sent");
+    }
+
+    [Fact]
+    public async Task A_user_row_sent_late_starts_with_the_time_it_was_written_in_the_homes_time_zone()
+    {
+        var user = Guid.NewGuid();
+        UserRow(1, user);
+        _running[SinkId] = _sink;
+        _home = HomeConfigs.Of(new HomeConfig("Home", null, null, 100, "Europe/Berlin", null, null));
+
+        _time.Advance(TimeSpan.FromMinutes(6));
+        await DeliverAsync(CancellationToken.None);
+
+        await _sink.Received(1).SendNotificationAsync("Title 1", "(14:00) Message 1", "error", user, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_alert_row_sent_late_keeps_its_message()
+    {
+        Row(1);
+        _running[SinkId] = _sink;
+
+        _time.Advance(TimeSpan.FromHours(3));
+        await DeliverAsync(CancellationToken.None);
+
+        await _sink.Received(1).SendNotificationAsync("Title 1", "Message 1", "error", null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -131,7 +162,7 @@ public sealed class AlertDeliveryDispatcherTests
         _running[SinkId] = _sink;
         _recheck.Skip.Add(skipped.Id);
 
-        await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
+        await DeliverAsync(CancellationToken.None);
 
         _outbox.Outcomes.Select(o => (o.Kind, o.Id)).Should().Equal(("Skipped", 1L), ("Sent", 2L));
         await _sink.Received(1).SendNotificationAsync("Title 2", Arg.Any<string>(), Arg.Any<string?>(), null, Arg.Any<CancellationToken>());
@@ -146,9 +177,9 @@ public sealed class AlertDeliveryDispatcherTests
         _sink.SendNotificationAsync(default!, default!, default, default, default).ReturnsForAnyArgs(call =>
             call.ArgAt<string>(0) == "Title 1" ? Task.FromException(new InvalidOperationException("boom")) : Task.CompletedTask);
 
-        await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
+        await DeliverAsync(CancellationToken.None);
 
-        _outbox.Outcomes.Select(o => (o.Kind, o.Id)).Should().Equal(("Reschedule:1", 1L), ("Sent", 2L));
+        _outbox.Outcomes.Select(o => (o.Kind, o.Id)).Should().Equal(("Reschedule:30", 1L), ("Sent", 2L));
     }
 
     [Fact]
@@ -159,7 +190,7 @@ public sealed class AlertDeliveryDispatcherTests
         _running[SinkId] = _sink;
         _outbox.ThrowOnSentFor = 1;
 
-        await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
+        await DeliverAsync(CancellationToken.None);
 
         _outbox.Outcomes.Select(o => (o.Kind, o.Id)).Should().Equal(("Sent", 2L));
     }
@@ -172,9 +203,9 @@ public sealed class AlertDeliveryDispatcherTests
         _sink.SendNotificationAsync(default!, default!, default, default, default)
             .ReturnsForAnyArgs(Task.FromException(new OperationCanceledException()));
 
-        await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
+        await DeliverAsync(CancellationToken.None);
 
-        _outbox.Outcomes.Should().ContainSingle().Which.Kind.Should().Be("Reschedule:1");
+        _outbox.Outcomes.Should().ContainSingle().Which.Kind.Should().Be("Reschedule:30");
     }
 
     [Fact]
@@ -190,7 +221,7 @@ public sealed class AlertDeliveryDispatcherTests
             return Task.FromCanceled(call.Arg<CancellationToken>());
         });
 
-        var pass = () => Dispatcher().RunOnceAsync(Now, _owner, leadership.Token);
+        var pass = () => DeliverAsync(leadership.Token);
 
         await pass.Should().ThrowAsync<OperationCanceledException>();
         _outbox.Outcomes.Should().BeEmpty();
@@ -205,7 +236,7 @@ public sealed class AlertDeliveryDispatcherTests
         _running[SinkId] = _sink;
         _outbox.NotPending.Add(superseded.Id);
 
-        await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
+        await DeliverAsync(CancellationToken.None);
 
         _outbox.Outcomes.Select(o => (o.Kind, o.Id)).Should().Equal(("Sent", 2L));
         await _sink.DidNotReceive().SendNotificationAsync("Title 1", Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
@@ -223,7 +254,7 @@ public sealed class AlertDeliveryDispatcherTests
             return Task.CompletedTask;
         });
 
-        await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
+        await DeliverAsync(CancellationToken.None);
 
         _outbox.Outcomes.Select(o => (o.Kind, o.Id)).Should().Equal(("Sent", 1L), ("Skipped", 2L));
     }
@@ -243,29 +274,18 @@ public sealed class AlertDeliveryDispatcherTests
             return Task.FromCanceled(call.Arg<CancellationToken>());
         });
 
-        var pass = () => Dispatcher().RunOnceAsync(Now, _owner, leadership.Token);
+        var pass = () => DeliverAsync(leadership.Token);
 
         await pass.Should().ThrowAsync<OperationCanceledException>();
         _outbox.AttemptsBegun.Should().Equal(2L);
     }
 
-    [Fact]
-    public async Task An_empty_claim_sends_nothing_and_skips_the_recheck()
-    {
-        var claimed = await Dispatcher().RunOnceAsync(Now, _owner, CancellationToken.None);
-
-        claimed.Should().Be(0);
-        _recheck.Calls.Should().Be(0);
-    }
-
     private sealed class FakeRecheck : IAlertDeliveryRecheck
     {
         public HashSet<long> Skip { get; } = [];
-        public int Calls { get; private set; }
 
         public Task<IReadOnlySet<long>> RowsToSkipAsync(IReadOnlyCollection<AlertDeliveryOutboxRow> rows, DateTimeOffset now, CancellationToken cancellationToken)
         {
-            Calls++;
             return Task.FromResult<IReadOnlySet<long>>(Skip);
         }
     }
@@ -278,8 +298,13 @@ public sealed class AlertDeliveryDispatcherTests
         public HashSet<long> NotPending { get; } = [];
         public List<long> AttemptsBegun { get; } = [];
 
-        public Task<IReadOnlyList<AlertDeliveryOutboxRow>> ClaimAsync(int max = 20, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<AlertDeliveryOutboxRow>>(Claimable.Take(max).ToList());
+        public Dictionary<long, Guid> Recipients { get; } = [];
+
+        public Task<IReadOnlyList<AlertDeliveryOutboxRow>> ClaimAsync(IReadOnlyCollection<Guid> runningSinks, IReadOnlyCollection<Guid> busySinks,
+            int maxPerSink = 20, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<AlertDeliveryOutboxRow>>(Claimable);
+
+        public Task<Guid> RecipientAsync(long userNotificationId, CancellationToken cancellationToken = default)
+            => Task.FromResult(Recipients[userNotificationId]);
 
         public Task<int?> BeginAttemptAsync(long id, Guid claimToken, CancellationToken cancellationToken = default)
         {
@@ -294,16 +319,16 @@ public sealed class AlertDeliveryDispatcherTests
             return Record("Sent", id, claimToken, null);
         }
 
-        public Task<bool> RescheduleAsync(long id, Guid claimToken, int attempts, CancellationToken cancellationToken = default)
-            => Record($"Reschedule:{attempts}", id, claimToken, null);
+        public Task<bool> RescheduleAsync(long id, Guid claimToken, TimeSpan delay, Exception reason, CancellationToken cancellationToken = default)
+            => Record($"Reschedule:{delay.TotalSeconds:0}", id, claimToken, AlertDeliveryRetryPolicy.FormatError(reason));
 
-        public Task<bool> MarkFailedAsync(long id, Guid claimToken, Exception exception, CancellationToken cancellationToken = default)
-            => Record("Failed", id, claimToken, AlertDeliveryRetryPolicy.FormatError(exception));
+        public Task<bool> MarkFailedAsync(long id, Guid claimToken, string error, CancellationToken cancellationToken = default)
+            => Record("Failed", id, claimToken, error);
 
         public Task<bool> MarkSkippedAsync(long id, Guid claimToken, CancellationToken cancellationToken = default)
             => Record("Skipped", id, claimToken, null);
 
-        public Task<int> PurgeCompletedAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> PurgeAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
 
         private Task<bool> Record(string kind, long id, Guid token, string? error)
         {

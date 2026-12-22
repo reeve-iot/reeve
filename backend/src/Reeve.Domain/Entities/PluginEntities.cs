@@ -87,6 +87,8 @@ public sealed class PluginInstance
 
     public bool RequiresReauth { get; private set; }
 
+    public bool IsNotificationSink { get; private set; }
+
     public string? SensitiveFieldNamesJson { get; private set; }
 
     public string? DeletionHolder { get; private set; }

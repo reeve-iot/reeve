@@ -21,7 +21,6 @@ public static class AdminHubGroups
 public sealed class AdminUpdatesHub : Hub
 {
     public const string Route = "/hubs/admin";
-    public const string RecoveryStatusChangedMethod = "RecoveryStatusChanged";
 
     public const string WorkloadStatusChangedMethod = "WorkloadStatusChanged";
 

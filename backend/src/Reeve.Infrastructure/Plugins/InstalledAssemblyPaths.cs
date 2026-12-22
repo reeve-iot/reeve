@@ -21,8 +21,6 @@ public abstract record PluginAssemblyPathSelection
 public interface IPluginAssemblyPaths
 {
     PluginAssemblyPathSelection Resolve(string pluginTypeId);
-
-    (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId);
 }
 
 internal sealed class InstalledAssemblyPaths(
@@ -49,13 +47,7 @@ internal sealed class InstalledAssemblyPaths(
         };
     }
 
-    public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId)
-    {
-        var (installation, readFailed) = ReadInstallation(pluginTypeId);
-        return (installation?.InstalledVersion, readFailed);
-    }
-
-    private (Reeve.Domain.Entities.PluginInstallation? Installation, bool ReadFailed) ReadInstallation(string pluginTypeId)
+    internal (Reeve.Domain.Entities.PluginInstallation? Installation, bool ReadFailed) ReadInstallation(string pluginTypeId)
     {
         try
         {

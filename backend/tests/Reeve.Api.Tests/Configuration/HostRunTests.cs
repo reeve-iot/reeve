@@ -9,25 +9,17 @@ public sealed class HostRunTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
+    private readonly StringWriter error = new();
+
     [Fact]
-    public async Task A_background_service_failing_after_start_stops_the_host_without_a_boot_failure()
+    public async Task A_background_service_failing_after_the_start_is_a_fault()
     {
         var host = BuildHost(services => services.AddHostedService<FailsAfterStart>());
 
-        var run = () => HostRun.RunAsync(host).WaitAsync(Timeout);
+        var run = () => HostRun.RunAsync(host, error).WaitAsync(Timeout);
 
-        await run.Should().NotThrowAsync();
-    }
-
-    [Fact]
-    public async Task A_background_service_failure_rethrown_by_the_host_stop_is_returned_not_thrown()
-    {
-        var host = new RethrowsBackgroundServiceFaults(BuildHost(services => services.AddHostedService<FailsAfterStart>()));
-
-        var fault = await HostRun.RunAsync(host).WaitAsync(Timeout);
-
-        fault.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(FailsAfterStart.Message);
-        host.Disposed.Should().BeTrue();
+        await run.Should().ThrowAsync<InvalidOperationException>().WithMessage(FailsAfterStart.Message);
+        error.ToString().Should().BeEmpty();
     }
 
     [Fact]
@@ -35,9 +27,29 @@ public sealed class HostRunTests
     {
         var host = BuildHost(services => services.AddHostedService<FailsToStart>());
 
-        var run = () => HostRun.RunAsync(host).WaitAsync(Timeout);
+        var run = () => HostRun.RunAsync(host, error).WaitAsync(Timeout);
 
         await run.Should().ThrowAsync<InvalidOperationException>().WithMessage(FailsToStart.Message);
+    }
+
+    [Fact]
+    public async Task A_requested_stop_ends_without_a_fault()
+    {
+        var host = BuildHost(services => services.AddHostedService<StopsTheHost>());
+
+        await HostRun.RunAsync(host, error).WaitAsync(Timeout);
+
+        error.ToString().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_service_failing_to_stop_is_named_and_leaves_a_requested_stop_a_stop()
+    {
+        var host = BuildHost(services => services.AddHostedService<FailsToStop>().AddHostedService<StopsTheHost>());
+
+        await HostRun.RunAsync(host, error).WaitAsync(Timeout);
+
+        error.ToString().Should().Be($"[stop] InvalidOperationException: {FailsToStop.Message}{Environment.NewLine}");
     }
 
     private static IHost BuildHost(Action<IServiceCollection> configure)
@@ -71,30 +83,23 @@ public sealed class HostRunTests
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    private sealed class RethrowsBackgroundServiceFaults(IHost inner) : IHost
+    private sealed class FailsToStop : IHostedService
     {
-        public bool Disposed { get; private set; }
+        public const string Message = "failed to stop";
 
-        public IServiceProvider Services => inner.Services;
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task StartAsync(CancellationToken cancellationToken = default) => inner.StartAsync(cancellationToken);
+        public Task StopAsync(CancellationToken cancellationToken) => throw new InvalidOperationException(Message);
+    }
 
-        public async Task StopAsync(CancellationToken cancellationToken = default)
+    private sealed class StopsTheHost(IHostApplicationLifetime lifetime) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
         {
-            await inner.StopAsync(cancellationToken);
-            var fault = inner.Services.GetServices<IHostedService>().OfType<BackgroundService>()
-                .Select(service => service.ExecuteTask?.Exception?.InnerException)
-                .FirstOrDefault(exception => exception is not null);
-            if (fault is not null)
-            {
-                throw fault;
-            }
+            lifetime.ApplicationStarted.Register(lifetime.StopApplication);
+            return Task.CompletedTask;
         }
 
-        public void Dispose()
-        {
-            Disposed = true;
-            inner.Dispose();
-        }
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

@@ -1,13 +1,11 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Plugins.OAuth;
 
 namespace Reeve.Infrastructure.Cluster.OwnedUnits;
 
 public sealed class OAuthTokenRefreshOwnedUnit(
     OAuthClientTokenRefreshRunner runner,
-    HeldUnitKinds held,
     TimeProvider time,
     ILogger<OAuthTokenRefreshOwnedUnit> logger) : IOwnedUnit
 {
@@ -26,7 +24,6 @@ public sealed class OAuthTokenRefreshOwnedUnit(
                 return Task.CompletedTask;
             }
 
-            held.Add(context.Kind);
             return running = Task.Run(() => RunAsync(context, stop), CancellationToken.None);
         }
     }
@@ -36,7 +33,6 @@ public sealed class OAuthTokenRefreshOwnedUnit(
         Task? loop;
         lock (sync)
         {
-            held.Remove(context.Kind);
             loop = running;
             running = null;
         }

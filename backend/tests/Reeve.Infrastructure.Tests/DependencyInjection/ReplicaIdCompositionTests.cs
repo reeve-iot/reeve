@@ -12,7 +12,7 @@ namespace Reeve.Infrastructure.Tests.DependencyInjection;
 
 public sealed class ReplicaIdCompositionTests
 {
-    private static ServiceCollection Compose(bool migrateOnly, params (string Key, string? Value)[] ids)
+    private static ServiceCollection Compose(params (string Key, string? Value)[] ids)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -26,18 +26,16 @@ public sealed class ReplicaIdCompositionTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
-        services.AddInfrastructure(configuration, new StubEnvironment(), migrateOnly);
+        services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
         return services;
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_host_without_a_replica_id_is_refused_naming_both_settings(bool migrateOnly)
+    [Fact]
+    public void A_host_without_a_replica_id_is_refused_naming_both_settings()
     {
-        var compose = () => Compose(migrateOnly, ("REPLICA_ID", "  "));
+        var compose = () => Compose(("REPLICA_ID", "  "));
 
         compose.Should().Throw<InvalidOperationException>().WithMessage("*REPLICA_ID*Workflow:Engine:ReplicaId*");
     }
@@ -46,7 +44,7 @@ public sealed class ReplicaIdCompositionTests
     public void The_environment_id_is_the_identity_every_membership_shares()
     {
         using var provider = Compose(
-            migrateOnly: false, ("REPLICA_ID", "from-env"), ("Workflow:Engine:ReplicaId", "from-workflow")).BuildServiceProvider();
+            ("REPLICA_ID", "from-env"), ("Workflow:Engine:ReplicaId", "from-workflow")).BuildServiceProvider();
 
         provider.GetRequiredService<IReplicaIdentity>().ReplicaId.Should().Be("from-env");
     }
@@ -54,7 +52,7 @@ public sealed class ReplicaIdCompositionTests
     [Fact]
     public void The_workflow_id_serves_when_the_environment_one_is_unset()
     {
-        using var provider = Compose(migrateOnly: false, ("Workflow:Engine:ReplicaId", "from-workflow")).BuildServiceProvider();
+        using var provider = Compose(("Workflow:Engine:ReplicaId", "from-workflow")).BuildServiceProvider();
 
         provider.GetRequiredService<IReplicaIdentity>().ReplicaId.Should().Be("from-workflow");
     }

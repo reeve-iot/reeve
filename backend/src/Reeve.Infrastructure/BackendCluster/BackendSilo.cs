@@ -25,6 +25,8 @@ internal sealed partial class BackendSilo : IAsyncDisposable
 
     public static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(30);
 
+    private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(3);
+
     private readonly IHost host;
     private readonly BackendSiloPlan plan;
     private readonly ILogger logger;
@@ -128,22 +130,20 @@ internal sealed partial class BackendSilo : IAsyncDisposable
     {
         try
         {
-            using var budget = new CancellationTokenSource(StopBudget);
-            if (host is not null)
+            if (host is not null && !await BoundedHostStop.StopAsync(host, StopBudget, StopGrace).ConfigureAwait(false))
             {
-                await host.StopAsync(budget.Token).ConfigureAwait(false);
+                LogStopAbandoned(logger, (int)(StopBudget + StopGrace).TotalSeconds);
+                return;
             }
         }
         catch (Exception exception)
         {
             LogStopFailed(logger, exception.Message);
         }
-        finally
-        {
-            host?.Dispose();
-            plan.Certificate.Dispose();
-            plan.Ca.Dispose();
-        }
+
+        host?.Dispose();
+        plan.Certificate.Dispose();
+        plan.Ca.Dispose();
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The Orleans silo {SiloName} of the backend cluster is active and advertises {Address} with the silo port {SiloPort}.")]
@@ -151,4 +151,7 @@ internal sealed partial class BackendSilo : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The Orleans silo of the backend cluster did not stop cleanly: {Reason}")]
     private static partial void LogStopFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The Orleans silo of the backend cluster did not stop within {Seconds} s and is left behind; the other replicas declare it dead.")]
+    private static partial void LogStopAbandoned(ILogger logger, int seconds);
 }

@@ -41,7 +41,7 @@ public static partial class ServiceCollectionExtensions
 
         services.AddSingleton<IMigrationFence, LibraryMigrationFence>();
         services.AddSingleton<ObjectStorageMigrationEngine>();
-        services.AddReeveJob<ObjectStorageMigrationJob>(ObjectStorageMigrationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
+        services.AddReeveJob<ObjectStorageMigrationJob>(ObjectStorageMigrationJob.Key);
         services.AddSingleton<ObjectStorageMigrationHostedService>();
         services.AddHostedService(sp => sp.GetRequiredService<ObjectStorageMigrationHostedService>());
 

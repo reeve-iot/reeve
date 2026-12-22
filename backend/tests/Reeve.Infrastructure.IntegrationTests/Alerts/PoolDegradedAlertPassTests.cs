@@ -27,7 +27,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Alerts;
 [Collection("InfrastructureIntegration")]
 public sealed class PoolDegradedAlertPassTests
 {
-    private const string Own = "reeve-0";
     private const string Pool = "garage";
     private static readonly DateTimeOffset T0 = new(2026, 12, 21, 9, 0, 0, TimeSpan.Zero);
 
@@ -111,10 +110,7 @@ public sealed class PoolDegradedAlertPassTests
         var store = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => time.GetUtcNow());
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(_ => Task.FromResult(
-            ReplicaRoster.Compose(Own, [], [], new Dictionary<string, ReplicaStatusReport>(), time.GetUtcNow(), TimeSpan.FromHours(24))));
-        return new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), store, new EfOpenAlertReader(scopes),
+        return new ReplicaStatusAlertReconciler(new FixedFleetReports(), Substitute.For<IPluginInstanceNames>(), store, new EfOpenAlertReader(scopes),
             new PoolAlertFactsReader(scopes, membership, proxies, time), clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
     }
 

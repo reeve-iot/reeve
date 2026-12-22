@@ -10,23 +10,19 @@ and problems seen while building images or plugins, are in the [FAQ](../faq.md).
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| The process exits with code 75 | A boot-time crash, or the start-up watchdog timed out | Configure the orchestrator to restart on a non-zero exit. Repeated failures engage safe mode for that replica only |
+| The process exits with code 75 and starts again and again | The start fails every time. The reason is in the last `[start]` line of the container's log | See [the backend restarts again and again](#the-backend-restarts-again-and-again) |
 | The backend container exits at once, before any Reeve log line, and may print that the current CPU is missing baseline instruction sets | The processor is below the .NET 11 minimum (x86-64-v2: SSE4.2 and POPCNT) | Run the backend on another machine; no setting works around it. See [Processor](requirements.md#processor) for how to check one |
-| The backend starts much more slowly on one machine than on another, or the start-up watchdog exits 75 there only | The processor is below the ReadyToRun target (x86-64-v3 on x64, LSE on arm64), so start-up compiles the host and framework code just in time | Raise `Bootstrap:MaxStartupSeconds`; see [Processor](requirements.md#processor) |
-| Startup migration fails, or PostgreSQL is unreachable during boot | Migration or key-bootstrap errors are recorded as boot failures and the process exits with code 75; the recorded reason carries the database error (a refused connection names the endpoint), without exposing the password | Restore database connectivity or resolve the migration error, then restart |
-| The process exits with code 76 and `[window] Refusing to start` names a replica, its version and its state | The start-up window check: another replica holds a lease on a build outside this build's window, so a mixed fleet is refused before anything migrates. Not a boot failure, so it never engages safe mode | If that replica is draining, nothing: the restart policy retries and the replica is admitted once its lease has ended (`LeaseTtl`, 30 s). Otherwise stop the replica it names and take the [full stop](upgrading.md#the-full-stop). On the chart, scale the backend to 0 first. The reason is in the replica's `bootstrap.replica_boot_state` row and on the Cluster tab (`Refused`), and the Warning alert `cluster.start_refused` stays open while refusals continue |
-| The process exits with code 78 and `[managed] Refusing to start` names a setting or a file | The deployment's own configuration is refused: an invalid `Managed:` section, a `Managed:Directory` that is missing or holds a file that is not a JSON object, or an active object storage provider with no definition under `Managed:ObjectStorage`. Not a boot failure, so it never engages safe mode, and a restart does not cure it | Correct the setting or the file the line names, then restart. A half-written file at start is refused the same way, so restart once the files are complete |
-| The instance comes up with no plugins, no repository sync and no automations | Safe mode engaged after two consecutive failed boots, or the safe-mode flag is set | A safe-mode replica is not ready and refuses everything but the recovery surface. With a healthy peer, sign in there as an administrator, disable the offending plugin on the Cluster tab of System status and restart. A single replica on Kubernetes is reached as in [a single replica in safe mode](#a-single-replica-in-safe-mode-on-kubernetes). The health endpoint answers 503 and reports the reason to a `home.manage` caller. There is no runtime toggle. If no administrator can sign in, see [getting the bootstrap administrator back](#getting-the-bootstrap-administrator-back) |
+| The backend starts much more slowly on one machine than on another, or it exits with code 75 there after `Hosting:StartupTimeoutSeconds` | The processor is below the ReadyToRun target (x86-64-v3 on x64, LSE on arm64), so start-up compiles the host and framework code just in time | Raise `Hosting:StartupTimeoutSeconds`; see [Processor](requirements.md#processor) |
+| The process exits with code 78 and `[managed] Refusing to start` names a setting or a file | The deployment's own configuration is refused: an invalid `Managed:` section, a `Managed:Directory` that is missing or holds a file that is not a JSON object, or an active object storage provider with no definition under `Managed:ObjectStorage`. A restart does not cure it | Correct the setting or the file the line names, then restart. A half-written file at start is refused the same way, so restart once the files are complete |
 | The backend refuses to start, naming `Redis:ConnectionString` | No Redis endpoint is configured. There is no implicit `localhost:6379` outside Development and E2E | Set `Redis:ConnectionString` (`Redis__ConnectionString` in the environment); the chart sets it when one of its Redis modes is enabled |
-| The backend refuses to start because the Redis PING still failed after `Redis:StartupWaitSeconds`, or at once with `RedisConnectionException: It was not possible to connect` | Redis is unreachable at start-up for longer than the wait (90 s by default), or the connection string lacks `abortConnect=false` | Make Redis reachable from the backend and restart. Add `abortConnect=false` to a connection string of your own; the chart and the Compose files set it. Each refused start counts as a failed boot, so an outage spanning two restarts brings the replica up in safe mode: restart it again to leave safe mode |
-| The backend logs `Postgres could not be reached … Retrying` at start-up, then exits 75 with `Boot failed, not counted toward safe mode` | Postgres did not accept a connection within `Database:StartupWaitSeconds` (90 s by default): it is down, still recovering, or the host or port in `ConnectionStrings:PrimaryDatabase` is wrong | Make Postgres reachable from the backend. These exits are not counted, so they never bring a replica up in safe mode. A wrong password, a TLS failure and a missing database are not waited for: they fail the database steps at once, and are not counted either |
+| The backend refuses to start because the Redis PING still failed after `Redis:StartupWaitSeconds`, or at once with `RedisConnectionException: It was not possible to connect` | Redis is unreachable at start-up for longer than the wait (90 s by default), or the connection string lacks `abortConnect=false` | Make Redis reachable from the backend and restart. Add `abortConnect=false` to a connection string of your own; the chart and the Compose files set it. The backend starts by itself once Redis answers |
+| The backend logs `Postgres could not be reached … Retrying` at start-up, then exits with code 75 | Postgres did not accept a connection within `Database:StartupWaitSeconds` (90 s by default): it is down, still recovering, or the host or port in `ConnectionStrings:PrimaryDatabase` is wrong | Make Postgres reachable from the backend; the next start then succeeds by itself. A wrong password, a TLS failure and a missing database are not waited for: they end the start at once |
 | The backend refuses to start with `The role of the cluster database cannot create the schema 'cluster'` | The role of the cluster store's connection (the application's, or the one in `ConnectionStrings:ClusterStore`) lacks the privilege to create a schema in its database | Grant it `CREATE` on the database (`GRANT CREATE ON DATABASE <database> TO <role>;`); the same role has to drop and create the schema whenever the store changes |
 | The backend refuses to start with `has the search path ... and not 'cluster'` | A connection pooler between Reeve and PostgreSQL dropped the `search_path` startup parameter of the store's connection | Connect to PostgreSQL directly, or make the pooler pass `search_path` through |
-| The backend refuses to start with `the cluster store changes in this build; take the full stop` | The build changes the cluster store (new PostgreSQL scripts of Microsoft.Orleans or a new store revision) while other replicas are running | Stop every replica, then start this build; the first start recreates the store |
-| The backend refuses to start with `The cluster store is at version 'none'` (or another version) | The replica does not migrate (`Database:Startup:RunMigrationsOnStartup` is `false`) and the migration job has not installed or replaced the store | Run the migration job (`--migrate-only`), which installs the store, then start the replica |
-| A backend pod stays in `Init` and the `wait-for-redis` container logs `waiting for redis at …` | Redis does not answer `PING` with `PONG`: it is down or unreachable, or the reply names the cause (`WRONGPASS`/`NOAUTH` for a wrong or missing password, `Connection refused`, a DNS error) | Fix what the reply names. The pod starts on its own once Redis answers; no restart and no boot failure is counted |
+| The backend refuses to start with `the cluster store changes in this build; take the full stop` | The build changes the cluster store (its scripts or its revision) while other replicas are running | Stop every replica, then start this build; the first start recreates the store |
+| A backend pod stays in `Init` and the `wait-for-redis` container logs `waiting for redis at …` | Redis does not answer `PING` with `PONG`: it is down or unreachable, or the reply names the cause (`WRONGPASS`/`NOAUTH` for a wrong or missing password, `Connection refused`, a DNS error) | Fix what the reply names. The pod starts on its own once Redis answers |
 | The host refuses to start, naming a proxy pub/sub error | A Redis connection string routed through `twemproxy` or `envoyproxy` cannot serve pub/sub, which the SignalR backplane and the workflow engine require | Connect the backend directly to Redis, not through a proxy that does not support pub/sub |
-| A replica hangs at start-up saying the initialiser lock is held | Another replica is applying schema and seeds | Wait. It retries, and the loser runs the idempotent initialiser afterwards |
+| A replica waits at start-up and logs every 30 s that another replica holds the start lock | Another replica is applying schema and seeds | Wait; it goes on by itself once the lock is free, and a node that died with the lock loses it after about 30 seconds. If the line goes on for longer than any migration takes and no replica is migrating, a proxy between Reeve and PostgreSQL keeps a dead session open: end it in PostgreSQL (`pg_terminate_backend`) |
 | Sign-in is refused with a forced password change | The bootstrap administrator's initial credential is flagged must-change | Complete the change; it issues a short-lived single-purpose token, not a session |
 | A from-nothing Compose boot cannot initialise the database, while a long-lived volume works fine | The database image refuses a volume mounted directly at the data root | Point the data directory at a subdirectory of the mount |
 | Compose refuses to adopt the shared workload network on upgrade | The network was created by the workload provider, not by Compose | Stop the workloads, remove that network once, and let the next bring-up recreate it |
@@ -35,36 +31,43 @@ and problems seen while building images or plugins, are in the [FAQ](../faq.md).
 | Every workload provider call fails with "cannot reach API server" | A default-deny egress policy with no rule for the API server | Add the egress rule to your own policy: the API server's port, TCP 443 and 6443 for an in-cluster one (see [Network policy](deployment.md#network-policy)) |
 | A heap dump shows a third of the managed heap in reflection metadata, one `DynamicILGenerator` alive per `DynamicMethod` | Framework caches that live as long as the process — EF Core property accessors and compiled queries, reflection-invoke stubs, container resolvers — and a `DynamicMethod` never releases its IL generator | Nothing. The count saturates once the process is warm and does not grow with traffic. The generator side is a few MiB, under one percent of resident memory |
 
-### Exit codes and start-up budgets
+### The backend restarts again and again
 
-| Exit | Meaning |
+A backend that cannot start exits and the container runtime starts it again. It does not count failures and has no reduced
+mode to look around in, so the cause is always found in the container's log:
+
+```sh
+docker compose logs --tail 50 backend
+kubectl logs <backend-pod> --previous
+```
+
+Read the last line that begins with `[start]`. It names the error and what it needs. Correct that; the next restart then
+succeeds by itself.
+
+| The last line says | Cause | What to do |
+|---|---|---|
+| The database is newer than this build | A newer build has migrated the database, and this image is older | Start the build that migrated it, or a later one. To go back, restore the backup taken before the upgrade ([upgrading](upgrading.md#going-back-to-an-older-version)) |
+| This build has to migrate the database while other replicas are still running, with their names | The release has a migration, and a replica of the old build was still alive after 2 minutes. A replica that crashed counts for about 30 seconds after its last heartbeat | Stop the named replicas and leave this one: its next restart migrates and serves. This is [the full stop](upgrading.md#the-full-stop) |
+| A database error: connection refused, a wrong password, a TLS failure, a missing database | PostgreSQL is down, or the connection settings are wrong. A refused connection is retried for `Database:StartupWaitSeconds` first | Bring PostgreSQL back or correct the settings |
+| A database error that names a migration | The migration failed on this database. It is rolled back, and every restart tries it again | Read the error, correct what it names, or go back to the backup and the old image |
+| A setting and its allowed range | A bad value | Correct the setting |
+| The start was cancelled or timed out, after about 300 s | The host's start ran into `Hosting:StartupTimeoutSeconds`, for example because a configuration type's load keeps failing ([running several replicas](#running-several-replicas)) or the machine is slow | Read the last Error lines. Raise the setting only when the machine is slow |
+
+A start refused by the managed configuration ends with a `[managed]` line and code 78 instead.
+
+| Exit code | Meaning |
 |---|---|
-| 75 | A boot failure. It is written to the replica's boot-failure streak first; after `Bootstrap:AutoEngageThreshold` (2) consecutive failures the next boot is safe mode. The start-up watchdog also exits 75 when the host has not reached `ApplicationStarted` within `Bootstrap:MaxStartupSeconds` (60 s) of running time; the Redis start-up wait and the cluster library's start do not count against it. `Bootstrap:WatchdogEnabled=false` turns the watchdog off |
-| 76 | A refusal by the cluster window check (see the table above). Not a boot failure; it never counts toward safe mode |
-| 78 | A refusal of the deployment's own configuration at start: an invalid managed section, an unreadable or unparsable `Managed:Directory`, or an object storage provider that has no definition or has moved. No restart cures it until the file or setting is corrected, so it is not a boot failure and never counts toward safe mode |
-| 0 | A clean stop, and also a race at shutdown or a faulted background service after the host started |
-| other | An operator command (`--migrate-only`, `--cluster-floor`, `--cluster-skip`, the compilation sweep) keeps its own codes |
+| 0 | A requested stop: a stop of the container, or a restart from the Cluster tab |
+| 75 | The start failed, or the running process ended through a fault; the reason is in the last line |
+| 78 | A refusal of the deployment's own configuration at start: an invalid managed section, an unreadable or unparsable `Managed:Directory`, or an object storage provider that has no definition or has moved |
+| other | An operator command (`--cluster-skip`, the compilation sweep) keeps its own codes |
 
-Only one replica applies migrations at a time: it holds a database lock, and the others wait up to 2 minutes for it
-and then go on without it. A migration that takes longer can then collide on DDL and on the seed (a `23505`
-primary-key race): start one replica first, or migrate with `--migrate-only` before the replicas start. A replica that
-migrates nothing still checks its cluster window, raises the floor and requires the workflow schema at the library
-head before it serves. `--migrate-only` and the compilation sweep never join the cluster.
+Configure the orchestrator to start the container again whatever its exit code. Compose's `unless-stopped` and a Kubernetes
+Deployment do.
 
-Readiness covers PostgreSQL, safe mode and the replica's cluster state (a fenced or not yet admitted replica fails it). The read-replica health check is tagged `degraded`, not `ready`, because
-services that may read from a replica fall back to the primary. `/health/details` answers in full only to an
-administrator's session or token, and `/health/ready` tells whether a 503 is the replica's start-up phase or safe
-mode.
-
-### A single replica in safe mode on Kubernetes
-
-A safe-mode replica fails `/health/ready`, so the backend Service has no endpoint while it is the only replica. The frontend pod still serves the page, but its `/api` calls answer 502: the page shows the sign-in form and sign-in fails with a gateway error, and the Cluster tab is unreachable. Check with `kubectl logs` (the log names safe mode and its reason) and `kubectl get pods` (running, not ready). Three exits:
-
-- **Port-forward to the pod's API.** `kubectl port-forward pod/<backend-pod> 8080` ignores readiness, so the API is reachable and the page is not. Sign in with `POST /api/auth/login` (body `{"userName": ..., "password": ...}`) and keep the session cookie (`curl -c jar -b jar`). List and switch plugins with `GET /api/admin/recovery/plugins` and `POST /api/admin/recovery/plugins/{id}/toggle`, then `POST /api/admin/recovery/restart` with the body `{"confirm": true}` (without it the answer is 400). The restart resets the failure count and stops the pod. Every other route answers 503 `replica_not_serving`.
-- **Delete the pod.** The replacement boots normally if the failure count was reset, which a safe-mode boot does once it has started.
-- **Wait, with the Helm chart's default startup probe only.** That probe checks `/health/ready` and never passes in safe mode, so the kubelet restarts the container after about 30 minutes (10 s plus 180 probes of 10 s) into a normal boot. If the fault is still there it fails twice (exit 75, growing back-off) and the next boot is safe mode again. With a manifest of your own whose startup probe is `/health/live`, with `startupProbe.enabled=false` or with another path there is no reset: the pod stays unready until you delete it or restart it through the port-forward.
-
-With the `--safe-mode` flag every restart is safe mode again; unset it first. Docker Compose has no probe and no reset: `docker restart` the container, or call the exempt recovery endpoints.
+`/health/ready` answers 200 once the replica has started and serves; it stays 200 while PostgreSQL or Redis is down.
+`/health/details` shows both as degraded, and answers in full only to an administrator's session or token
+([health checks](observability.md#health-checks)).
 
 ## Running several replicas
 
@@ -75,7 +78,7 @@ With the `--safe-mode` flag every restart is safe mode again; unset it first. Do
 | Sessions drop at a fixed interval | A reverse-proxy read or idle timeout shorter than the heartbeat | Raise the read timeout above the heartbeat interval |
 | Brute-force protection allows several times the configured attempts | Replicas count under different `RateLimiting:KeyPrefix` values or against different Redis instances | Give every replica the same prefix and the same Redis |
 | A save takes up to a minute and then says not every server has confirmed it | The write answered `202 write_unconfirmed`: a replica crashed and its lease had not run out, or its applier stalled and had not fenced yet. The write is committed | Find the replica: `reeve_cluster_fences_total` by trigger, and the pods that restarted. Later saves are quick once it has fenced or its lease has expired |
-| A backend never starts listening and its pod or container restarts again and again (it exits with code 75 after `Hosting__StartupTimeoutSeconds`, 300 s by default), or a replica that rejoined after a fence stays out of rotation with readiness `loading.failed` | A configuration type's full load keeps failing there; the Error log names the type and the first entry it could not apply | When no replica has applied that entry, open a skip (`--cluster-skip`, see [running multiple replicas](running-multiple-replicas.md#readiness-and-degradation)). When others have, the fix is a release. Safe mode does not help |
+| A backend never starts listening and its pod or container restarts again and again (it exits with code 75 after `Hosting__StartupTimeoutSeconds`, 300 s by default), or a replica that rejoined after a fence stays out of rotation with readiness `loading.failed` | A configuration type's full load keeps failing there; the Error log names the type and the first entry it could not apply | When no replica has applied that entry, open a skip (`--cluster-skip`, see [running multiple replicas](running-multiple-replicas.md#readiness-and-degradation)). When others have, the fix is a release |
 | Every replica logs that an acknowledged write may be lost on a failover | The cluster library's synchronous-replication check: the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`. It is a warning in the log and the `replication` status section; readiness is not affected | Nothing to do when you chose asynchronous replication: set `Cluster:CheckSynchronousReplication` to `false` to silence it. Otherwise make the standby synchronous; see [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg) |
 | A host just added to the egress allowlist is still refused, but only sometimes | The replica may not have applied the `egress` generation yet | Check reconciliation status and retry after it applies |
 | Users signed in through an identity provider are signed out at random | The provider answered `invalid_grant` for the token the session held: the refresh token was revoked, or a replica crashed in the milliseconds between the provider issuing a new one and storing it | Check the provider's session list for the account. Parallel requests do not cause this: the refresh is single-flighted across replicas, and a refusal is only acted on while the session still holds the refused token |
@@ -208,7 +211,7 @@ Matter bridge symptoms are in [the Matter bridge guide](matter-bridge.md#trouble
 | The install button is disabled, or the server answers 403 | Browsing the marketplace and installing from it are separate permissions | Grant integration management |
 | A stored configuration value appears unredacted in a diagnostics bundle | The key is not in the plugin's *current* declared schema — an older version stored it and a newer one removed the field | Scrub it through a configuration change; do not rely on the bundle alone |
 | Plugins of a [pool](../architecture/plugins.md#the-connection-of-a-pool) read `Faulted` with "The pool '…' that runs this plugin is not connected.", with the cause `Pool`, and the alert `plugin.pool_not_connected` is open | The pool's container is not running, cannot reach the backend, or its silo left the cluster. The pool is a Reeve application: the workload provider starts it again after every exit, and a pool stopped on its card stays stopped | Read the pool's own log, on its workload's page or in its container: it logs a Warning for every failed call to the backend with its reason, and match the reason with [a pool does not connect](#a-pool-does-not-connect). When the pool connects its supervisor starts its instances, and the alert clears at the first pass of its check (every 30 s) after the clients are connected ([what "not connected" means](plugin-pools.md#what-not-connected-means)). A pool whose [required process count](plugin-pools.md#a-pools-required-process-count) is 0 raises no alert, so a pool that is meant to run only now and then and fell away shows on the Pools tab only. The backend's Warning "The client of the pool … is not connected: …" names the reason. |
-| A pooled plugin instance stays `Faulted` with "A lifecycle call of an earlier copy of the instance … is still running." or "The instance … already exists in this pool." | The `StartAsync`, `StopAsync` or constructor of an earlier copy of the plugin never returned, and the pool refuses the instance id (`previous_copy_running`, `instance_exists`) until the pool process is replaced. These codes are not a lost pool, so the backend retries the start with its back-off like any failed start | Restart the replica, which restarts the pool and every plugin in it. Report the plugin to its publisher: one of those members ignores its cancellation token |
+| A pooled plugin instance stays `Faulted` with "A lifecycle call of an earlier copy of the instance … is still running." or "The instance … already exists in this pool." | The `StartAsync`, `StopAsync` or constructor of an earlier copy of the plugin never returned, and the pool refuses the instance id (`previous_copy_running`, `instance_exists`) until the pool process is replaced. These codes are not a lost pool, so the backend retries the start with its back-off like any failed start | Restart the pool, which starts every plugin in it again: Stop and then Start on its card in the Pools tab. Restarting a backend replica does not restart a pool. Report the plugin to its publisher: one of those members ignores its cancellation token |
 | A pooled plugin's alert subscribers deliver nothing on one replica after it started, and its log warns "Plugin ISystemAlertSubscriber '…' of '…' could not be built for the new version" and "… on this replica: alert subscribers after restart: …" | Building the subscriber's host services failed when the replica booted (it reads the installation, the release and the system user). The replica registers the subscribers once at boot and does not try again | Restart that replica, or install the plugin again |
 | Every request of a pooled plugin fails after the log shows "The egress proxy on <end point> stopped accepting connections" at Critical | The replica's egress proxy stopped accepting connections on that end point, the listener of the pools, and does not start again by itself | Restart the replica. See [what the log holds](../architecture/security/network-egress.md#what-the-log-holds) |
 | The log warns "The egress proxy on <end point> is refusing connections: 128 handshakes are pending", or "… is refusing connections from <address>: 64 handshakes are pending from it" | A peer on the pools' network or a pooled plugin whose subject id the warning names as its session holds connections to the listener the end point names open without sending a request. The first text means the listener's places are all held, the second that the one source address it names holds all of its own; [the limits](../architecture/security/network-egress.md#limits) and [the log](../architecture/security/network-egress.md#what-the-log-holds) say how both are counted and throttled. Established relays and dials in progress are unaffected | Find the process that connects to that end point: for the first text the peers of the pools' network; for the second the address the warning names. Stop that process, or restart the named plugin; the held connections end after their handshake deadline |
@@ -313,10 +316,10 @@ read the others.
 | The host name of `REEVE_POOL_URL` could not be resolved, or the connection failed | Nothing | The provider's gateway URL names a host the pool's container cannot resolve or reach, a loopback address (a container cannot reach the host's loopback), or the backend is not running | Set the provider's gateway URL to an address the pool reaches (`http://reeve-backend:8080` with the Docker workloads overlay, the backend Service on Kubernetes) |
 | The connection failed with `SecureConnectionError` | Nothing | The origin's certificate is not signed by a CA in the image's certificate store, for example a site's own CA | Give the origin a certificate from a CA the image trusts, such as a public CA. Do not switch the URL to `http`: the pool's token would cross the network in clear |
 | HTTP 404 or 200 on `/api/pool-cluster/` | Nothing | The origin the pool calls does not route `/api/` to the backend, or answers the application's page | Route `/api/` to the backend |
-| HTTP 503 | Nothing | The backend is stopping, or runs in safe mode | Wait for the backend; the pool retries |
+| HTTP 503 | Nothing | The backend is starting or stopping | Wait for the backend; the pool retries |
 | HTTP 429 | Warning "Pool cluster rate limit exceeded for source …", each time the source passes its limit, not for the refusals that follow | Too many attempts with a refused token from one source address within the window of `Workloads:Gateway:HandshakeRateLimitPermits` and `HandshakeRateLimitWindowSeconds` | Wait for the window; look for a pool that restarts in a loop or two pools behind one address |
 | HTTP 401 | Warning "No pool cluster credential was presented by source …" or "A pool cluster credential presented by source … is not valid." for each refused attempt, at most as many per window as the limit above allows | No credential reached the backend (a proxy that drops the `Authorization` header), or a token that is wrong, was rotated or belongs to a deleted pool. The pool then ends with exit code 5 | Give the pool a new token in the Pools tab, which restarts it |
-| The pool is running and its silo is active, and the Pools tab reads "Not connected" | Warning "The client of the pool {PoolId} is not connected: …" naming the pool, the pool's build and the backend's build | The pool does not run the backend's build | Wait for the reconcile to move the pool's workload to the backend's image; a product image override in `Workloads:ProductImages:Components:plugin-pool` has to name the backend's own build ([updating the pools](plugin-pools.md#updating-the-pools)) |
+| The pool is running and its silo is active, and the Pools tab reads "Not connected" | Warning "The client of the pool … is not connected: the certificate of a silo was refused: …" with `StaleToken`, `Expired` or `NotIssuedByTheCa` | The silo still runs on a token that was rotated out, its certificate has expired, or its certificate comes from an authority the backend no longer holds | Restart the pool, so that every replica fetches a new certificate ([what the backend does with a pool's gateways](plugin-pools.md#what-the-backend-does-with-a-pools-gateways)). Another build of the pool does not cause this: the client connects to a silo of any build |
 | The pool is running and its silo is active, and the backend logs that no gateway of the pool is reachable | Warning naming the pool and the replica | The gateway port of the pool is not reachable from the backend replica, or the silo advertises an address the replica cannot reach | Let the gateway port through between the backend and the pool, or set `REEVE_POOL_ADVERTISED_ADDRESS` ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)) |
 
 The refusals before the limiter (404, 503) are not logged by the backend, since anyone can reach them. A pool whose
@@ -441,8 +444,7 @@ type and no code ([automation reference](../reference/automation-and-workflows.m
 ### Plugin storage at boot
 
 - On a replica with per-replica plugin storage a fresh pod boots with an empty install root. Before the on-disk scan, start-up re-pulls the installed custom-plugin set into it. This is fail-open: it never aborts
-  start-up. Disable a plugin that breaks the boot from the Cluster
-  tab of a healthy replica, or through the recovery endpoints, before the next boot.
+  start-up.
 - A plugin type found in a separate install root without an installation record is refused at boot and its version
   directories are deleted, so nothing is loaded on a guess. The image's own plugin directory is exempt.
 - A reporter logs install-root plugin directories that have no installation record, and never deletes them: an absent
@@ -594,7 +596,22 @@ Media plane symptoms (MediaMTX, the remux, switched-off transports, STUN) are in
 | A plugin update sits parked instead of installing | The release newly marks a permission required that the grant withholds, or the signing key changed, or the signature was dropped | Unattended paths park rather than refuse. Review and approve |
 | A user keeps receiving real-time device updates after losing access | Subscriptions are access-filtered at subscribe time and not re-checked on broadcast | Access changes take effect on the subscriber's next reconnect |
 | A page is reachable but every request on it is forbidden | A navigation check using a different permission from the one the interface enforces | Grant the permission the endpoint actually requires |
-| Disabling the bootstrap administrator, or removing its Administrator role, answers 409 `built_in_administrator` | It is the break-glass account, the one administrator safe mode can always admit, so it has to stay usable. When it is also the last administrator, this refusal is the one returned | Deliberate. Keep its password and second factor somewhere safe. Linking it to your provider does not turn its password off; with "use roles from the identity provider" on, role sync keeps its Administrator role whatever the claim says |
+| Disabling the bootstrap administrator, or removing its Administrator role, answers 409 `built_in_administrator` | It is the break-glass account, the one administrator that can always be admitted, so it has to stay usable. When it is also the last administrator, this refusal is the one returned | Deliberate. Keep its password and second factor somewhere safe. Linking it to your provider does not turn its password off; with "use roles from the identity provider" on, role sync keeps its Administrator role whatever the claim says |
+
+### Nobody can sign in because the identity provider is down
+
+With local sign-in disabled, a provider that is down locks everybody out. Let administrators use their password for that
+time:
+
+1. Set `Authentication__Oidc__AdministratorPasswordSignIn=true` on every replica (`backend.extraEnv` on Helm) and restart.
+2. Sign in with the password of an account that has the Administrator role. The sign-in page shows the password form next to
+   the providers. Members are still refused.
+3. Repair the provider or its settings.
+4. Remove the setting and restart.
+
+If no administrator knows a password, see
+[getting the bootstrap administrator back](#getting-the-bootstrap-administrator-back). What the setting discloses is in
+[authentication](../architecture/security/authentication.md#local-sign-in-and-the-administrator-password).
 
 ### Getting the bootstrap administrator back
 
@@ -625,9 +642,7 @@ name takes a sequence:
 Once there are two flagged accounts, the "Disabled" recovery SQL below re-enables both — it matches on
 `"IsBuiltInAdministrator"` alone, not on a single row.
 
-**Where the initializer runs.** It runs at every start where `Database:Startup:RunMigrationsOnStartup`
-is true. That is the default, and it is how Compose and the Helm chart run, so restarting the backend runs it.
-Running the backend image once with `--migrate-only`, with the same configuration but its own `REPLICA_ID` (not a live replica's), does the same.
+**Where the initializer runs.** It runs at every start, so restarting the backend runs it.
 
 **Disabled.** Re-enable it offline, then sign in. No restart is needed.
 
@@ -677,7 +692,8 @@ If `BootstrapAdmin:UserName` was ever changed, more than one account carries the
 
 The Delivery box on System status, Alerts tab, shows how many sinks are selected, the threshold and the time of the
 last failed delivery. The outbox behind it is `core.alert_delivery_outbox`; its rows carry `state` (`Pending`, `Sent`,
-`Failed`, `Skipped`, `Superseded`), `attempts`, `next_attempt_at_utc` and `last_error`. To list the recent failures:
+`Failed`, `Skipped`, `Superseded`), `attempts`, `next_attempt_at_utc`, `expires_at_utc` and `last_error`. A row with a
+`user_notification_id` belongs to a notification to a user, not to an alert. To list the recent failures:
 
 ```sql
 SELECT id, sink_instance_id, severity, attempts, completed_at_utc, last_error
@@ -688,10 +704,10 @@ FROM core.alert_delivery_outbox WHERE state = 'Failed' ORDER BY completed_at_utc
 |---|---|---|
 | The box reads "Off" and nothing is sent | No sink is selected, or the stored selection could not be read | Select a sink and save. A box that fails to load shows a retry, not "Off" |
 | An alert was raised and nothing arrived | The alert was under the threshold, was suppressed when raised, was already open and unchanged (a repeat of an open alert is not sent), or was raised before delivery was turned on | Check the threshold and the alert's snooze or silence. It is sent when it rises or comes back after resolving |
-| Rows stay `Pending` | The sink is failing and waiting for its next attempt (30 s, 2 min, 10 min, 30 min), or no replica owns the `alert-delivery` kind | Read `last_error` and `next_attempt_at_utc`; check which replica lists the kind in its held unit kinds |
-| Rows are `Failed` with a "not running" error | The sink instance is stopped, disabled or not loaded on the replica that owns the `alert-delivery` kind | Start the instance. A `Failed` row is not retried; the alert is sent again only when it rises or comes back after resolving |
-| Rows are `Skipped` | The alert was removed, the sink was deselected, or a snooze or silence covered the alert before the send | Nothing; the row records why it did not go out |
-| A notification arrived twice | The replica sending it lost the lease or stopped before recording the result | Nothing; delivery is at least once |
+| Rows stay `Pending` | The sink is failing and waiting for its next attempt (30 s, 2 min, 10 min, then every 30 min), or its plugin is not running | Read `last_error` and `next_attempt_at_utc`; start the instance or repair the service behind it. The row is sent as soon as the sink works, up to 24 hours after it was written |
+| Rows are `Failed` | The sink did not take the row within 24 hours; `last_error` holds the last reason, or says that no replica ran the sink | Repair the sink. A `Failed` row is not retried; the alert is sent again only when it rises or comes back after resolving |
+| Rows are `Skipped` | The alert was removed, the sink was deselected, a snooze or silence covered the alert before the send, or the sink of a user notification was disabled | Nothing; the row records why it did not go out |
+| A notification arrived twice | The replica sending it stopped before recording the result | Nothing; delivery is at least once |
 
 ## Data, history and backup
 

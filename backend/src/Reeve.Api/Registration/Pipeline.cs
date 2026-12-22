@@ -24,7 +24,6 @@ internal static class Pipeline
         }
 
         app.UseReeveCluster();
-        app.UseMiddleware<SafeModeFenceMiddleware>();
 
         if (app.Environment.IsDevelopment())
         {

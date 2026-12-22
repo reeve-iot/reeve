@@ -13,7 +13,6 @@ internal sealed class OpsArea : ContractArea
     public override void Define(AreaBuilder area)
     {
         area.Response<SystemStatusResponse>()
-            .Response<SystemClusterDetail>()
             .Response<SystemReplicasDetail>()
             .Response<SystemPluginsDetail>()
             .Response<SystemSecretsDetail>()
@@ -25,10 +24,6 @@ internal sealed class OpsArea : ContractArea
             .Response<SystemReplicaRestartResponse>()
             .Request<SystemReplicaRestartRequest>();
         area.Member<SystemWorkloadState>(nameof(SystemWorkloadState.StateMessage)).Optional(MayBeAbsent)
-            .Member<SystemStatusReplica>(nameof(SystemStatusReplica.ExpectedToReport)).Optional(MayBeAbsent)
-            .Member<SystemStatusReplica>(nameof(SystemStatusReplica.LastSeenLiveUtc)).Optional(MayBeAbsent)
-            .Member<SystemStatusReplica>(nameof(SystemStatusReplica.HeldUnitKinds)).Optional(MayBeAbsent)
-            .Member<SystemStatusReplica>(nameof(SystemStatusReplica.RefusalReason)).Optional(MayBeAbsent)
             .Member<WorkloadVolumeStatus>(nameof(WorkloadVolumeStatus.RequestedSize)).Optional(MayBeAbsent)
             .Member<WorkloadVolumeStatus>(nameof(WorkloadVolumeStatus.ActualCapacity)).Optional(MayBeAbsent)
             .Member<WorkloadVolumeStatus>(nameof(WorkloadVolumeStatus.StorageClassName)).Optional(MayBeAbsent)
@@ -51,14 +46,6 @@ internal sealed class OpsArea : ContractArea
             .Request<AlertSilenceRequest>();
 
         area.Response<DiagnosticsLogResponse>();
-
-        area.Response<RecoveryStatusResponse>()
-            .Response<RecoveryPluginRow>()
-            .Response<RecoveryPluginToggleResponse>()
-            .Response<RecoveryLogEntry>()
-            .Response<RecoveryRestartResponse>()
-            .Request<RestartConfirmRequest>();
-        area.Member<RecoveryReplicaStatus>(nameof(RecoveryReplicaStatus.SafeMode)).Optional(MayBeAbsent);
 
         area.Response<RepairFlowStartResponse>()
             .Response<RepairFlowSubmitResponse>()

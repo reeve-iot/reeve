@@ -19,8 +19,13 @@ internal sealed class SerialQueue<T> : IDisposable
 
     public void Dispose()
     {
-        items.Writer.TryComplete();
+        if (!items.Writer.TryComplete())
+        {
+            return;
+        }
+
         ended.Cancel();
+        ended.Dispose();
     }
 
     private async Task ReadAsync(Func<T, CancellationToken, Task> handle, Action<T, Exception> failed)

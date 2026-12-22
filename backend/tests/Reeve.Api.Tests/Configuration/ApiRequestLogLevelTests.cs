@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Reeve.Api;
-using Reeve.Infrastructure.HealthChecks;
 using Serilog.Events;
 
 namespace Reeve.Api.Tests.Configuration;
@@ -84,16 +83,15 @@ public sealed class ApiRequestLogLevelTests
     }
 
     [Theory]
-    [InlineData("Serving", false, false, false, LogEventLevel.Information)]
-    [InlineData("Serving", false, true, false, LogEventLevel.Error)]
-    [InlineData("Serving", true, false, false, LogEventLevel.Error)]
-    [InlineData("Fencing", false, false, false, LogEventLevel.Error)]
-    [InlineData("Starting", false, false, false, LogEventLevel.Information)]
-    [InlineData("Serving", false, false, true, LogEventLevel.Error)]
-    public async Task Readiness_refused_by_safe_mode_alone_is_information_and_any_other_cause_stays_an_error(
-        string phase, bool withReason, bool otherCheckFails, bool safeModeHealthy, LogEventLevel expected)
+    [InlineData("Serving", false, false, LogEventLevel.Information)]
+    [InlineData("Starting", false, false, LogEventLevel.Information)]
+    [InlineData("Serving", false, true, LogEventLevel.Error)]
+    [InlineData("Serving", true, false, LogEventLevel.Error)]
+    [InlineData("Fencing", false, false, LogEventLevel.Error)]
+    public async Task Readiness_refused_by_a_host_that_starts_or_stops_is_information_and_any_other_cause_stays_an_error(
+        string phase, bool withReason, bool otherCheckFails, LogEventLevel expected)
     {
-        var context = await AnsweredAsync("/health/ready", phase, withReason, otherCheckFails, safeMode: !safeModeHealthy);
+        var context = await AnsweredAsync("/health/ready", phase, withReason, otherCheckFails, hostRuns: false);
 
         ApiRequestLogLevel.GetLevel(context, 0, null).Should().Be(expected);
     }
@@ -106,27 +104,6 @@ public sealed class ApiRequestLogLevelTests
         var context = await AnsweredAsync(path, "Draining", false, false);
 
         ApiRequestLogLevel.GetLevel(context, 0, null).Should().Be(LogEventLevel.Error);
-    }
-
-    [Theory]
-    [InlineData(false, false, LogEventLevel.Information)]
-    [InlineData(true, false, LogEventLevel.Error)]
-    [InlineData(false, true, LogEventLevel.Error)]
-    public void Details_refused_by_safe_mode_alone_is_information_and_any_other_unhealthy_check_stays_an_error(
-        bool otherUnhealthy, bool safeModeHealthy, LogEventLevel expected)
-    {
-        var entries = new Dictionary<string, HealthReportEntry>
-        {
-            ["postgresql"] = new(otherUnhealthy ? HealthStatus.Unhealthy : HealthStatus.Healthy, null, TimeSpan.Zero, null, null),
-            ["redis"] = new(HealthStatus.Degraded, null, TimeSpan.Zero, null, null),
-            [SafeModeReadinessCheck.Name] = new(safeModeHealthy ? HealthStatus.Healthy : HealthStatus.Unhealthy, null, TimeSpan.Zero, null, null),
-        };
-        var context = new DefaultHttpContext();
-        context.Request.Path = "/health/details";
-        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-        ReadinessResponse.MarkDetails(context, new HealthReport(entries, TimeSpan.Zero));
-
-        ApiRequestLogLevel.GetLevel(context, 0, null).Should().Be(expected);
     }
 
     [Fact]
@@ -147,7 +124,7 @@ public sealed class ApiRequestLogLevelTests
     }
 
     private static async Task<DefaultHttpContext> AnsweredAsync(
-        string path, string phase, bool withReason, bool otherCheckFails, bool safeMode = false)
+        string path, string phase, bool withReason, bool otherCheckFails, bool hostRuns = true)
     {
         var data = new Dictionary<string, object> { ["phase"] = phase };
         if (withReason)
@@ -159,11 +136,11 @@ public sealed class ApiRequestLogLevelTests
         {
             [ReadinessResponse.ClusterCheck] = new(
                 phase == "Serving" && !withReason ? HealthStatus.Healthy : HealthStatus.Unhealthy, "Not ready", TimeSpan.Zero, null, data),
-            ["postgresql"] = new(otherCheckFails ? HealthStatus.Unhealthy : HealthStatus.Healthy, null, TimeSpan.Zero, null, null),
+            ["other"] = new(otherCheckFails ? HealthStatus.Unhealthy : HealthStatus.Healthy, null, TimeSpan.Zero, null, null),
         };
-        if (safeMode)
+        if (!hostRuns)
         {
-            entries[SafeModeReadinessCheck.Name] = new(HealthStatus.Unhealthy, "safe mode", TimeSpan.Zero, null, null);
+            entries[ReadinessResponse.HostCheck] = new(HealthStatus.Unhealthy, "starting", TimeSpan.Zero, null, null);
         }
 
         var context = new DefaultHttpContext();

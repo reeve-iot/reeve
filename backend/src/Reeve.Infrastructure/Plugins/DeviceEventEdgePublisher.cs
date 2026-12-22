@@ -19,11 +19,10 @@ public sealed class DeviceEventEdgePublisher(
         DeviceEventOccurredEvent @event,
         string? rawPayload,
         DateTimeOffset? observedAtUtc,
-        CancellationToken cancellationToken,
-        Action? reachedFeed = null)
+        CancellationToken cancellationToken)
     {
         using var scope = scopeFactory.CreateScope();
-        await PublishAsync(scope, logicalDeviceId, @event, rawPayload, observedAtUtc, cancellationToken, reachedFeed).ConfigureAwait(false);
+        await PublishAsync(scope, logicalDeviceId, @event, rawPayload, observedAtUtc, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task PublishAsync(
@@ -32,14 +31,12 @@ public sealed class DeviceEventEdgePublisher(
         DeviceEventOccurredEvent @event,
         string? rawPayload,
         DateTimeOffset? observedAtUtc,
-        CancellationToken cancellationToken,
-        Action? reachedFeed = null)
+        CancellationToken cancellationToken)
     {
         var snapshot = new DeviceEventSnapshot(
             logicalDeviceId, @event.EventType, @event.Payload, @event.OccurredAtUtc,
             RawPayload: rawPayload, ObservedAtUtc: observedAtUtc);
         await deviceEventFeed.PublishAsync(snapshot, cancellationToken).ConfigureAwait(false);
-        reachedFeed?.Invoke();
 
         var realtimeNotifier = scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>();
         try

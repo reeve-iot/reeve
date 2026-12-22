@@ -43,8 +43,8 @@ provider runs it differ in what a plugin of the pool reaches of the backend:
 
 A pool holds the token of its pool, and what its plugins reach through the envelope is what [a pool token
 allows](#who-holds-a-pool-token-and-what-it-allows). A multi-replica install runs the same pools ([plugin
-pools](../../operations/plugin-pools.md)). In safe mode the pool cluster endpoints answer 503 and the pool keeps
-retrying ([the pool cluster's store](../plugins.md#the-pool-clusters-store-and-certificates)). Neither is
+pools](../../operations/plugin-pools.md)).
+Neither is
 a boundary between the plugin types of the pool: they share its process.
 
 ## Who holds a pool token and what it allows

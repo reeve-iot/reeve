@@ -1,18 +1,12 @@
 import type { Alert } from '../../contracts/alertContracts'
-import type { SystemStatusReplica, systemPluginsDetailSchema, systemSecretsDetailSchema, systemWorkloadsDetailSchema } from '../../contracts/generated/ops'
+import type { systemPluginsDetailSchema, systemSecretsDetailSchema, systemWorkloadsDetailSchema } from '../../contracts/generated/ops'
 import type { z } from 'zod'
-import { replicaFailure, replicaRefusal } from './replicaFacts'
 
 type PluginsDetail = z.infer<typeof systemPluginsDetailSchema>
 type SecretsDetail = z.infer<typeof systemSecretsDetailSchema>
 type WorkloadsDetail = z.infer<typeof systemWorkloadsDetailSchema>
 
 export const isProviderHealthy = (status: string) => status.toLowerCase() === 'healthy'
-
-export const alertsOfReplica = (alerts: readonly Alert[], replica: SystemStatusReplica) => alerts.filter((alert) =>
-  alert.parameters.replica === replica.replicaId
-  && ((alert.kind === 'cluster.safe_mode' && replica.safeMode === true) || (alert.kind === 'cluster.boot_failing' && replicaFailure(replica) !== null)
-    || (alert.kind === 'cluster.start_refused' && replicaRefusal(replica) !== null)))
 
 export const alertsOfFault = (alerts: readonly Alert[], instanceId: string) =>
   alerts.filter((alert) => alert.kind === 'plugin.load_fault' && alert.parameters.pluginInstanceId === instanceId)
@@ -31,9 +25,6 @@ export function firstComeMarks() {
   const marked = new Set<string>()
   return (alerts: readonly Alert[]) => alerts.filter((alert) => !marked.has(alert.id) && !!marked.add(alert.id))
 }
-
-export const unclaimedByReplicas = (alerts: readonly Alert[], replicas: readonly SystemStatusReplica[]) =>
-  alerts.filter((alert) => !replicas.some((replica) => alertsOfReplica([alert], replica).length > 0))
 
 export const unclaimedByPlugins = (alerts: readonly Alert[], detail: PluginsDetail | null) =>
   alerts.filter((alert) => !detail || !(
