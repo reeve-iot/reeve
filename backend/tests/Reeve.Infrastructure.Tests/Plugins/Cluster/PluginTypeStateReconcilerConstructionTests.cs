@@ -88,6 +88,6 @@ public sealed class PluginTypeStateReconcilerConstructionTests
     {
         public IClusterGenerations Generations { get; } = generations;
 
-        public Task RunAsync(IGeneration generation, CancellationToken superseded) => Task.CompletedTask;
+        public Task RunAsync(PluginConfig config, CancellationToken superseded) => Task.CompletedTask;
     }
 }

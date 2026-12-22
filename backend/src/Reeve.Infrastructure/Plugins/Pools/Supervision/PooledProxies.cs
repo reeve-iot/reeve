@@ -1,4 +1,5 @@
-using Reeve.Cluster;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -9,7 +10,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
-internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCallers> callers, IClusterGenerations generations, TimeProvider time) : IRemotePlugins
+internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCallers> callers, IConfigView<PluginConfig> config, TimeProvider time) : IRemotePlugins
 {
     private readonly Lock gate = new();
     public const string PoolUnreachable = "pool unreachable";
@@ -316,7 +317,7 @@ internal sealed class PooledProxies(PluginRegistry registry, Func<GrainPoolCalle
 
     private bool ExposesEndpoints(GrainPooledInstance instance) =>
         instance.Has(InstanceContracts.HttpEndpoint)
-        && PooledGrants.Allows(generations.Current, registry.FindRegistered(instance.PluginTypeId)?.Factory, instance.PluginTypeId, PluginPermissions.HttpEndpoints);
+        && PooledGrants.Allows(config.TryGet(), registry.FindRegistered(instance.PluginTypeId)?.Factory, instance.PluginTypeId, PluginPermissions.HttpEndpoints);
 
     private sealed record Held(string PoolId, GrainPooledInstance Instance);
 }

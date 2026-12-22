@@ -142,7 +142,7 @@ public sealed class PoolDesiredSetsTests
         builds.Built.Count(typeId => typeId == Type).Should().Be(2);
     }
 
-    private async Task<InstanceBuild> BuildOfAsync(DesiredInputs inputs) =>
+    private async Task<InstanceBuild> BuildOfAsync(PluginConfig inputs) =>
         (await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None)).Should().BeOfType<PoolDesired.Ready>().Subject.Set.Instances.Single().Build;
 
     private static PluginInstanceRowState Row(string type, bool enabled, long revision) => new(type, enabled, revision);
@@ -150,7 +150,7 @@ public sealed class PoolDesiredSetsTests
     private static PluginGrantTypeState Grant(params string[] codes) => new(
         new Dictionary<Guid, PluginGrantRow> { [Guid.Parse("00000000-0000-0000-0000-0000000000aa")] = new(Guid.Parse("00000000-0000-0000-0000-0000000000aa"), [.. codes], ImmutableArray<string>.Empty, ImmutableArray<string>.Empty) }.ToFrozenDictionary());
 
-    private DesiredInputs Inputs(
+    private PluginConfig Inputs(
         long head,
         Dictionary<Guid, PluginInstanceRowState> rows,
         Dictionary<string, string> assignments,
@@ -174,12 +174,13 @@ public sealed class PoolDesiredSetsTests
             types[typeId] = new PluginTypeEntry(typeId, null, null, null, DateTimeOffset.UnixEpoch);
         }
 
-        return new DesiredInputs(
+        return new PluginConfig(
             head,
             new PluginInstanceState(rows.ToFrozenDictionary()),
             new PluginPoolAssignmentState(assignments.ToFrozenDictionary(pair => pair.Key.ToLowerInvariant(), pair => pair.Value)),
             new PluginTypeState(types.ToFrozenDictionary(pair => pair.Key.ToLowerInvariant(), pair => pair.Value)),
-            new PluginGrantState((grants ?? []).ToFrozenDictionary(pair => pair.Key.ToLowerInvariant(), pair => pair.Value)));
+            new PluginGrantState((grants ?? []).ToFrozenDictionary(pair => pair.Key.ToLowerInvariant(), pair => pair.Value)),
+            PluginPoolState.Build([], null));
     }
 
     private sealed class FakeBuilds : IPooledTypeBuilds
