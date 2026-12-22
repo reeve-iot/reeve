@@ -3587,12 +3587,13 @@ certificate logs one Warning that names the port, the reason and the subject.
 **Storage.** Membership is `HttpMembershipTable` and the default grain storage is `HttpGrainStorage`, both through one
 `PoolBackendClient` whose `HttpClient` times out after 15 s: a call the backend does not answer in that time is a
 failure Orleans retries, and it stays well under the 100 s default, which would hold a silo's start and its membership
-updates for more than a minute and a half. There are no reminders. The pool's build string is the one entry of the silo
-metadata, under `PoolSiloMetadata.BuildKey`, and of the silo's name, which Orleans writes into the silo's membership row:
-`PoolSiloName.Of(build)` is `reeve-pool/`, the build and `/` with five random hex digits, so that no two silo
-names are equal. A build longer than 100 characters is refused: the silo does not start and says to build the image with a
-shorter version. The metadata is visible only to silos, so the name is what a backend client reads. The silo's host installs no console lifetime, so it prints no prompt and
-registers no signal handler: the process owns its signals.
+updates for more than a minute and a half. A silo that falls silent is declared dead by the others after about 10 s
+([how the silos vote](cluster.md#the-backend-cluster)). There are no reminders. The pool's build string is the one entry
+of the silo metadata, under `PoolSiloMetadata.BuildKey`, and of the silo's name, which Orleans writes into the silo's
+membership row: `PoolSiloName.Of(build)` is `reeve-pool/`, the build and `/` with five random hex digits, so that no two
+silo names are equal. A build longer than 100 characters is refused: the silo does not start and says to build the image
+with a shorter version. The metadata is visible only to silos, so the name is what a backend client reads. The silo's
+host installs no console lifetime, so it prints no prompt and registers no signal handler: the process owns its signals.
 
 **Start, failure and readiness.** `PoolSiloSupervisor` starts the silo and, when it cannot start or ends on its own,
 logs one Warning with the reason and starts it again after a `ReconnectBackoff` delay. A backend that is down at start

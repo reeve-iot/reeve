@@ -62,6 +62,17 @@ public sealed class PoolSiloCompositionTests : IDisposable
     }
 
     [Fact]
+    public void A_silo_votes_out_a_silent_peer_on_its_own_probes_alone()
+    {
+        using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));
+
+        var membership = host.Services.GetRequiredService<IOptions<ClusterMembershipOptions>>().Value;
+
+        membership.EnableIndirectProbes.Should().BeFalse();
+        membership.EnableConnectionLivenessCheck.Should().BeFalse();
+    }
+
+    [Fact]
     public void Membership_and_the_default_grain_storage_go_through_the_backend()
     {
         using var host = Build(new PoolSiloEndpointSettings(11111, 30000, null, null, null), new PoolAdvertisementChoice.Advertised(IPAddress.Parse("10.4.0.7"), 11111, 30000));

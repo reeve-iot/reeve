@@ -90,11 +90,7 @@ internal sealed partial class BackendSilo : IAsyncDisposable
             options.GatewayPort = 0;
             options.SiloListeningEndpoint = new IPEndPoint(listenOn, plan.SiloPort);
         });
-        silo.Configure<ClusterMembershipOptions>(options =>
-        {
-            options.IAmAliveTablePublishTimeout = SiloMembershipTimings.TablePeriod;
-            options.TableRefreshTimeout = SiloMembershipTimings.TablePeriod;
-        });
+        silo.Configure<ClusterMembershipOptions>(SiloMembership.Apply);
         silo.UseAdoNetClustering(options =>
         {
             options.Invariant = AdoNetInvariant;
