@@ -69,6 +69,19 @@ public sealed class PendingDeviceReportsTests
         (await RecoverAsync(reports: 1)).Should().ContainSingle().Which.Kind.Should().Be(DeviceEventRequest.RawState);
     }
 
+    [Theory]
+    [InlineData(DeviceEventRequest.RawState, true)]
+    [InlineData(DeviceEventRequest.Removed, true)]
+    [InlineData(DeviceEventRequest.Occurred, false)]
+    public async Task Only_a_report_that_may_arrive_twice_is_sent_again_to_another_replica(string kind, bool mayRepeat)
+    {
+        failure = null;
+
+        await ReportAsync("a", kind);
+
+        host.Calls.Single().Options.Route.Should().Be(new PoolRoute.Instance(instanceId, mayRepeat));
+    }
+
     [Fact]
     public async Task A_refused_report_is_given_to_the_plugin_and_not_repeated()
     {

@@ -247,7 +247,8 @@ internal sealed partial class PendingDeviceReports(HostCalls calls, TimeProvider
             request,
             PoolPluginJson.Default.DeviceEventRequest,
             PoolProtocolJson.Default.PoolEmpty,
-            cancellationToken);
+            cancellationToken,
+            mayRepeat: IsKept(request));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "No backend replica answered a device report. The newest reports of each device are kept in memory and sent when one answers again.")]
     private static partial void LogKeeping(ILogger logger);
