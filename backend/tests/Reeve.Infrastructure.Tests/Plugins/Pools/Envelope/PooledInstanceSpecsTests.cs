@@ -1,11 +1,13 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -19,35 +21,38 @@ public sealed class PooledInstanceSpecsTests
 
     private readonly Guid instanceId = Guid.NewGuid();
     private readonly PoolHostObservers observers = new(() => [], "replica-a", TimeProvider.System, NullLoggerFactory.Instance);
-    private readonly IPoolAssignments assignments = Substitute.For<IPoolAssignments>();
-    private readonly ScriptedRows rows = new();
+    private readonly ScriptedInstanceFacts facts = new();
+    private readonly PooledInstanceSpecs specs;
 
-    public PooledInstanceSpecsTests() => assignments.PoolOf(TypeId).Returns("pool-a");
-
-    private PoolReplicaId Pool(string poolId) => observers.For(poolId).ReplicaId;
-
-    private PooledInstanceSpecs Specs()
+    public PooledInstanceSpecsTests()
     {
         var replica = Substitute.For<IReplicaIdentity>();
         replica.ReplicaId.Returns("replica-a");
-        return new PooledInstanceSpecs(() => throw new AssemblyReached(), rows, new PooledBindings(), () => observers, () => assignments, replica, Substitute.For<IPooledTypeJudge>(), NullLogger<PooledInstanceSpecs>.Instance);
+        var assembly = new ScriptedInstanceAssembly { Factory = () => throw new AssemblyReached() };
+        var bindings = new PooledBindings();
+        var hosts = new PooledInstanceHosts(facts, assembly, bindings, replica, new FakeTimeProvider(), NullLogger<PooledInstanceHosts>.Instance);
+        specs = new PooledInstanceSpecs(
+            () => throw new InvalidOperationException("The spec was refused later than it had to be."), hosts, assembly, bindings, () => observers, replica, Substitute.For<IPooledTypeJudge>(), NullLogger<PooledInstanceSpecs>.Instance);
+        facts.Publish(Facts());
     }
 
-    private InstanceSpecRequest Request(string typeId = TypeId, long generation = 5) => new(instanceId, typeId, generation, "sha", null, null);
+    private static InstanceRowFacts Facts(string typeId = TypeId) => new(typeId, true, 1, null, "pool-a", PluginGrantTypeState.None);
 
-    private static Reeve.Cluster.IGeneration Head(long head)
+    private PoolReplicaId Pool(string poolId) => observers.For(poolId).ReplicaId;
+
+    private Task<InstanceSpecResponse> AssembleAsync(PoolReplicaId observer) =>
+        specs.AssembleAsync(new InstanceSpecRequest(instanceId, TypeId, 5, "sha", null, null), observer, CancellationToken.None);
+
+    private async Task<string> RefusalOf(PoolReplicaId observer)
     {
-        var generation = Substitute.For<Reeve.Cluster.IGeneration>();
-        generation.Head.Returns(head);
-        return generation;
+        var assemble = () => AssembleAsync(observer);
+        return (await assemble.Should().ThrowAsync<PoolCallException>()).Which.Code;
     }
 
     [Fact]
     public async Task The_pool_of_the_type_gets_the_spec_of_an_enabled_instance_of_that_type_assembled()
     {
-        rows.Read = new SpecRow(Head(5), new PluginInstanceRow(TypeId, true, 1));
-
-        var assemble = () => Specs().AssembleAsync(Request(), Pool("pool-a"), CancellationToken.None);
+        var assemble = () => AssembleAsync(Pool("pool-a"));
 
         await assemble.Should().ThrowAsync<AssemblyReached>();
     }
@@ -55,77 +60,54 @@ public sealed class PooledInstanceSpecsTests
     [Fact]
     public async Task Another_pool_asking_for_the_instance_of_a_type_assigned_elsewhere_is_refused_for_good()
     {
-        rows.Read = new SpecRow(Head(5), new PluginInstanceRow(TypeId, true, 1));
-
-        var assemble = () => Specs().AssembleAsync(Request(), Pool("pool-b"), CancellationToken.None);
-
-        (await assemble.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(InstanceFaults.NotStartable);
+        (await RefusalOf(Pool("pool-b"))).Should().Be(InstanceFaults.NotStartable);
     }
 
     [Fact]
     public async Task An_instance_of_another_type_than_the_request_names_is_refused_for_good()
     {
-        rows.Read = new SpecRow(Head(5), new PluginInstanceRow("other.plugin", true, 1));
+        facts.Publish(Facts("other.plugin"));
 
-        var assemble = () => Specs().AssembleAsync(Request(), Pool("pool-a"), CancellationToken.None);
-
-        (await assemble.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(InstanceFaults.NotStartable);
+        (await RefusalOf(Pool("pool-a"))).Should().Be(InstanceFaults.NotStartable);
     }
 
     [Fact]
-    public async Task A_disabled_or_removed_instance_is_refused_for_good_when_the_backend_has_caught_up()
+    public async Task A_disabled_instance_is_refused_for_good_on_the_row_just_read_and_only_retried_on_an_earlier_read()
     {
-        rows.Read = new SpecRow(Head(6), new PluginInstanceRow(TypeId, false, 1));
-        var disabled = () => Specs().AssembleAsync(Request(), Pool("pool-a"), CancellationToken.None);
-        var removed = () =>
-        {
-            rows.Read = new SpecRow(Head(5), null);
-            return Specs().AssembleAsync(Request(), Pool("pool-a"), CancellationToken.None);
-        };
+        facts.Publish(Facts() with { IsEnabled = false });
 
-        (await disabled.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(InstanceFaults.NotStartable);
-        (await removed.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(InstanceFaults.NotStartable);
-    }
+        var onTheRow = await RefusalOf(Pool("pool-a"));
+        var onAnEarlierRead = await RefusalOf(Pool("pool-a"));
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(4L)]
-    public async Task A_backend_behind_the_requested_generation_answers_a_code_that_retries(long? head)
-    {
-        rows.Read = new SpecRow(head is { } value ? Head(value) : null, null);
-
-        var assemble = () => Specs().AssembleAsync(Request(), Pool("pool-a"), CancellationToken.None);
-
-        (await assemble.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
+        onTheRow.Should().Be(InstanceFaults.NotStartable);
+        onAnEarlierRead.Should().Be(InstanceFaults.SpecUnavailable);
         InstanceFaults.IsRefusal(InstanceFaults.SpecUnavailable).Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_lagging_assignment_of_another_pool_is_retried_and_not_refused_for_good()
+    public async Task A_removed_instance_is_refused_for_good()
     {
-        rows.Read = new SpecRow(Head(4), new PluginInstanceRow(TypeId, true, 1));
+        facts.Publish(null);
 
-        var assemble = () => Specs().AssembleAsync(Request(), Pool("pool-b"), CancellationToken.None);
+        (await RefusalOf(Pool("pool-a"))).Should().Be(InstanceFaults.NotStartable);
+    }
 
-        (await assemble.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
+    [Fact]
+    public async Task An_instance_this_replica_has_not_heard_of_yet_is_started_from_its_row()
+    {
+        facts.Memory = null;
+
+        var assemble = () => AssembleAsync(Pool("pool-a"));
+
+        await assemble.Should().ThrowAsync<AssemblyReached>();
     }
 
     [Fact]
     public async Task A_request_over_a_replica_that_is_no_observer_of_a_pool_is_refused()
     {
-        rows.Read = new SpecRow(Head(5), new PluginInstanceRow(TypeId, true, 1));
-
-        var assemble = () => Specs().AssembleAsync(Request(), PoolReplicaId.New(), CancellationToken.None);
-
-        (await assemble.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(InstanceFaults.NotStartable);
+        (await RefusalOf(PoolReplicaId.New())).Should().Be(InstanceFaults.NotStartable);
+        facts.Reads.Should().Be(0);
     }
 
     private sealed class AssemblyReached : Exception;
-
-    private sealed class ScriptedRows : IInstanceSpecRows
-    {
-        public SpecRow Read { get; set; }
-
-        public Task<SpecRow> ReadAsync(Guid instanceId, CancellationToken cancellationToken) => Task.FromResult(Read);
-    }
 }
