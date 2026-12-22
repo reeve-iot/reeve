@@ -859,10 +859,6 @@ A refusal exits with code 76 and writes its reason into the replica's boot-state
 that both pass before either has joined, and an old replica that rejoins after its lease expired, are not caught by the
 exact window. The `ReeveRollFrom` floor closes both. Rolling back after a gate has raised the floor is a full stop.
 
-**The host roll harness.** Run by hand, it builds the candidate image from the commit under test with `REEVE_ROLL_FROM` set
-for the pair, pulls the old release image, and rolls a three-replica stack from one to the other under checks. A window with
-nothing released inside it starts no stack and exits 0. See [end-to-end testing](../development/e2e-testing.md).
-
 ## Advisory locks
 
 A boot step (the database initializer, the demo seed) takes a Postgres session advisory lock on its own unpooled
