@@ -20,7 +20,7 @@ internal sealed class PoolSupervisorGrain(
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        migrants.Add(this.GetGrainId());
+        migrants.Add(((IGrainBase)this).GrainContext);
         core = new SupervisorCore(new GrainInstanceControl(GrainFactory, runtime.Clock), new PersistedSupervisor(persisted), runtime.Clock, runtime.Lifecycle.Build, runtime.Logger);
         release = new TypeReleaseFanOut(new ClusterSilos(membership), new GrainSiloReleases(GrainFactory, runtime.Clock), runtime.Logger);
         var initial = membership.CurrentSnapshot;

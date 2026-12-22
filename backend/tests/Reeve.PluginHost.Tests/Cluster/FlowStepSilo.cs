@@ -14,13 +14,14 @@ using Orleans.Runtime.Placement;
 using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Lifecycle;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Tests.Cluster;
 
 internal sealed class FlowStepSilo : IAsyncDisposable
 {
-    private const string ClusterId = "pool:flow-steps";
+    public const string ClusterId = "pool:flow-steps";
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
@@ -52,14 +53,17 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         IPoolObservations? observations = null,
         Action<PoolRig, BindingHomes>? beforeScopeRigStarts = null,
         SharedGrainStorage? storage = null,
-        bool unboundedStop = false)
+        bool unboundedStop = false,
+        Func<string, IGrainFactory, BindingHomes, IPoolCaller>? hostCallers = null,
+        TimeProvider? instanceSiloClock = null,
+        Func<Task>? beforeInstanceSiloLeavesActive = null)
     {
         var ports = FreePorts(4);
         var shared = observations ?? new ScriptedObservations();
         var scopeCalls = new DeferredInstanceCalls();
         var instanceCalls = new DeferredInstanceCalls();
-        var scope = await StartAsync(ports[0], ports[1], null, scopeCalls, beforeScopeRigStarts, shared, storage);
-        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared, storage, unboundedStop);
+        var scope = await StartAsync(ports[0], ports[1], null, scopeCalls, beforeScopeRigStarts, shared, storage, hostCallers: hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Target, grains, homes));
+        var instance = await StartAsync(ports[2], ports[3], new IPEndPoint(IPAddress.Loopback, ports[0]), instanceCalls, beforeInstanceRigStarts, shared, storage, unboundedStop, hostCallers is null ? null : (grains, homes) => hostCallers(InstanceMoveSilos.Source, grains, homes), instanceSiloClock, beforeInstanceSiloLeavesActive);
         await scope.WaitUntilSeesAsync(instance.Address);
         await instance.WaitUntilSeesAsync(scope.Address);
         scopeCalls.Use(new PlacedInstanceCalls(new GrainInstanceCalls(scope.Grains, TimeProvider.System), instance.Address));
@@ -80,6 +84,36 @@ internal sealed class FlowStepSilo : IAsyncDisposable
     {
         stopped = true;
         await host.StopAsync();
+    }
+
+    public async Task StopWithinAsync(TimeSpan budget)
+    {
+        stopped = true;
+        using var bound = new CancellationTokenSource(budget);
+        try
+        {
+            await host.StopAsync(bound.Token);
+        }
+        catch (OperationCanceledException) when (bound.IsCancellationRequested)
+        {
+        }
+    }
+
+    public async Task<SiloStatus> WhenNoLongerActiveAsync(SiloAddress peer)
+    {
+        using var guard = new CancellationTokenSource(HangGuard);
+        var membership = host.Services.GetRequiredService<IClusterMembershipService>();
+        var status = SiloStatus.Active;
+        await UntilAsync(
+            membership.CurrentSnapshot,
+            membership.MembershipUpdates,
+            snapshot =>
+            {
+                status = snapshot.Members.TryGetValue(peer, out var member) ? member.Status : SiloStatus.None;
+                return status != SiloStatus.Active;
+            },
+            guard.Token);
+        return status;
     }
 
     public async Task KillAsync()
@@ -124,7 +158,7 @@ internal sealed class FlowStepSilo : IAsyncDisposable
         await Rig.DisposeAsync();
     }
 
-    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null, SharedGrainStorage? storage = null, bool unboundedStop = false)
+    private static async Task<FlowStepSilo> StartAsync(int siloPort, int gatewayPort, IPEndPoint? primary, DeferredInstanceCalls? calls, Action<PoolRig, BindingHomes>? beforeRigStarts = null, IPoolObservations? observations = null, SharedGrainStorage? storage = null, bool unboundedStop = false, Func<IGrainFactory, BindingHomes, IPoolCaller>? hostCallers = null, TimeProvider? clock = null, Func<Task>? beforeLeavingActive = null)
     {
         var homes = new BindingHomes();
         var rig = await PoolRig.StartAsync(beforeStart: started => beforeRigStarts?.Invoke(started, homes), instanceCalls: calls, homes: homes, observations: observations);
@@ -142,6 +176,16 @@ internal sealed class FlowStepSilo : IAsyncDisposable
             builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = Timeout.InfiniteTimeSpan);
         }
 
+        if (clock is not null)
+        {
+            builder.Services.AddSingleton(clock);
+        }
+
+        if (beforeLeavingActive is not null)
+        {
+            builder.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(new HeldActiveStop(beforeLeavingActive));
+        }
+
         builder.UseOrleans(orleans =>
         {
             orleans.UseLocalhostClustering(siloPort, gatewayPort, primary, ClusterId, ClusterId);
@@ -154,14 +198,14 @@ internal sealed class FlowStepSilo : IAsyncDisposable
                 orleans.Services.AddGrainStorage(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME, (services, _) => storage.Bind(services));
             }
 
-            orleans.AddPoolEnvelope(_ => new PoolEnvelopeRuntime(
+            orleans.AddPoolEnvelope(services => new PoolEnvelopeRuntime(
                 instances,
                 scopes,
                 lifecycle,
                 homes,
                 TimeProvider.System,
                 NullLogger.Instance,
-                new PoolLifecycle(new PoolInstanceRuntime(rig.Host), new HostInstanceSpecs(rig.Caller, homes), "build-1"),
+                new PoolLifecycle(new PoolInstanceRuntime(rig.Host), new HostInstanceSpecs(hostCallers?.Invoke(services.GetRequiredService<IGrainFactory>(), homes) ?? rig.Caller, homes), "build-1"),
                 rig.Types));
         });
         var started = builder.Build();
@@ -206,6 +250,12 @@ internal sealed class FlowStepSilo : IAsyncDisposable
             }
         }
     }
+}
+
+internal sealed class HeldActiveStop(Func<Task> released) : ILifecycleParticipant<ISiloLifecycle>
+{
+    public void Participate(ISiloLifecycle lifecycle) =>
+        lifecycle.Subscribe(nameof(HeldActiveStop), ServiceLifecycleStage.Active, _ => Task.CompletedTask, cancellationToken => released().WaitAsync(cancellationToken));
 }
 
 internal sealed class DeferredInstanceCalls : IInstanceCalls

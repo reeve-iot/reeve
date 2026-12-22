@@ -1,19 +1,22 @@
 using Microsoft.Extensions.Logging;
 using Orleans;
-using Orleans.Core.Internal;
 using Orleans.Runtime;
 using Orleans.Runtime.Placement;
+using Reeve.PluginHost.Cluster;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Envelope;
 
 internal sealed partial class SiloMigration(
     LocalMigrants migrants,
-    IGrainFactory grains,
     IClusterMembershipService membership,
     IClusterManifestProvider manifests,
     ILocalSiloDetails local,
+    TimeProvider clock,
     ILoggerFactory loggers) : ILifecycleParticipant<ISiloLifecycle>
 {
+    private static readonly TimeSpan MoveShare = PoolSilo.StopBudget - PoolDeadlines.ShutdownTeardown;
+
     private readonly ILogger logger = loggers.CreateLogger<SiloMigration>();
 
     public void Participate(ISiloLifecycle lifecycle) =>
@@ -31,34 +34,28 @@ internal sealed partial class SiloMigration(
             return;
         }
 
-        foreach (var id in migrants.Snapshot())
+        using var share = new CancellationTokenSource(MoveShare, clock);
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, share.Token);
+        var asked = new HashSet<IGrainContext>();
+        while (!bound.IsCancellationRequested && migrants.Snapshot().Where(asked.Add).ToList() is { Count: > 0 } next)
         {
-            if (cancellationToken.IsCancellationRequested)
+            foreach (var migrant in next)
             {
-                return;
+                var target = targets[(int)(migrant.GrainId.GetUniformHashCode() % (uint)targets.Count)];
+                migrant.Migrate(new Dictionary<string, object> { [IPlacementDirector.PlacementHintKey] = target }, cancellationToken);
             }
 
-            await MigrateAsync(id, targets[(int)(id.GetUniformHashCode() % (uint)targets.Count)], cancellationToken).ConfigureAwait(false);
+            await Task.WhenAll(next.Select(migrant => migrant.Deactivated))
+                .WaitAsync(bound.Token)
+                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        if (share.IsCancellationRequested)
+        {
+            LogNotAllMoved(logger, asked.Count(migrant => !migrant.Deactivated.IsCompleted), MoveShare);
         }
     }
 
-    private async Task MigrateAsync(GrainId id, SiloAddress target, CancellationToken cancellationToken)
-    {
-        RequestContext.Set(IPlacementDirector.PlacementHintKey, target);
-        try
-        {
-            await grains.GetGrain(id).Cast<IGrainManagementExtension>().MigrateOnIdle(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            LogNotMigrated(logger, exception, id.ToString());
-        }
-        finally
-        {
-            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
-        }
-    }
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The grain {GrainId} could not be asked to move to another silo; it is deactivated with the silo.")]
-    private static partial void LogNotMigrated(ILogger logger, Exception exception, string grainId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} grains had not moved to another silo after {Share}; the silo stops without waiting for them.")]
+    private static partial void LogNotAllMoved(ILogger logger, int count, TimeSpan share);
 }
