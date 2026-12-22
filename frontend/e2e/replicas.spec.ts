@@ -10,7 +10,7 @@ import {
   workloadPodOn,
   workloadPods,
 } from './support/kubernetes'
-import { readPlacement } from './support/placement'
+import { describeSilos, readPlacement, requirePlacement, type SiloPlacement } from './support/placement'
 import {
   createProbeInstance,
   ensureProbeInstalled,
@@ -134,12 +134,20 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     await expectDeviceAnswers(true)
     const instanceId = await virtualDevicesInstanceId()
     const before = await requireWorkloadPods(poolWorkloadId, REPLICAS_POOL_SIZE)
+    let host!: SiloPlacement
     await expect
-      .poll(async () => (await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)).instances.length, {
-        message: 'the virtual devices instance is activated on exactly one silo of the pool',
-      })
-      .toBe(1)
-    const [host] = (await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)).instances
+      .poll(async () => {
+        const placement = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
+        if (!placement.connected) {
+          return placement.message
+        }
+        if (placement.instances.length !== 1) {
+          return `the instance is on ${describeSilos(placement.instances)}`
+        }
+        host = placement.instances[0]
+        return 'on one silo'
+      }, { message: 'the virtual devices instance is activated on exactly one silo of the pool' })
+      .toBe('on one silo')
     const victim = (await workloadPodOn(poolWorkloadId, host.ip)).name
 
     const deletedAt = Date.now()
@@ -147,15 +155,14 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     await expect
       .poll(
         async () => {
-          try {
-            const { instances } = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
-            if (instances.length !== 1 || instances[0].address === host.address) {
-              return `the instance is on ${instances.map((silo) => silo.address).join(', ') || 'no silo'}`
-            }
-            return await commandOutcome(false)
-          } catch (error) {
-            return String(error)
+          const placement = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
+          if (!placement.connected) {
+            return placement.message
           }
+          if (placement.instances.length !== 1 || placement.instances[0].address === host.address) {
+            return `the instance is on ${describeSilos(placement.instances)}`
+          }
+          return commandOutcome(false)
         },
         { timeout: ANSWER_DEADLINE_MS - (Date.now() - deletedAt), intervals: [1_000] },
       )
@@ -194,11 +201,15 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     const instanceId = await virtualDevicesInstanceId()
     await expect
       .poll(async () => {
-        const { instances } = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
+        const placement = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
+        if (!placement.connected) {
+          return placement.message
+        }
+        const { instances } = placement
         const ips = (await workloadPods(poolWorkloadId)).map((pod) => pod.ip)
         return instances.length === 1 && ips.includes(instances[0].ip)
           ? 'on one new pod'
-          : `the instance is on ${instances.map((silo) => silo.address).join(', ') || 'no silo'}; pods ${ips.join(', ')}`
+          : `the instance is on ${describeSilos(instances)}; pods ${ips.join(', ')}`
       }, { timeout: POD_REPLACEMENT_DEADLINE_MS, intervals: [1_000] })
       .toBe('on one new pod')
 
@@ -233,7 +244,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
         expect(result.done, 'the action flow finished').toBe(true)
         expect(result.actionResult?.instanceId, 'the step answered from the instance').toBe(instanceId)
         expect(result.actionResult?.machine, 'the step ran in the pod of the instance').toBe(instancePod.name)
-        const after = (await readPlacement(api, instanceId, PROBE_TYPE_ID)).instances
+        const after = (await requirePlacement(api, instanceId, PROBE_TYPE_ID)).instances
         expect(after.map((silo) => silo.address), 'the instance stayed on its silo while the flow ran').toEqual([instance.address])
         return
       }
