@@ -3950,7 +3950,7 @@ The grain keeps the latest registration of each replica in memory, drops expired
 forgets one that is not renewed within 90 seconds; `Home(replica id)` answers a live replica's observer, `Any()` the live
 one that registered last, `Replicas()` the ids of the live ones in ordinal order (or unknown in the first 35 seconds after its activation), and `Unregister(replica id)` forgets a replica at once, which a backend replica does for every pool it registered with when it stops. A registration that fails is logged at Warning and tried again in the next round.
 
-**The result.** Each side maps a `CallResult` to the exception of the call in one exhaustive `switch` (the backend's `Unconfirmed` row depends on whether the client still holds its connection):
+**The result.** Each side maps a `CallResult` to the exception of the call in one exhaustive `switch` (the backend's `Unconfirmed` row depends on the route and on whether the client still holds its connection):
 
 | Result | Backend calling a pool (`GrainPoolCaller`) | Pool calling the backend (`ObserverHostCaller`) |
 |---|---|---|
@@ -3958,7 +3958,7 @@ one that registered last, `Replicas()` the ids of the live ones in ordinal order
 | `Failed(fault)` | `PoolCallException` with the fault's code, message and data | the same |
 | `NotRunning` | `instance_unknown` | `instance_unknown` |
 | `Unreachable` | `session_ended`: the call was not sent | `session_ended`: no observer could take it |
-| `Unconfirmed` | `deadline_exceeded`: the call was sent and not answered; `session_ended` when the pool's client lost its connection meanwhile (the connection to the pool was lost, and whether the call took effect is not known) | `deadline_exceeded`: the same |
+| `Unconfirmed` | `deadline_exceeded`: the call was sent and not answered; `session_ended` for the call of a scope when the pool's client lost its connection meanwhile (the connection to the pool was lost, and whether the call took effect is not known), because the scope is gone with it | `deadline_exceeded`: the same |
 
 `EnvelopeSend` produces `Unreachable` for a message the transport rejected, a gateway that is too busy and a failed
 connection, and `Unconfirmed` for a timeout and for any other failure after the send.
@@ -3969,7 +3969,7 @@ connection, and `Unconfirmed` for a timeout and for any other failure after the 
 the default timeout, 10 seconds on a backend's pool client (`PoolClientSettings.ResponseTimeout`) and Orleans' 30 seconds on a silo, so a dead peer is noticed at the default everywhere else. `EnvelopeSend` enforces
 the call's own deadline on the `TimeProvider`: it cancels the grain call and answers `Unconfirmed` when the deadline
 passes. A call without a deadline waits for the 30 minutes, and on the backend it is also ended when its pool's client leaves
-`Connected` (`IPoolClient.Lost`), answered `session_ended`. The pool has no such signal for a host call without a
+`Connected` (`IPoolClient.Lost`), answered as the `Unconfirmed` row says. The pool has no such signal for a host call without a
 deadline.
 
 ### The pool supervisor and the instance lifecycle
