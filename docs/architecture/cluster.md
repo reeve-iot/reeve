@@ -380,6 +380,27 @@ of the run interrupts is published as failed, unless the run ends in a later act
 block: then nothing is sent, and the view shows the block as running until it is opened again. A failed publish is
 logged and does not touch the run: the history, written in the commit, stays complete.
 
+### The debugger of a machine run
+
+`MachineDebugSessions` debugs a machine run. The debugger controller and hub reach the workflow library's engine through
+the same interface, and only that implementation is registered for them, so no start site uses the machine one yet.
+
+`WorkflowDebugSessionGrain`, one per debug session, holds the session, its breakpoints and its last 50 snapshots in
+memory. The session id is the execution id of its run. The grain records what happens: audit events, metrics and the
+notices to the hub. Its activation is kept for 24 hours after the last call, and a session whose grain is lost with its
+silo is gone. The grain reads the run's row when the session is read and the run reported no end.
+
+A debug start goes through [the front door](#the-front-door) like any other. The workflow grain marks the call that runs
+such a run, and the run grain attaches the session before the first step, so the run holds at a breakpoint on its first
+block. A run that waits for its place leaves the session `Bound` until it gets one. A session that was deleted or ended
+before its run attaches cancels the run. The pause itself is in the run grain, and every replica reaches it: step and
+resume release it, breakpoints set while the run runs apply to it, and a pause nobody answers within the orphan timeout
+(300 s by default) cancels the run. Step, step into and step over are one command.
+
+A debug session follows one activation of its run. A run that is activated again, after its silo stopped or died, goes
+on without its debugger, and so does every attempt after the first of a run that is retried. The workflow grain keeps the
+mark of a debug run in memory: a queued debug run whose workflow grain is lost runs without its debugger.
+
 ### Waking a parked run
 
 `WorkflowRunWaker` wakes the machine runs that are parked on a trigger or a device property. Nothing calls it yet: the
