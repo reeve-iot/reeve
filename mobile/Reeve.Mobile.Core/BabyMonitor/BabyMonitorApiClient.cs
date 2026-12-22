@@ -99,10 +99,6 @@ public sealed class BabyMonitorApiClient(HttpClient httpClient, ISessionManager 
         {
             return new Exchange(ApiOutcomeKind.NetworkFailure, null);
         }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            return new Exchange(exception is WriteRefusedException ? ApiOutcomeKind.WriteRefused : ApiOutcomeKind.WriteUnconfirmed, null);
-        }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
             return new Exchange(ApiOutcomeKind.NetworkFailure, null);

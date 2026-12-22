@@ -147,13 +147,13 @@ public sealed class ClimateSheetModelTests
     public void A_refusal_puts_the_dial_back_on_the_reported_value_and_says_so()
     {
         using var rig = new Rig();
-        rig.Respond = _ => Task.FromResult(new ClimateSendResult(false, "The change was not saved. Refreshing."));
+        rig.Respond = _ => Task.FromResult(new ClimateSendResult(false));
 
         rig.Model.Setpoint!.Nudge(1);
         rig.Clock.Advance(Quiet);
         Rig.Expect(() => rig.Model.HasNotice);
 
-        rig.Model.Notice.Should().Be("The change was not saved. Refreshing.");
+        rig.Model.Notice.Should().Be(ClimateInput<double>.NotAccepted);
         rig.Model.Setpoint.Value.Should().Be(26);
     }
 
@@ -567,10 +567,10 @@ public sealed class ClimateSheetModelTests
         Rig.Expect(() => rig.Sent.Count == 1);
 
         rig.Visible = false;
-        answer.SetResult(new ClimateSendResult(false, "The change was not saved."));
+        answer.SetResult(new ClimateSendResult(false));
 
         Rig.Expect(() => rig.Background.Count == 1);
-        rig.Background.Single().Should().Be("Living room AC: The change was not saved.");
+        rig.Background.Single().Should().Be($"Living room AC: {ClimateInput<double>.NotAccepted}");
         rig.Model.HasNotice.Should().BeFalse("nobody is looking at this sheet");
     }
 

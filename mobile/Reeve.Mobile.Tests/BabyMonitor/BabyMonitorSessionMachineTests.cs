@@ -48,35 +48,6 @@ public sealed class BabyMonitorSessionMachineTests
     }
 
     [Theory]
-    [InlineData(ApiOutcomeKind.WriteRefused)]
-    [InlineData(ApiOutcomeKind.WriteUnconfirmed)]
-    public void A_start_write_outcome_leaves_the_monitor_off_and_does_not_repost(ApiOutcomeKind kind)
-    {
-        var d = new MachineDriver();
-        d.Start();
-
-        var fx = d.Send(new StartAnswered(d.S.Seq, ApiOutcome<BabyMonitorSessionResponse>.Failed(kind)));
-
-        d.S.Lifecycle.Should().Be(MonitorLifecycle.Off);
-        Notices(fx, NoticeKind.WriteOutcome).Should().ContainSingle();
-        d.Advance(TimeSpan.FromMinutes(1)).OfType<PostSession>().Should().BeEmpty();
-    }
-
-    [Fact]
-    public void An_unconfirmed_heartbeat_is_not_a_failure_and_keeps_the_cadence()
-    {
-        var d = new MachineDriver();
-        d.Start();
-        d.StartOk();
-
-        var fx = d.BeatFail(ApiOutcomeKind.WriteUnconfirmed);
-
-        d.S.Failures.Should().Be(0);
-        fx.OfType<ContactSucceeded>().Should().ContainSingle();
-        d.S.NextRequestAt.Should().Be(d.Now + d.S.Interval);
-    }
-
-    [Theory]
     [InlineData(30, 90)]
     [InlineData(30, 30)]
     [InlineData(3, 900)]
@@ -624,21 +595,6 @@ public sealed class BabyMonitorSessionMachineTests
         d.S.Loss.Since.Should().Be(contact + d.T.LinkLossAfter);
         d.S.Phase.Should().Be(MonitorPhase.ConnectionLost);
         Rings(all).Should().BeEmpty();
-    }
-
-    [Fact]
-    public void A_run_of_unconfirmed_heartbeats_still_raises_the_link_loss_from_the_last_state_received()
-    {
-        var d = new MachineDriver();
-        d.Run();
-        d.Beat();
-        var contact = d.Now;
-
-        d.RunUntil(contact + d.T.LinkLossAfter - Second, MachineDriver.Failing(ApiOutcomeKind.WriteUnconfirmed));
-        d.S.Loss.Should().BeNull();
-        d.RunUntil(contact + d.T.LinkLossAfter, MachineDriver.Failing(ApiOutcomeKind.WriteUnconfirmed));
-
-        d.S.Loss!.Kind.Should().Be(LossKind.NoServer, "the answers carried no state, so the phone is blind to alarms");
     }
 
     [Fact]

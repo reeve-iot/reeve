@@ -74,11 +74,6 @@ public static class BabyMonitorSessionMachine
                 return Stop(s, StopReason.Revoked, fx);
             case ApiOutcomeKind.SessionLimit:
                 return Stop(s, StopReason.SessionLimit, fx);
-            case ApiOutcomeKind.WriteRefused:
-            case ApiOutcomeKind.WriteUnconfirmed:
-                fx.Add(new ShowNotice(s.ProfileId, NoticeKind.WriteOutcome, "Monitoring is not running on this phone. Start it again when ready."));
-                fx.Add(new RefreshProfiles(s.ProfileId));
-                return Stop(s, StopReason.Orphaned, fx);
             default:
                 return Failed(s, answer.Outcome.Kind, now, t);
         }
@@ -102,9 +97,6 @@ public static class BabyMonitorSessionMachine
                 }
 
                 return s;
-            case ApiOutcomeKind.WriteUnconfirmed:
-                fx.Add(new ContactSucceeded(s.ProfileId));
-                return s with { Failures = 0, LastFailureUnauthorized = false, NextRequestAt = now + s.Interval };
             case ApiOutcomeKind.SessionUnknown:
                 return s with
                 {
@@ -139,7 +131,7 @@ public static class BabyMonitorSessionMachine
         var motionStuck = state.Health.Contains(BabyMonitorReasons.MotionStuck);
         if (motionStuck && !s.MotionStuckNoticed)
         {
-            fx.Add(new ShowNotice(s.ProfileId, NoticeKind.MotionStuck, null));
+            fx.Add(new ShowNotice(s.ProfileId, NoticeKind.MotionStuck));
         }
 
         s = s with
@@ -231,7 +223,7 @@ public static class BabyMonitorSessionMachine
         var next = new HeardRing(episodeId, ringCount, heard?.At ?? now);
         if (heard is not null)
         {
-            fx.Add(new ShowNotice(s.ProfileId, NoticeKind.Unanswered, null));
+            fx.Add(new ShowNotice(s.ProfileId, NoticeKind.Unanswered));
             return s with { Heard = next, RungEpisode = episodeId };
         }
 
@@ -294,7 +286,7 @@ public static class BabyMonitorSessionMachine
     {
         if (m.Reason == BabyMonitorReasons.ProfileChanged)
         {
-            fx.Add(new ShowNotice(s.ProfileId, NoticeKind.ProfileChanged, null));
+            fx.Add(new ShowNotice(s.ProfileId, NoticeKind.ProfileChanged));
             fx.Add(new RefreshProfiles(s.ProfileId));
         }
     }
@@ -319,7 +311,7 @@ public static class BabyMonitorSessionMachine
             return s;
         }
 
-        fx.Add(new ShowNotice(s.ProfileId, NoticeKind.Reminder, null));
+        fx.Add(new ShowNotice(s.ProfileId, NoticeKind.Reminder));
         return s with { Heard = new HeardRing(id, rc, s.Heard?.EpisodeId == id ? s.Heard.At : now) };
     }
 
@@ -385,17 +377,16 @@ public static class BabyMonitorSessionMachine
         switch (test.Kind)
         {
             case ApiOutcomeKind.Ok:
-            case ApiOutcomeKind.WriteUnconfirmed:
                 return s;
             case ApiOutcomeKind.RateLimited:
-                fx.Add(new ShowNotice(s.ProfileId, NoticeKind.TestRateLimited, null));
+                fx.Add(new ShowNotice(s.ProfileId, NoticeKind.TestRateLimited));
                 return s;
             case ApiOutcomeKind.Disabled:
                 return Stop(s, StopReason.Disabled, fx);
             case ApiOutcomeKind.ProfileGone or ApiOutcomeKind.AccessRevoked:
                 return Stop(s, StopReason.Revoked, fx);
             default:
-                fx.Add(new ShowNotice(s.ProfileId, NoticeKind.TestFailed, null));
+                fx.Add(new ShowNotice(s.ProfileId, NoticeKind.TestFailed));
                 return s with { NextRequestAt = now };
         }
     }
@@ -414,7 +405,7 @@ public static class BabyMonitorSessionMachine
 
         if (reason is StopReason.Revoked or StopReason.SessionLimit)
         {
-            fx.Add(new ShowNotice(s.ProfileId, reason == StopReason.Revoked ? NoticeKind.Revoked : NoticeKind.SessionLimit, null));
+            fx.Add(new ShowNotice(s.ProfileId, reason == StopReason.Revoked ? NoticeKind.Revoked : NoticeKind.SessionLimit));
         }
 
         fx.Add(new SessionStopped(s.ProfileId, reason));

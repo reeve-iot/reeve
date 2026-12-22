@@ -4,13 +4,10 @@ namespace Reeve.Mobile.Core.Services;
 
 public static class ApiHttpHandlerFactory
 {
-    public static HttpMessageHandler Create(CookieContainer cookies) => new ClusterAnswerHandler
+    public static HttpMessageHandler Create(CookieContainer cookies) => new HttpClientHandler
     {
-        InnerHandler = new HttpClientHandler
-        {
-            UseCookies = true,
-            CookieContainer = cookies,
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Brotli,
-        },
+        UseCookies = true,
+        CookieContainer = cookies,
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Brotli,
     };
 }

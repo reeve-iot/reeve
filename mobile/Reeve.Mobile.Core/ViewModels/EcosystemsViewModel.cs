@@ -124,10 +124,6 @@ public partial class EcosystemsViewModel : ObservableObject
 
     public const string OutcomeUnknownTitle = "We could not tell whether a code was opened";
 
-    public const string OpenRefusedTitle = "A pairing code was not opened";
-
-    public const string OpenRefusedDetail = "The request was not accepted. Check the current status or try again.";
-
     public const string OutcomeUnknownDetail =
         "Your home server did not finish answering, so a pairing code may or may not be waiting now. Check again to "
         + "find out.";
@@ -269,18 +265,6 @@ public partial class EcosystemsViewModel : ObservableObject
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            await WriteOutcomeHandler.TryHandleAsync(exception,
-                message => ShowFailureIfCurrent(started, exception is WriteRefusedException
-                    ? EcosystemsFailureReason.OpenRefused
-                    : EcosystemsFailureReason.OutcomeUnknown),
-                async () =>
-                {
-                    var result = await apiClient.GetCommissioningStateAsync(cancellationToken);
-                    if (started == generation) Apply(result);
-                });
-        }
         catch (Exception)
         {
             ShowFailureIfCurrent(started, EcosystemsFailureReason.OutcomeUnknown);
@@ -418,9 +402,6 @@ public partial class EcosystemsViewModel : ObservableObject
 
             EcosystemsFailureReason.OutcomeUnknown =>
                 (OutcomeUnknownTitle, OutcomeUnknownDetail, EcosystemsAction.CheckAgain, CheckAgainActionLabel),
-
-            EcosystemsFailureReason.OpenRefused =>
-                (OpenRefusedTitle, OpenRefusedDetail, EcosystemsAction.CheckAgain, CheckAgainActionLabel),
 
             _ => (OutcomeUnknownTitle, OutcomeUnknownDetail, EcosystemsAction.CheckAgain, CheckAgainActionLabel),
         };

@@ -41,9 +41,6 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
     public const string FailedTitle = "That did not work";
     public const string NotPermitted = "Your account cannot do this.";
     public const string NothingWasSent = "Nothing was sent. Try again when you are ready.";
-    public const string StartNotConfirmed = "The action did not start. Try again when you are ready.";
-    public const string StepNotSubmitted = "The step was not submitted. Try again when you are ready.";
-    public const string StepSubmittedWithoutResult = "The action was submitted, but its result was not returned. Generate any one-time codes again to see them.";
 
     private const string InfoMessageMode = "InfoMessage";
     private const string PollingMode = "Polling";
@@ -157,10 +154,6 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
         {
             WasForbidden = true;
             Fail(NotPermitted);
-        }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            Fail(StartNotConfirmed);
         }
         catch (Exception exception) when (exception is ApiException or HttpRequestException)
         {
@@ -335,16 +328,6 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
         {
             Interlocked.Exchange(ref flowOpen, 0);
             Fail(FlowExpired);
-            return null;
-        }
-        catch (WriteRefusedException)
-        {
-            return new ConfigFlowSubmitResponse { Retry = true, Message = StepNotSubmitted };
-        }
-        catch (WriteUnconfirmedException)
-        {
-            Interlocked.Exchange(ref flowOpen, 0);
-            Show(ActionFlowPhase.Done, Title, StepSubmittedWithoutResult);
             return null;
         }
         catch (Exception exception) when (exception is ApiException or HttpRequestException or TaskCanceledException

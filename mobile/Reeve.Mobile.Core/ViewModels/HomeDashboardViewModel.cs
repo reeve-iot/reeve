@@ -733,11 +733,11 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task ToggleDeviceAsync(Guid deviceId) => toggleRunner.RunAsync(deviceId);
 
-    private void ShowToggleNotice(TileToggleNotice notice)
+    private void ShowToggleNotice(string notice)
     {
-        if (notice.HasMessage)
+        if (notice.Length > 0)
         {
-            changeStrip?.Show(new ChangeStripState(notice.Message, Visible: true));
+            changeStrip?.Show(new ChangeStripState(notice, Visible: true));
         }
     }
 
@@ -758,12 +758,6 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         {
             var result = await apiClient.ActivateSceneAsync(chip.Id, CancellationToken.None);
             changeStrip?.Show(ChangeStrip.FromSceneActivation(result));
-        }
-        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
-        {
-            await WriteOutcomeHandler.TryHandleAsync(exception,
-                message => changeStrip?.Show(new ChangeStripState(message, Visible: true)),
-                () => RefreshAsync(CancellationToken.None));
         }
         catch
         {

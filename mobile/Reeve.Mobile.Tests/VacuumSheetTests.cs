@@ -672,7 +672,7 @@ public sealed class VacuumSheetTests
         var api = new FakeReeveApiClient
         {
             DeviceHandler = (_, _) => { reads++; return Task.FromResult(Detail(id, Rooms)); },
-            SendCanonicalCommandHandler = (_, _, _) => throw new WriteRefusedException(),
+            SendCanonicalCommandHandler = (_, _, _) => throw new ApiException(503, "The server is busy."),
         };
         var sut = Sheet(api);
         await sut.LoadAsync(id);

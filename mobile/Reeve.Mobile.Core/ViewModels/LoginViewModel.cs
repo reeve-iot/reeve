@@ -73,8 +73,6 @@ public partial class LoginViewModel : ObservableObject
     public const string ServerTimedOutMessage =
         "The server did not answer in time. Check your connection and try again.";
 
-    public const string SignInNotCompletedMessage = "Sign-in did not complete. Try again.";
-
     public const string LoginOptionsFailedMessage = "Could not reach that server.";
 
     public const string LoginOptionsTimedOutMessage =
@@ -336,7 +334,6 @@ public partial class LoginViewModel : ObservableObject
     }
 
     private static string DescribeApiFailure(ApiException exception) =>
-        WriteOutcomeHandler.IsOutcome(exception) ? SignInNotCompletedMessage :
         string.Equals(exception.Message, BindingVerifierRequiredDetail, StringComparison.Ordinal)
             ? BindingUnavailableMessage
             : exception.Message;

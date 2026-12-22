@@ -135,7 +135,7 @@
             </Border>
 
             <controls:ToneText Text="{Binding ToggleNotice}"
-                               Tone="{Binding ToggleNoticeTone}"
+                               Tone="Err"
                                IsVisible="{Binding HasToggleNotice}"
                                FontSize="13" />
         </VerticalStackLayout>

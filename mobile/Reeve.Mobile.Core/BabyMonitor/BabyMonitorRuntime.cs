@@ -649,7 +649,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
                 rings.Add(ring);
                 break;
             case ShowNotice notice:
-                var info = BabyMonitorCopy.Notice(notice.Kind, session.ProfileName, notice.Subject);
+                var info = BabyMonitorCopy.Notice(notice.Kind, session.ProfileName);
                 notifier.ShowInfo(info.Title, info.Body);
                 break;
             case ContactSucceeded:

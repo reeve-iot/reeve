@@ -5,26 +5,6 @@ using Reeve.Mobile.Core.Services;
 
 namespace Reeve.Mobile.Core.Devices;
 
-public enum TileToggleOutcome
-{
-    None,
-
-    Refused,
-
-    Unconfirmed,
-
-    Failed,
-}
-
-public sealed record TileToggleNotice(TileToggleOutcome Outcome, string Message)
-{
-    public static TileToggleNotice None { get; } = new(TileToggleOutcome.None, string.Empty);
-
-    public bool HasMessage => Message.Length > 0;
-
-    public TileTone Tone => Outcome == TileToggleOutcome.Unconfirmed ? TileTone.Warn : TileTone.Err;
-}
-
 public sealed class TileToggleRunner
 {
     private sealed class Tap(
@@ -39,7 +19,7 @@ public sealed class TileToggleRunner
     private readonly IReeveApiClient apiClient;
     private readonly Func<Guid, TypedDeviceSummaryResponse?> find;
     private readonly Action<TypedDeviceSummaryResponse> apply;
-    private readonly Action<TileToggleNotice> report;
+    private readonly Action<string> report;
     private readonly Dictionary<Guid, List<Tap>> inFlight = [];
     private readonly Dictionary<Guid, int> tickets = [];
 
@@ -47,7 +27,7 @@ public sealed class TileToggleRunner
         IReeveApiClient apiClient,
         Func<Guid, TypedDeviceSummaryResponse?> find,
         Action<TypedDeviceSummaryResponse> apply,
-        Action<TileToggleNotice> report)
+        Action<string> report)
     {
         this.apiClient = apiClient;
         this.find = find;
@@ -64,7 +44,7 @@ public sealed class TileToggleRunner
         }
 
         var ticket = tickets[deviceId] = tickets.GetValueOrDefault(deviceId) + 1;
-        report(TileToggleNotice.None);
+        report(string.Empty);
         var echoed = TileToggle.Echo(device, command);
         var tap = new Tap(device.CanonicalState, echoed.CanonicalState);
         if (!inFlight.TryGetValue(deviceId, out var taps))
@@ -76,32 +56,23 @@ public sealed class TileToggleRunner
         apply(echoed);
 
         var kept = false;
-        var notice = TileToggleNotice.None;
+        var notice = string.Empty;
         try
         {
             var response = await apiClient.SendCanonicalCommandAsync(deviceId, command);
             kept = string.IsNullOrEmpty(response.FailureReason);
             if (!kept)
             {
-                notice = new(TileToggleOutcome.Failed, $"Could not switch {device.FriendlyName}.");
+                notice = $"Could not switch {device.FriendlyName}.";
             }
-        }
-        catch (WriteUnconfirmedException)
-        {
-            kept = true;
-            notice = new(TileToggleOutcome.Unconfirmed, WriteOutcomeHandler.UnconfirmedNotice);
-        }
-        catch (WriteRefusedException)
-        {
-            notice = new(TileToggleOutcome.Refused, WriteOutcomeHandler.RefusedNotice);
         }
         catch (Exception exception)
         {
-            notice = new(TileToggleOutcome.Failed, exception is ApiException { StatusCode: not 502 } ? exception.Message : $"Could not switch {device.FriendlyName}.");
+            notice = exception is ApiException { StatusCode: not 502 } ? exception.Message : $"Could not switch {device.FriendlyName}.";
         }
 
         Settle(deviceId, taps, tap, kept);
-        if (notice.HasMessage)
+        if (notice.Length > 0)
         {
             report(notice);
         }
