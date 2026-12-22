@@ -133,11 +133,12 @@ workflow an execution timeout or a retry policy of more than one attempt is refu
 |---|---|
 | Setting or changing the timeout or the retry policy on a workflow that the current version or the draft of another workflow calls | The save is refused and names the callers. |
 | Publishing a call to a workflow that has such a setting, by a save, a publish or a rollback | The publish is refused. A draft is stored and shows the finding. |
+| Importing a workflow that calls one with such a setting | It is imported as a draft with the finding. |
 | Any other edit of a workflow that is in this state already | It saves and publishes, and the save shows the finding. |
 
 Remove the setting from the called workflow and set the timeout and the retry on the call node of each calling
 workflow. A start is not refused for it: a workflow that is in this state already runs, and its own timeout and retry
-apply to the call until you move them.
+apply to the call until you move them. A blueprint update is not judged either.
 
 ## A run is pinned to the version tree it started with
 

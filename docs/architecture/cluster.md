@@ -339,9 +339,11 @@ a run, it is counted in `reeve_workflow_executions_total` and `reeve_workflow_ex
 count.
 
 **Live view.** After each commit the activation publishes the commit's block starts and ends to `WorkflowExecutionHub`,
-in the order they happened. A start carries no inputs; they come with the end of the block. The blocks of a called
-workflow are not published. A failed publish is logged and does not touch the run: the history, written in the commit,
-stays complete.
+in the order they happened, and the run does not wait for it. A start carries no inputs; they come with the end of the
+block. The blocks of a called workflow are not published. When a cancel or the run's timeout interrupts a block, it is
+published as failed, unless the run ends in a later activation than the one that started the block: then the view keeps
+showing it as running until it is opened again. A failed publish is logged and does not touch the run: the history,
+written in the commit, stays complete.
 
 ### A stopping replica leaves the others' grains alone
 
