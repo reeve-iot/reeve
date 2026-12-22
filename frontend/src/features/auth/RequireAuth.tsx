@@ -1,14 +1,14 @@
 import { Navigate, Outlet } from 'react-router-dom'
-import { FullPageMessage } from '../ui/States'
 import { POST_AUTH_LANDING_PATH } from './postAuthLanding'
 import { useAuthStore } from './authStore'
+import { SessionPending } from './SessionPending'
 
 export function PublicOnlyRoute() {
   const status = useAuthStore((state) => state.status)
   const lowBackupCodes = useAuthStore((state) => state.lowBackupCodes)
 
   if (status === 'unknown') {
-    return <FullPageMessage title="Loading Reeve" description="Preparing your session…" showSpinner />
+    return <SessionPending />
   }
 
   if (status === 'authenticated') {
@@ -30,7 +30,7 @@ export function RequireAuth() {
   const user = useAuthStore((state) => state.user)
 
   if (status === 'unknown') {
-    return <FullPageMessage title="Loading Reeve" description="Preparing your session…" showSpinner />
+    return <SessionPending />
   }
 
   if (status === 'pending-password-change') {
@@ -48,7 +48,7 @@ export function PendingPasswordChangeRoute() {
   const status = useAuthStore((state) => state.status)
 
   if (status === 'unknown') {
-    return <FullPageMessage title="Loading Reeve" description="Preparing your session…" showSpinner />
+    return <SessionPending />
   }
 
   if (status === 'authenticated') {

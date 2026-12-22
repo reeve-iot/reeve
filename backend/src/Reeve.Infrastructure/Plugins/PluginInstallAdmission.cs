@@ -125,8 +125,6 @@ internal sealed class PluginInstallAdmission(
             throw;
         }
 
-        await workloadGates.EnforceUniformHostBuildGateAsync(attempt.ActorUserId, repo, release, manifest, cancellationToken);
-
         if (manifest.Deployment is not null)
         {
             await providerSwitchGate.EnsureNoneAsync(cancellationToken);

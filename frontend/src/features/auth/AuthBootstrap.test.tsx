@@ -1,11 +1,11 @@
 import React from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiClient } from '../../lib/api'
-import { ApiError, PROVIDER_UNAVAILABLE_RETRY_DELAY_MS } from '../../lib/http'
+import { ApiError } from '../../lib/http'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { buildUser } from '../../test/fixtures'
@@ -46,11 +46,19 @@ function renderBootstrapUnderGuard() {
     <>
       <AuthBootstrap />
       <Routes>
-        <Route path="/" element={<RequireAuth />} />
+        <Route element={<RequireAuth />}>
+          <Route path="/" element={<p>The page that was asked for</p>} />
+        </Route>
         <Route path="/login" element={<p>Sign in to Reeve</p>} />
       </Routes>
     </>,
   )
+}
+
+async function settle(ms = 1) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
 }
 
 const prefs = (customProperties: Record<string, unknown>): UserPreferencesResponse => ({
@@ -85,8 +93,8 @@ describe('AuthBootstrap', () => {
     resetViewModeStore()
   })
 
-  it('tears the whole session down — not just the auth store — when `auth.me` fails with a principal in the store', async () => {
-    vi.spyOn(apiClient.auth, 'me').mockRejectedValue(new Error('Internal Server Error'))
+  it('tears the whole session down — not just the auth store — when `auth.me` answers 401 with a principal in the store', async () => {
+    vi.spyOn(apiClient.auth, 'me').mockRejectedValue(new ApiError('Unauthenticated', 401))
     useAuthStore.getState().setAuthenticated(buildUser(['devices.view']))
     seedViewModeSession()
     useAuthStore.setState({ status: 'unknown' })
@@ -106,7 +114,7 @@ describe('AuthBootstrap', () => {
   })
 
   it('resolves the session to anonymous so the route guards stop showing the bootstrap spinner', async () => {
-    vi.spyOn(apiClient.auth, 'me').mockRejectedValue(new Error('Internal Server Error'))
+    vi.spyOn(apiClient.auth, 'me').mockRejectedValue(new ApiError('Unauthenticated', 401))
 
     renderBootstrap()
 
@@ -114,8 +122,8 @@ describe('AuthBootstrap', () => {
     expect(useAuthStore.getState().user).toBeNull()
   })
 
-  it('keeps the per-device view-mode cache on a failed bootstrap — no session had started', async () => {
-    vi.spyOn(apiClient.auth, 'me').mockRejectedValue(new Error('Internal Server Error'))
+  it('keeps the per-device view-mode cache on a 401 at start, because no session had started', async () => {
+    vi.spyOn(apiClient.auth, 'me').mockRejectedValue(new ApiError('Unauthenticated', 401))
     seedViewModeSession()
     expect(storage.getItem(VIEW_MODE_STORAGE_KEY)).toBe('advanced')
 
@@ -138,115 +146,79 @@ describe('AuthBootstrap', () => {
     expect(viewModeGuards.hasReconciled).toBe(true)
   })
 
-  it('holds the guards on the spinner, never the sign-in page, when the provider that refreshes the session is unreachable', async () => {
-    vi.spyOn(apiClient.auth, 'me').mockRejectedValue(
-      new ApiError('OIDC session refresh is unavailable.', 503),
-    )
-    useAuthStore.getState().setAuthenticated(buildUser(['devices.view']))
-    seedViewModeSession()
-    useAuthStore.setState({ status: 'unknown' })
-
-    renderBootstrapUnderGuard()
-
-    await waitFor(() => expect(apiClient.auth.me).toHaveBeenCalled())
-    expect(useAuthStore.getState().status).toBe('unknown')
-    expect(screen.getByText('Loading Reeve')).toBeInTheDocument()
-    expect(screen.queryByText('Sign in to Reeve')).not.toBeInTheDocument()
-
-    expect(useAuthStore.getState().user).not.toBeNull()
-    expect(storage.getItem(VIEW_MODE_STORAGE_KEY)).toBe('advanced')
-    expect(viewModeGuards.hasReconciled).toBe(true)
-  })
-
-  it('holds the guards on the spinner when the replica itself refused at admission, which says nothing about the session', async () => {
-    vi.spyOn(apiClient.auth, 'me').mockRejectedValue(
-      new ApiError('This server is not ready to handle the request.', 503, 'replica_not_serving'),
-    )
-    useAuthStore.getState().setAuthenticated(buildUser(['devices.view']))
-    useAuthStore.setState({ status: 'unknown' })
-
-    renderBootstrapUnderGuard()
-
-    await waitFor(() => expect(apiClient.auth.me).toHaveBeenCalled())
-    expect(useAuthStore.getState().status).toBe('unknown')
-    expect(screen.getByText('Loading Reeve')).toBeInTheDocument()
-    expect(screen.queryByText('Sign in to Reeve')).not.toBeInTheDocument()
-  })
-
-  it('holds the session when the outage outlasts the retry budget, rather than ending it on the settled 503', async () => {
+  it.each([
+    ['a network error', new ApiError('Network Error')],
+    ['a timeout', new ApiError('timeout of 10000ms exceeded')],
+    ['a 500', new ApiError('Internal Server Error', 500)],
+    ['a 502 of the balancer', new ApiError('Bad Gateway', 502)],
+    ['a 503', new ApiError('The database is not answering. Try again in a moment.', 503, 'database_unavailable')],
+    ['a 504 of the balancer', new ApiError('Gateway Timeout', 504)],
+  ])('waits on %s at start and then opens the page that was asked for, without a sign-in', async (_, failure) => {
     vi.useFakeTimers()
-    vi.spyOn(apiClient.auth, 'me').mockRejectedValue(
-      new ApiError('OIDC session refresh is unavailable.', 503),
-    )
-    useAuthStore.getState().setAuthenticated(buildUser(['devices.view']))
+    const me = vi.spyOn(apiClient.auth, 'me').mockRejectedValue(failure)
     seedViewModeSession()
-    useAuthStore.setState({ status: 'unknown' })
 
     renderBootstrapUnderGuard()
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
+    await settle()
 
-    for (let retry = 0; retry < 3; retry += 1) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(PROVIDER_UNAVAILABLE_RETRY_DELAY_MS)
-      })
+    for (let round = 0; round < 24; round += 1) {
+      expect(screen.getByRole('heading', { name: 'Reeve is not answering.' })).toBeInTheDocument()
+      await settle(6_000)
     }
-    expect(queryClient.getQueryState(queryKeys.auth.me)?.status).toBe('error')
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1)
-    })
-
+    expect(me.mock.calls.length).toBeGreaterThanOrEqual(24)
     expect(useAuthStore.getState().status).toBe('unknown')
-    expect(screen.getByText('Loading Reeve')).toBeInTheDocument()
-    expect(screen.queryByText('Sign in to Reeve')).not.toBeInTheDocument()
-    expect(useAuthStore.getState().user).not.toBeNull()
     expect(storage.getItem(VIEW_MODE_STORAGE_KEY)).toBe('advanced')
-    expect(viewModeGuards.hasReconciled).toBe(true)
+
+    me.mockResolvedValue(buildUser(['devices.view']))
+    await settle(6_000)
+
+    expect(screen.getByText('The page that was asked for')).toBeInTheDocument()
+    expect(screen.queryByText('Sign in to Reeve')).not.toBeInTheDocument()
   })
 
-  it('keeps retrying a provider outage instead of failing the gate', async () => {
-    vi.spyOn(apiClient.auth, 'me').mockRejectedValue(
-      new ApiError('OIDC session refresh is unavailable.', 503),
-    )
-
-    renderBootstrap()
-
-    await waitFor(() => expect(apiClient.auth.me).toHaveBeenCalledTimes(1))
-    expect(queryClient.getQueryState(queryKeys.auth.me)?.status).toBe('pending')
-    expect(useAuthStore.getState().status).toBe('unknown')
-  })
-
-  it('lands signed in on the probe that follows a provider outage, without ever showing the sign-in page', async () => {
+  it('asks again at once when the browser is back online', async () => {
     vi.useFakeTimers()
-    const me = vi
-      .spyOn(apiClient.auth, 'me')
-      .mockRejectedValueOnce(new ApiError('OIDC session refresh is unavailable.', 503))
-      .mockResolvedValue(buildUser(['devices.view']))
-    useAuthStore.getState().setAuthenticated(buildUser(['devices.view']))
-    seedViewModeSession()
-    useAuthStore.setState({ status: 'unknown' })
+    const me = vi.spyOn(apiClient.auth, 'me').mockRejectedValueOnce(new ApiError('Network Error'))
+    me.mockResolvedValue(buildUser(['devices.view']))
 
     renderBootstrapUnderGuard()
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-
-    expect(useAuthStore.getState().status).toBe('unknown')
-    expect(screen.getByText('Loading Reeve')).toBeInTheDocument()
-    expect(screen.queryByText('Sign in to Reeve')).not.toBeInTheDocument()
-    expect(useAuthStore.getState().user).not.toBeNull()
-    expect(viewModeGuards.hasReconciled).toBe(true)
+    await settle()
+    expect(me).toHaveBeenCalledTimes(1)
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(PROVIDER_UNAVAILABLE_RETRY_DELAY_MS)
+      window.dispatchEvent(new Event('online'))
       await vi.advanceTimersByTimeAsync(1)
     })
 
-    expect(me.mock.calls.length).toBeGreaterThanOrEqual(2, 'the probe must actually be made again')
-    expect(useAuthStore.getState().status).toBe('authenticated')
-    expect(useAuthStore.getState().user).not.toBeNull()
+    expect(me).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('The page that was asked for')).toBeInTheDocument()
+  })
+
+  it('goes to the sign-in when the answer after the wait is a 401', async () => {
+    vi.useFakeTimers()
+    const me = vi.spyOn(apiClient.auth, 'me').mockRejectedValueOnce(new ApiError('Bad Gateway', 502))
+    me.mockRejectedValue(new ApiError('Unauthenticated', 401))
+
+    renderBootstrapUnderGuard()
+    await settle()
     expect(screen.queryByText('Sign in to Reeve')).not.toBeInTheDocument()
+    await settle(6_000)
+
+    expect(screen.getByText('Sign in to Reeve')).toBeInTheDocument()
+    await settle(60_000)
+    expect(me).toHaveBeenCalledTimes(2)
+  })
+
+  it('offers the way to the sign-in while it waits, and stops asking once it is taken', async () => {
+    vi.useFakeTimers()
+    const me = vi.spyOn(apiClient.auth, 'me').mockRejectedValue(new ApiError('Network Error'))
+
+    renderBootstrapUnderGuard()
+    await settle()
+    fireEvent.click(screen.getByRole('link', { name: 'Go to sign-in' }))
+    await settle(60_000)
+
+    expect(screen.getByText('Sign in to Reeve')).toBeInTheDocument()
+    expect(me).toHaveBeenCalledTimes(1)
   })
 })

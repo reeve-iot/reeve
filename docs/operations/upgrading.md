@@ -139,8 +139,8 @@ Before you stop the old release:
    instead, set `ConnectionStrings:ClusterStore` to a string for that database, with a role that has `CREATE`
    there and a password of its own (`ClusterStore:Password` takes the password from `ClusterStore__Password`, `_FILE` or `_REF`);
    the schema is still `cluster`. Everything in the schema is disposable and needs no backup; the first
-   start installs the tables. A later release that changes the
-   Microsoft.Orleans package or the store revision drops the schema `cluster` and installs it again, with whatever was
+   start installs the tables. A later release that changes
+   Microsoft.Orleans' PostgreSQL scripts or the store revision drops the schema `cluster` and installs it again, with whatever was
    made to depend on it (views, foreign keys), and is a full stop as well ([the cluster store](deployment.md#the-cluster-store)). A restore of the application
    database needs the store emptied ([backup and restore](backup-and-restore.md#restoring)).
    - **Compose.** Nothing to do: the stacks use the application database, whose role is the PostgreSQL superuser of the

@@ -164,7 +164,7 @@ Compose stacks need nothing, because the replicas share a network and each adver
 pod address and `backend.silo.port`. Set `BackendCluster:AdvertisedAddress` to an IP address (never a host name) when a replica has
 more than one non-loopback address and the first is not the one its peers reach.
 
-A change of the Microsoft.Orleans package or of Reeve's store revision changes the store, and the release that carries it is a
+A change of Microsoft.Orleans' PostgreSQL scripts or of Reeve's store revision changes the store, and the release that carries it is a
 full stop ([upgrading](upgrading.md#the-full-stop)): a backend that finds the store at another version while other
 replicas are running refuses to change it.
 

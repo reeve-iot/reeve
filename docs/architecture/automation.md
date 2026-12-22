@@ -554,8 +554,10 @@ per-plugin command failure counter, not the server-error alert.
 
 Activation dispatches different devices concurrently, at most 8 at a time, each in its own DI scope. A device's actions
 stay one batched command in saved order, and order across devices is not guaranteed. Typed refusals and timeouts are
-skips. Any other fault or a caller cancellation aborts the activation and cancels in-flight siblings, which can leave up
-to eight command-log rows `Pending`.
+skips. Any other fault fails the activation, but only after every other device got its command. An activation over the
+API goes on when its caller leaves and ends after 30 seconds at the latest with a 504
+([A command outlives its caller](device-drivers.md#a-command-outlives-its-caller)). That limit, or the cancellation of
+an activating workflow step, can leave up to eight command-log rows `Pending` until the command cleanup marks them.
 
 "Capture current state" takes controllable capabilities whose catalogue role resolves to `Control` (no role also does),
 and only resting tokens of command capabilities, since replaying "stop" halts a cover part-way. A `Setting` or

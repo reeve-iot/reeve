@@ -72,7 +72,7 @@ Consequences:
   restart.
 
 The initializer also keeps the built-in administrator usable (see
-[authentication](authentication.md#local-sign-in-and-safe-mode)) and owns a permanent "System" plugin
+[authentication](authentication.md#local-sign-in-and-the-administrator-password)) and owns a permanent "System" plugin
 instance to which platform-originated sources, such as manual location reports, are attributed; it ships
 no runnable code and is never started.
 

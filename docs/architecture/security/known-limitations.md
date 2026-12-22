@@ -272,15 +272,15 @@ Workload tokens are 256-bit random values, so the limit guards resources, not gu
 
 ## Identity and sessions
 
-### Safe mode discloses administrator names and admits administrator passwords
+### Administrator password sign-in discloses administrator names
 
-A safe-mode replica admits password sign-in for the Administrator role even when local login is disabled,
-so the operators can always reach the Cluster tab. Its answers differ between administrators and everyone
-else, so anyone who can reach that replica can list the administrator names, and someone holding an
-administrator's password but not their identity-provider session gets past the provider by retrying until a
-request lands there. Every such sign-in is audited as `auth.login.safe_mode_bypass`. On Kubernetes a
-safe-mode pod receives no Service traffic; under Compose it does. See
-[local sign-in and safe mode](authentication.md#local-sign-in-and-safe-mode).
+While `Authentication:Oidc:AdministratorPasswordSignIn` is on and local login is disabled, an account with the
+Administrator role may sign in with its password. The answers differ between administrators and everyone else, so
+anyone who can reach the login page can list the administrator names, and someone holding an administrator's
+password but not their identity-provider session gets past the provider. The setting is off by default and meant for
+the time the provider is down; every start logs a warning and every use is audited as
+`auth.login.administrator_password_used`. See
+[local sign-in and the administrator password](authentication.md#local-sign-in-and-the-administrator-password).
 
 ### Group membership cannot demote the built-in administrator's linked identity
 

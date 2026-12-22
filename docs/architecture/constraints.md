@@ -392,9 +392,7 @@ open of a scope, the start and ended calls of a flow, the menu read, a discovery
 30 s. The camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The
 open and the sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or
 data frame carries 30 s and its failure leaves the session open, and the gateway's own bound on a stalled dispatch
-closes a session only when one envelope's dispatch outlasts it. An observation and a gap notice carry 30 s, and a
-failure of either is recorded by the reader as a failed observer. A checkpoint create or restore carries the handover
-drain timeout plus 10 s and at least 30 s, so the proxy never reports a timeout before the bound its caller waits. The
+closes a session only when one envelope's dispatch outlasts it. The
 capture of drain state carries the manager's capture budget plus 10 s and at least 30 s, its restore 30 s, and either
 failing leaves the reload going without the state. A flow's submit, a view build, a diagnostics collection, a
 diagnostics view and an onboarding context or commission carry the caller's bound plus 10 s and at least 30 s (for the
@@ -841,6 +839,25 @@ of its feature. The silo's own `TimeProvider` is the wall clock Orleans needs, a
 explicit case of [one clock](#one-clock), as is the certificate of the silo, issued on the wall clock. `IApplicationScopes.Open()` returns a full
 scope, so a grain resolves from it only the scoped services of its own feature, and review holds that ([the bridge](cluster.md#the-bridge-to-application-services)).
 
+### Exactly one in the home is a home singleton
+
+Work that must run once in the home, whatever the number of replicas, lives in a grain with the key 0 that derives
+from `HomeSingletonGrain`. A new one needs three things: a grain interface of its own that extends
+`IHomeSingletonGrain`, a class that names its work in `Configure()` with `Every(name, period, work)`, and one
+`AddHomeSingleton<TGrain>()` with that interface where the feature registers its services. Every replica then makes
+sure the grain runs, at its start and whenever the set of active replicas changes, and a reminder wakes it every
+minute besides. No feature adds a lease, an ownership row or an election of its own.
+
+A piece of work runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
+`Report()` and runs again at its next period. It passes on the token it receives: the token is cancelled when the
+grain stops, and the stop waits for the work to end, so work that ignores it holds up the stop of the replica. What a
+grain needs around its work goes into `OnStartingAsync` and `OnStoppingAsync`; a start that throws fails the
+activation, is not followed by a stop and is tried again.
+
+Two copies can run for a moment while a silo is dying, because the replica that is cut off does not know yet that it
+was replaced. Work whose effect must not happen twice therefore claims it with a conditional `UPDATE` in the database
+first. No secret goes into the state of a grain, which is stored in plain text.
+
 ### The silo lives as long as its process
 
 The silo of the backend cluster is active before the web server and every other hosted service start, and the process ends
@@ -920,7 +937,7 @@ A request from a peer over the member ask still reaches a fenced replica, and it
 
 ### A request that stays open ends when the host stops
 
-An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. The work such a request starts for its whole lifetime does not run in the request's cluster scope, see [Configuration-derived state is read through a generation](#configuration-derived-state-is-read-through-a-generation). A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
+An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. The work such a request starts for its whole lifetime does not run in the request's cluster scope, see [Configuration-derived state is read through a generation](#configuration-derived-state-is-read-through-a-generation). A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. An action that changes the world outside the database, such as a device command or a scene, ends on neither token: once accepted it runs under its own 30 seconds through `AcceptedAction`. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
 
 ### Postgres arbitrates ownership; windows are Redis claims
 

@@ -84,18 +84,10 @@ public sealed partial class WireSecretsTests
         [typeof(CameraSignalRequest)] = () => new CameraSignalRequest(Guid.NewGuid(), Guid.NewGuid(), CameraSignal()),
         [typeof(AdapterMessageRequest)] = () => new AdapterMessageRequest(Guid.NewGuid(), JsonSerializer.SerializeToElement(new { token = Secret })),
         [typeof(AdapterDataFrameRequest)] = () => new AdapterDataFrameRequest(Guid.NewGuid(), "vendor.frame", $"{{\"password\":\"{Secret}\"}}"),
-        [typeof(ObservationWire)] = () => Observation(),
-        [typeof(ObserveRequest)] = () => new ObserveRequest(Guid.NewGuid(), Observation()),
-        [typeof(CheckpointWire)] = () => new CheckpointWire($"{{\"token\":\"{Secret}\"}}", true),
-        [typeof(CheckpointAnswer)] = () => new CheckpointAnswer(new CheckpointWire($"{{\"token\":\"{Secret}\"}}", true)),
-        [typeof(CheckpointRestoreRequest)] = () => new CheckpointRestoreRequest(Guid.NewGuid(), new WorkloadInstanceRef(Guid.NewGuid(), "wl-1"), $"{{\"token\":\"{Secret}\"}}"),
         [typeof(DrainState)] = () => new DrainState(System.Text.Encoding.UTF8.GetBytes(Secret)),
         [typeof(DiagnosticsData)] = () => new DiagnosticsData(new Dictionary<string, JsonElement> { ["Token"] = JsonSerializer.SerializeToElement(Secret) }),
         [typeof(DrainRestoreRequest)] = () => new DrainRestoreRequest(Guid.NewGuid(), System.Text.Encoding.UTF8.GetBytes(Secret)),
     };
-
-    private static ObservationWire Observation() =>
-        new(new WorkloadInstanceRef(Guid.NewGuid(), "wl-1"), Guid.NewGuid(), 1, "vendor.frame", $"{{\"password\":\"{Secret}\"}}", "msg-7", DateTimeOffset.UnixEpoch);
 
     private static MediaOriginWire MediaOrigin() =>
         new($"http://user:{Secret}@192.0.2.9:1984/", "/snapshot.jpg", "/stream.mp4", new Dictionary<string, string> { ["x-token"] = Secret }, "/events/{eventId}/snapshot.jpg", "/events/{eventId}/clip.mp4");

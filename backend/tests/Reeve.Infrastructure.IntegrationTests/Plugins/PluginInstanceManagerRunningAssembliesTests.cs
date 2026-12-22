@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
@@ -113,7 +112,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         _records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership,
+            registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
         var serviceScopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 

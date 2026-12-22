@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -140,7 +139,7 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
             new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(), NullLogger<PluginArtifactBootReconciler>.Instance),
             new PluginOrphanArtifactBootReporter(
                 new Reeve.Tests.Shared.Fakes.FakePluginInstallationRecords(), options, NullLogger<PluginOrphanArtifactBootReporter>.Instance),
-            scopes, _rows, new SafeModeState(false, null), _startup, phase, TimeProvider.System, NullLogger<PluginHostedService>.Instance);
+            scopes, _rows, _startup, phase, TimeProvider.System, NullLogger<PluginHostedService>.Instance);
     }
 
     private static PluginRuntimeRecords Records(PluginRegistry? registry = null)
@@ -153,7 +152,7 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         return new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership,
+            registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 }

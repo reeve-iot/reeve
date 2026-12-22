@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
@@ -115,7 +114,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var clock = Substitute.For<ISystemClock>();
         _records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership, clock, _lifetime);
+            registry, new NativeBootLedger(), identity, membership, clock, _lifetime);
 
         StateFeed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
         TypedStateFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);

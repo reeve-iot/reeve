@@ -265,7 +265,7 @@ public sealed class PoolInstanceReconcilerTests
     private static InstanceState.Running RunningState(long incarnation) => new(
         [],
         new InstanceBuild(Type, "sha", "digest", 1),
-        System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Reeve.PluginHost.Protocol.Plugins.InstanceFacts(null, null, null, null, null, "1.0.0"), Reeve.PluginHost.Protocol.Plugins.PoolPluginJson.Default.InstanceFacts),
+        System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Reeve.PluginHost.Protocol.Plugins.InstanceFacts(null, null, null, "1.0.0"), Reeve.PluginHost.Protocol.Plugins.PoolPluginJson.Default.InstanceFacts),
         new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
         incarnation);
 

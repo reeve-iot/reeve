@@ -74,11 +74,10 @@ internal static partial class PluginHotActivation
         Runtime.ActivationCall? registration,
         ILogger logger,
         CancellationToken cancellationToken,
-        bool inSafeMode = false,
         bool stopping = false)
     {
         var load = await LoadNativeInstanceAsync(
-            pluginInstanceManager, instanceId, isEnabled, targetVersion, registration, logger, inSafeMode, cancellationToken);
+            pluginInstanceManager, instanceId, isEnabled, targetVersion, registration, logger, cancellationToken);
         return ClassifyNativeInstance(
             pluginInstanceManager, instanceId, targetVersion, load,
             new NativeActivationTail(registration), logger, stopping);
@@ -91,7 +90,6 @@ internal static partial class PluginHotActivation
         string targetVersion,
         Runtime.ActivationCall? registration,
         ILogger logger,
-        bool inSafeMode,
         CancellationToken cancellationToken)
     {
         if (!isEnabled || instanceId is not { } id)
@@ -99,9 +97,6 @@ internal static partial class PluginHotActivation
 
         var running = pluginInstanceManager.IsInstanceRunning(id);
         var subject = new Runtime.FaultSubject.Instance(id);
-        if (inSafeMode)
-            return new Runtime.ActivationCall(
-                running ? Runtime.CallKind.Reload : Runtime.CallKind.Start, subject, new Runtime.CallResult.SkippedSafeMode());
         if (running)
             return new Runtime.ActivationCall(
                 Runtime.CallKind.Reload, subject, await pluginInstanceManager.ReloadPluginInstanceWithResultAsync(id, cancellationToken));
@@ -121,7 +116,7 @@ internal static partial class PluginHotActivation
         var reloadFailed = load is
         {
             Kind: Runtime.CallKind.Reload,
-            Result: not (Runtime.CallResult.Ok or Runtime.CallResult.SkippedSafeMode or Runtime.CallResult.NotStarted),
+            Result: not (Runtime.CallResult.Ok or Runtime.CallResult.NotStarted),
         };
 
         Runtime.ActivationCall[] calls = [.. new[] { tail.Registration, load }.OfType<Runtime.ActivationCall>()];
@@ -195,7 +190,7 @@ internal static partial class PluginHotActivation
     {
         var loadFellShort = load?.Result switch
         {
-            null or Runtime.CallResult.SkippedSafeMode or Runtime.CallResult.NotApplicable
+            null or Runtime.CallResult.NotApplicable
                 or Runtime.CallResult.NotStarted => false,
             Runtime.CallResult.Ok ok => ok.Version != targetVersion,
             _ => true,
@@ -223,7 +218,6 @@ internal static partial class PluginHotActivation
         Runtime.ActivationCall? registration,
         ILogger logger,
         CancellationToken cancellationToken,
-        bool inSafeMode = false,
         bool stopping = false,
         Func<IReadOnlyList<Runtime.ActivationCall>, Task<NativeActivationTail>>? afterLoads = null)
     {
@@ -236,7 +230,7 @@ internal static partial class PluginHotActivation
         {
             loads.Add((id, await LoadNativeInstanceAsync(
                 pluginInstanceManager, id, enabled.Contains(id) || running.Contains(id), targetVersion, registration,
-                logger, inSafeMode, cancellationToken)));
+                logger, cancellationToken)));
         }
 
         var tail = afterLoads is null
