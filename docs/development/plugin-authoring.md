@@ -384,8 +384,8 @@ it in another pool only after the pool it left has stopped it, so no peer holds 
   `AlreadyForwarded`.
 - A lease ends when you dispose it, and all of your leases end when your instance stops, reloads or moves to another pool:
   `Lost` fires and `IsStillOwnedAsync` answers false. A process that is frozen or cut off from its pool cannot learn it,
-  so a zombie copy keeps its connection until the process notices that its silo was declared dead and exits. `IsStillOwnedAsync` is a local check, never a call. The
-  next run of the instance takes its leases from `StartAsync` again.
+  so a zombie copy keeps its connection until the process notices that its silo was declared dead and stops that silo
+  with its instances. `IsStillOwnedAsync` is a local check, never a call. The next run of the instance takes its leases from `StartAsync` again.
 - There is no limit on the number of leases an instance holds.
 
 A change of `Views`, `NavigationEntries` or `InstanceActionFlows` shows one page load late: the backend

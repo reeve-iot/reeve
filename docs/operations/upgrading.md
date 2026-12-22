@@ -179,8 +179,8 @@ After the start:
   with exit code 5; deleting a pool refuses first (a pool that holds types, a pool that is busy), then revokes the token, marks its
   membership dead, withdraws the clients on every replica, deletes the membership rows, purges the stored state, tears
   the workload down and removes the row ([plugin pools](plugin-pools.md)).
-- The accepted limits of the pool model, such as a pool's processes sharing no work and a frozen membership while the
-  backend is away, are in [known limitations](../architecture/security/known-limitations.md#operational-limitations).
+- The accepted limits of the pool model, such as a frozen membership while the backend is away, are in [known
+  limitations](../architecture/security/known-limitations.md#pool-replicas).
 
 ### Plugin pools are Reeve applications
 

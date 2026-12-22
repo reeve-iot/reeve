@@ -24,7 +24,7 @@ public sealed class BackendSilosTests
     [Fact]
     public async Task The_count_is_the_number_of_active_hosts()
     {
-        management.GetHosts(true).Returns(Task.FromResult(new Dictionary<SiloAddress, SiloStatus>
+        management.GetHosts(true, Arg.Any<CancellationToken>()).Returns(Task.FromResult(new Dictionary<SiloAddress, SiloStatus>
         {
             [SiloAddress.New(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 1), 1)] = SiloStatus.Active,
             [SiloAddress.New(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 2), 1)] = SiloStatus.Active,
@@ -36,7 +36,7 @@ public sealed class BackendSilosTests
     [Fact]
     public async Task A_count_that_does_not_answer_within_the_bound_times_out()
     {
-        management.GetHosts(true).Returns(new TaskCompletionSource<Dictionary<SiloAddress, SiloStatus>>().Task);
+        management.GetHosts(true, Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<Dictionary<SiloAddress, SiloStatus>>().Task);
         var count = () => new BackendSilos(cluster, time).CountActiveAsync(CancellationToken.None);
         var pending = count();
 

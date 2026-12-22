@@ -97,7 +97,7 @@ internal sealed partial class ConfigTables
         var names = string.Join('|', tables.Select(table => Regex.Escape(table.Key)));
         writes = new Regex(
             $@"\b(?<verb>update|delete\s+from|insert\s+into)\s+(?:only\s+)?(?<table>{names})\b",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     }
 
     public static ConfigTables For(IModel model) => ByModel.GetValue(model, static key => new ConfigTables(key));
@@ -143,7 +143,7 @@ internal sealed partial class ConfigTables
         }
 
         var columns = properties.Select(property => Regex.Escape(entity.FindProperty(property)!.GetColumnName()));
-        return new Regex($@"\b(?:{string.Join('|', columns)})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return new Regex($@"\b(?:{string.Join('|', columns)})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     }
 
     [GeneratedRegex(@"\bset\b.*?(?=\bwhere\b|\bfrom\b|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]

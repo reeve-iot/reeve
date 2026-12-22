@@ -1319,7 +1319,7 @@ list item.
 
 | Key | Default | Effect |
 |---|---|---|
-| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits. A pool of `pools` has the `resources` of its own entry, not these. |
+| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits. A plugin pool has the resources of its own workload, not these. |
 | `resources.backend.requests.{cpu,memory}` | `250m`, `512Mi` | Backend requests. |
 | `resources.frontend.limits.{cpu,memory}` | `500m`, `256Mi` | Frontend limits. |
 | `resources.frontend.requests.{cpu,memory}` | `100m`, `128Mi` | Frontend requests. |

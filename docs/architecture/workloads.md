@@ -492,9 +492,8 @@ never mis-attributed.
   reconnect sends the snapshot again. A failed call drops its frame, logs one error per
   plugin instance every 10 minutes, and again after the instance's lifecycle changes on this replica (a local start or
   stop, or a new incarnation in the pool), and leaves the session open. A call that failed because the pool is not
-  connected, could not be reached or runs another build than this replica (a pool restarting, or a pool that does not
-  run the new image yet during an upgrade) logs at Warning instead, under its own 10-minute mute per plugin instance, so
-  that it does not hide an Error of the same instance: the start of the instance after the pool returns resyncs the
+  connected or could not be reached (a pool restarting, for example) logs at Warning instead, under its own 10-minute
+  mute per plugin instance, so that it does not hide an Error of the same instance: the start of the instance after the pool returns resyncs the
   sessions and re-asserts the dropped frame. A plugin's observation delivery, checkpoint creation and restore calls
   follow the same Warning rule, and the observation gap that follows recovers them.
 - A frame for an instance that is not running is dropped with a warning that names the instance and says nothing can
