@@ -838,7 +838,7 @@ public sealed class BabyMonitorRuntimeTests
     }
 
     [Fact]
-    public async Task Unauthorized_heartbeats_end_in_a_quiet_sign_in_notification_never_in_a_ring_or_a_silent_stop()
+    public async Task Unauthorized_heartbeats_first_give_a_quiet_sign_in_notification_and_never_a_silent_stop()
     {
         using var rig = new RuntimeRig();
         var profile = RuntimeRig.Profile();
@@ -1848,7 +1848,7 @@ public sealed class BabyMonitorRuntimeTests
     }
 
     [Fact]
-    public async Task Over_a_scripted_night_of_failures_the_player_never_plays_and_a_detection_still_does()
+    public async Task A_scripted_night_of_failures_chimes_once_and_a_detection_still_rings()
     {
         using var rig = new RuntimeRig();
         var profile = RuntimeRig.Profile();
@@ -1867,12 +1867,146 @@ public sealed class BabyMonitorRuntimeTests
         await rig.Runtime.OnDeadManFiredAsync();
         await rig.PassAsync(Minute);
 
-        rig.Player.Plays.Should().BeEmpty();
+        rig.Player.Plays.Should().ContainSingle().Which.Settings.Sound.Should().Be(AlarmSound.Chime);
         rig.Notifier.ProblemPosts.Should().NotBeEmpty();
 
         rig.Api.HealthFor = _ => [];
         await rig.HubAsync(rig.Message(profile.Id, BabyMonitorMessageKinds.Alert, Guid.NewGuid(), 1));
+        rig.Player.Plays.Should().HaveCount(2);
+        rig.Player.Plays[^1].Settings.Sound.Should().Be(AlarmSound.SystemAlarm);
+    }
+
+    [Theory]
+    [InlineData(AlarmStyle.SoundAndVibration)]
+    [InlineData(AlarmStyle.VibrationOnly)]
+    public async Task Broken_monitoring_chimes_for_twenty_seconds_at_the_phones_level_and_style(AlarmStyle style)
+    {
+        using var rig = new RuntimeRig();
+        rig.Store.Settings = BabyMonitorPhoneSettings.Default with { Style = style, Sound = AlarmSound.Pulse, VolumePercent = 40 };
+        var profile = RuntimeRig.Profile();
+        await rig.StartAsync(profile);
+        rig.Api.HealthFor = _ => [BabyMonitorReasons.NotListening];
+
+        await rig.PassAsync(6 * Minute);
+
+        var play = rig.Player.Plays.Should().ContainSingle().Subject;
+        play.Settings.Should().Match<BabyMonitorPhoneSettings>(s => s.Sound == AlarmSound.Chime && s.Style == style && s.VolumePercent == 40);
+        play.MaxDuration.Should().Be(MonitorTimings.Default.LossRingCap);
+        var post = rig.Notifier.AlarmPosts.Should().ContainSingle().Subject;
+        post.Alert.Should().BeTrue();
+        post.Content.Kind.Should().Be(RingKind.Lost);
+        rig.Notifier.Cancelled.Should().ContainSingle("the ring is over, and the problem notification stays");
+        rig.Notifier.ProblemCancels.Should().Be(0);
+        rig.Player.IsPlaying.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_ring_for_broken_monitoring_follows_a_change_of_the_setting_during_the_run()
+    {
+        using var rig = new RuntimeRig();
+        var profile = RuntimeRig.Profile();
+        await rig.StartAsync(profile);
+        rig.Store.Settings = rig.Store.Settings with { RingWhenBroken = false };
+        rig.Api.HealthFor = _ => [BabyMonitorReasons.CameraOffline];
+
+        await rig.PassAsync(20 * Minute);
+        rig.Player.Plays.Should().BeEmpty();
+
+        rig.Store.Settings = rig.Store.Settings with { RingWhenBroken = true };
+        await rig.PassAsync(Minute);
         rig.Player.Plays.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Rooms_that_fail_together_give_one_ring_that_names_them_and_a_room_that_fails_later_gives_its_own()
+    {
+        using var rig = new RuntimeRig();
+        var one = RuntimeRig.Profile("One");
+        var two = RuntimeRig.Profile("Two");
+        var three = RuntimeRig.Profile("Three");
+        await rig.StartAsync(one, two, three);
+        rig.Api.HealthFor = id => id == one.Id ? [BabyMonitorReasons.CameraOffline] : [];
+        await rig.PassAsync(Minute);
+        rig.Api.HealthFor = id => id == one.Id ? [BabyMonitorReasons.CameraOffline] : id == two.Id ? [BabyMonitorReasons.NotListening] : [];
+
+        await rig.PassAsync(8 * Minute);
+
+        rig.Player.Plays.Should().ContainSingle();
+        rig.Notifier.AlarmPosts.Should().ContainSingle().Which.Content.Body.Should().Contain("One").And.Contain("Two").And.NotContain("Three");
+
+        rig.Api.HealthFor = _ => [BabyMonitorReasons.NotListening];
+        await rig.PassAsync(6 * Minute);
+        rig.Player.Plays.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task An_alarm_in_one_room_ends_the_loss_ring_of_another_and_its_ok_leaves_the_phone_silent()
+    {
+        using var rig = new RuntimeRig();
+        var broken = RuntimeRig.Profile("Broken");
+        var crying = RuntimeRig.Profile("Crying");
+        await rig.StartAsync(broken, crying);
+        rig.Api.HealthFor = id => id == broken.Id ? [BabyMonitorReasons.CameraOffline] : [];
+        for (var waited = 0; waited < 40 && rig.View(broken.Id).Ring is null; waited++)
+        {
+            await rig.PassAsync(RuntimeRig.Step);
+        }
+
+        rig.View(broken.Id).Ring.Should().Be(RingKind.Lost);
+        var episode = Guid.NewGuid();
+        await rig.HubAsync(rig.Message(crying.Id, BabyMonitorMessageKinds.Alert, episode, 1));
+
+        rig.View(broken.Id).Ring.Should().BeNull();
+        rig.View(crying.Id).Ring.Should().Be(RingKind.Episode);
+        rig.Player.Plays[^1].Settings.Sound.Should().Be(AlarmSound.SystemAlarm);
+        rig.Player.IsPlaying.Should().BeTrue();
+
+        await rig.Runtime.AcknowledgeAsync(crying.Id, episode);
+        await rig.Runtime.WhenIdleAsync();
+        rig.Player.IsPlaying.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_loss_that_becomes_due_while_another_room_rings_waits_for_that_alarm()
+    {
+        using var rig = new RuntimeRig();
+        var broken = RuntimeRig.Profile("Broken");
+        var crying = RuntimeRig.Profile("Crying");
+        await rig.StartAsync(broken, crying);
+        rig.Store.Settings = rig.Store.Settings with { RingWhenBroken = false };
+        rig.Api.HealthFor = id => id == broken.Id ? [BabyMonitorReasons.CameraOffline] : [];
+        await rig.PassAsync(6 * Minute);
+        var episode = Guid.NewGuid();
+        await rig.HubAsync(rig.Message(crying.Id, BabyMonitorMessageKinds.Alert, episode, 1));
+        rig.Store.Settings = rig.Store.Settings with { RingWhenBroken = true };
+
+        await rig.PassAsync(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(1));
+        rig.Player.Plays.Should().ContainSingle().Which.Settings.Sound.Should().Be(AlarmSound.SystemAlarm);
+
+        await rig.Runtime.AcknowledgeAsync(crying.Id, episode);
+        await rig.PassAsync(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1));
+        rig.Player.Plays[^1].Settings.Sound.Should().Be(AlarmSound.Chime);
+    }
+
+    [Fact]
+    public async Task One_ok_on_the_notification_stops_the_ring_for_broken_monitoring()
+    {
+        using var rig = new RuntimeRig();
+        var profile = RuntimeRig.Profile();
+        await rig.StartAsync(profile);
+        rig.Api.HealthFor = _ => [BabyMonitorReasons.NoPicture];
+        for (var waited = 0; waited < 40 && !rig.Player.IsPlaying; waited++)
+        {
+            await rig.PassAsync(RuntimeRig.Step);
+        }
+
+        var shown = rig.Notifier.AlarmPosts.Should().ContainSingle().Subject.Content;
+        await rig.Runtime.HandleNotificationActionAsync(shown.ProfileId, shown.Slot, BabyMonitorNotificationAction.Acknowledge, shown.EpisodeId);
+        await rig.Runtime.WhenIdleAsync();
+
+        rig.Player.IsPlaying.Should().BeFalse();
+        rig.Notifier.Cancelled.Should().ContainSingle();
+        rig.Api.Acknowledges.Should().BeEmpty();
     }
 
     [Fact]

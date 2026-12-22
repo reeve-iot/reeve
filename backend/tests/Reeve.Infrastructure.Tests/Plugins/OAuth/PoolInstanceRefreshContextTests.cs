@@ -2,9 +2,11 @@ using Reeve.PluginPackaging.Loading;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.OAuth;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Envelope;
 using Reeve.PluginAbstractions;
 using NSubstitute;
 using Reeve.PluginHost;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -130,6 +132,7 @@ public sealed class PoolInstanceRefreshContextTests
             new HostCallIdentity(instanceId, Guid.NewGuid(), PoolOwners.Instance(instanceId), true),
             new ScopeGrant("stub", "stub.dll", "sha", "replica", [], true, [], 0, [], null, 10_000, null),
             Substitute.For<IPoolCaller>(),
+            new HostReplicas(new FixedObservers(null), TimeProvider.System, NullLogger.Instance),
             TimeProvider.System,
             NullLoggerFactory.Instance);
 

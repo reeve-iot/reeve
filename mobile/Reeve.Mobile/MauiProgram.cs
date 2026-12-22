@@ -118,6 +118,8 @@ public static class MauiProgram
         builder.Services.AddSingleton<IDeviceUpdatesClient, DeviceUpdatesClient>();
         builder.Services.AddSingleton<INotificationPermissionService, MauiNotificationPermissionService>();
         builder.Services.AddSingleton<ILocalNotifier, Reeve.Mobile.Platforms.Android.AndroidLocalNotifier>();
+        builder.Services.AddSingleton<INotificationApiClient, NotificationApiClient>();
+        builder.Services.AddSingleton<INotificationCursorStore, PreferencesNotificationCursorStore>();
         builder.Services.AddSingleton<AutomationNotificationPresenter>();
         builder.Services.AddSingleton<AppLifecycleManager>();
         builder.Services.AddSingleton<BackgroundLocationReporter>();

@@ -674,6 +674,7 @@ export function useDeviceRealtimeSync() {
     let listRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
     const scheduleListRefreshAfterGap = () => {
+      window.dispatchEvent(new CustomEvent('reeve:realtime-reconnected'))
       if (listRefreshTimer !== null || disposed) return
       listRefreshTimer = setTimeout(() => {
         listRefreshTimer = null
