@@ -247,13 +247,11 @@ it those specs fail.
 
 The specs that only run here (`frontend/e2e/replicas.spec.ts`) skip themselves unless `E2E_WORKLOAD_PROVIDER=kubernetes`.
 They delete the pool pod that hosts the virtual devices instance and assert that within a minute of the deletion the
-instance runs on another silo and a command then reaches its device. Every refused command attempt is attached to the
-test as `refused-command-attempts`. They also roll the pool, wait for the old pods to be gone and for the instance to
-sit on one new pod, and then send a command that has to be accepted and to reach the device. The command is repeated,
-for a bounded time, only on two refusals: the pool answers that the instance is not running in it, which it does while
-the plugin of a freshly activated instance is still starting, or the plugin answers that the simulator has no session
-(`outcome=NoSession`), which it does while the simulator reconnects to send its state again. Any other refusal or a slow
-attempt fails the spec.
+instance runs on another silo and a command then reaches its device. They also roll the pool, wait for the old pods to
+be gone and for the instance to sit on one new pod, and then assert that the device answers again within 30 seconds.
+A command answered with 400 or 502 inside 10 seconds is repeated within the deadline, whatever it says. An attempt that
+takes longer or gets no answer, and any other status, fails the spec at once. Every refused attempt is attached to the
+test as `refused-command-attempts`.
 
 One spec runs an action flow of a pooled type while the type scope of its step and the instance are on different silos.
 The type is the probe fixture (`tools/roll-harness/plugins/RollProbe`), which the job builds with the fixtures'

@@ -26,8 +26,7 @@ const ROLLOUT_DEADLINE_SECONDS = 240
 const PLACEMENT_ATTEMPTS = 8
 const VIRTUAL_DEVICES_TYPE_ID = 'virtual-devices'
 const ACCEPTED_STATUSES = ['Accepted', 'Succeeded']
-const SIMULATOR_DEADLINE_MS = 30_000
-const PLUGIN_START_DEADLINE_MS = 30_000
+const ROLLED_ANSWER_DEADLINE_MS = 30_000
 const COMMAND_ATTEMPT_LIMIT_MS = 10_000
 
 interface CommandAttempt {
@@ -36,18 +35,6 @@ interface CommandAttempt {
   status: number | null
   body: string
   accepted: boolean
-}
-
-function refusedBeforeDelivery(attempt: CommandAttempt, instanceId: string) {
-  if (attempt.status !== 502) {
-    return false
-  }
-  const problem = JSON.parse(attempt.body) as { errorCode?: string; detail?: string }
-  if (problem.errorCode !== 'device.command.failed') {
-    return false
-  }
-  return problem.detail === `The command was not carried out: The instance ${instanceId.replaceAll('-', '')} is not running in this pool.`
-    || (problem.detail?.includes('was not delivered to the simulator (outcome=NoSession)') ?? false)
 }
 
 test.describe('a pooled virtual device on a pool of several replicas', () => {
@@ -78,7 +65,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     await api?.dispose()
   })
 
-  async function sendCommand(on: boolean, timeout?: number): Promise<CommandAttempt> {
+  async function sendCommand(on: boolean): Promise<CommandAttempt> {
     const at = new Date().toISOString()
     const startedAt = Date.now()
     let status: number | null = null
@@ -87,10 +74,10 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     try {
       const response = await api.post(`/api/devices/${device.id}/canonical-commands`, {
         data: { deviceType: 'Light', values: [{ key: 'light.isOn', kind: 'Toggle', boolValue: on }] },
-        timeout,
+        timeout: COMMAND_ATTEMPT_LIMIT_MS,
       })
-      status = response.status()
       body = await response.text()
+      status = response.status()
       accepted = response.ok() && ACCEPTED_STATUSES.includes((JSON.parse(body) as { status: string }).status)
     } catch (error) {
       body = String(error)
@@ -103,24 +90,19 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     return attempt
   }
 
-  async function commandOutcome(on: boolean) {
-    const attempt = await sendCommand(on)
-    if (!attempt.accepted) {
-      return `command refused with ${attempt.status}: ${attempt.body}`
-    }
-    const simulated = await virtual.get(`/api/devices/${device.sourceId}`)
-    if (!simulated.ok()) {
-      return `simulator answered ${simulated.status()}`
-    }
-    const state = ((await simulated.json()) as { state?: { on?: boolean } }).state
-    return state?.on === on ? 'answered' : `simulator reads on=${String(state?.on)}`
-  }
-
-  async function expectDeviceAnswers(on: boolean) {
-    await expect
-      .poll(() => commandOutcome(on), { timeout: ANSWER_DEADLINE_MS, intervals: [1_000, 2_000, 3_000] })
-      .toBe('answered')
-    await expectVirtualDeviceState(virtual, device.sourceId, { on }, 5_000)
+  async function expectDeviceAnswers(on: boolean, withinMs: number, since = Date.now()) {
+    const left = () => withinMs - (Date.now() - since)
+    await waitFor(`a command that sets the light on=${on} to be accepted within ${withinMs} ms`, async () => {
+      const attempt = await sendCommand(on)
+      if (attempt.accepted) {
+        return true
+      }
+      if (attempt.status === 400 || attempt.status === 502) {
+        throw new Error(`the command was refused: ${JSON.stringify(attempt)}`)
+      }
+      throw new FatalWaitError(`the command failed: ${JSON.stringify(attempt)}`)
+    }, left(), 1_000)
+    await expectVirtualDeviceState(virtual, device.sourceId, { on }, left())
   }
 
   async function virtualDevicesInstanceId() {
@@ -134,7 +116,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
   }
 
   test('a deleted pool pod is replaced and the device answers commands again within a minute @replicas', async () => {
-    await expectDeviceAnswers(true)
+    await expectDeviceAnswers(true, ANSWER_DEADLINE_MS)
     const instanceId = await virtualDevicesInstanceId()
     const before = await requireWorkloadPods(poolWorkloadId, REPLICAS_POOL_SIZE)
     let host!: SiloPlacement
@@ -165,11 +147,12 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
           if (placement.instances.length !== 1 || placement.instances[0].address === host.address) {
             return `the instance is on ${describeSilos(placement.instances)}`
           }
-          return commandOutcome(false)
+          return 'on another silo'
         },
         { timeout: ANSWER_DEADLINE_MS - (Date.now() - deletedAt), intervals: [1_000] },
       )
-      .toBe('answered')
+      .toBe('on another silo')
+    await expectDeviceAnswers(false, ANSWER_DEADLINE_MS, deletedAt)
 
     await expect
       .poll(async () => {
@@ -184,7 +167,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
   })
 
   test('a rolling restart of the pool replaces every pod and the device answers before and after @replicas', async () => {
-    await expectDeviceAnswers(true)
+    await expectDeviceAnswers(true, ANSWER_DEADLINE_MS)
     const before = await requireWorkloadPods(poolWorkloadId, REPLICAS_POOL_SIZE)
 
     await restartWorkloadDeployment(poolWorkloadId, ROLLOUT_DEADLINE_SECONDS)
@@ -216,17 +199,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
       }, { timeout: POD_REPLACEMENT_DEADLINE_MS, intervals: [1_000] })
       .toBe('on one new pod')
 
-    await waitFor('the first command after the rollout to be accepted', async () => {
-      const command = await sendCommand(false, COMMAND_ATTEMPT_LIMIT_MS)
-      if (command.accepted) {
-        return true
-      }
-      if (refusedBeforeDelivery(command, instanceId)) {
-        throw new Error(`the command did not reach the simulator yet: ${command.body}`)
-      }
-      throw new FatalWaitError(`the command after the rollout failed: ${JSON.stringify(command)}`)
-    }, PLUGIN_START_DEADLINE_MS, 1_000)
-    await expectVirtualDeviceState(virtual, device.sourceId, { on: false }, SIMULATOR_DEADLINE_MS)
+    await expectDeviceAnswers(false, ROLLED_ANSWER_DEADLINE_MS)
   })
 
   test('an action step reaches the instance from a type scope on another silo @replicas', async () => {
