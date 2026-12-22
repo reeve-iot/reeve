@@ -105,7 +105,7 @@ internal sealed class MatterBridgeLinkFactory(
                     Logger: services.LoggerFactory.CreateLogger($"MatterBridge.{instanceId:N}"),
                     DeviceEvents: eventSink,
                     IssueRegistry: issueRegistry,
-                    BuiltOn: config.Pin),
+                    BuiltOn: PluginConfigView.Of(config.Pin)),
                 ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
