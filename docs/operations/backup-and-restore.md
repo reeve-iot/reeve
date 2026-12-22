@@ -14,7 +14,7 @@ taken.
 | Retained workload volumes | **Required if you use them** | Matter and Thread fabric material, Bluetooth bind keys. They carry a criticality label so a backup selector can pick them up. Losing bind keys orphans every bonded device; losing a fabric means re-commissioning every ecosystem |
 | The Matter bridge fabric volume | **Required if you run the bridge** | See [Fabric and credential volumes](#fabric-and-credential-volumes) |
 | Broker retained messages | Optional | Advisory snapshots. Without them devices take longer to report after a broker restart; the system recovers on its own |
-| Redis | No | Cache and queues only. Losing it costs a restart |
+| Redis | No | Signals only. Losing it costs a restart |
 | Installed plugin artifacts | No | Read from the cluster's object-storage copy, or downloaded again from their source; on a filesystem or S3 provider that copy comes back only with the provider's data |
 | Frontend assets | No | Stateless; they ship in an image |
 

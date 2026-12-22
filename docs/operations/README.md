@@ -28,7 +28,7 @@ in [Architecture](../architecture/README.md).
 | Backend | The whole application. Stateless; scales horizontally | Everything, until it restarts |
 | Frontend | Static single-page application served by nginx, which proxies the API | The browser client |
 | PostgreSQL with TimescaleDB | The only persistent store: devices, users, automations, integration metadata, the audit trail, all time-series history | Everything. This is the backup surface |
-| Redis | Cache, queues, cross-replica coordination | A restart. No data |
+| Redis | The workflow engine's restart and debugger signals | A restart. No data |
 | MQTT broker | Only MQTT plugins (Zigbee2MQTT, Home Assistant MQTT discovery, Frigate detections, the discovery host). Sidecar workloads never use it | Those integrations, until it returns |
 | Workloads | Plugin-declared sidecar containers under the Kubernetes, Docker or manual provider | The integrations that need a pinned radio or a heavy runtime |
 | [Matter bridge](matter-bridge.md) | Optional sidecar exposing Reeve devices over Matter | Ecosystem control; its fabric volume is backup-worthy |

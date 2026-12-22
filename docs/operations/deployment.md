@@ -52,7 +52,7 @@ containers in no particular order, so the backend also retries Redis for `Redis:
 start, such as losing the connection while the migration advisory lock is held, ends the process; the
 container restart policy or the pod brings it back.
 
-Above one replica Redis is also the coordination transport; see
+To run more than one replica, see
 [Running multiple replicas](running-multiple-replicas.md). Tracing is off until a collector endpoint is
 configured. The Kubernetes workload provider, the Matter bridge, the camera media plane, external
 secret providers and GitOps annotations are all off.
@@ -233,9 +233,7 @@ secrets:
 ```
 
 - The stack reads `deploy/secrets/postgres-password`, `jwt-signing-key`, `bootstrap-admin-password`,
-  `oidc-state-signing-key`, `redis-password` and `cluster-ask-key`. The last one authenticates the requests replicas
-  send each other through Redis; every backend reads the same file, and the upgrade that introduces it on a running
-  multi-replica stack is in [upgrading](upgrading.md#introducing-the-cluster-ask-key). The database password file is
+  `oidc-state-signing-key` and `redis-password`. The database password file is
   shared by PostgreSQL and the backend; the backend receives a non-secret connection string plus
   `Database__Password_FILE`. The script creates no pool token: Reeve generates each pool's token and keeps it
   ([plugin pools](plugin-pools.md#the-token-and-its-rotation)).
@@ -297,8 +295,7 @@ backend you add or in a Compose file you write.
 A single-replica installation runs as a cluster like any other. The
 cluster library's lease, its unit kinds and its held mutexes run at every replica count: a single node
 starts its unit kinds one placement pass after it serves, grants no mutex before it serves or while it is
-fenced, and a PostgreSQL outage long enough to fence it stops its unit kinds. A plugin connection lease is
-therefore refused while the replica is not serving, and plugins retry. Read
+fenced, and a PostgreSQL outage long enough to fence it stops its unit kinds. Read
 [Running multiple replicas](running-multiple-replicas.md) before scaling out.
 
 ## Kubernetes and Helm

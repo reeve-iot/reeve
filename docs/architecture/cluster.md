@@ -2,7 +2,7 @@
 
 Reeve runs active-active. Every backend replica serves requests and answers for every installed type; a plugin
 instance runs in its pool, which every replica reaches. One PostgreSQL database decides ownership,
-liveness and held slots. One Redis carries hints and short-lived coordination that is safe to lose. Every replica is
+liveness and held slots. One Redis carries signals that are safe to lose. Every replica is
 also a silo of the Orleans [backend cluster](#the-backend-cluster), where Reeve's own grains run. A single replica is a
 fleet of one and runs the same code paths.
 
@@ -20,7 +20,7 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
                                                which carries the hint bus
    PostgreSQL: configuration, members and leases, owned units, held slots,
                backend cluster membership and reminders (schema cluster)
-   Redis:      member-ask transport, workflow signals
+   Redis:      workflow signals
 ```
 
 ## The cluster library
@@ -33,7 +33,6 @@ database clock. Reeve builds on these primitives:
 | Members and leases (`reeve_cluster.member`) | PostgreSQL | The roster and liveness |
 | Owned units (`reeve_cluster.owned`, one fencing token per tenure) | PostgreSQL | Work that runs on exactly one serving replica |
 | Held slots (`reeve_cluster.slot`) | PostgreSQL | Per-key mutexes and concurrency limits |
-| Member ask | Redis | Requests between replicas |
 
 The `reeve_cluster` schema belongs to the library. Reeve reads it for diagnosis and through the library's API, and writes
 it only through the library. The one direct read is the [start check](#the-start-check).
@@ -370,15 +369,14 @@ A **replica** is a replica id: `REPLICA_ID` or `Workflow:Engine:ReplicaId`, requ
 replica id plus a process id drawn once at process start, so a restarted pod that reuses its replica id is a different
 process.
 
-The occurrence log and a member ask's expected process key on the process id. The library's epoch is not used, because it
-changes at every join, including an in-process fence and rejoin.
+The occurrence log keys on the process id. The library's epoch is not used, because it changes at every join, including an
+in-process fence and rejoin.
 
 ### Two lists of replicas
 
 The [fleet reader](#replica-status-and-alerting), and with it the status page, the replica logs, the restart and the
-alerts, takes the replicas from the membership of the backend cluster (`IBackendReplicas`). The request relay goes
-through the cluster library's members. Reeve keeps no
-membership table or heartbeat of its own. In the library a crashed replica stops counting as running when its lease runs
+alerts, takes the replicas from the membership of the backend cluster (`IBackendReplicas`). Owned units and held slots go
+by the cluster library's members. Reeve keeps no membership table or heartbeat of its own. In the library a crashed replica stops counting as running when its lease runs
 out (`Cluster:LeaseTtl`).
 
 A replica is **running** while its member row reads `joining` or `active` with a valid lease, or `fenced`. A `draining`
@@ -401,7 +399,7 @@ holder learns it lost its tenure and how far it can overlap a successor.
 
 ### Every unit kind is placed, non-convergent and registered on every replica
 
-Every unit kind goes through `AddReeveUnit`, `AddReeveTenureUnit` or `AddReeveJob`. It uses the placer, is not convergent
+Every unit kind goes through `AddReeveUnit`. It uses the placer, is not convergent
 and is registered on every replica, because the placer places only kinds its own replica registered. A unit with an effect
 outside the cluster calls `EnsureOwner()` immediately before it. A unit whose feature is off is still placed and does
 nothing.
@@ -418,15 +416,13 @@ not a unit kind but a maintenance step ([background work](#background-work)).
 A placed job is its own unit kind, run only while its replica owns the kind. One kind per job lets the placer spread jobs
 over the fleet and hand each over on its own.
 
-A job checks its tenure before each effect outside the cluster. A job that finishes is not rerun in that tenure. One that
-throws is rerun after a backoff. A job whose first pass must not wait for its interval runs one at the start of its tenure
-(the workflow journal reconcile does).
+A job checks its tenure before each effect outside the cluster. The workflow journal reconcile runs its first pass at the
+start of its tenure instead of waiting for its interval.
 
 ### A per-key mutex is a held slot with a limit of one
 
 `ClusterMutex` is a held slot with a limit of one: a 30 s time to live renewed every 10 s, and a final `Lost` token. A
-drain does not end it. It stays held until its holder releases it. The plugin connection leases and the workflow
-run lock are mutexes.
+drain does not end it. It stays held until its holder releases it. The workflow run lock is such a mutex.
 
 No mutex is granted before the replica serves or while it is fenced, at any replica count. A crashed holder's key is free
 after 30 s ([constraint](constraints.md#a-per-key-mutex-is-a-held-slot-that-its-holder-checks)).
@@ -689,40 +685,11 @@ source.
 
 ## Requests between replicas
 
-A replica's report, its log lines and its stop are asked through `IReplicaRequests`, a call between the silos of the
+A request to another replica goes through `IReplicaRequests`, a call between the silos of the
 [backend cluster](#the-backend-cluster) that names one replica
-([logs and restart](#logs-and-restart-ask-one-named-replica)). Every other request to another replica goes through the port
-`IReplicaRequestRelay`, which runs over the library's member ask
-([constraint](constraints.md#a-request-to-another-replica-goes-through-a-port)).
-
-| Call | Addresses | Used for |
-|---|---|---|
-| `SendToReplicaAsync` | A replica id, no process check | A plugin's holder call |
-| `ListLivePeersAsync` | The running peers | Peer lookups |
-
-The Matter bridge's pairing actions and its resync go through `IReplicaRequests` to the replica the bridge is connected to.
-
-**Sealed.** Every request and answer is a format byte followed by JSON sealed with ASP.NET Data Protection (purpose
-`Reeve.ReplicaRequestRelay`, one sub-purpose per direction) on the key ring the replicas share. The library keeps both
-directions in Redis in plain text, and a plugin's holder call carries the plugin's own payload; a pooled OAuth refresh-context read
-carries the instance's client secret in the answer, but it travels as a call on the pool's grain and not through this relay. A handler's exception and a
-request that does not open answer `failed` with no text, logged on the serving replica. A replica whose key ring differs
-from its peers' can neither serve their requests nor read their answers.
-
-**Size.** A sealed request or answer is at most 1 MiB, the library's limit for the relay (`AskMaxPayloadBytes`); a larger
-request is not sent and a larger answer is replaced by a handler error. The envelope's JSON is written with relaxed escaping
-(it is sealed and never shown in a page, so markup characters are written as themselves) and a fixed-width issue time, and
-every reader decodes either form. The relay gives the exact sealed size of a request for a kind and a payload (addressed to a process or to a replica) and of
-an answer for a body, so a caller can refuse a request that cannot fit before it sends it. The host sets the library's
-limit from the one value the size check uses.
-
-**Outcomes.** A process-addressed send asks only a target the roster reads as running. The target answers `gone` when
-another process of that replica id took the request.
-
-A request that never ran (nobody took it, the target was stopping or had no handler, the roster was unreadable) is safe to
-retry. A roster that cannot be read in time throws, which differs from "not running". A replica that crashed inside its
-lease reads as running until the lease expires, so a request to it waits its whole budget. A stopping process takes no new request, and peers
-read it as running until its drain writes `draining`.
+([constraint](constraints.md#a-request-to-another-replica-goes-through-a-port)). A replica's report, its log lines, its stop
+([logs and restart](#logs-and-restart-ask-one-named-replica)) and the Matter bridge's pairing actions and resync, which go to
+the replica the bridge is connected to, are asked this way.
 
 **No request is a durable command.** The host registers no handler for the library's durable commands. Opening a Matter
 pairing window, rotating its code and removing a fabric need their answer now, and a replay after the fact is wrong.
@@ -760,31 +727,6 @@ told.
 A step of a pooled type opens a scope in the pool, calls it and closes it (see [plugins](plugins.md#flows-of-a-pooled-type)).
 A step of a flow whose pool this replica has no client for fails as the call of an instance does: a configuration, options
 or repair step answers a retry, and a start answers the pool's absence.
-
-### Plugin calls go to the connection-lease holder
-
-A plugin keeps a long-lived connection on the replica that holds its connection lease, a held slot keyed
-`plugin-conn:<type>:<instance>:<resource>`. A command or resync that reaches the instance on another replica is passed on
-by the plugin through `IPluginConnectionOwnership`, and the host carries it:
-
-1. When this replica holds a valid lease on the key, the call runs here.
-2. Otherwise the slot holder read names the replica whose slot on the key is valid by the database clock. More than one
-   holder, like none, is no holder.
-3. The call goes to that replica as the member request kind `plugin.holder-call`, sealed like every relay request.
-4. The holder answers `unreadable` for a payload it does not know and runs nothing. It runs the call only when it runs that
-   instance of that type and holds a valid lease on the key. The call is marked as forwarded, so a call that reaches the
-   facility again on that flow is refused. Otherwise it answers `not-holder`. A plugin failure answers
-   `failed:<reason code>` with no message text.
-
-A plugin that runs in a pool takes no part in these steps: the pool grants its lease and runs the call on the instance itself ([a pooled plugin's connection lease](plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)), so a holder call for a pooled resource is answered in the pool and never reaches the relay.
-
-A call that did not run (no holder, a failed lookup, not taken, `not-holder`, `unreadable`) throws
-`PluginHolderUnavailableException`. An unanswered call, an answer this build cannot read or a relay failure throws
-`PluginHolderCallUnconfirmedException`, a `TimeoutException`, because the holder may have run it. Nothing waits for a new
-holder.
-
-The answer budget is `Workloads:Gateway:CommandTimeoutSeconds`, capped at `Cluster:ActionTimeBudget` minus the relay's 2 s
-ask share. The take budget is at most 5 s of that. An action budget below 3 s is refused at start.
 
 ### A workflow run starts where it is asked
 
@@ -938,8 +880,7 @@ for every replica at once, and a request then gets a clear error instead of no b
 ### The stop budget
 
 `Hosting:ShutdownTimeoutSeconds` is the one budget of a stop, 45 s by default. Hosted services stop in reverse registration
-order. The member-ask dispatcher stops first and keeps a quarter of the budget to finish the requests it took. Then the
-library's drain starts. It waits out the requests running at its start (up to `ProxyReadTimeout`) and ends by writing
+order. The library's drain starts first. It waits out the requests running at its start (up to `ProxyReadTimeout`) and ends by writing
 `draining`, so requests a replica took finish before peers can adopt its work. The backend cluster's silo stops last, after
 every hosted service, and may take 30 s. What still runs when the budget is spent, a very large upload for example, is cut
 off.
@@ -962,7 +903,7 @@ A release that changes them ships a migration, an empty one if it needs no other
 | `PlacementInterval`, `StopBudget`, `FencedTransactionTimeout` | 2 s, 5 s, 5 s | With `LeaseTtl`, a unit's failover after a crash: 41 s |
 | `RenewInterval`, `RenewTimeout` | 3 s, 3 s | Lease renewal |
 | `ClusterMutex:TimeToLive`, `ClusterMutex:RenewInterval` | 30 s, 10 s | A crashed or draining holder's key; three renewals per time to live ride out a missed one |
-| `Cluster:ActionTimeBudget` | 55 s | The deadlines of pool operations and of plugin calls forwarded to a lease holder are derived from it |
+| `Cluster:ActionTimeBudget` | 55 s | The longest a block of a type that is being removed may keep it, at most 30 s of it |
 | `Cluster:ProxyReadTimeout` | 120 s | The shortest read timeout of any proxy in front of a replica |
 | `Hosting:ShutdownTimeoutSeconds`, grace period | 45 s, 60 s (chart, a 5 s preStop sleep included); 45 s, 55 s (Compose) | The whole stop, and when the orchestrator kills what is left |
 

@@ -6,7 +6,6 @@ The backend always runs as a cluster, whether it has one replica or many. No set
 
 - the Matter bridge's state and button-press messages between replicas
 - the membership reads behind the status page
-- the `Cluster:LeaseTtl` allowance in the redescribe deadline
 - owned work, held mutexes, [requests between replicas](#requests-between-replicas) and [how configuration reaches every replica](#how-configuration-reaches-every-replica)
 
 Every replica is a silo of the backend cluster ([the backend cluster](../architecture/cluster.md#the-backend-cluster)): the replicas reach each other's TCP port `BackendCluster:SiloPort` (11111) over mutual TLS and the silo's membership is kept in the cluster store. A replica whose silo cannot start or is declared dead ends its process, and the container runtime starts it again. Scaling out needs no change for it; the chart sets the address and port ([Network policy](deployment.md#network-policy)).
@@ -36,18 +35,12 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 
 ## Requests between replicas
 
-A request one replica sends another travels over the cluster library's member ask, at every replica count. An example is a plugin's holder call. The Matter bridge's pairing actions and its resync go to the replica the bridge is connected to.
-
-A replica's logs and its restart go over the backend cluster instead, straight to the replica the request names ([logs and
-restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)), so they work while Redis is down.
-
-Each request and its answer are sealed with the replicas' shared Data Protection key ring before they reach Redis, and a handler's failure carries no text. Underneath, the relay authenticates every message with `Cluster:Redis:AskAuthenticationKey`, which every replica must share, so a writer of Redis can neither make a replica run a handler nor forge an answer or a decline ([authenticating requests between replicas](configuration.md#authenticating-requests-between-replicas)). A replica with another key sees none of the fleet's requests, and a keyed fleet ignores the requests of a replica with another key or none: they end `NotTaken`. The relay uses the Redis channels `reeve:ask:q:*` and `reeve:ask:r:*` and the keys `reeve:ask:c:*`, which a Redis ACL must allow.
+A request one replica sends another goes over the backend cluster, straight to the replica it names, at every replica count: a replica's report, its logs, its restart ([logs and
+restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)), and the Matter bridge's pairing actions and resync, which go to the replica the bridge is connected to. These requests work while Redis is down.
 
 A replica is **running** while its member row reads `joining` or `active` with a valid lease, or `fenced` (the process lives and will be readmitted). A stopped replica (a `draining` row), a crashed one (an expired lease) and an id with no row are not running.
 
-**A stopping replica takes no new request.** It lets the requests it took from peers finish for up to a quarter of its shutdown timeout, cancels the rest and waits a sixteenth more. Only then does the library's own drain start. That drain hands over the owned work and ends by writing `draining`. The web server lets the HTTP requests that are still running finish before it stops.
-
-A replica that crashed inside its lease reads as running until the lease expires, and one cut off from Redis keeps renewing its lease in PostgreSQL, so it reads as running for as long as it is cut off. A request to either waits its whole answer budget before it ends untaken.
+**A stopping replica** hands over its owned work and ends the library's drain by writing `draining`. The web server lets the HTTP requests that are still running finish before it stops.
 
 Two cases are refused rather than supported:
 
@@ -156,7 +149,7 @@ A leader the broker cannot reach lets go. Its mutex is released when its link dr
 
 PostgreSQL arbitrates ownership, liveness and held slots, so a partition collapses to one question for each replica: can it reach the database? Rate limits count in the memory of each replica.
 
-Locks that guard owned work (plugin operations, plugin connections, workflow runs) are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
+The locks of workflow runs are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
 
 One session advisory lock remains, the one of the database initializer (`BootLock`), which runs before the replica serves. It needs a database session that belongs to its client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
 
@@ -269,7 +262,7 @@ The cluster library keeps owned work in its own schema, `reeve_cluster`. Read it
 | Table | Content |
 |---|---|
 | `reeve_cluster.owned` | One row per unit kind, keyed by the kind's name. `owner_replica` and `owner_epoch` name the holder and are null while the kind is free. `token` is the fencing token, drawn anew for every tenure. |
-| `reeve_cluster.slot` | One row per held slot. A mutex is a slot with a limit of one. `key` is the slot's key (`plugin-conn:…`, `WorkflowRunBudget_…`, `workflow-run-slot:…`). `holder_replica` and `holder_epoch` name the holder, and `expires_at` is its time to live, which each renewal pushes out. A slot counts only while `expires_at` is ahead and the holder's member row, in that epoch, is active or draining. A crashed holder's row stays until the next acquire of that key deletes it. |
+| `reeve_cluster.slot` | One row per held slot. A mutex is a slot with a limit of one. `key` is the slot's key (`WorkflowRunBudget_…`, `workflow-run-slot:…`). `holder_replica` and `holder_epoch` name the holder, and `expires_at` is its time to live, which each renewal pushes out. A slot counts only while `expires_at` is ahead and the holder's member row, in that epoch, is active or draining. A crashed holder's row stays until the next acquire of that key deletes it. |
 | `reeve_cluster.member` | One row per replica: epoch, state (`joining`, `active`, `draining`, `fenced`) and lease |
 | `reeve_cluster.member_status` | Each replica's status sections, written once per renew interval |
 
@@ -305,10 +298,10 @@ The values are the same on every replica and sized for a Raspberry Pi 4. The cha
 |---|---|---|
 | `Cluster:LeaseTtl` | 30 s | How long a crashed replica counts as running and keeps its owned work |
 | `Cluster:ProxyReadTimeout` | 120 s | The shortest read timeout of any proxy in front of a replica |
-| `Cluster:ActionTimeBudget` | 55 s | The deadline, less 2 s, of pool operations and of plugin calls passed to a lease holder |
+| `Cluster:ActionTimeBudget` | 55 s | The time a request may take to act |
 | `Hosting:ShutdownTimeoutSeconds`, grace period | 45 s, 60 s (chart, a 5 s preStop sleep included); 45 s, 55 s (Compose) | The whole stop, and when the orchestrator kills what is left |
 
-**One shutdown budget.** The member-ask dispatcher drains first, for a quarter of the host shutdown timeout plus a sixteenth of cancel grace, and then the library drains. Every hosted service shares the one timeout, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must be longer. A request that is still running when the budget is spent is cut off.
+**One shutdown budget.** The library drains first. Every hosted service shares the one timeout, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must be longer. A request that is still running when the budget is spent is cut off.
 
 With a synchronous PostgreSQL standby a commit waits for the standby before the save is answered. With an asynchronous one it does not, and every replica logs a warning (readiness is not affected). See [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg). The proxy rules (skip a replica that accepts no connection, resend only a `503`, read for at least `ProxyReadTimeout`) are in [deployment](deployment.md#ingress). A release with a migration upgrades by a [full stop](upgrading.md#the-full-stop). A release without one may replace the replicas [one at a time](upgrading.md#upgrading-one-replica-at-a-time).
 
@@ -381,7 +374,7 @@ not started. A run that had started follows the recovery rules of the workflow e
 
 Redis is mandatory on every deployment. Start-up aborts if it does not answer PING within `Redis:StartupWaitSeconds` or reports a version below 8.4. Reeve keeps these in Redis:
 
-- the workflow engine's restart and debugger signals, and the member-ask relay
+- the workflow engine's restart and debugger signals
 
 Failure behaviour differs by feature:
 
@@ -391,7 +384,7 @@ Failure behaviour differs by feature:
 
 Redis Cluster is supported: Reeve avoids multi-key commands. The `redis` health check is degraded-tagged: `Degraded` on a failed ping, `Unhealthy` after three in a row, and it never pulls a replica out of rotation.
 
-**Protect Redis.** It carries requests between replicas. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it, read them and send its own. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
+**Protect Redis.** It carries signals that restart and debug workflow runs, and plugin workloads run in the release namespace by default, so a plugin's container can reach it. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
 
 ### Telemetry de-duplication
 

@@ -267,7 +267,7 @@ egress: back to the backend.
 
 **Full stop** — an upgrade in which every replica of the old build stops before the first replica of the new one starts. A release with a migration needs it, and the start check refuses to migrate while another replica is alive ([the full stop](../operations/upgrading.md#the-full-stop)). A release without a migration may replace the replicas one at a time.
 
-**Frozen name** — a name two builds share by spelling (a unit kind, an Ask kind, a bus channel, a claim or slot key formula, a hub method); it is renamed only by a release with a migration ([constraints](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)).
+**Frozen name** — a name two builds share by spelling (a unit kind, a bus channel, a claim or slot key formula, a hub method); it is renamed only by a release with a migration ([constraints](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)).
 
 **Session plane** (workload gateway) — the backend-terminated WebSocket over which a sidecar talks to
 the backend. The authority on whether a workload is present.
@@ -310,9 +310,7 @@ occurred or the database moved to a new timeline. It fails its readiness check a
 **Process id** — the id `ReplicaProcessIdentity` draws once per process. It names one run of a replica for
 requests between replicas, and unlike the library's epoch it survives a fence and rejoin.
 
-**Member ask** — the cluster library's request to one replica by its id, answered by that replica's one member handler;
-Reeve's flow steps and ends travel on it. **Keyed
-resource** — a unit kind whose keys the application creates and ends instead of the placer.
+**Keyed resource** — a unit kind whose keys the application creates and ends instead of the placer.
 
 **Unit kind** — a named piece of exclusive background work that the cluster library places on one serving replica
 and moves when that replica drains, fences or dies. Its row in `reeve_cluster.owned` names the holder.
@@ -332,8 +330,7 @@ to the object storage are refused.
 **Held mutex** (`ClusterMutex`) — a per-key exclusion whose holder lives outside a unit: a held slot of the cluster
 library with a limit of one, a 30 s time to live and a renewal every 10 s. Its `Lost` token fires, for good, at a fence,
 at drain start, when its renewal is refused or overdue, and at disposal; the holder stops its work and then releases.
-A drain does not end its slot. Plugin connection leases, the workflow run lock and the plugin
-operation locks are held mutexes.
+A drain does not end its slot. The workflow run lock is a held mutex.
 
 **Tenure** — one holding of exclusive work: a unit kind's ownership, with its fencing token, or a held mutex. It is never
 extended, and a readmitted replica takes a new one.

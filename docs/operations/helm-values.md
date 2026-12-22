@@ -541,10 +541,6 @@ secrets:
     ref: vault:reeve/bootstrap#password
   oidcStateSigningKey:
     ref: vault:reeve/oidc-state#signing_key
-cluster:
-  ask:
-    keySource:
-      ref: vault:reeve/cluster#ask_key
 database:
   password:
     ref: vault:reeve/db#password

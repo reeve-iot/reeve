@@ -10,7 +10,7 @@ page are built on top of it. The rules every change must follow are in
 PostgreSQL with the TimescaleDB extension is the system of record: devices, accounts, roles, workflows,
 scenes, dashboards, integration metadata, runtime settings, the audit trail and all time-series history
 ([rule](constraints.md#one-database-holds-everything)).
-Redis holds ephemeral cache, queues and coordination state only, and broker retained messages
+Redis carries signals only, and broker retained messages
 are advisory. Blob-shaped state goes to the namespaced [object storage](#object-storage), whose default
 backend is the same database.
 

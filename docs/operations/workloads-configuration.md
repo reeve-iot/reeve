@@ -30,7 +30,7 @@ Node-local workload state lives under `/var/lib/reeve/workloads/{pluginTypeId}/{
 | `HandshakeRateLimitPermits` | `20` | 1-10000 | Handshakes one source may attempt per window |
 | `HandshakeRateLimitWindowSeconds` | `60` | 1-3600 | The window |
 | `ReauthWindowSeconds` | `300` | 30-86400 | A session this close to its token's expiry is sent one reauth frame |
-| `CommandTimeoutSeconds` | `30` | 1-300 | How long a command sent from another replica waits for its response before it times out. It is also the answer budget of a plugin call passed to the replica that holds the plugin's connection lease, capped at `Cluster:ActionTimeBudget` minus 2 s |
+| `CommandTimeoutSeconds` | `30` | 1-300 | How long a command sent from another replica waits for its response before it times out. |
 | `RecentHandshakeFailureWindowHours` | `24` | 1-8760 | How long a failed handshake counts as recent on System status and in the gateway-status endpoint. Older failures are not counted or listed |
 
 ### Sidecar environment

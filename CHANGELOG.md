@@ -113,6 +113,10 @@ Upgrading:
   `cluster.rollingUpdate`. An installation with one plugin volume per replica scales its StatefulSet to 0 first and
   deletes the volume claims afterwards
   ([steps](docs/operations/upgrading.md#the-chart-runs-the-backend-as-one-deployment)).
+- **The cluster Ask key is gone.** Remove `Cluster:Redis:AskAuthenticationKey` and the other settings under
+  `Cluster:Redis`, the Compose file `secrets/cluster-ask-key` with `CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS`, and the Helm block
+  `cluster.ask`, which the chart refuses
+  ([steps](docs/operations/upgrading.md#replicas-share-no-key-for-requests-over-redis)).
 - **The cache of plugins moves from Redis to PostgreSQL.** Plugins start with an empty cache once. The values are stored
   unencrypted and are part of a database backup. A key longer than about 2,500 bytes is refused.
 - **The cache of plugins is empty after a database crash, a power cut or a failover.** Redis kept it on disk. A plugin
@@ -297,7 +301,7 @@ Upgrading:
     delete refuses first (a pool that holds types, a busy pool), then revokes the token, marks the pool's membership
     dead, withdraws the clients on every replica, deletes the membership rows, purges the stored state, tears the
     workload down and removes the row, so a pool created again under the same id starts empty. The whole delete is
-    bound by `Cluster:ActionTimeBudget` less 2 s; when it does not finish it answers `409 pool_delete_timed_out`, and
+    bound by 53 s; when it does not finish it answers `409 pool_delete_timed_out`, and
     the silos of a pool that keep changing their rows answer `409 pool_cluster_busy`. Delete the pool again in both
     cases.
   - **A pooled plugin's device state feeds are served by the pool.** The queue and the handler of a feed subscription

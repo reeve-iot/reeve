@@ -422,15 +422,11 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
 
 - **Never keep device state in plugin memory.** A pool process is replaced or moved, so a cache goes stale and produces wrong behaviour.
 - Take a lease from the connection-ownership facade before opening a long-lived connection, observe
-  its `Lost` token (or poll `IsStillOwnedAsync`), and self-fence when it is lost. `Lost` is final. It fires at a
-  fence, at a drain start and at disposal. At a drain the lease stays held until the plugin disposes it, so close
-  the connection first. A probe failure counts as lease loss. A follower is **healthy with a follower annotation**,
+  its `Lost` token (or poll `IsStillOwnedAsync`), and self-fence when it is lost. `Lost` is final. It fires at disposal and
+  when the instance stops, reloads or moves to another pool. A probe failure counts as lease loss. A follower is **healthy with a follower annotation**,
   not degraded.
-- A `null` lease from `TryAcquireAsync` means "not now", never "never": a peer owns the resource, or this replica is
-  not serving (starting, fenced or draining). That holds at every replica count. An exception from `TryAcquireAsync`
-  is transient as well. A plugin retries on a bounded interval, and again after `Lost` fires or its connection is
-  evicted, or it never connects. Instances start only after the replica first serves; a fence later on still refuses
-  leases.
+- A `null` lease from `TryAcquireAsync` means "not now", never "never": the instance still holds the resource. A plugin
+  retries on a bounded interval, and again after `Lost` fires or its connection is evicted, or it never connects.
 - Do not build a leader election on the broker or on the distributed cache. The cache does offer
   set-if-absent (`TrySetAsync`, one atomic round trip), but winning it is not a lease: it has no
   fencing and no renewal, and the winner may already be gone. Use it for a value that must be
@@ -450,11 +446,10 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
   edit supersedes a start still under way: the host cancels the token it gave `StartAsync` and discards the instance if
   it returns anyway. Writes your plugin makes to its own settings stay state: they advance nothing and restart nothing.
 - A device command runs on the replica that received it, or in the pool the instance runs in: the plugin instance is resolved from the instances that run on the replica, else from its proxy of the pool.
-  A plugin whose connection lives on another replica passes the command on with
+  Code without the lease passes the command on with
   `IPluginConnectionOwnership.SendDeviceCommandToHolderAsync`, and a resync with `TriggerResyncOnHolderAsync`; the
-  host carries the call to the replica that holds the lease on that resource and runs the same instance's own
-  `IInputPlugin` method there. A forwarded call is refused if it reaches the facility again on the same async flow;
-  the call fails fast when there is no holder, and says whether it never ran, may have run, or got a failure from the
+  pool runs the instance's own `IInputPlugin` method when the instance holds the lease on that resource. A forwarded call
+  is refused if it reaches the facility again on the same async flow, and the call fails fast when there is no
   holder. See [connection ownership](../development/plugin-authoring.md#connection-ownership).
 
 ## Which entry file loads

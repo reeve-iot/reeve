@@ -335,7 +335,7 @@ A re-home re-identifies every endpoint of the old device. A collapse into an exp
 
 The job has a `state` and a failure `reason`. Its `revalidation` is `pending` until the scan that follows the applied
 model event is `done`, and absent when no event was applied. The deadline is `DeviceModel:RedescribeCallTimeout` (2
-minutes), plus `Cluster:LeaseTtl`. Every replica can run the job, because it asks the plugin instance in its pool.
+minutes), plus 30 seconds. Every replica can run the job, because it asks the plugin instance in its pool.
 
 | Failure reason | Meaning |
 |---|---|

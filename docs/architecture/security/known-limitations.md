@@ -525,7 +525,7 @@ These are not security boundaries, but an operator reading the figures they affe
   last row. A meter that sums deltas counts it.
 - **Discovery on several replicas is partial.** A scan reports success when it completes on the replica that
   ran it; "scan completed" does not mean every device everywhere was looked for.
-- **Inbound Matter bridge frames have no database backstop.** A frame lost in the Redis relay between replicas
+- **Inbound Matter bridge frames have no database backstop.** A frame lost on the bus between replicas
   is lost for good, and the only trace is a log line.
 - **The active-suspension count can undercount.** An ending suspension is counted only when its caller reports
   it.
