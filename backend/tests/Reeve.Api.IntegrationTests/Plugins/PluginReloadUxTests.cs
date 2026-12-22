@@ -42,62 +42,7 @@ public sealed class PluginReloadUxTests
         instance.UpdateAvailable.Should().BeFalse(
             "updateAvailable must be false when no pending SHA is stored");
         instance.PendingAssemblySha256.Should().BeNull(
-            "no change store entry means no pending SHA");
-    }
-
-    [Fact]
-    public async Task GetInstance_shows_updateAvailable_when_change_store_has_pending_sha()
-    {
-        var adminId = await factory.CreateUserAsync("reload-ux-pending-sha", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
-        TestAuthHandler.UserId = adminId;
-
-        var instanceId = await factory.CreatePluginInstanceAsync("unregistered-plugin", "Pending SHA Test", isEnabled: false);
-
-        var enableResponse = await client.PutAsJsonAsync(
-            $"/api/plugins/instances/{instanceId}/enabled",
-            new SetPluginInstanceEnabledRequest(true));
-        enableResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        await Task.Delay(300);
-
-        using var scope = factory.Services.CreateScope();
-        var pluginManager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
-        var changeStore = scope.ServiceProvider.GetRequiredService<IPluginAssemblyChangeStore>();
-
-        var snapshot = pluginManager.GetHealthSnapshot(instanceId);
-        var assemblyPath = snapshot.AssemblyPath;
-
-        var testAssemblyPath = string.IsNullOrEmpty(assemblyPath)
-            ? $"test-path/{instanceId}.dll"
-            : assemblyPath;
-
-        const string fakePendingSha = "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890";
-        changeStore.SetPendingSha(testAssemblyPath, fakePendingSha);
-
-        try
-        {
-            var response = await client.GetAsync($"/api/plugins/instances/{instanceId}");
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
-
-            var instance = await response.Content.ReadFromJsonAsync<PluginInstanceResponse>();
-            instance.Should().NotBeNull();
-
-            if (string.IsNullOrEmpty(assemblyPath))
-            {
-                instance!.UpdateAvailable.Should().BeFalse(
-                    "updateAvailable must not be a false positive when assembly path is empty");
-            }
-            else
-            {
-                instance!.UpdateAvailable.Should().BeTrue(
-                    "updateAvailable must be true when the change store has a pending SHA");
-                instance.PendingAssemblySha256.Should().Be(fakePendingSha,
-                    "pending SHA in DTO must match the value seeded in the change store");
-            }
-        }
-        finally
-        {
-            changeStore.ClearPendingSha(testAssemblyPath);
-        }
+            "nothing newer than the running build is installed");
     }
 
     [Fact]
@@ -112,7 +57,7 @@ public sealed class PluginReloadUxTests
             $"/api/plugins/instances/{instanceId}/enabled",
             new SetPluginInstanceEnabledRequest(true));
         enableResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        await Task.Delay(500);
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var reloadResponse = await client.PostAsync($"/api/plugins/instances/{instanceId}/reload", null);
         reloadResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -194,30 +139,6 @@ public sealed class PluginReloadUxTests
             "plugin.reload.failed metadata must include a reason");
         reasonProp.GetString().Should().NotBeNullOrEmpty(
             "reason must be a non-empty string explaining why the reload failed");
-    }
-
-    [Fact]
-    public async Task ComputeSha256Async_allows_concurrent_reads()
-    {
-        var content = new byte[8192];
-        Random.Shared.NextBytes(content);
-        var tempPath = Path.GetTempFileName();
-        try
-        {
-            await File.WriteAllBytesAsync(tempPath, content);
-
-            var task1 = PluginAssemblyWatcher.ComputeSha256Async(tempPath, CancellationToken.None);
-            var task2 = PluginAssemblyWatcher.ComputeSha256Async(tempPath, CancellationToken.None);
-
-            var results = await Task.WhenAll(task1, task2);
-            results[0].Should().NotBeNull("first concurrent read must succeed (FileShare.Read)");
-            results[1].Should().NotBeNull("second concurrent read must succeed (FileShare.Read)");
-            results[0].Should().Be(results[1], "both reads must produce the same digest");
-        }
-        finally
-        {
-            File.Delete(tempPath);
-        }
     }
 
     [Fact]

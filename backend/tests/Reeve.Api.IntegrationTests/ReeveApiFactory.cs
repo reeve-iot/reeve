@@ -33,11 +33,14 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Flows;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Workloads;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.Tests.Shared;
 using Reeve.Plugins.ESPHome;
 using Reeve.Plugins.HaMqttDiscovery;
 using Reeve.Plugins.Notifications;
@@ -68,7 +71,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly int mediaPlanePort = GetFreeTcpPort();
     private FakeMediaPlane? mediaPlane;
     private readonly SemaphoreSlim resetLock = new(1, 1);
-    private readonly System.Collections.Concurrent.ConcurrentBag<Guid> runningTestPlugins = [];
+    private readonly RunningPluginInstances runningPluginInstances = new();
     private readonly string rateLimitKeyRoot = $"it-{Guid.NewGuid():N}";
     private int rateLimitHostCount;
     private readonly ApiSilos silos = new();
@@ -216,6 +219,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
 
+            AddTestPlugins(services);
+
             services.RemoveAll<Reeve.Infrastructure.Security.IEgressAllowlistProvider>();
             services.AddSingleton<Reeve.Infrastructure.Security.IEgressAllowlistProvider>(sp =>
                 new LoopbackAllowedEgress(sp.GetRequiredService<Reeve.Infrastructure.Security.EgressAllowlistProvider>()));
@@ -337,6 +342,21 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddHttpClient("DiscordWebhook")
                 .ConfigurePrimaryHttpMessageHandler(() => new DiscordWebhookTestHttpMessageHandler(this));
         });
+    }
+
+    private static void AddTestPlugins(IServiceCollection services)
+    {
+        services.AddSingleton(sp => new AddedRemotePlugins(sp.GetRequiredService<PooledProxies>()));
+        services.RemoveAll<IRemotePlugins>();
+        services.AddSingleton<IRemotePlugins>(sp => sp.GetRequiredService<AddedRemotePlugins>());
+        services.RemoveAll<IPooledInstances>();
+        services.AddSingleton<IPooledInstances>(sp => new AddedPooledInstances(
+            ActivatorUtilities.CreateInstance<PooledInstances>(sp), sp.GetRequiredService<AddedRemotePlugins>()));
+        services.RemoveAll<IPluginFlows>();
+        services.AddSingleton<IPluginFlows>(sp => new HostedPluginFlows(
+            ActivatorUtilities.CreateInstance<PluginFlows>(sp),
+            ActivatorUtilities.CreateInstance<DirectPluginFlows>(sp),
+            sp.GetRequiredService<AddedRemotePlugins>()));
     }
 
     private string MediaPlaneAddress =>
@@ -683,7 +703,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public async Task ResetDatabaseAsync()
     {
-        while (runningTestPlugins.TryTake(out var instanceId)) UnregisterOnboardingProviderForTests(instanceId);
+        await runningPluginInstances.StopAllAsync();
         BlueprintHttpResponder = null;
         WidgetHttpResponder = null;
         VirtualDevicesHttpResponder = null;
@@ -1214,16 +1234,25 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     internal async Task<Guid> CreateRunningPluginInstanceAsync(string pluginTypeId, string displayName, IReevePlugin plugin)
     {
         var instanceId = Guid.NewGuid();
-        await RegisterTestPluginAsync(Services, instanceId, plugin, pluginTypeId);
-        runningTestPlugins.Add(instanceId);
+        await AwaitAppliedAsync();
+        runningPluginInstances.Add(Services, instanceId, pluginTypeId, plugin);
         await CreatePluginInstanceAsync(pluginTypeId, displayName, isEnabled: true, instanceId);
         return instanceId;
     }
 
-    internal async Task RegisterTestPluginAsync(IServiceProvider host, Guid instanceId, IReevePlugin plugin, string pluginTypeId)
+    internal async Task RunPluginInstanceAsync(Guid instanceId, params IEnumerable<IServiceProvider> hosts)
+    {
+        await PublishPluginInstanceAsync(instanceId);
+        foreach (var host in hosts.DefaultIfEmpty(Services))
+        {
+            await runningPluginInstances.RunAsync(host, instanceId);
+        }
+    }
+
+    internal async Task AddTestPluginAsync(IServiceProvider host, Guid instanceId, IReevePlugin plugin, string pluginTypeId)
     {
         await AwaitAppliedAsync();
-        host.GetRequiredService<PluginInstanceManager>().RegisterTestPlugin(instanceId, plugin, pluginTypeId);
+        host.GetRequiredService<AddedRemotePlugins>().Add(instanceId, pluginTypeId, plugin);
     }
 
     public async Task<Guid> CreateStoppedPluginInstanceAsync(string pluginTypeId, string displayName)
@@ -1256,7 +1285,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     public void UnregisterOnboardingProviderForTests(Guid instanceId)
-        => Services.GetRequiredService<PluginInstanceManager>().UnregisterTestPlugin(instanceId);
+        => Services.GetRequiredService<AddedRemotePlugins>().Remove(instanceId);
 
     public async Task<Guid> CreateDeviceWithPluginInstanceAsync(string sourceId, string friendlyName, Guid pluginInstanceId)
     {
