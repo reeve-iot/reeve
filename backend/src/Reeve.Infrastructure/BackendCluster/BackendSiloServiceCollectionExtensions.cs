@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Versioning;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Infrastructure.BackendCluster;
@@ -19,6 +20,10 @@ public static class BackendSiloServiceCollectionExtensions
         services.TryAddSingleton<IBackendCluster>(sp => sp.GetRequiredService<BackendClusterGate>());
         services.TryAddSingleton<BackendReplicas>();
         services.TryAddSingleton<IBackendReplicas>(sp => sp.GetRequiredService<BackendReplicas>());
+        services.TryAddSingleton<ReplicaLink>();
+        services.AddBackendSiloService<ReplicaLink>();
+        services.TryAddSingleton<ReplicaRequestHandlers>();
+        services.AddBackendSiloService<ReplicaRequestHandlers>();
         return services;
     }
 
