@@ -85,8 +85,8 @@ The Compose stack's limits are a working starting point for a typical installati
 
 The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in a
 [pool](plugin-pools.md), a workload of its own that requests 100m CPU and 256 MiB and is limited to 2 CPU and 1 GiB
-([its settings](plugin-pools.md#settings-of-the-pool)), so the backend and one pool request 350m CPU and 768 MiB
-between them. A pool has the limit of its own container; an
+([its settings](plugin-pools.md#settings-of-the-pool)), so one backend replica and a pool of one replica request
+350m CPU and 768 MiB between them. Each replica of a pool has these requests and limits of its own; an
 install or update holds its new artifact beside what is already resident. Raise the pool's resources in its workload's settings with the number of plugins. In one measurement of a pool with 17 plugin types installed and 15 instances
 running, none of them attached to a real device, the pool process held about 160 MiB, flat over two hours, and the
 container's memory, which is what the limit counts, was between 434 and 552 MiB in the samples, about half of the

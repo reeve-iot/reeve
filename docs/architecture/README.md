@@ -74,7 +74,7 @@ The backend is layered, with one-way dependencies
 | `Reeve.Infrastructure` | EF Core and the persistence model, authentication, the plugin host, the workflow engine host, the workload reconciler, broker and cache clients |
 | `Reeve.Api` | controllers, the real-time hubs, middleware, the composition root |
 | `Reeve.Api.Contracts` | the REST, realtime and mobile DTOs the SPA and the mobile core exchange with the backend; referenced by the host tiers and the mobile core, never by a plugin; not published |
-| `Reeve.PluginHost`, `Reeve.PluginHost.Protocol` | the pool executable, which runs apart from the backend as the workload of a `plugin-pool` application, and the private protocol the two speak over a WebSocket |
+| `Reeve.PluginHost`, `Reeve.PluginHost.Protocol` | the pool executable, which runs apart from the backend as the workload of a `plugin-pool` application, and the private protocol the two speak over the pool's cluster |
 | `Reeve.Egress` | the outbound-HTTP code (redirects including the GitLab project rule, recorded-path redaction, certificate pinning, listed-root trust, the record of a rejected certificate, the HTTP version cap, TLS options without session resumption) that the backend and the pool process both load |
 
 The plugin SDK (`Reeve.PluginAbstractions`, `Reeve.Contracts`, `Reeve.PluginAuthoring`, `Reeve.PluginPackaging`, the

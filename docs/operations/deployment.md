@@ -491,7 +491,7 @@ either end.
 | Pool workload pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | A pool is deployed |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
 
-The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other's silo and gateway ports; both ports speak mTLS ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)). The proxy listens on every address of each backend pod and a pool dials the pod address of
+The backend pods dial the gateway port of every pool pod and the pool pods of one pool dial each other's silo and gateway ports; both ports speak mTLS ([the pool's silo and its ports](plugin-pools.md#the-pools-silo-and-its-ports)). The readiness probe of a pool pod on TCP 8081 comes from the kubelet of its node, which a network policy does not block, so it needs no rule. The proxy listens on every address of each backend pod and a pool dials the pod address of
 the backend replica that holds the binding, so the pool hop is to a backend pod's address on the proxy port, not to the backend
 Service, which does not carry the port. A host-network pod (the Matter bridge, a host-network adapter) egresses from the
 node's own namespace, and pod-selector rules do not cover it. The chart ships no policy and sets none.
