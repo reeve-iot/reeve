@@ -34,7 +34,6 @@ public sealed partial class PluginInstanceManager(
     ILogger<PluginInstanceManager> logger,
     IPluginInstanceRowStore instanceRows,
     TimeProvider timeProvider,
-    Reeve.Infrastructure.Cluster.ReplicaEligibility eligibility,
     Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard generationGuard,
     PluginRuntimeRecords runtimeRecords,
     Func<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins> remotePlugins,

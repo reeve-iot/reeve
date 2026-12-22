@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
-using Reeve.Cluster;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -27,14 +26,12 @@ public sealed class PoolObserverRegistrarTests
     private readonly List<string> known = [];
     private readonly PoolHostObservers observers;
     private readonly ScriptedReplicas replicas = new();
-    private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
     private readonly Dictionary<string, DateTimeOffset> connectedSince = [];
     private TaskCompletionSource connection = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public PoolObserverRegistrarTests()
     {
         observers = new PoolHostObservers(() => [capture], "replica-1", TimeProvider.System, NullLoggerFactory.Instance);
-        phase.Current.Returns(ReplicaPhase.Serving);
     }
 
     [Fact]
@@ -213,20 +210,6 @@ public sealed class PoolObserverRegistrarTests
         clock.Advance(PoolObserverRegistrar.UnregisterDeadline);
         await removing.WaitAsync(Guard);
         await registrar.StopAsync(CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task A_replica_that_does_not_serve_registers_nothing()
-    {
-        var pool = Pool("garage");
-        var registry = RegistryOf(pool.Client, "garage");
-        var registrar = Registrar(() => null);
-
-        phase.Current.Returns(ReplicaPhase.Draining);
-        await registrar.RoundAsync(CancellationToken.None);
-
-        observers.Pools.Should().BeEmpty();
-        Registrations(registry).Should().BeEmpty();
     }
 
     [Fact]
@@ -422,7 +405,7 @@ public sealed class PoolObserverRegistrarTests
         roster.NextConnectionAsync(Arg.Any<CancellationToken>()).Returns(call => connection.Task.WaitAsync(call.Arg<CancellationToken>()));
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-1");
-        return new PoolObserverRegistrar(roster, removals, observers, identity, new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(identity), egress, phase, replicas, clock, NullLogger<PoolObserverRegistrar>.Instance);
+        return new PoolObserverRegistrar(roster, removals, observers, identity, new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(identity), egress, replicas, clock, NullLogger<PoolObserverRegistrar>.Instance);
     }
 
     private sealed class ScriptedReplicas : IBackendReplicas

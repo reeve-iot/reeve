@@ -2,8 +2,6 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Generations;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -22,7 +20,6 @@ internal sealed partial class PoolInstanceReconciler(
     IPoolLossAlerts lossAlerts,
     PoolEnsureSignal signal,
     PoolViewerCutoff viewers,
-    IReplicaPhase phase,
     TimeProvider clock,
     ILogger<PoolInstanceReconciler> logger) : BackgroundService
 {
@@ -35,8 +32,6 @@ internal sealed partial class PoolInstanceReconciler(
     private readonly ConcurrentDictionary<string, string> reported = new(StringComparer.Ordinal);
     private IReadOnlySet<string> lostPools = new HashSet<string>();
 
-    private bool Serves => PoolClientDemand.Serves(phase.Current) && config.TryGet() is not null;
-
     private bool Settling => proxies.Settling(roster.Connected()).Count > 0 || Released;
 
     private bool Released => held.Any(entry => entry.Value.Any(instanceId =>
@@ -47,7 +42,7 @@ internal sealed partial class PoolInstanceReconciler(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!Serves)
+            if (config.TryGet() is null)
             {
                 return;
             }
@@ -75,11 +70,6 @@ internal sealed partial class PoolInstanceReconciler(
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!Serves)
-            {
-                return;
-            }
-
             await Task.WhenAll(proxies.Settling(roster.Connected()).Select(pool => ObserveAsync(pool, cancellationToken))).ConfigureAwait(false);
             if (Released)
             {
