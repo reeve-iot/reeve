@@ -19,15 +19,14 @@ public sealed partial class AppliedSnapshotExecutorTests
     public enum Releaser
     {
         ReusedId,
-        NewId,
-        Draining
+        NewId
     }
 
     public enum ReleasePoint
     {
         BeforeTheHeadRead,
-        BetweenTheHeadAndTheRosterRead,
-        AfterTheRosterBeforeTheJudge,
+        BetweenTheHeadAndTheFleetRead,
+        AfterTheFleetBeforeTheJudge,
         BetweenTheJudgeAndTheActivation
     }
 
@@ -36,27 +35,24 @@ public sealed partial class AppliedSnapshotExecutorTests
         from point in Enum.GetValues<ReleasePoint>()
         select new object[] { shape, point };
 
-    private static ReplicaRoster Compose(string[] running, string[] leaseLive, params (string Replica, ReplicaStatusReport Report)[] reports) =>
-        ReplicaRoster.Compose(
-            "r1", [], running.Select(id => new ReplicaMember(id, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
-            reports.ToDictionary(item => item.Replica, item => item.Report), DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1),
-            leaseLive: leaseLive.ToHashSet(StringComparer.Ordinal));
+    private static Fleet FleetOf(string[] active, params (string Replica, ReplicaStatusReport Report)[] reports) =>
+        new([.. active.Select(id => new FleetReplica(id, "8.13.0", "127.0.0.1", DateTimeOffset.UnixEpoch, false,
+            reports.FirstOrDefault(item => item.Replica == id).Report))]);
 
-    private static (ReplicaRoster Before, ReplicaRoster After) ShapesOf(Releaser shape, AppliedSnapshotCandidate declared)
+    private static (Fleet Before, Fleet After) ShapesOf(Releaser shape, AppliedSnapshotCandidate declared)
     {
         var r1 = ("r1", Report("r1", [Declares(declared.Sha)]));
         var oldR2 = ("r2", Report("r2", [Declares(declared.Sha)]));
         return shape switch
         {
-            Releaser.ReusedId => (Compose(["r1", "r2"], ["r1", "r2"], r1, oldR2), Compose(["r1", "r2"], ["r1", "r2"], r1)),
-            Releaser.NewId => (Compose(["r1"], ["r1"], r1), Compose(["r1", "r2"], ["r1", "r2"], r1)),
-            _ => (Compose(["r1"], ["r1"], r1), Compose(["r1"], ["r1", "r2"], r1)),
+            Releaser.ReusedId => (FleetOf(["r1", "r2"], r1, oldR2), FleetOf(["r1", "r2"], r1)),
+            _ => (FleetOf(["r1"], r1), FleetOf(["r1", "r2"], r1)),
         };
     }
 
-    private sealed class ReleasingRoster(
-        AppliedSnapshotExecutorTests test, string database, ReplicaRoster before, ReplicaRoster after, int releaseOnRead = 0, bool readSeesRelease = false)
-        : IReplicaRosterReader
+    private sealed class ReleasingFleet(
+        AppliedSnapshotExecutorTests test, string database, Fleet before, Fleet after, int releaseOnRead = 0, bool readSeesRelease = false)
+        : IFleetReports
     {
         private int reads;
         private volatile bool released;
@@ -72,7 +68,7 @@ public sealed partial class AppliedSnapshotExecutorTests
             released = true;
         }
 
-        public async Task<ReplicaRoster> ReadAsync(CancellationToken cancellationToken = default)
+        public async Task<Fleet> ReadAsync(CancellationToken cancellationToken)
         {
             if (Interlocked.Increment(ref reads) != releaseOnRead) return released ? after : before;
             if (readSeesRelease)
@@ -96,33 +92,33 @@ public sealed partial class AppliedSnapshotExecutorTests
         var x = await world.CandidateAsync(("Name", "x"));
         var y = await world.CandidateAsync(("Name", "y"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)]))), new FakeExecution(Feature, x))
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)]))), new FakeExecution(Feature, x))
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
         (await ReadAsync(rig.Database)).Head!.ActiveSha.Should().Be(x.Sha);
 
         var declared = point == ReleasePoint.BeforeTheHeadRead ? x : y;
         var (before, after) = ShapesOf(shape, declared);
-        var roster = point switch
+        var fleet = point switch
         {
-            ReleasePoint.BeforeTheHeadRead => new ReleasingRoster(this, rig.Database, before, after, releaseOnRead: 1),
-            ReleasePoint.BetweenTheHeadAndTheRosterRead => new ReleasingRoster(this, rig.Database, before, after, releaseOnRead: 2, readSeesRelease: true),
-            _ => new ReleasingRoster(this, rig.Database, before, after),
+            ReleasePoint.BeforeTheHeadRead => new ReleasingFleet(this, rig.Database, before, after, releaseOnRead: 1),
+            ReleasePoint.BetweenTheHeadAndTheFleetRead => new ReleasingFleet(this, rig.Database, before, after, releaseOnRead: 2, readSeesRelease: true),
+            _ => new ReleasingFleet(this, rig.Database, before, after),
         };
         var execution = new FakeExecution(Feature, declared)
         {
-            OnCandidateRead = point == ReleasePoint.AfterTheRosterBeforeTheJudge ? () => Task.Run(roster.ReleaseAsync).GetAwaiter().GetResult() : null,
-            OnJudge = point == ReleasePoint.BetweenTheJudgeAndTheActivation ? roster.ReleaseAsync : null,
+            OnCandidateRead = point == ReleasePoint.AfterTheFleetBeforeTheJudge ? () => Task.Run(fleet.ReleaseAsync).GetAwaiter().GetResult() : null,
+            OnJudge = point == ReleasePoint.BetweenTheJudgeAndTheActivation ? fleet.ReleaseAsync : null,
         };
 
-        await PassOver(roster, execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(fleet, execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
-        roster.Released.Should().BeTrue();
+        fleet.Released.Should().BeTrue();
         var first = await ReadAsync(rig.Database);
         first.Versions.Should().Be(1, "the release of a replica that is alive is never overwritten");
         first.Head!.ActiveVersion.Should().BeNull();
         first.Head.ReleasedBy.Should().Be("r2");
         execution.EffectsRun.Should().Be(0);
-        if (point is ReleasePoint.AfterTheRosterBeforeTheJudge or ReleasePoint.BetweenTheJudgeAndTheActivation)
+        if (point is ReleasePoint.AfterTheFleetBeforeTheJudge or ReleasePoint.BetweenTheJudgeAndTheActivation)
             execution.JudgeCalls.Should().Be(1, "the fleet agreed on the view, so only the compare-and-set stopped the activation");
 
         await PassOver(ReaderOf(after), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
@@ -133,10 +129,10 @@ public sealed partial class AppliedSnapshotExecutorTests
         next.Head.ReleasedBy.Should().Be("r2");
     }
 
-    private static IReplicaRosterReader ReaderOf(ReplicaRoster roster)
+    private static IFleetReports ReaderOf(Fleet fleet)
     {
-        var reader = Substitute.For<IReplicaRosterReader>();
-        reader.ReadAsync(Arg.Any<CancellationToken>()).Returns(roster);
+        var reader = Substitute.For<IFleetReports>();
+        reader.ReadAsync(Arg.Any<CancellationToken>()).Returns(fleet);
         return reader;
     }
 
@@ -147,14 +143,14 @@ public sealed partial class AppliedSnapshotExecutorTests
         await using var db = rig.Db;
         var execution = new FakeExecution(Feature, x);
         var declares = ("r1", Report("r1", [Declares(x.Sha)]));
-        await PassOver(ReaderOf(Compose(["r1"], ["r1", "r2"], declares)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
-        (await ReadAsync(rig.Database)).Versions.Should().Be(1, "r2 is alive and not in the roster, so the release holds");
+        await PassOver(ReaderOf(FleetOf(["r1", "r2"], declares)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        (await ReadAsync(rig.Database)).Versions.Should().Be(1, "r2 is active and has not answered, so the release holds");
 
-        await PassOver(ReaderOf(Compose(["r1"], ["r1"], declares)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(ReaderOf(FleetOf(["r1"], declares)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
         (await ReadAsync(rig.Database)).Versions.Should().Be(2, "r2 died, so the accepted cost is one reactivation");
 
         await new AppliedSnapshotUnmanager(world.UnmanageTargets((_, _, _) => Task.CompletedTask), time).RunAsync(rig.Db, changeLog, "r2", CancellationToken.None);
-        await PassOver(ReaderOf(Compose(["r1", "r2"], ["r1", "r2"], declares)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(ReaderOf(FleetOf(["r1", "r2"], declares)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(2, "the new process of r2 runs without the section and has no report, so it blocks");
@@ -171,17 +167,17 @@ public sealed partial class AppliedSnapshotExecutorTests
         var execution = new FakeExecution(Feature, x);
         var declares = ("r1", Report("r1", [Declares(x.Sha)]));
 
-        await PassOver(ReaderOf(Compose(["r1", "r2"], ["r1", "r2"], declares)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(ReaderOf(FleetOf(["r1", "r2"], declares)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
         var noReport = await ReadAsync(rig.Database);
         noReport.Versions.Should().Be(1);
         noReport.Head!.PendingReason.Should().Contain("r2").And.Contain("has no status report yet");
 
-        await PassOver(ReaderOf(Compose(["r1", "r2"], ["r1", "r2"], declares, ("r2", Report("r2", [])))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(ReaderOf(FleetOf(["r1", "r2"], declares, ("r2", Report("r2", [])))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
         var noDeclaration = await ReadAsync(rig.Database);
         noDeclaration.Versions.Should().Be(1);
         noDeclaration.Head!.PendingReason.Should().Contain("r2").And.Contain("does not declare");
 
-        await PassOver(ReaderOf(Compose(["r1", "r2"], ["r1", "r2"], declares, ("r2", Report("r2", [Declares(x.Sha)])))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(ReaderOf(FleetOf(["r1", "r2"], declares, ("r2", Report("r2", [Declares(x.Sha)])))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
         var declaring = await ReadAsync(rig.Database);
         declaring.Versions.Should().Be(2, "the operator restored the section, and the releaser declares it again");
         declaring.Head!.ActiveVersion.Should().Be(2);
@@ -196,11 +192,11 @@ public sealed partial class AppliedSnapshotExecutorTests
         var x = await world.CandidateAsync(("Name", "x"));
         var y = await world.CandidateAsync(("Name", "y"));
         var first = await rig.Tenures.TakeOverAsync("r1");
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, x)).RunAsync(first, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, x)).RunAsync(first, StoreOn(db), CancellationToken.None);
         Tenure? second = null;
         var judging = new FakeExecution(Feature, y) { OnJudge = async () => second = await rig.Tenures.TakeOverAsync("r2") };
 
-        var stale = () => PassOver(Roster(("r1", Report("r1", [Declares(y.Sha)]))), judging).RunAsync(first, StoreOn(db), CancellationToken.None);
+        var stale = () => PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(y.Sha)]))), judging).RunAsync(first, StoreOn(db), CancellationToken.None);
 
         await stale.Should().ThrowAsync<OwnershipLostException>();
         var untouched = await ReadAsync(rig.Database);
@@ -209,7 +205,7 @@ public sealed partial class AppliedSnapshotExecutorTests
 
         var next = new FakeExecution(Feature, y);
         await using var freshDb = await TestDbContextFactory.CreateAsync(rig.Database, ensureFresh: false);
-        await PassOver(Roster(("r1", Report("r1", [Declares(y.Sha)]))), next).RunAsync(second!, StoreOn(freshDb), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(y.Sha)]))), next).RunAsync(second!, StoreOn(freshDb), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(2, "the new owner activates the declaration exactly once");
@@ -218,23 +214,23 @@ public sealed partial class AppliedSnapshotExecutorTests
     }
 
     [Fact]
-    public async Task Each_feature_is_decided_on_a_roster_read_after_its_own_head()
+    public async Task Each_feature_is_decided_on_a_fleet_read_after_its_own_head()
     {
-        var rig = await StartAsync(nameof(Each_feature_is_decided_on_a_roster_read_after_its_own_head));
+        var rig = await StartAsync(nameof(Each_feature_is_decided_on_a_fleet_read_after_its_own_head));
         await using var db = rig.Db;
         var like = await world.CandidateAsync(("Name", "a"));
         var alpha = OfFeature("feature-alpha", 'a', like);
         var beta = OfFeature("feature-beta", 'b', like);
         var owner = await rig.Tenures.TakeOverAsync("r1");
-        var first = await Roster(("r1", Report("r1", [DeclaresFeature(alpha), DeclaresFeature(beta)]))).ReadAsync(CancellationToken.None);
-        var later = await Roster(("r1", Report("r1", [])), ("r2", Report("r2", [DeclaresFeature(beta)]))).ReadAsync(CancellationToken.None);
-        var changing = Substitute.For<IReplicaRosterReader>();
+        var first = await FixedFleetReports.Of(("r1", Report("r1", [DeclaresFeature(alpha), DeclaresFeature(beta)]))).ReadAsync(CancellationToken.None);
+        var later = await FixedFleetReports.Of(("r1", Report("r1", [])), ("r2", Report("r2", [DeclaresFeature(beta)]))).ReadAsync(CancellationToken.None);
+        var changing = Substitute.For<IFleetReports>();
         changing.ReadAsync(Arg.Any<CancellationToken>()).Returns(first, later);
         var judged = new FakeExecution(beta.Feature, beta);
 
         await PassOver(changing, new FakeExecution(alpha.Feature, alpha), judged).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
-        (await HeadOfAsync(rig.Database, alpha.Feature)).Should().BeNull("the roster read for alpha no longer shows a declaration, so nothing waits");
+        (await HeadOfAsync(rig.Database, alpha.Feature)).Should().BeNull("the fleet read for alpha no longer shows a declaration, so nothing waits");
         var betaHead = await HeadOfAsync(rig.Database, beta.Feature);
         betaHead.Should().NotBeNull("the pass reached its decision for beta");
         betaHead!.ActiveSha.Should().BeNull();
@@ -253,14 +249,14 @@ public sealed partial class AppliedSnapshotExecutorTests
         var beta = OfFeature("feature-beta", 'b', like);
         var owner = await rig.Tenures.TakeOverAsync("r1");
         await PassOver(
-            Roster(("r1", Report("r1", [DeclaresFeature(beta)])), ("r2", Report("r2", [DeclaresFeature(beta)]))), new FakeExecution(beta.Feature, beta))
+            FixedFleetReports.Of(("r1", Report("r1", [DeclaresFeature(beta)])), ("r2", Report("r2", [DeclaresFeature(beta)]))), new FakeExecution(beta.Feature, beta))
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
         (await HeadOfAsync(rig.Database, beta.Feature))!.ActiveSha.Should().Be(beta.Sha);
         var both = new[] { DeclaresFeature(alpha), DeclaresFeature(beta) };
-        var before = Compose(["r1", "r2"], ["r1", "r2"], ("r1", Report("r1", both)), ("r2", Report("r2", both)));
-        var after = Compose(["r1", "r2"], ["r1", "r2"], ("r1", Report("r1", both)));
+        var before = FleetOf(["r1", "r2"], ("r1", Report("r1", both)), ("r2", Report("r2", both)));
+        var after = FleetOf(["r1", "r2"], ("r1", Report("r1", both)));
         var released = false;
-        var reader = Substitute.For<IReplicaRosterReader>();
+        var reader = Substitute.For<IFleetReports>();
         reader.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(released ? after : before));
         var alphaJudge = new FakeExecution(alpha.Feature, alpha)
         {
@@ -279,7 +275,7 @@ public sealed partial class AppliedSnapshotExecutorTests
         alphaJudge.JudgeCalls.Should().Be(1);
         (await HeadOfAsync(rig.Database, alpha.Feature))!.ActiveSha.Should().Be(alpha.Sha);
         var betaHead = (await HeadOfAsync(rig.Database, beta.Feature))!;
-        betaHead.ActiveVersion.Should().BeNull("beta is decided on a roster read after the release, which shows r2 without a report");
+        betaHead.ActiveVersion.Should().BeNull("beta is decided on a fleet read after the release, which shows r2 without a report");
         betaHead.ReleasedBy.Should().Be("r2");
         betaHead.PendingReason.Should().Contain("r2").And.Contain("has no status report yet");
         betaJudge.JudgeCalls.Should().Be(0);
@@ -316,7 +312,7 @@ public sealed partial class AppliedSnapshotExecutorTests
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new ReloadingExecution(x, z);
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(1);
@@ -342,7 +338,7 @@ public sealed partial class AppliedSnapshotExecutorTests
             await new AppliedSnapshotUnmanager(world.UnmanageTargets((_, _, _) => Task.CompletedTask), time).RunAsync(other, changeLog, "r2", CancellationToken.None);
         }
 
-        await PassOverWithHook(Roster(("r1", Report("r1", [Declares(x.Sha)]))), Release, execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOverWithHook(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), Release, execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(1);
@@ -358,8 +354,8 @@ public sealed partial class AppliedSnapshotExecutorTests
         await using var db = rig.Db;
         var x = await world.CandidateAsync(("Name", "x"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
-        var roster = Roster(("r1", Report("r1", [Declares(x.Sha)])));
-        await PassOver(roster, new FakeExecution(Feature, x)).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        var fleet = FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])));
+        await PassOver(fleet, new FakeExecution(Feature, x)).RunAsync(owner, StoreOn(db), CancellationToken.None);
         var failingSince = time.GetUtcNow().AddHours(-1);
         await db.Database.ExecuteSqlAsync(
             $"UPDATE core.applied_snapshot_heads SET effects_error = 'boom', effects_failing_since_utc = {failingSince} WHERE feature = {Feature}");
@@ -368,7 +364,7 @@ public sealed partial class AppliedSnapshotExecutorTests
         open.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
         var services = new ServiceCollection().AddSingleton(db).AddSingleton(changeLog).AddSingleton(alerts).AddSingleton(open).BuildServiceProvider();
         var executor = new AppliedSnapshotExecutor(
-            services.GetRequiredService<IServiceScopeFactory>(), [new FakeExecution(Feature, x)], roster, new AppliedSnapshotSignal(), time, NullLoggerFactory.Instance);
+            services.GetRequiredService<IServiceScopeFactory>(), [new FakeExecution(Feature, x)], fleet, new AppliedSnapshotSignal(), time, NullLoggerFactory.Instance);
         owner.Stop();
 
         var run = () => executor.RunOnceAsync(owner, CancellationToken.None);

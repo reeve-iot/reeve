@@ -23,27 +23,8 @@ public sealed class AppliedSnapshotFleetEvaluationTests
         releasedBy, releasedAgo is { } ago ? Now - ago : null);
 
     private static AppliedSnapshotFleetEvaluation Evaluate(AppliedSnapshotHead? head, params (string Replica, ReplicaStatusReport? Report)[] replicas) =>
-        EvaluateWithLeases(head, [], replicas);
-
-    private static AppliedSnapshotFleetEvaluation EvaluateWithLeases(
-        AppliedSnapshotHead? head, string[] leaseLive, params (string Replica, ReplicaStatusReport? Report)[] replicas) =>
-        AppliedSnapshotFleet.Evaluate(
-            Feature, ViewOf(head, replicas.Select(item => item.Replica).ToArray(),
-                replicas.Where(item => item.Report is not null).ToDictionary(item => item.Replica, item => item.Report!), leaseLive));
-
-    private static AppliedSnapshotFleetView ViewOf(
-        AppliedSnapshotHead? head, string[] running, IReadOnlyDictionary<string, ReplicaStatusReport> reports, string[] leaseLive) =>
-        new(head, ReplicaRoster.Compose(
-            "r1", [], running.Select(id => new ReplicaMember(id, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(), reports,
-            DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1), leaseLive.ToHashSet(StringComparer.Ordinal)));
-
-    private static AppliedSnapshotFleetEvaluation EvaluateAgreeing(
-        AppliedSnapshotHead? head, string[] agreeing, string[] leaseLive, params (string Replica, ReplicaStatusReport? Report)[] replicas) =>
-        AppliedSnapshotFleet.Evaluate(
-            Feature, new AppliedSnapshotFleetView(head, ReplicaRoster.Compose(
-                "r1", [], replicas.Select(item => new ReplicaMember(item.Replica, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
-                replicas.Where(item => item.Report is not null).ToDictionary(item => item.Replica, item => item.Report!),
-                DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1), leaseLive.ToHashSet(StringComparer.Ordinal), agreeing.ToHashSet(StringComparer.Ordinal))));
+        AppliedSnapshotFleet.Evaluate(Feature, new AppliedSnapshotFleetView(head, new Fleet(
+            [.. replicas.Select(item => new FleetReplica(item.Replica, "8.13.0", "127.0.0.1", DateTimeOffset.UnixEpoch, false, item.Report))])));
 
     private static (string Replica, ReplicaStatusReport? Report) Replica(string name, string? sha) => (name, Report(name, sha is null ? [] : [Declares(sha)]));
 
@@ -136,64 +117,12 @@ public sealed class AppliedSnapshotFleetEvaluationTests
     }
 
     [Fact]
-    public void A_replica_that_released_the_feature_blocks_while_its_lease_is_live_and_it_is_not_in_the_roster()
+    public void A_replica_that_released_the_feature_and_left_the_fleet_blocks_nothing_at_once()
     {
-        var result = EvaluateWithLeases(Head(null, "r2", TimeSpan.FromDays(3)), ["r2"], Replica("r1", X));
-
-        result.AgreedSha.Should().BeNull();
-        result.Blocker.Should().Contain("r2").And.Contain("rejoined");
-        result.PendingSha.Should().Be(X);
-    }
-
-    [Fact]
-    public void A_replica_that_released_the_feature_blocks_by_its_lease_however_long_ago_it_released()
-    {
-        var recent = EvaluateWithLeases(Head(null, "r2", TimeSpan.FromSeconds(5)), ["r2"], Replica("r1", X));
-        var old = EvaluateWithLeases(Head(null, "r2", TimeSpan.FromDays(30)), ["r2"], Replica("r1", X));
-
-        recent.AgreedSha.Should().BeNull();
-        old.AgreedSha.Should().BeNull();
-    }
-
-    [Fact]
-    public void A_replica_that_released_the_feature_and_is_in_the_roster_with_the_section_agrees_like_any_replica()
-    {
-        var result = EvaluateWithLeases(Head(null, "r2", TimeSpan.FromMinutes(5)), ["r2"], Replica("r1", X), Replica("r2", X));
+        var result = Evaluate(Head(null, "r2", TimeSpan.FromSeconds(5)), Replica("r1", X));
 
         result.AgreedSha.Should().Be(X);
         result.Blocker.Should().BeNull();
-    }
-
-    [Fact]
-    public void A_replica_that_released_the_feature_and_is_not_running_is_not_agreed_with_from_a_report_it_left_behind()
-    {
-        var reports = new Dictionary<string, ReplicaStatusReport>
-        {
-            ["r1"] = Report("r1", [Declares(X)]),
-            ["r2"] = Report("r2", [Declares(X)]),
-        };
-
-        var result = AppliedSnapshotFleet.Evaluate(Feature, ViewOf(Head(null, "r2", TimeSpan.FromMinutes(5)), ["r1"], reports, ["r2"]));
-
-        result.AgreedSha.Should().BeNull();
-        result.Blocker.Should().Contain("r2");
-    }
-
-    [Fact]
-    public void A_replica_that_released_the_feature_and_whose_lease_is_gone_blocks_nothing_at_once()
-    {
-        var result = EvaluateWithLeases(Head(null, "r2", TimeSpan.FromSeconds(5)), [], Replica("r1", X));
-
-        result.AgreedSha.Should().Be(X);
-        result.Blocker.Should().BeNull();
-    }
-
-    [Fact]
-    public void The_lease_of_a_replica_that_did_not_release_the_feature_blocks_nothing()
-    {
-        var result = EvaluateWithLeases(Head(null, "r2", TimeSpan.FromMinutes(5)), ["r3"], Replica("r1", X));
-
-        result.AgreedSha.Should().Be(X);
     }
 
     [Fact]
@@ -215,7 +144,7 @@ public sealed class AppliedSnapshotFleetEvaluationTests
     }
 
     [Fact]
-    public void An_empty_roster_agrees_on_nothing_and_holds_nothing()
+    public void An_empty_fleet_agrees_on_nothing_and_holds_nothing()
     {
         var result = Evaluate(Head(X));
 
@@ -247,39 +176,11 @@ public sealed class AppliedSnapshotFleetEvaluationTests
     }
 
     [Fact]
-    public void A_fenced_ghost_within_the_grace_still_blocks_with_no_status_report()
+    public void A_replica_that_does_not_answer_blocks_with_no_status_report()
     {
-        var result = EvaluateAgreeing(Head(X), ["r1", "r2", "ghost"], [], Replica("r1", X), Replica("r2", X), ("ghost", null));
+        var result = Evaluate(Head(X), Replica("r1", X), Replica("r2", X), ("r3", null));
 
         result.AgreedSha.Should().BeNull();
-        result.Blocker.Should().Contain("ghost").And.Contain("has no status report yet");
-    }
-
-    [Fact]
-    public void A_fenced_ghost_past_the_grace_no_longer_blocks_and_the_others_agree()
-    {
-        var result = EvaluateAgreeing(Head(X), ["r1", "r2"], [], Replica("r1", Y), Replica("r2", Y), ("ghost", null));
-
-        result.AgreedSha.Should().Be(Y);
-        result.Blocker.Should().BeNull();
-        result.PendingSha.Should().Be(Y);
-    }
-
-    [Fact]
-    public void A_returning_id_with_a_different_declaration_blocks_as_before()
-    {
-        var result = EvaluateAgreeing(Head(X), ["r1", "r2", "ghost"], [], Replica("r1", Y), Replica("r2", Y), Replica("ghost", Z));
-
-        result.AgreedSha.Should().BeNull();
-        result.Blocker.Should().Contain("ghost");
-    }
-
-    [Fact]
-    public void A_releaser_that_is_an_old_fenced_row_does_not_block_agreement()
-    {
-        var result = EvaluateAgreeing(Head(null, "ghost", TimeSpan.FromMinutes(20)), ["r1"], [], Replica("r1", X), ("ghost", null));
-
-        result.Blocker.Should().BeNull();
-        result.AgreedSha.Should().Be(X);
+        result.Blocker.Should().Contain("r3").And.Contain("has no status report yet");
     }
 }

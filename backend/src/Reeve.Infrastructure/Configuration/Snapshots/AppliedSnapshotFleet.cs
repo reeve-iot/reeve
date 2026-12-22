@@ -4,7 +4,7 @@ namespace Reeve.Infrastructure.Configuration.Snapshots;
 
 internal sealed record AppliedSnapshotFleetEvaluation(string? AgreedSha, string? Blocker, string? PendingSha);
 
-internal sealed record AppliedSnapshotFleetView(AppliedSnapshotHead? Head, ReplicaRoster Roster)
+internal sealed record AppliedSnapshotFleetView(AppliedSnapshotHead? Head, Fleet Fleet)
 {
     public AppliedSnapshotEvaluatedHead Token => AppliedSnapshotEvaluatedHead.Of(Head);
 }
@@ -14,21 +14,11 @@ internal static class AppliedSnapshotFleet
     public static AppliedSnapshotFleetEvaluation Evaluate(string feature, AppliedSnapshotFleetView view)
     {
         var head = view.Head;
-        var running = view.Roster.Agreeing;
-        var reports = view.Roster.Reports;
-        var leaseLive = view.Roster.LeaseLive;
+        var running = view.Fleet.Active;
+        var reports = view.Fleet.Reports;
         var agreement = AppliedSnapshotAgreement.Evaluate(feature, running, reports);
-        var blocker = agreement.Blocker;
-        var agreed = agreement.Sha;
-
-        if (head?.ReleasedBy is { } releasedBy && !running.Contains(releasedBy, StringComparer.Ordinal) && leaseLive.Contains(releasedBy))
-        {
-            blocker = $"Replica {releasedBy} stopped declaring {feature} and has not rejoined yet";
-            agreed = null;
-        }
-
         var pending = MostDeclared(feature, running, reports, head?.ActiveSha);
-        return new AppliedSnapshotFleetEvaluation(agreed, blocker, pending);
+        return new AppliedSnapshotFleetEvaluation(agreement.Sha, agreement.Blocker, pending);
     }
 
     public static string? DeclaredSha(string feature, IReadOnlyCollection<string> running, IReadOnlyDictionary<string, ReplicaStatusReport> reports) =>

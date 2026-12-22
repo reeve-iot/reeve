@@ -4,9 +4,8 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Cluster;
+using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Cameras.MediaPlane;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cameras;
@@ -31,43 +30,20 @@ public sealed class MediaPlaneSharedPathTests(MediaMtxFixture plane) : IClassFix
         IngestSecret = IngestSecret,
     };
 
-    private ClusterMemberStatus Member(string replicaId, string advertises, string state = "active")
-    {
-        var section = new MediaPlaneIngestStatusSection(new FixedMediaPlaneSettings(Settings(advertises)))
-            .CollectAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult();
-        return new ClusterMemberStatus
-        {
-            ReplicaId = replicaId,
-            Epoch = 1,
-            State = state,
-            LeaseExpiresAt = DateTimeOffset.UnixEpoch,
-            LeaseValid = true,
-            AppliedSeq = 0,
-            ServingSince = null,
-            Version = "test",
-            Protocol = 1,
-            Sections =
-            [
-                new ClusterStatusSection
-                {
-                    Name = section.Name,
-                    Values = JsonSerializer.SerializeToElement(section.Values),
-                    Age = TimeSpan.FromSeconds(3),
-                },
-            ],
-            Fences = [],
-        };
-    }
+    private static FleetReplica Member(string replicaId, string advertises) =>
+        new(replicaId, "test", "127.0.0.1", DateTimeOffset.UnixEpoch, false,
+            new ReplicaStatusReport(replicaId, "test", DateTimeOffset.UnixEpoch, false, null, true, [], [], true, [], null, null, DateTimeOffset.UnixEpoch, [],
+                MediaPlaneIngestAddress: advertises));
 
-    private MediaPlaneCameraPaths Replica(Guid instance, string camera, IClusterStatus roster, string replicaId, string ingestAddress)
+    private MediaPlaneCameraPaths Replica(Guid instance, string camera, string ingestAddress, params FleetReplica[] others)
     {
         var plugin = Substitute.For<IPlanePlugin>();
         plugin.GetPlaneIngestAsync(camera, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<CameraPlaneIngest?>(CameraPlaneIngest.HostNegotiated));
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.GetPlugin(instance).Returns(plugin);
-        var identity = Substitute.For<IReplicaIdentity>();
-        identity.ReplicaId.Returns(replicaId);
+        var fleet = Substitute.For<IFleetReports>();
+        fleet.ReadAsync(Arg.Any<CancellationToken>()).Returns(new Fleet(others));
 
         var settings = new FixedMediaPlaneSettings(Settings(ingestAddress));
         return new MediaPlaneCameraPaths(
@@ -80,16 +56,8 @@ public sealed class MediaPlaneSharedPathTests(MediaMtxFixture plane) : IClassFix
                 new MediaPlaneRegisteredCredentials(),
                 NullLogger<MediaMtxControlClient>.Instance),
             settings,
-            new MediaPlaneIngestPeers(roster, identity, TimeProvider.System, NullLogger<MediaPlaneIngestPeers>.Instance),
+            new MediaPlaneIngestPeers(fleet, NullLogger<MediaPlaneIngestPeers>.Instance),
             NullLogger<MediaPlaneCameraPaths>.Instance);
-    }
-
-    private static IClusterStatus RosterOf(params ClusterMemberStatus[] members)
-    {
-        var roster = Substitute.For<IClusterStatus>();
-        roster.ReadAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new ClusterStatusRead { ReadAt = DateTimeOffset.UtcNow, Members = members }));
-        return roster;
     }
 
     private async Task<string> HeldHostAsync(string path)
@@ -112,9 +80,8 @@ public sealed class MediaPlaneSharedPathTests(MediaMtxFixture plane) : IClassFix
     {
         var instance = Guid.NewGuid();
         const string camera = "front-door";
-        var roster = RosterOf(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
-        var a = Replica(instance, camera, roster, "backend-0", AddressOfA);
-        var b = Replica(instance, camera, roster, "backend-1", AddressOfB);
+        var a = Replica(instance, camera, AddressOfA, Member("backend-1", AddressOfB));
+        var b = Replica(instance, camera, AddressOfB, Member("backend-0", AddressOfA));
 
         var path = await a.EnsureAsync(instance, camera, CameraPlaneIngest.HostNegotiated, CancellationToken.None);
         var held = new List<string>();
@@ -129,15 +96,14 @@ public sealed class MediaPlaneSharedPathTests(MediaMtxFixture plane) : IClassFix
     }
 
     [Fact]
-    public async Task A_path_pulled_from_a_replica_that_is_draining_moves_to_the_replica_a_viewer_reached()
+    public async Task A_path_pulled_from_a_replica_that_is_gone_moves_to_the_replica_a_viewer_reached()
     {
         var instance = Guid.NewGuid();
         const string camera = "garden";
-        var path = await Replica(instance, camera, RosterOf(), "backend-0", AddressOfA)
+        var path = await Replica(instance, camera, AddressOfA)
             .EnsureAsync(instance, camera, CameraPlaneIngest.HostNegotiated, CancellationToken.None);
-        var roster = RosterOf(Member("backend-0", AddressOfA, state: "draining"), Member("backend-1", AddressOfB));
 
-        (await Replica(instance, camera, roster, "backend-1", AddressOfB)
+        (await Replica(instance, camera, AddressOfB)
                 .EnsureAsync(instance, camera, CameraPlaneIngest.HostNegotiated, CancellationToken.None))
             .Should().Be(path);
 

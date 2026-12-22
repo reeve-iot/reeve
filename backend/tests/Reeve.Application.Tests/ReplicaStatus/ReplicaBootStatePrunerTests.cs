@@ -2,14 +2,8 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Alerts;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.ReplicaStatus;
-using Reeve.Application.Workloads;
-using Reeve.Domain.Alerts;
-using Reeve.Workloads.Abstractions;
-using Reeve.Workloads.Abstractions.Domain.Entities;
-using Reeve.Workloads.Abstractions.Update;
 
 namespace Reeve.Application.Tests.ReplicaStatus;
 
@@ -94,19 +88,13 @@ public sealed class ReplicaBootStatePrunerTests
     }
 
     [Fact]
-    public async Task A_crash_loop_that_is_never_live_but_keeps_failing_to_boot_is_not_pruned_and_still_alerts()
+    public async Task A_crash_loop_that_is_never_live_but_keeps_failing_to_boot_is_not_pruned()
     {
         var crashLooping = Row("reeve-2", bootedAgo: Days(99), failedAgo: TimeSpan.FromMinutes(1));
         Given(["reeve-0"], Row("reeve-0", bootedAgo: Days(1)), crashLooping);
 
         (await Prune()).Should().Be(0);
         await bootState.DidNotReceiveWithAnyArgs().RemoveIfUnchangedAsync(default!, default);
-        var (reconciler, alerts) = BootAlertReconciler();
-
-        await reconciler.ReconcileAsync();
-
-        await alerts.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request => request.Fingerprint.Kind == "cluster.boot_failing"),
-            Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -126,24 +114,6 @@ public sealed class ReplicaBootStatePrunerTests
     }
 
     [Fact]
-    public async Task Once_an_abandoned_failing_row_is_pruned_its_boot_alert_is_cleared_and_not_raised_again()
-    {
-        var store = new List<ReplicaBootStateRow> { Row("reeve-0"), Row("reeve-2", bootedAgo: Days(99), failedAgo: Days(30)) };
-        bootState.ReadAllAsync(default).ReturnsForAnyArgs(_ => Task.FromResult<IReadOnlyList<ReplicaBootStateRow>>(store.ToArray()));
-        bootState.RemoveIfUnchangedAsync(default!, default).ReturnsForAnyArgs(call => Task.FromResult(store.Remove(call.Arg<ReplicaBootStateRow>())));
-        rosterReader.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", store,
-            [new ReplicaMember("reeve-0", "1.0.0", Now)], new Dictionary<string, ReplicaStatusReport>(), Now, Window)));
-        var fingerprint = AlertFingerprint.Create(AlertKindCatalog.All["cluster.boot_failing"], new Dictionary<string, string?> { ["replica"] = "reeve-2" });
-        var (reconciler, alerts) = BootAlertReconciler(open: [new OpenAlertRef(fingerprint.Hash, fingerprint.Kind, fingerprint.Parameters, null)]);
-
-        await Prune();
-        await reconciler.ReconcileAsync();
-
-        await alerts.Received(1).ClearAsync(fingerprint.Hash, Now, cancellationToken: Arg.Any<CancellationToken>());
-        await alerts.DidNotReceive().RaiseAsync(Arg.Any<AlertRaiseRequest>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task A_roster_that_cannot_be_read_prunes_nothing_and_does_not_throw()
     {
         bootState.ReadAllAsync(default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<ReplicaBootStateRow>>([Row("reeve-1", seenLiveAgo: Days(30))]));
@@ -151,16 +121,5 @@ public sealed class ReplicaBootStatePrunerTests
 
         (await Prune()).Should().Be(0);
         await bootState.DidNotReceiveWithAnyArgs().RemoveIfUnchangedAsync(default!, default);
-    }
-
-    private (ClusterWorkloadAlertReconciler Reconciler, IAlertRegistry Alerts) BootAlertReconciler(IReadOnlyList<OpenAlertRef>? open = null)
-    {
-        var alerts = Substitute.For<IAlertRegistry>();
-        var openAlerts = Substitute.For<IOpenAlertReader>();
-        openAlerts.ListOpenAsync(default!, default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<OpenAlertRef>>(open ?? []));
-        var volumes = Substitute.For<IRetainedVolumeService>();
-        volumes.ListActiveAsync(default).ReturnsForAnyArgs(Array.Empty<RetainedVolume>());
-        return (new ClusterWorkloadAlertReconciler(bootState, volumes, alerts, openAlerts, Substitute.For<IWorkloadUpdateReadService>(),
-            Substitute.For<IPluginRollAlertClearer>(), clock, NullLogger<ClusterWorkloadAlertReconciler>.Instance), alerts);
     }
 }

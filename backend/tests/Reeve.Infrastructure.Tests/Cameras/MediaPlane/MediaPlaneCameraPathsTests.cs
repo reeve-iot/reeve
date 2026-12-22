@@ -4,11 +4,9 @@ using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Cluster;
+using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Cameras.MediaPlane;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cameras;
 using Xunit;
@@ -97,21 +95,23 @@ public partial class MediaPlaneCameraPathsTests
             Credentials().Replace(source, "://<redacted>:<redacted>@");
     }
 
-    private sealed class Roster
+    private sealed class Replicas
     {
-        private readonly IClusterStatus status = Substitute.For<IClusterStatus>();
-        private ClusterMemberStatus[] members = [];
+        private FleetReplica[] members = [];
+        private bool unreadable;
 
-        public Roster() => status.ReadAsync(Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(new ClusterStatusRead { ReadAt = DateTimeOffset.UnixEpoch, Members = members }));
+        public void Are(params FleetReplica[] rows) => members = rows;
 
-        public IClusterStatus Status => status;
+        public void CannotBeRead() => unreadable = true;
 
-        public void Is(params ClusterMemberStatus[] rows) => members = rows;
-
-        public void CannotBeRead() =>
-            status.ReadAsync(Arg.Any<CancellationToken>())
-                .Returns<Task<ClusterStatusRead>>(_ => throw new TimeoutException("the database did not answer"));
+        public MediaPlaneIngestPeers PeersOf(string replicaId)
+        {
+            var reports = Substitute.For<IFleetReports>();
+            reports.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => unreadable
+                ? throw new TimeoutException("the replicas could not be read")
+                : new Fleet([.. members.Select(member => member with { IsCurrent = member.ReplicaId == replicaId })]));
+            return new MediaPlaneIngestPeers(reports, NullLogger<MediaPlaneIngestPeers>.Instance);
+        }
     }
 
     [GeneratedRegex("://[^/@]+@")]
@@ -119,55 +119,32 @@ public partial class MediaPlaneCameraPathsTests
 
     private static string ExpectedPath => MediaPlanePathNames.For(Instance, Camera);
 
-    private static MediaPlaneSettings Settings(string? ingestAddress, bool servesIngest = true) => new()
+    private static MediaPlaneSettings Settings(string? ingestAddress) => new()
     {
         ControlAddress = new Uri("http://plane.invalid:9997/"),
         SignallingAddress = new Uri("http://plane.invalid:8889/"),
         Username = "reeve",
         Password = "plane-password",
         IngestAddress = ingestAddress is null ? null : new Uri(ingestAddress),
-        IngestSecret = servesIngest ? IngestSecret : null,
+        IngestSecret = IngestSecret,
     };
 
-    private static ClusterMemberStatus Member(
-        string replicaId, string? advertises, string state = "active", bool leaseValid = true, bool servesIngest = true)
-    {
-        var section = new MediaPlaneIngestStatusSection(FixedMediaPlaneSettings.Of(Settings(advertises, servesIngest)))
-            .CollectAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult();
-        return ReplicaRunningTests.Member(replicaId, state, leaseValid) with
-        {
-            Sections =
-            [
-                new ClusterStatusSection
-                {
-                    Name = section.Name,
-                    Values = JsonSerializer.SerializeToElement(section.Values),
-                    Age = TimeSpan.FromSeconds(3),
-                },
-            ],
-        };
-    }
+    private static FleetReplica Member(string replicaId, string? advertises) =>
+        new(replicaId, "test", "127.0.0.1", DateTimeOffset.UnixEpoch, false,
+            new ReplicaStatusReport(replicaId, "test", DateTimeOffset.UnixEpoch, false, null, true, [], [], true, [], null, null, DateTimeOffset.UnixEpoch, [],
+                MediaPlaneIngestAddress: advertises));
 
-    internal static MediaPlaneIngestPeers NoPeers()
-    {
-        var roster = new Roster();
-        var identity = Substitute.For<IReplicaIdentity>();
-        identity.ReplicaId.Returns("backend-0");
-        return new MediaPlaneIngestPeers(roster.Status, identity, TimeProvider.System, NullLogger<MediaPlaneIngestPeers>.Instance);
-    }
+    internal static MediaPlaneIngestPeers NoPeers() => new Replicas().PeersOf("backend-0");
 
     private static CameraPlaneIngest HostNegotiated => CameraPlaneIngest.HostNegotiated;
 
-    private static MediaPlaneCameraPaths Replica(SharedPlane plane, Roster roster, string replicaId, string ingestAddress)
+    private static MediaPlaneCameraPaths Replica(SharedPlane plane, Replicas replicas, string replicaId, string ingestAddress)
     {
         var plugin = Substitute.For<IPlanePlugin>();
         plugin.GetPlaneIngestAsync(Camera, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<CameraPlaneIngest?>(HostNegotiated));
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.GetPlugin(Instance).Returns(plugin);
-
-        var identity = Substitute.For<IReplicaIdentity>();
-        identity.ReplicaId.Returns(replicaId);
 
         var settings = FixedMediaPlaneSettings.Of(Settings(ingestAddress));
         return new MediaPlaneCameraPaths(
@@ -180,7 +157,7 @@ public partial class MediaPlaneCameraPathsTests
                 new MediaPlaneRegisteredCredentials(),
                 NullLogger<MediaMtxControlClient>.Instance),
             settings,
-            new MediaPlaneIngestPeers(roster.Status, identity, TimeProvider.System, NullLogger<MediaPlaneIngestPeers>.Instance),
+            replicas.PeersOf(replicaId),
             NullLogger<MediaPlaneCameraPaths>.Instance);
     }
 
@@ -194,10 +171,10 @@ public partial class MediaPlaneCameraPathsTests
     public async Task A_path_a_running_peer_pulls_from_itself_is_left_alone()
     {
         var plane = new SharedPlane();
-        var roster = new Roster();
-        roster.Is(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
-        var a = Replica(plane, roster, "backend-0", AddressOfA);
-        var b = Replica(plane, roster, "backend-1", AddressOfB);
+        var replicas = new Replicas();
+        replicas.Are(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
+        var a = Replica(plane, replicas, "backend-0", AddressOfA);
+        var b = Replica(plane, replicas, "backend-1", AddressOfB);
 
         await View(a);
         var path = await View(b);
@@ -212,10 +189,10 @@ public partial class MediaPlaneCameraPathsTests
     public async Task A_viewer_whose_requests_alternate_between_two_replicas_registers_the_path_once()
     {
         var plane = new SharedPlane();
-        var roster = new Roster();
-        roster.Is(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
-        var a = Replica(plane, roster, "backend-0", AddressOfA);
-        var b = Replica(plane, roster, "backend-1", AddressOfB);
+        var replicas = new Replicas();
+        replicas.Are(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
+        var a = Replica(plane, replicas, "backend-0", AddressOfA);
+        var b = Replica(plane, replicas, "backend-1", AddressOfB);
 
         for (var request = 0; request < 6; request++)
         {
@@ -230,41 +207,40 @@ public partial class MediaPlaneCameraPathsTests
     [Fact]
     public async Task A_replica_that_loses_the_race_to_add_keeps_the_winning_peers_registration()
     {
-        var roster = new Roster();
-        roster.Is(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
+        var replicas = new Replicas();
+        replicas.Are(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
         var elsewhere = new SharedPlane();
-        await View(Replica(elsewhere, roster, "backend-0", AddressOfA));
+        await View(Replica(elsewhere, replicas, "backend-0", AddressOfA));
         var winning = elsewhere.Holding(ExpectedPath);
         var plane = new SharedPlane { AnotherReplicaAddsFirst = winning };
 
-        var path = await View(Replica(plane, roster, "backend-1", AddressOfB));
+        var path = await View(Replica(plane, replicas, "backend-1", AddressOfB));
 
         path.Should().Be(ExpectedPath);
         plane.Holding(ExpectedPath).Should().Be(winning);
         plane.Count("delete").Should().Be(0);
     }
 
-    public static TheoryData<string, ClusterMemberStatus?> PeersThatDoNotServeTheHeldAddress => new()
+    public static TheoryData<string, FleetReplica?> PeersThatDoNotServeTheHeldAddress => new()
     {
-        { "draining", Member("backend-0", AddressOfA, state: "draining") },
-        { "lease ended", Member("backend-0", AddressOfA, leaseValid: false) },
+        { "not answering", Member("backend-0", AddressOfA) with { Report = null } },
         { "restarted at another address", Member("backend-0", "http://10.1.2.17:8080/") },
-        { "serving no ingest", Member("backend-0", AddressOfA, servesIngest: false) },
-        { "absent from the roster", null },
+        { "serving no ingest", Member("backend-0", null) },
+        { "gone", null },
     };
 
     [Theory]
     [MemberData(nameof(PeersThatDoNotServeTheHeldAddress))]
     public async Task A_path_pulled_from_an_address_no_running_replica_serves_is_taken_over(
-        string peer, ClusterMemberStatus? row)
+        string peer, FleetReplica? row)
     {
         var plane = new SharedPlane();
-        var roster = new Roster();
-        roster.Is(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
-        await View(Replica(plane, roster, "backend-0", AddressOfA));
-        roster.Is([.. new[] { row, Member("backend-1", AddressOfB) }.OfType<ClusterMemberStatus>()]);
+        var replicas = new Replicas();
+        replicas.Are(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
+        await View(Replica(plane, replicas, "backend-0", AddressOfA));
+        replicas.Are([.. new[] { row, Member("backend-1", AddressOfB) }.OfType<FleetReplica>()]);
 
-        var path = await View(Replica(plane, roster, "backend-1", AddressOfB));
+        var path = await View(Replica(plane, replicas, "backend-1", AddressOfB));
 
         path.Should().Be(ExpectedPath, peer);
         PullsFrom(plane.Holding(ExpectedPath), AddressOfB).Should().BeTrue(peer);
@@ -272,15 +248,15 @@ public partial class MediaPlaneCameraPathsTests
     }
 
     [Fact]
-    public async Task A_replica_that_cannot_read_the_roster_takes_the_path()
+    public async Task A_replica_that_cannot_read_the_others_takes_the_path()
     {
         var plane = new SharedPlane();
-        var roster = new Roster();
-        roster.Is(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
-        await View(Replica(plane, roster, "backend-0", AddressOfA));
-        roster.CannotBeRead();
+        var replicas = new Replicas();
+        replicas.Are(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
+        await View(Replica(plane, replicas, "backend-0", AddressOfA));
+        replicas.CannotBeRead();
 
-        await View(Replica(plane, roster, "backend-1", AddressOfB));
+        await View(Replica(plane, replicas, "backend-1", AddressOfB));
 
         PullsFrom(plane.Holding(ExpectedPath), AddressOfB).Should().BeTrue();
     }
@@ -289,12 +265,12 @@ public partial class MediaPlaneCameraPathsTests
     public async Task A_camera_that_now_declares_an_address_of_its_own_replaces_a_peers_ingest()
     {
         var plane = new SharedPlane();
-        var roster = new Roster();
-        roster.Is(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
-        await View(Replica(plane, roster, "backend-0", AddressOfA));
+        var replicas = new Replicas();
+        replicas.Are(Member("backend-0", AddressOfA), Member("backend-1", AddressOfB));
+        await View(Replica(plane, replicas, "backend-0", AddressOfA));
 
         await View(
-            Replica(plane, roster, "backend-1", AddressOfB),
+            Replica(plane, replicas, "backend-1", AddressOfB),
             CameraPlaneIngest.Pull(new Uri("rtsp://192.0.2.10:554/stream"), "viewer", "a-camera-password"));
 
         plane.Holding(ExpectedPath).Should().StartWith("rtsp://");

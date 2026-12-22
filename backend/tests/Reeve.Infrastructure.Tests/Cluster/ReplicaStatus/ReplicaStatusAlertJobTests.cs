@@ -1,13 +1,11 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.ReplicaStatus;
-using Reeve.Infrastructure.Cluster;
+using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Cluster.ReplicaStatus;
 using Reeve.Infrastructure.Tests.Plugins;
 
@@ -18,67 +16,26 @@ public sealed class ReplicaStatusAlertJobTests
     private static readonly DateTimeOffset Start = new(2026, 10, 9, 8, 0, 0, TimeSpan.Zero);
     private readonly FakeTimeProvider time = new(Start);
 
-    private ReplicaStatusAlertJob Service(ReplicaStatusAlertReconciler reconciler,
-        ReplicaBootStatePruner? pruner = null, IReplicaBootStateStore? stampStore = null,
-        Reeve.Application.Workloads.IWorkloadSessionDiagnosticsPruner? diagnosticsPruner = null, TimeProvider? clock = null) =>
-        new(reconciler, StamperOver(stampStore ?? Substitute.For<IReplicaBootStateStore>()), pruner ?? PrunerOver(Substitute.For<IReplicaBootStateStore>()),
-            diagnosticsPruner ?? Substitute.For<Reeve.Application.Workloads.IWorkloadSessionDiagnosticsPruner>(),
-            Options.Create(new CoordinationOptions()), clock ?? time, NullLogger<ReplicaStatusAlertJob>.Instance);
+    private ReplicaStatusAlertJob Service(ReplicaStatusAlertReconciler reconciler, IWorkloadSessionDiagnosticsPruner? diagnosticsPruner = null, TimeProvider? clock = null) =>
+        new(reconciler, diagnosticsPruner ?? Substitute.For<IWorkloadSessionDiagnosticsPruner>(), clock ?? time, NullLogger<ReplicaStatusAlertJob>.Instance);
 
-    private ReplicaLivenessStamper StamperOver(IReplicaBootStateStore bootState)
-    {
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(_ => time.GetUtcNow());
-        return new ReplicaLivenessStamper(bootState, roster, clock, NullLogger<ReplicaLivenessStamper>.Instance);
-    }
-
-    private ReplicaBootStatePruner PrunerOver(IReplicaBootStateStore bootState)
-    {
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(_ => time.GetUtcNow());
-        return new ReplicaBootStatePruner(bootState, roster, clock, NullLogger<ReplicaBootStatePruner>.Instance);
-    }
+    private static ReplicaStatusAlertReconciler Reconciler(IFleetReports? fleet = null, IOpenAlertReader? openAlerts = null) =>
+        new(fleet ?? new FixedFleetReports(), Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
+            openAlerts ?? Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
 
     [Fact]
-    public async Task Liveness_is_written_once_a_minute_by_the_owner_not_on_every_pass()
+    public async Task Gateway_diagnostics_keep_being_pruned_after_the_wall_clock_steps_back()
     {
-        var stampStore = Substitute.For<IReplicaBootStateStore>();
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
-        var reconciler = new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
-        var service = Service(reconciler, stampStore: stampStore);
-        await service.RunOnceAsync(CancellationToken.None);
-        time.Advance(ReplicaStatusAlertJob.Interval);
-        await service.RunOnceAsync(CancellationToken.None);
-        await stampStore.ReceivedWithAnyArgs(1).MarkSeenLiveAsync(default!, default, default);
-
-        time.Advance(ReplicaStatusAlertJob.Interval);
-        await service.RunOnceAsync(CancellationToken.None);
-        await stampStore.ReceivedWithAnyArgs(2).MarkSeenLiveAsync(default!, default, default);
-    }
-
-    [Fact]
-    public async Task Liveness_keeps_being_stamped_after_the_wall_clock_steps_back()
-    {
-        var stampStore = Substitute.For<IReplicaBootStateStore>();
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
-        var reconciler = new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
+        var pruner = Substitute.For<IWorkloadSessionDiagnosticsPruner>();
         var steppable = new SteppableWallClock(time);
-        var service = Service(reconciler, stampStore: stampStore, clock: steppable);
+        var service = Service(Reconciler(), pruner, steppable);
         await service.RunOnceAsync(CancellationToken.None);
 
         steppable.Offset = -TimeSpan.FromDays(190);
-        time.Advance(ReplicaStatusAlertJob.StampInterval);
+        time.Advance(ReplicaStatusAlertJob.PruneInterval);
         await service.RunOnceAsync(CancellationToken.None);
 
-        await stampStore.ReceivedWithAnyArgs(2).MarkSeenLiveAsync(default!, default, default);
+        await pruner.Received(2).PruneAsync(Arg.Any<CancellationToken>());
     }
 
     private sealed class SteppableWallClock(FakeTimeProvider inner) : TimeProvider
@@ -92,36 +49,23 @@ public sealed class ReplicaStatusAlertJobTests
     }
 
     [Fact]
-    public async Task The_job_passes_on_each_interval_until_stop_and_a_new_tenure_stamps_at_its_first_pass()
+    public async Task The_job_passes_on_each_interval_until_stop_and_a_new_tenure_prunes_at_its_first_pass()
     {
-        var stampStore = Substitute.For<IReplicaBootStateStore>();
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
-        var reconciler = new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
-        var job = Service(reconciler, stampStore: stampStore);
+        var pruner = Substitute.For<IWorkloadSessionDiagnosticsPruner>();
+        var job = Service(Reconciler(), pruner);
 
         for (var tenure = 1; tenure <= 2; tenure++)
         {
-            using var stop = new CancellationTokenSource();
-            var run = job.RunAsync(new Reeve.Tests.Shared.TestOwnedContext(ReplicaStatusAlertJob.Key), stop.Token);
-            run.IsCompleted.Should().BeFalse();
-            time.Advance(ReplicaStatusAlertJob.Interval);
-            await Spin.UntilAsync(() => stampStore.ReceivedCalls().Count() >= tenure, TimeSpan.FromSeconds(30));
+            await Tenure(job, pruner, tenure);
 
-            await stampStore.ReceivedWithAnyArgs(tenure).MarkSeenLiveAsync(default!, default, default);
-            await stop.CancelAsync();
-            await run.WaitAsync(TimeSpan.FromSeconds(30));
+            await pruner.Received(tenure).PruneAsync(Arg.Any<CancellationToken>());
         }
     }
 
-    private sealed record Tenures(ReplicaStatusAlertJob Job, IAlertRegistry Registry, FixedPoolAlertFacts Facts, IReplicaBootStateStore Stamps);
+    private sealed record Tenures(ReplicaStatusAlertJob Job, IAlertRegistry Registry, FixedPoolAlertFacts Facts, IWorkloadSessionDiagnosticsPruner Pruner);
 
     private Tenures PoolJob(IReadOnlyList<OpenAlertRef> open)
     {
-        var stampStore = Substitute.For<IReplicaBootStateStore>();
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(_ => Task.FromResult(ReplicaRoster.Compose("reeve-0", [], [], new Dictionary<string, ReplicaStatusReport>(), time.GetUtcNow(), TimeSpan.FromHours(24))));
         var registry = Substitute.For<IAlertRegistry>();
         registry.ClearAsync(default!, default, default, default).ReturnsForAnyArgs(true);
         var reader = Substitute.For<IOpenAlertReader>();
@@ -129,16 +73,20 @@ public sealed class ReplicaStatusAlertJobTests
         var facts = new FixedPoolAlertFacts();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => time.GetUtcNow());
-        var reconciler = new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), registry, reader, facts, clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
-        return new Tenures(Service(reconciler, stampStore: stampStore), registry, facts, stampStore);
+        var reconciler = new ReplicaStatusAlertReconciler(new FixedFleetReports(), Substitute.For<IPluginInstanceNames>(), registry, reader, facts, clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
+        var pruner = Substitute.For<IWorkloadSessionDiagnosticsPruner>();
+        return new Tenures(Service(reconciler, pruner), registry, facts, pruner);
     }
 
-    private async Task Tenure(Tenures rig, int number)
+    private Task Tenure(Tenures rig, int number) => Tenure(rig.Job, rig.Pruner, number);
+
+    private async Task Tenure(ReplicaStatusAlertJob job, IWorkloadSessionDiagnosticsPruner pruner, int number)
     {
         using var stop = new CancellationTokenSource();
-        var run = rig.Job.RunAsync(new Reeve.Tests.Shared.TestOwnedContext(ReplicaStatusAlertJob.Key), stop.Token);
+        var run = job.RunAsync(new TestOwnedContext(ReplicaStatusAlertJob.Key), stop.Token);
+        run.IsCompleted.Should().BeFalse();
         time.Advance(ReplicaStatusAlertJob.Interval);
-        await Spin.UntilAsync(() => rig.Stamps.ReceivedCalls().Count() >= number, TimeSpan.FromSeconds(30));
+        await Spin.UntilAsync(() => pruner.ReceivedCalls().Count() >= number, TimeSpan.FromSeconds(30));
         await stop.CancelAsync();
         await run.WaitAsync(TimeSpan.FromSeconds(30));
     }
@@ -174,37 +122,10 @@ public sealed class ReplicaStatusAlertJobTests
     }
 
     [Fact]
-    public async Task Rows_of_replicas_that_left_are_pruned_by_the_owner_once_an_hour()
-    {
-        var old = new ReplicaBootStateRow("gone", 0, Start.AddDays(-99), null, null);
-        var bootState = Substitute.For<IReplicaBootStateStore>();
-        bootState.ReadAllAsync(default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<ReplicaBootStateRow>>([old]));
-        bootState.RemoveIfUnchangedAsync(default!, default).ReturnsForAnyArgs(Task.FromResult(true));
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", [old], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
-        var reconciler = new ReplicaStatusAlertReconciler(roster,
-            Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(), Substitute.For<IOpenAlertReader>(),
-            new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
-        var service = Service(reconciler, PrunerOver(bootState));
-        await service.RunOnceAsync(CancellationToken.None);
-        await service.RunOnceAsync(CancellationToken.None);
-        await bootState.Received(1).RemoveIfUnchangedAsync(old, Arg.Any<CancellationToken>());
-
-        time.Advance(ReplicaStatusAlertJob.PruneInterval + TimeSpan.FromSeconds(1));
-        await service.RunOnceAsync(CancellationToken.None);
-        await bootState.Received(2).RemoveIfUnchangedAsync(old, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task The_maintenance_pass_prunes_gateway_diagnostics_once_an_hour()
     {
-        var known = Substitute.For<IReplicaRosterReader>();
-        known.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
-        var reconciler = new ReplicaStatusAlertReconciler(known,
-            Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(), Substitute.For<IOpenAlertReader>(),
-            new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
-        var pruner = Substitute.For<Reeve.Application.Workloads.IWorkloadSessionDiagnosticsPruner>();
-        var service = Service(reconciler, diagnosticsPruner: pruner);
+        var pruner = Substitute.For<IWorkloadSessionDiagnosticsPruner>();
+        var service = Service(Reconciler(), pruner);
         await service.RunOnceAsync(CancellationToken.None);
         await service.RunOnceAsync(CancellationToken.None);
         await pruner.Received(1).PruneAsync(Arg.Any<CancellationToken>());
@@ -219,65 +140,32 @@ public sealed class ReplicaStatusAlertJobTests
     {
         var openAlerts = Substitute.For<IOpenAlertReader>();
         openAlerts.ListOpenAsync(default!, default).ReturnsForAnyArgs(Task.FromException<IReadOnlyList<OpenAlertRef>>(new InvalidOperationException("alerts down")));
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
-        var reconciler = new ReplicaStatusAlertReconciler(roster,
-            Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            openAlerts, new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
-        var pruner = Substitute.For<Reeve.Application.Workloads.IWorkloadSessionDiagnosticsPruner>();
-        var service = Service(reconciler, diagnosticsPruner: pruner);
+        var pruner = Substitute.For<IWorkloadSessionDiagnosticsPruner>();
+        var service = Service(Reconciler(openAlerts: openAlerts), pruner);
         await service.RunOnceAsync(CancellationToken.None);
 
         await pruner.Received(1).PruneAsync(Arg.Any<CancellationToken>());
     }
 
-    private static ReplicaStatusAlertReconciler IdleReconciler()
-    {
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
-        return new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
-    }
-
     [Fact]
-    public async Task A_timeout_in_the_boot_state_prune_is_a_failed_step_and_the_gateway_diagnostics_prune_still_runs()
+    public async Task A_timeout_in_one_step_does_not_skip_the_step_after_it()
     {
-        var bootState = Substitute.For<IReplicaBootStateStore>();
-        bootState.ReadAllAsync(default).ReturnsForAnyArgs(Task.FromException<IReadOnlyList<ReplicaBootStateRow>>(new TaskCanceledException("timed out")));
-        var pruner = Substitute.For<Reeve.Application.Workloads.IWorkloadSessionDiagnosticsPruner>();
-        var service = Service(IdleReconciler(), PrunerOver(bootState), diagnosticsPruner: pruner);
-
-        var pass = () => service.RunOnceAsync(CancellationToken.None);
-
-        await pass.Should().NotThrowAsync();
-        await pruner.Received(1).PruneAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_timeout_in_one_step_does_not_skip_the_steps_after_it()
-    {
-        var stampStore = Substitute.For<IReplicaBootStateStore>();
-        var pruner = Substitute.For<Reeve.Application.Workloads.IWorkloadSessionDiagnosticsPruner>();
+        var pruner = Substitute.For<IWorkloadSessionDiagnosticsPruner>();
         pruner.PruneAsync(default).ReturnsForAnyArgs(Task.FromException<int>(new TaskCanceledException("timed out")));
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromException<ReplicaRoster>(new TaskCanceledException("timed out")));
-        var reconciler = new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
-        var service = Service(reconciler, stampStore: stampStore, diagnosticsPruner: pruner);
+        var service = Service(Reconciler(new FixedFleetReports { Failure = new TaskCanceledException("timed out") }), pruner);
 
         var pass = () => service.RunOnceAsync(CancellationToken.None);
 
         await pass.Should().NotThrowAsync("a step's timeout is that step failing");
-        await stampStore.ReceivedWithAnyArgs(1).MarkSeenLiveAsync(default!, default, default);
         await pruner.Received(1).PruneAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task A_stop_in_a_step_still_ends_the_pass()
     {
-        var pruner = Substitute.For<Reeve.Application.Workloads.IWorkloadSessionDiagnosticsPruner>();
+        var pruner = Substitute.For<IWorkloadSessionDiagnosticsPruner>();
         pruner.PruneAsync(default).ReturnsForAnyArgs(Task.FromException<int>(new OperationCanceledException()));
-        var service = Service(IdleReconciler(), diagnosticsPruner: pruner);
+        var service = Service(Reconciler(), pruner);
         using var stop = new CancellationTokenSource();
         await stop.CancelAsync();
 
