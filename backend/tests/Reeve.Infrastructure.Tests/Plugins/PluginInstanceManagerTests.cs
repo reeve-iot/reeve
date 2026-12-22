@@ -1,28 +1,37 @@
-using System.Collections.Concurrent;
-using System.Reflection;
 using AwesomeAssertions;
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Tests.Shared;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class PluginInstanceManagerTests
 {
+    private const string Reference = "ref:vault:home/db#password";
+
+    private readonly IPluginInstanceRowStore rows = Substitute.For<IPluginInstanceRowStore>();
+    private readonly PluginInstanceManager manager;
+    private readonly Guid instanceId = Guid.NewGuid();
+
+    public PluginInstanceManagerTests()
+    {
+        rows.LoadForStartAsync(instanceId, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>())
+            .Returns(new PluginInstanceRow("matter", true, 1));
+        manager = TestPluginInstanceManagers.Build(rows: rows);
+    }
+
+    private IPluginFaultSnapshot Snapshot => manager;
+
     [Fact]
     public void GetHealth_returns_faulted_with_message_when_instance_failed_to_start()
     {
-        var manager = CreateMinimalManager();
-        var instanceId = Guid.NewGuid();
-
-        SetFaultedState(manager, instanceId, "test-plugin", "Connection refused");
+        manager.FaultedPlugins[instanceId] = new StandingFault("test-plugin", "Connection refused");
 
         var health = manager.GetHealth(instanceId);
 
@@ -33,473 +42,99 @@ public sealed class PluginInstanceManagerTests
     [Fact]
     public void GetHealth_returns_unknown_for_instance_that_was_never_started()
     {
-        var manager = CreateMinimalManager();
-        var unknownId = Guid.NewGuid();
-
-        var health = manager.GetHealth(unknownId);
-
-        health.Status.Should().Be(PluginHealthStatus.Unknown);
-    }
-
-    [Fact]
-    public async Task StopInstanceAsync_clears_faulted_state()
-    {
-        var manager = CreateMinimalManager();
-        var instanceId = Guid.NewGuid();
-
-        SetFaultedState(manager, instanceId, "test-plugin", "boom");
-
-        await manager.StopInstanceAsync(instanceId, CancellationToken.None);
-
-        var health = manager.GetHealth(instanceId);
-        health.Status.Should().Be(PluginHealthStatus.Unknown);
+        manager.GetHealth(instanceId).Status.Should().Be(PluginHealthStatus.Unknown);
     }
 
     [Fact]
     public void Fault_snapshot_lists_a_faulted_instance_and_a_secret_wait_apart_so_one_cause_is_one_entry()
     {
-        var manager = CreateMinimalManager();
-        var faulted = Guid.NewGuid();
         var waiting = Guid.NewGuid();
-        SetFaultedState(manager, faulted, "matter", "no module");
-        SetFaultedState(manager, waiting, "esphome", "Waiting for secret reference 'ref:x': NotFound.");
-        var waits = (SecretReferenceWaitTracker)typeof(PluginInstanceManager)
-            .GetField("secretWaits", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(manager)!;
-        waits.RecordFailure(waiting, "ref:x", SecretProviderFailureKind.NotFound, DateTimeOffset.Parse("2026-01-01T00:00:00Z"));
+        manager.FaultedPlugins[instanceId] = new StandingFault("matter", "no module");
+        manager.FaultedPlugins[waiting] = new StandingFault("esphome", "Waiting for secret reference 'ref:x': NotFound.");
+        manager.SecretWaits.RecordFailure(waiting, "ref:x", SecretProviderFailureKind.NotFound);
 
-        IPluginFaultSnapshot snapshot = manager;
-
-        snapshot.Faulted().Should().ContainSingle().Which.Should().BeEquivalentTo(new { InstanceId = faulted, PluginTypeId = "matter", Message = "no module" });
-        snapshot.WaitingForSecret().Should().ContainSingle().Which.InstanceId.Should().Be(waiting);
+        Snapshot.Faulted().Should().ContainSingle().Which.Should().BeEquivalentTo(new { InstanceId = instanceId, PluginTypeId = "matter", Message = "no module" });
+        Snapshot.WaitingForSecret().Should().ContainSingle().Which.InstanceId.Should().Be(waiting);
     }
 
     [Fact]
-    public async Task Fault_snapshot_drops_an_instance_once_it_is_stopped()
+    public async Task Fault_snapshot_keeps_a_standing_refusal_while_the_next_start_reads_and_drops_it_when_that_start_ends_without_one()
     {
-        var manager = CreateMinimalManager();
-        var id = Guid.NewGuid();
-        SetFaultedState(manager, id, "matter", "boom");
-
-        await manager.StopInstanceAsync(id, CancellationToken.None);
-
-        ((IPluginFaultSnapshot)manager).Faulted().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Fault_snapshot_keeps_a_standing_fault_while_a_retry_of_it_is_in_flight_and_drops_it_when_the_retry_ends_without_one()
-    {
-        var manager = CreateMinimalManager();
-        var id = Guid.NewGuid();
-        SetFaultedState(manager, id, "matter", "no module");
+        await manager.StartInstanceWithResultAsync(instanceId, CancellationToken.None);
         var load = new TaskCompletionSource<PluginInstanceRow?>();
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var rows = Substitute.For<IPluginInstanceRowStore>();
-        rows.LoadForStartAsync(id, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>()).Returns(_ => { entered.TrySetResult(); return load.Task; });
-        typeof(PluginInstanceManager).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
-            .Single(field => field.FieldType == typeof(IPluginInstanceRowStore)).SetValue(manager, rows);
+        rows.LoadForStartAsync(instanceId, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>()).Returns(load.Task);
 
-        var retry = manager.StartInstanceWithResultAsync(id, CancellationToken.None);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var start = manager.StartInstanceAsync(instanceId, CancellationToken.None);
 
-        ((IPluginFaultSnapshot)manager).Faulted().Should().ContainSingle().Which.InstanceId.Should().Be(id);
+        Snapshot.Faulted().Should().ContainSingle().Which.InstanceId.Should().Be(instanceId);
 
         load.SetResult(null);
-        await retry;
+        await start;
 
-        ((IPluginFaultSnapshot)manager).Faulted().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Fault_snapshot_keeps_a_standing_fault_through_a_restart_of_that_instance_until_the_start_ends_without_one()
-    {
-        var manager = CreateMinimalManager();
-        var id = Guid.NewGuid();
-        SetFaultedState(manager, id, "matter", "no module");
-        var load = new TaskCompletionSource<PluginInstanceRow?>();
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var rows = Substitute.For<IPluginInstanceRowStore>();
-        rows.LoadForStartAsync(id, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>()).Returns(_ => { entered.TrySetResult(); return load.Task; });
-        typeof(PluginInstanceManager).GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
-            .Single(field => field.FieldType == typeof(IPluginInstanceRowStore)).SetValue(manager, rows);
-
-        var restart = manager.RestartInstanceAsync(id, CancellationToken.None);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
-
-        ((IPluginFaultSnapshot)manager).Faulted().Should().ContainSingle().Which.InstanceId.Should().Be(id);
-
-        load.SetResult(null);
-        await restart;
-
-        ((IPluginFaultSnapshot)manager).Faulted().Should().BeEmpty();
-    }
-
-    private static PluginInstanceManager CreateMinimalManager(params string[] instancelessPluginTypeIds)
-    {
-        var manager = (PluginInstanceManager)System.Runtime.CompilerServices.RuntimeHelpers
-            .GetUninitializedObject(typeof(PluginInstanceManager));
-
-        InitField(manager, "runningPlugins",
-            new ConcurrentDictionary<Guid, (Reeve.PluginAbstractions.IReevePlugin, InfrastructureDeviceEventSink, string, string, Reeve.PluginAbstractions.IPluginFactory, Reeve.PluginAbstractions.IPluginHostServices, long)>());
-        InitField(manager, "faultedPlugins",
-            new ConcurrentDictionary<Guid, StandingFault>());
-        InitField(manager, "abandonedCalls", new PluginAbandonedCalls());
-        InitField(manager, "secretWaits", new SecretReferenceWaitTracker());
-        InitField(manager, "recoveryBackoff", new PluginRecoveryBackoff());
-        InitField(manager, "faultsStandingDuringAttempt", new ConcurrentDictionary<Guid, StandingFault>());
-        InitField(manager, "standingFaultsGate", new Lock());
-        InitField(manager, "_timeProvider", TimeProvider.System);
-        InitField(manager, "lastStartedAtUtc", new ConcurrentDictionary<Guid, DateTimeOffset>());
-        InitField(manager, "restartCounts", new ConcurrentDictionary<Guid, int>());
-        InitField(manager, "supervisorStates", new ConcurrentDictionary<Guid, Reeve.Infrastructure.Plugins.Pools.Supervision.SupervisorState>());
-        InitField(manager, "lanes",
-            new ConcurrentDictionary<Guid, PluginInstanceManager.InstanceLane>());
-        InitField(manager, "instanceGrantedCodes",
-            new ConcurrentDictionary<Guid, IReadOnlyCollection<string>>());
-        InitField(manager, "instanceGrantSnapshots",
-            new ConcurrentDictionary<Guid, PluginGrantSnapshot>());
-        InitField(manager, "instanceRevisions",
-            new ConcurrentDictionary<Guid, RunningInstanceRevision>());
-        InitPrimaryCtorField(manager, "logger",
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginInstanceManager>.Instance);
-        var systemClock = Substitute.For<ISystemClock>();
-        systemClock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
-        InitPrimaryCtorField(manager, "systemClock", systemClock);
-        InitPrimaryCtorField(manager, "pluginRegistry", CreateRegistry(instancelessPluginTypeIds));
-        InitPrimaryCtorField(manager, "generationGuard", Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance);
-        InitPrimaryCtorField(manager, "runtimeRecords", Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(CreateRegistry(instancelessPluginTypeIds)));
-        InitPrimaryCtorField(manager, "poolHostRule", Reeve.Tests.Shared.FixedPooledCopyRule.Never());
-
-        return manager;
-    }
-
-    private static PluginRegistry CreateRegistry(params string[] instancelessPluginTypeIds)
-    {
-        var registry = new PluginRegistry(
-            factories: new Dictionary<string, IPluginFactory>(),
-            matcherIndex: new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex(
-                Array.Empty<Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcher>()),
-            instancelessPluginTypeIds: new HashSet<string>(instancelessPluginTypeIds, StringComparer.OrdinalIgnoreCase));
-        return registry;
-    }
-
-    private static void InitPrimaryCtorField(object target, string paramName, object value)
-    {
-        var type = target.GetType();
-        var field = type.GetField(paramName, BindingFlags.NonPublic | BindingFlags.Instance)
-                 ?? type.GetField($"<{paramName}>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance);
-        if (field is null)
-        {
-            field = type.GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
-                .FirstOrDefault(f => f.FieldType == value.GetType() || f.FieldType.IsAssignableFrom(value.GetType()));
-        }
-        field?.SetValue(target, value);
-    }
-
-    private static void InitField<T>(object target, string fieldName, T value)
-    {
-        var field = typeof(PluginInstanceManager)
-            .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"Field '{fieldName}' not found on PluginInstanceManager");
-        field.SetValue(target, value);
-    }
-
-    private static void SetFaultedState(PluginInstanceManager manager, Guid instanceId, string pluginTypeId, string errorMessage)
-    {
-        var field = typeof(PluginInstanceManager)
-            .GetField("faultedPlugins", BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException("faultedPlugins field not found on PluginInstanceManager");
-
-        var dict = (ConcurrentDictionary<Guid, StandingFault>)field.GetValue(manager)!;
-        dict[instanceId] = new StandingFault(pluginTypeId, errorMessage);
-    }
-
-    [Fact]
-    public async Task ConcurrentStop_SameInstance_SecondCallIsNoOp()
-    {
-        var manager = CreateMinimalManager();
-        var instanceId = Guid.NewGuid();
-
-        var plugin = Substitute.For<IReevePlugin>();
-        plugin.StopAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
-        plugin.DisposeAsync().Returns(ValueTask.CompletedTask);
-
-        var eventSink = CreateNoOpEventSink(instanceId);
-        SetRunningEntry(manager, instanceId, plugin, eventSink, "test-plugin");
-
-        var t1 = manager.StopInstanceAsync(instanceId, CancellationToken.None);
-        var t2 = manager.StopInstanceAsync(instanceId, CancellationToken.None);
-        await Task.WhenAll(t1, t2);
-
-        await plugin.Received(1).StopAsync(Arg.Any<CancellationToken>());
-
-        manager.GetHealth(instanceId).Status.Should()
-            .Be(PluginHealthStatus.Unknown, "instance must not remain in runningPlugins after stop");
-    }
-
-    [Fact]
-    public async Task ConcurrentStop_DifferentInstances_RunInParallel()
-    {
-        var manager = CreateMinimalManager();
-        var id1 = Guid.NewGuid();
-        var id2 = Guid.NewGuid();
-
-        var barrier = new SemaphoreSlim(0, 1);
-        var plugin1 = Substitute.For<IReevePlugin>();
-        var plugin2 = Substitute.For<IReevePlugin>();
-
-        plugin1.StopAsync(Arg.Any<CancellationToken>())
-            .Returns(_ => { barrier.Release(); return Task.CompletedTask; });
-        plugin1.DisposeAsync().Returns(ValueTask.CompletedTask);
-
-        plugin2.StopAsync(Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                await barrier.WaitAsync(TimeSpan.FromSeconds(5));
-            });
-        plugin2.DisposeAsync().Returns(ValueTask.CompletedTask);
-
-        SetRunningEntry(manager, id1, plugin1, CreateNoOpEventSink(id1), "plugin-1");
-        SetRunningEntry(manager, id2, plugin2, CreateNoOpEventSink(id2), "plugin-2");
-
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var t1 = manager.StopInstanceAsync(id1, cts.Token);
-        var t2 = manager.StopInstanceAsync(id2, cts.Token);
-
-        await Task.WhenAll(t1, t2).WaitAsync(TimeSpan.FromSeconds(10));
-    }
-
-    private static void SetRunningEntry(
-        PluginInstanceManager manager,
-        Guid instanceId,
-        IReevePlugin plugin,
-        InfrastructureDeviceEventSink eventSink,
-        string pluginTypeId)
-    {
-        var field = typeof(PluginInstanceManager)
-            .GetField("runningPlugins", BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException("runningPlugins field not found");
-
-        var dict = (ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, string, IPluginFactory, IPluginHostServices, long)>)field.GetValue(manager)!;
-        dict[instanceId] = (plugin, eventSink, pluginTypeId, string.Empty, Substitute.For<IPluginFactory>(), Substitute.For<IPluginHostServices>(), 1L);
-    }
-
-    private static InfrastructureDeviceEventSink CreateNoOpEventSink(Guid instanceId)
-    {
-        var scopeFactory = Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
-        var scope = Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScope>();
-        var services = Substitute.For<IServiceProvider>();
-        var clock = Substitute.For<Reeve.Application.Abstractions.ISystemClock>();
-        services.GetService(typeof(DeviceIngestViewCache)).Returns(IngestViewCaching.Standalone(clock));
-        services.GetService(typeof(Reeve.Application.Devices.ModelChanges.IDeviceModelGate))
-            .Returns(Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>());
-        scope.ServiceProvider.Returns(services);
-        scopeFactory.CreateScope().Returns(scope);
-        var deviceStateFeed = (InfrastructureDeviceStateFeed)System.Runtime.CompilerServices.RuntimeHelpers
-            .GetUninitializedObject(typeof(InfrastructureDeviceStateFeed));
-        var typedStateFeed = (InfrastructureTypedDeviceStateFeed)System.Runtime.CompilerServices.RuntimeHelpers
-            .GetUninitializedObject(typeof(InfrastructureTypedDeviceStateFeed));
-        var deviceEventFeed = (InfrastructureDeviceEventFeed)System.Runtime.CompilerServices.RuntimeHelpers
-            .GetUninitializedObject(typeof(InfrastructureDeviceEventFeed));
-        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InfrastructureDeviceEventSink>.Instance;
-
-        return new InfrastructureDeviceEventSink(
-            instanceId,
-            scopeFactory,
-            IngestViewCaching.Standalone(clock),
-            deviceStateFeed,
-            typedStateFeed,
-            deviceEventFeed,
-            clock,
-            logger,
-            "test-plugin");
-    }
-
-    [Fact]
-    public void SelectInstancesNeedingRecovery_picks_faulted_and_unregistered_but_not_running()
-    {
-        var manager = CreateMinimalManager();
-
-        var faultedId = Guid.NewGuid();
-        var neverStartedId = Guid.NewGuid();
-        var runningId = Guid.NewGuid();
-
-        SetFaultedState(manager, faultedId, "racer-plugin", "23505 duplicate key on IX_device_capabilities");
-
-        var runningPlugin = Substitute.For<IReevePlugin>();
-        runningPlugin.GetHealth().Returns(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UtcNow));
-        SetRunningEntry(manager, runningId, runningPlugin, CreateNoOpEventSink(runningId), "ok-plugin");
-
-        var enabled = new[]
-        {
-            (faultedId, "racer-plugin"),
-            (neverStartedId, "instanced-plugin"),
-            (runningId, "ok-plugin"),
-        };
-
-        var needingRecovery = manager.SelectInstancesNeedingRecovery(enabled);
-
-        needingRecovery.Should().BeEquivalentTo(new[] { faultedId, neverStartedId },
-            "a faulted instance AND a never-registered enabled instance must be retried, so the replica is "
-            + "not permanently command-dead; a running instance must be left alone");
-        needingRecovery.Should().NotContain(runningId, "a healthy running instance must never be re-started");
-
-        manager.GetHealth(faultedId).Status.Should().Be(PluginHealthStatus.Faulted,
-            "a not-actually-running instance must not be reported Healthy");
-        manager.GetHealth(faultedId).Status.Should().NotBe(PluginHealthStatus.Healthy);
-        manager.GetHealth(runningId).Status.Should().Be(PluginHealthStatus.Healthy);
-    }
-
-    [Fact]
-    public async Task A_running_plugin_whose_health_getter_throws_reads_unhealthy_on_every_health_path()
-    {
-        var manager = CreateMinimalManager();
-        var throwingId = Guid.NewGuid();
-        var healthyId = Guid.NewGuid();
-        var throwing = Substitute.For<IReevePlugin>();
-        throwing.GetHealth().Returns(_ => throw new NullReferenceException());
-        var healthy = Substitute.For<IReevePlugin>();
-        healthy.GetHealth().Returns(new PluginHealthReport(PluginHealthStatus.Healthy, "Ready.", DateTimeOffset.UtcNow));
-        SetRunningEntry(manager, throwingId, throwing, CreateNoOpEventSink(throwingId), "broken-plugin");
-        SetRunningEntry(manager, healthyId, healthy, CreateNoOpEventSink(healthyId), "ok-plugin");
-
-        var listed = await ((IPluginFaultSnapshot)manager).HealthOfAsync([throwingId, healthyId, Guid.NewGuid()], CancellationToken.None);
-
-        listed.Should().BeEquivalentTo(new[]
-        {
-            new Reeve.Application.ReplicaStatus.PluginInstanceHealthStatus(throwingId, "Unhealthy", "The plugin's health getter threw NullReferenceException."),
-            new Reeve.Application.ReplicaStatus.PluginInstanceHealthStatus(healthyId, "Healthy", "Ready."),
-        });
-        manager.GetHealth(throwingId).Status.Should().Be(PluginHealthStatus.Unhealthy);
-        manager.GetHealthSnapshot(throwingId).CurrentHealth.Should().Be(PluginHealthStatus.Unhealthy);
+        Snapshot.Faulted().Should().BeEmpty();
     }
 
     [Fact]
     public async Task The_health_of_an_instance_a_pool_supervisor_drives_carries_the_state_the_supervisor_holds()
     {
-        var manager = CreateMinimalManager();
         var backingOff = Guid.NewGuid();
         var starting = Guid.NewGuid();
-        var plain = Guid.NewGuid();
+        var refused = Guid.NewGuid();
         manager.FaultedPlugins[backingOff] = new StandingFault("pooled.plugin", "The start failed.");
-        manager.SupervisorStates[backingOff] = Reeve.Infrastructure.Plugins.Pools.Supervision.SupervisorState.BackingOff;
-        manager.SupervisorStates[starting] = Reeve.Infrastructure.Plugins.Pools.Supervision.SupervisorState.Starting;
-        manager.FaultedPlugins[plain] = new StandingFault("native.plugin", "The start failed.");
+        manager.SupervisorStates[backingOff] = SupervisorState.BackingOff;
+        manager.SupervisorStates[starting] = SupervisorState.Starting;
+        manager.FaultedPlugins[refused] = new StandingFault("native.plugin", "The start failed.");
 
-        var listed = await ((IPluginFaultSnapshot)manager).HealthAsync(CancellationToken.None);
+        var listed = await Snapshot.HealthAsync(CancellationToken.None);
 
         listed.ToDictionary(status => status.InstanceId, status => status.SupervisorState).Should().Equal(new Dictionary<Guid, string?>
         {
             [backingOff] = "BackingOff",
             [starting] = "Starting",
-            [plain] = null,
+            [refused] = null,
         });
     }
 
     [Fact]
-    public void Secret_wait_reports_the_reference_and_retries_only_when_backoff_is_due()
+    public async Task The_health_of_named_instances_is_what_their_pools_observed_and_an_unknown_one_is_left_out()
     {
-        var manager = CreateMinimalManager();
-        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-01-01T00:00:00Z"));
-        var systemClock = Substitute.For<ISystemClock>();
-        systemClock.UtcNow.Returns(_ => clock.GetUtcNow());
-        InitPrimaryCtorField(manager, "systemClock", systemClock);
-        var instanceId = Guid.NewGuid();
-        const string reference = "ref:vault:home/db#password";
-        var waits = (SecretReferenceWaitTracker)typeof(PluginInstanceManager)
-            .GetField("secretWaits", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(manager)!;
-        var waiting = waits.RecordFailure(instanceId, reference, SecretProviderFailureKind.NotFound, clock.GetUtcNow());
-        var reason = waiting.State.Reason;
-        reason.Should().Contain(reference).And.Contain("NotFound");
+        var pooled = Substitute.For<IPooledInstances>();
+        pooled.Running().Returns([(instanceId, "ok-plugin", "pool-a")]);
+        pooled.HealthOf(instanceId).Returns(new PluginHealthReport(PluginHealthStatus.Healthy, "Ready.", DateTimeOffset.UnixEpoch));
+        IPluginFaultSnapshot snapshot = TestPluginInstanceManagers.Build(pooled: pooled);
 
-        manager.GetHealth(instanceId).Should().BeEquivalentTo(
-            new Reeve.PluginAbstractions.PluginHealthReport(Reeve.PluginAbstractions.PluginHealthStatus.Degraded, reason, clock.GetUtcNow()));
-        manager.SelectInstancesNeedingRecovery([(instanceId, "test-plugin")]).Should().BeEmpty();
+        var listed = await snapshot.HealthOfAsync([instanceId, Guid.NewGuid()], CancellationToken.None);
 
-        clock.Advance(SecretReferenceRetryPolicy.DelayForAttempt(1));
-        manager.SelectInstancesNeedingRecovery([(instanceId, "test-plugin")]).Should().ContainSingle().Which.Should().Be(instanceId);
-        waits.Clear(instanceId).Should().BeTrue("a successful resolution clears the wait before the plugin starts");
-        manager.GetHealth(instanceId).Status.Should().Be(Reeve.PluginAbstractions.PluginHealthStatus.Unknown);
+        listed.Should().Equal(new Reeve.Application.ReplicaStatus.PluginInstanceHealthStatus(instanceId, "Healthy", "Ready."));
     }
 
     [Fact]
-    public void Secret_reference_retry_backoff_grows_and_stops_at_five_minutes()
+    public void An_instance_that_waits_for_a_secret_reads_degraded_and_names_the_reference_until_it_resolves()
     {
-        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-01-01T00:00:00Z"));
+        manager.SecretWaits.RecordFailure(instanceId, Reference, SecretProviderFailureKind.NotFound);
+
+        var waiting = manager.GetHealth(instanceId);
+        manager.SecretWaits.Clear(instanceId);
+
+        waiting.Status.Should().Be(PluginHealthStatus.Degraded);
+        waiting.Message.Should().Be($"Waiting for secret reference '{Reference}': NotFound.");
+        manager.GetHealth(instanceId).Status.Should().Be(PluginHealthStatus.Unknown);
+    }
+
+    [Fact]
+    public void A_repeated_secret_failure_is_a_change_only_when_its_reason_changes()
+    {
         var waits = new SecretReferenceWaitTracker();
-        var instanceId = Guid.NewGuid();
-        const string reference = "ref:vault:home/db#password";
-        var delays = new List<TimeSpan>();
 
-        for (var attempt = 1; attempt <= 12; attempt++)
-        {
-            var failure = waits.RecordFailure(instanceId, reference, SecretProviderFailureKind.NotFound, clock.GetUtcNow());
-            failure.ReasonChanged.Should().Be(attempt == 1);
-            waits.TryGet(instanceId, out var state).Should().BeTrue();
-            state.Reference.Should().Be(reference);
-            state.Reason.Should().Be($"Waiting for secret reference '{reference}': NotFound.");
-            state.Should().Be(failure.State);
-            var delay = state.RetryAtUtc - clock.GetUtcNow();
-            delays.Add(delay);
-            waits.IsRetryDue(instanceId, clock.GetUtcNow() + delay - TimeSpan.FromTicks(1)).Should().BeFalse();
-            waits.IsRetryDue(instanceId, clock.GetUtcNow() + delay).Should().BeTrue();
-            clock.Advance(delay);
-        }
-
-        delays.Take(9).Zip(delays.Skip(1).Take(8)).Should().NotBeEmpty().And.OnlyContain(pair => pair.Second > pair.First);
-        delays[8].Should().Be(TimeSpan.FromMinutes(5));
-        delays.Skip(8).Should().NotBeEmpty().And.OnlyContain(delay => delay == TimeSpan.FromMinutes(5));
-
-        waits.Clear(instanceId).Should().BeTrue("a resolved reference clears its waiting state");
-        waits.IsRetryDue(instanceId, clock.GetUtcNow()).Should().BeTrue("the recovered instance can be selected for start");
-    }
-
-    [Fact]
-    public void SelectInstancesNeedingRecovery_skips_enabled_instanceless_but_keeps_faulted_instanced()
-    {
-        const string instancelessType = "workflow-block-only";
-        const string instancedType = "device-driver";
-        var manager = CreateMinimalManager(instancelessType);
-
-        var instancelessId = Guid.NewGuid();
-        var faultedInstancedId = Guid.NewGuid();
-
-        SetFaultedState(manager, faultedInstancedId, instancedType, "transient discovery race");
-
-        var enabled = new[]
-        {
-            (instancelessId, instancelessType),
-            (faultedInstancedId, instancedType),
-        };
-
-        var needingRecovery = manager.SelectInstancesNeedingRecovery(enabled);
-
-        needingRecovery.Should().NotContain(instancelessId,
-            "an enabled INSTANCELESS (registration-only) type never enters runningPlugins by design and must "
-            + "not be perpetually re-selected — that produced the misleading recovery WARNING every sweep");
-        needingRecovery.Should().Contain(faultedInstancedId,
-            "a genuinely-faulted INSTANCED type is the real strand and must still be retried");
-        needingRecovery.Should().BeEquivalentTo(new[] { faultedInstancedId });
+        waits.RecordFailure(instanceId, Reference, SecretProviderFailureKind.NotFound).ReasonChanged.Should().BeTrue();
+        waits.RecordFailure(instanceId, Reference, SecretProviderFailureKind.NotFound).ReasonChanged.Should().BeFalse();
+        waits.RecordFailure(instanceId, "ref:vault:home/other#password", SecretProviderFailureKind.NotFound).ReasonChanged.Should().BeTrue();
     }
 
     [Fact]
     public void BuiltInInstancelessPluginTypeIds_includes_the_seeded_system_type()
     {
         PluginRegistry.BuiltInInstancelessPluginTypeIds.Should().Contain(SeedIds.SystemPluginTypeId,
-            "the permanently-seeded 'system' attribution instance ships no runnable IPluginFactory, so its "
-            + "type MUST be instanceless — otherwise the recovery sweep tries to start it and throws every sweep");
-    }
-
-    [Fact]
-    public void SelectInstancesNeedingRecovery_skips_the_seeded_code_owned_system_instance()
-    {
-        var manager = CreateMinimalManager(PluginRegistry.BuiltInInstancelessPluginTypeIds.ToArray());
-
-        var enabled = new[] { (SeedIds.SystemPluginInstanceId, SeedIds.SystemPluginTypeId) };
-
-        var needingRecovery = manager.SelectInstancesNeedingRecovery(enabled);
-
-        needingRecovery.Should().BeEmpty(
-            "the code-owned 'system' type is instanceless (no runnable factory) and must never be selected "
-            + "for recovery — otherwise every sweep logs a spurious 'Plugin type system is not loaded' ERROR");
+            "the permanently seeded 'system' attribution instance has no runnable plugin factory");
     }
 }

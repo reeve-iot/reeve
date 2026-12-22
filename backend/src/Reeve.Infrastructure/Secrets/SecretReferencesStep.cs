@@ -81,12 +81,12 @@ public sealed partial class SecretReferencesStep(
         {
             try
             {
-                switch (await plugins.RestartInstanceWithResultAsync(id, stop).ConfigureAwait(false))
+                switch (await plugins.ReloadPluginInstanceWithResultAsync(id, stop).ConfigureAwait(false))
                 {
                     case CallResult.Ok:
                         restarted++;
                         break;
-                    case CallResult.Gone or CallResult.NotStarted:
+                    case CallResult.Gone:
                         break;
                     case var result:
                         LogNotRestarted(logger, name, id, result.GetType().Name);

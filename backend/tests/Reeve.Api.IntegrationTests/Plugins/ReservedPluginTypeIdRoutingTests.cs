@@ -107,13 +107,8 @@ public sealed class ReservedPluginTypeIdRoutingTests(ReeveApiFactory factory) : 
 
         public Task StartInstanceAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
-        public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StopInstanceWithResultAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public Task StopInstanceAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
-        public Task RestartInstanceAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
-        public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> RestartInstanceWithResultAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
-        public ValueTask<IAsyncDisposable> BeginSwapAsync(IReadOnlyCollection<Guid> instanceIds, CancellationToken ct)
-            => throw new NotSupportedException();
         public Task ReloadPluginInstanceAsync(Guid instanceId, CancellationToken ct) => throw new NotSupportedException();
         public bool IsInstanceRunning(Guid instanceId) => false;
         public IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId) => [];
@@ -127,9 +122,6 @@ public sealed class ReservedPluginTypeIdRoutingTests(ReeveApiFactory factory) : 
         public PluginRuntimeHealthSnapshot GetHealthSnapshot(Guid instanceId) => throw new NotSupportedException();
         public string? GetPluginTypeId(Guid instanceId) => null;
         public Task<string?> GetPluginTypeIdAsync(Guid instanceId, CancellationToken ct = default) => Task.FromResult<string?>(null);
-        public Task StopAllAsync(CancellationToken ct) => Task.CompletedTask;
-        public string? GetLoadedAssemblySha(string assemblyPath) => null;
-        public IEnumerable<string> GetLoadedAssemblyPaths() => [];
         public void MarkRequiresRestart(Guid instanceId, string? reason) { }
         public string? GetRequiresRestart(Guid instanceId) => null;
         public void MarkHostUpgradeRequired(Guid instanceId, string? reason) { }
@@ -139,6 +131,5 @@ public sealed class ReservedPluginTypeIdRoutingTests(ReeveApiFactory factory) : 
         public void ClearRemedy(Guid instanceId) { }
         public IReevePlugin? GetPlugin(Guid instanceId) => null;
         public PluginIncarnation? GetPluginIncarnation(Guid instanceId) => null;
-        public Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId) => null;
     }
 }

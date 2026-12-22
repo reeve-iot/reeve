@@ -662,7 +662,6 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             pluginInstanceManager,
-            Substitute.For<IPluginAssemblyChangeStore>(),
             auditWriter,
             Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
                 settingsContext ?? dbContext, TestDbContextFactory.DataProtectionProvider,

@@ -37,7 +37,6 @@ public sealed class PluginManagementServiceTests
 {
     private readonly IAuthorizationService authorizationService = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pluginInstanceManager = Substitute.For<IPluginInstanceManager>();
-    private readonly IPluginAssemblyChangeStore assemblyChangeStore = Substitute.For<IPluginAssemblyChangeStore>();
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly ISystemClock systemClock = Substitute.For<ISystemClock>();
     private readonly Guid actorUserId = Guid.NewGuid();
@@ -82,7 +81,6 @@ public sealed class PluginManagementServiceTests
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry(secretProviders ?? []),
             pluginInstanceManager,
-            assemblyChangeStore,
             audit ?? auditWriter,
             settingsStore,
             authorizationService,
@@ -643,7 +641,7 @@ public sealed class PluginManagementServiceTests
 
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(result.Id, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(result.Id, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(result.Id, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(result.Id, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -717,7 +715,7 @@ public sealed class PluginManagementServiceTests
 
         dbContext.PluginInstances.Single(i => i.Id == created.Id).IsEnabled.Should().BeTrue();
         await enforcer.Received(1).EnforceInstanceAsync(created.Id, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(created.Id, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(created.Id, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(created.Id, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(created.Id, Arg.Any<CancellationToken>());
     }
@@ -991,7 +989,7 @@ public sealed class PluginManagementServiceTests
         var request = new UpdatePluginInstanceRequest("Instance", true, new Dictionary<string, string> { ["host"] = "localhost" });
         await service.UpdateInstanceAsync(actorUserId, instanceId, request, CancellationToken.None);
 
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
@@ -1032,7 +1030,7 @@ public sealed class PluginManagementServiceTests
         var request = new UpdatePluginInstanceRequest("Instance", true, new Dictionary<string, string> { ["host"] = "localhost" });
         await service.UpdateInstanceAsync(actorUserId, instanceId, request, CancellationToken.None);
 
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
@@ -1055,7 +1053,7 @@ public sealed class PluginManagementServiceTests
         await service.UpdateInstanceAsync(actorUserId, instanceId, request, CancellationToken.None);
 
         await pluginInstanceManager.Received(1).StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1076,7 +1074,7 @@ public sealed class PluginManagementServiceTests
             .Should().BeFalse("a null IsEnabled must preserve the existing disabled state");
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1097,7 +1095,7 @@ public sealed class PluginManagementServiceTests
             .Should().BeFalse("an explicit false must still disable the instance");
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1412,7 +1410,7 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Single(i => i.Id == instanceId).IsEnabled.Should().BeTrue();
         await enforcer.Received(1).EnforceInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
     }
@@ -1436,7 +1434,7 @@ public sealed class PluginManagementServiceTests
                 entry.AggregateType == Reeve.Infrastructure.Plugins.Cluster.PluginInstanceConvergence.AggregateType
                 && entry.AggregateKey == instanceId.ToString())),
             Arg.Any<CancellationToken>());
-        await pluginInstanceManager.DidNotReceive().RestartInstanceAsync(instanceId, Arg.Any<CancellationToken>());
+        await pluginInstanceManager.DidNotReceive().ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
@@ -1519,141 +1517,6 @@ public sealed class PluginManagementServiceTests
 
         await inputPlugin.Received(1).TriggerResyncAsync(Arg.Any<CancellationToken>());
         result.Status.Should().Be("Accepted");
-    }
-
-    private static async Task<(string Path, string Sha)> WriteTempDllAsync(byte[] content)
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"asm-{Guid.NewGuid():N}.dll");
-        await File.WriteAllBytesAsync(path, content);
-        var sha = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
-        return (path, sha);
-    }
-
-    private List<ApplicationAuditEntry> ConfigureAuditCapture()
-    {
-        var captured = new List<ApplicationAuditEntry>();
-        auditWriter
-            .WriteAsync(Arg.Do<ApplicationAuditEntry>(captured.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        return captured;
-    }
-
-    private static JsonElement SerializeMetadata(object? metadata)
-        => JsonSerializer.SerializeToDocument(metadata).RootElement;
-
-    [Fact]
-    public async Task ReloadInstanceAsync_records_on_disk_toSha_when_change_store_is_empty_T_61()
-    {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(ReloadInstanceAsync_records_on_disk_toSha_when_change_store_is_empty_T_61),
-            factories);
-
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Reload Test", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        var (assemblyPath, onDiskSha) = await WriteTempDllAsync(System.Text.Encoding.UTF8.GetBytes("fresh content"));
-        try
-        {
-            const string loadedSha = "1111111111111111111111111111111111111111111111111111111111111111";
-            pluginInstanceManager.GetHealthSnapshot(instanceId)
-                .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, assemblyPath, "plugin.test"));
-            pluginInstanceManager.GetLoadedAssemblySha(assemblyPath).Returns(loadedSha);
-
-            assemblyChangeStore.GetPendingSha(assemblyPath).Returns((string?)null);
-
-            var captured = ConfigureAuditCapture();
-
-            var response = await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-
-            response.Should().NotBeNull();
-
-            var requested = captured.Should().ContainSingle(e => e.Action == "plugin.reload.requested").Subject;
-            var metadata = SerializeMetadata(requested.Metadata);
-            metadata.GetProperty("fromSha").GetString().Should().Be(loadedSha,
-                "fromSha is the in-memory loaded SHA (unchanged)");
-            metadata.GetProperty("toSha").GetString().Should().Be(onDiskSha,
-                "toSha MUST be read from disk, not from the empty change-store");
-        }
-        finally
-        {
-            File.Delete(assemblyPath);
-        }
-    }
-
-    [Fact]
-    public async Task ReloadInstanceAsync_records_on_disk_toSha_even_when_change_store_has_entry_T_61()
-    {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(ReloadInstanceAsync_records_on_disk_toSha_even_when_change_store_has_entry_T_61),
-            factories);
-
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Reload Test", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        var (assemblyPath, onDiskSha) = await WriteTempDllAsync(System.Text.Encoding.UTF8.GetBytes("sanity content"));
-        try
-        {
-            const string loadedSha = "2222222222222222222222222222222222222222222222222222222222222222";
-            const string stalePendingSha = "3333333333333333333333333333333333333333333333333333333333333333";
-            pluginInstanceManager.GetHealthSnapshot(instanceId)
-                .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, assemblyPath, "plugin.test"));
-            pluginInstanceManager.GetLoadedAssemblySha(assemblyPath).Returns(loadedSha);
-            assemblyChangeStore.GetPendingSha(assemblyPath).Returns(stalePendingSha);
-
-            var captured = ConfigureAuditCapture();
-
-            await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-
-            var requested = captured.Should().ContainSingle(e => e.Action == "plugin.reload.requested").Subject;
-            var metadata = SerializeMetadata(requested.Metadata);
-            metadata.GetProperty("toSha").GetString().Should().Be(onDiskSha,
-                "change-store is no longer consulted; toSha is always the on-disk hash");
-            metadata.GetProperty("toSha").GetString().Should().NotBe(stalePendingSha,
-                "the stale change-store value must not appear in the audit row");
-        }
-        finally
-        {
-            File.Delete(assemblyPath);
-        }
-    }
-
-    [Fact]
-    public async Task ReloadInstanceAsync_records_null_toSha_when_assembly_file_missing_T_61()
-    {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(ReloadInstanceAsync_records_null_toSha_when_assembly_file_missing_T_61),
-            factories);
-
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Reload Test", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        var missingPath = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.dll");
-        const string loadedSha = "4444444444444444444444444444444444444444444444444444444444444444";
-        pluginInstanceManager.GetHealthSnapshot(instanceId)
-            .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, missingPath, "plugin.test"));
-        pluginInstanceManager.GetLoadedAssemblySha(missingPath).Returns(loadedSha);
-        assemblyChangeStore.GetPendingSha(missingPath).Returns((string?)null);
-
-        var captured = ConfigureAuditCapture();
-
-        var response = await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-        response.Should().NotBeNull("reload must not throw when the DLL is missing on disk");
-
-        var requested = captured.Should().ContainSingle(e => e.Action == "plugin.reload.requested").Subject;
-        var metadata = SerializeMetadata(requested.Metadata);
-        metadata.GetProperty("toSha").ValueKind.Should().Be(JsonValueKind.Null,
-            "toSha is null when the on-disk file cannot be hashed (graceful degradation)");
-        metadata.GetProperty("fromSha").GetString().Should().Be(loadedSha,
-            "fromSha (the loaded value) is unaffected by an on-disk read failure");
     }
 
     [Fact(DisplayName = "a failed create (class-22 config fault) rolls back, leaving no orphan instance")]

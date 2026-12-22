@@ -405,7 +405,6 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             new PluginRegistry(factoryLoaded ? new Dictionary<string, IPluginFactory> { [TypeId] = factory } : new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             providers,
             instanceManager,
-            Substitute.For<IPluginAssemblyChangeStore>(),
             auditWriter ?? Substitute.For<IAuditWriter>(),
             settings,
             Substitute.For<IAuthorizationService>(),

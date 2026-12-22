@@ -28,7 +28,6 @@ public sealed class NativeHotInstallTypeVisibilityTests
 
     private readonly IAuthorizationService authorizationService = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pluginInstanceManager = Substitute.For<IPluginInstanceManager>();
-    private readonly IPluginAssemblyChangeStore assemblyChangeStore = Substitute.For<IPluginAssemblyChangeStore>();
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly ISystemClock systemClock = Substitute.For<ISystemClock>();
     private readonly Guid actorUserId = Guid.NewGuid();
@@ -212,7 +211,6 @@ public sealed class NativeHotInstallTypeVisibilityTests
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             pluginInstanceManager,
-            assemblyChangeStore,
             auditWriter,
             settingsStore,
             authorizationService,

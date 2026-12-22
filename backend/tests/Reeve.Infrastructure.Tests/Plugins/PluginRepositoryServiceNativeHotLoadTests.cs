@@ -88,20 +88,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task A_start_answered_by_a_restart_of_the_previous_build_is_reloaded_onto_the_update_and_blocks_nothing()
-    {
-        var instanceId = Guid.NewGuid();
-        var manager = new RecordingInstanceManager { StartResult = new Rt.CallResult.Ok("1.0.0") };
-
-        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
-            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
-
-        manager.ReloadedIds.Should().Equal(instanceId);
-        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
-        manager.MarkedRequiresRestartIds.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Reload_whose_failure_carries_no_pool_marks_requires_restart()
     {
         var instanceId = Guid.NewGuid();
@@ -972,9 +958,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             return Task.FromResult(StartResult ?? ResultOf(StartThrows));
         }
 
-        public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StopInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
         public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken)
         {
             ReloadedIds.Add(instanceId);
@@ -1019,10 +1002,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         public void ClearRemedy(Guid instanceId) => ClearedRemedyIds.Add(instanceId);
 
         public Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task RestartInstanceAsync(Guid instanceId, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> RestartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public ValueTask<IAsyncDisposable> BeginSwapAsync(IReadOnlyCollection<Guid> instanceIds, CancellationToken cancellationToken)
-            => ValueTask.FromResult<IAsyncDisposable>(NoPluginReloadGuard.Nothing);
         public IInputPlugin? GetInputPlugin(Guid instanceId) => null;
         public IOutputPlugin? GetOutputPlugin(Guid instanceId) => null;
         public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() => Array.Empty<(Guid, IOutputPlugin)>();
@@ -1033,15 +1012,11 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         public string? GetPluginTypeId(Guid instanceId) => null;
         public Task<string?> GetPluginTypeIdAsync(Guid instanceId, CancellationToken ct = default) => Task.FromResult<string?>(null);
         public IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId) => RunningIds;
-        public Task StopAllAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public string? GetLoadedAssemblySha(string assemblyPath) => null;
-        public IEnumerable<string> GetLoadedAssemblyPaths() => Array.Empty<string>();
         public string? GetRequiresRestart(Guid instanceId) => null;
         public string? GetHostUpgradeRequired(Guid instanceId) => null;
         public string? GetArtifactRejected(Guid instanceId) => null;
         public IReevePlugin? GetPlugin(Guid instanceId) => null;
         public PluginIncarnation? GetPluginIncarnation(Guid instanceId) => null;
-        public Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId) => null;
         public IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId) => null;
     }
 }

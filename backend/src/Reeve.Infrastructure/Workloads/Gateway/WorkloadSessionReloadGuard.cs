@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Workloads.Abstractions;
@@ -16,7 +15,7 @@ internal sealed partial class WorkloadSessionReloadGuard(
     IOptions<WorkloadGatewayOptions> options,
     IPluginRollFenceCheck fenceCheck,
     ILogger<WorkloadSessionReloadGuard> logger,
-    TimeProvider time) : IPluginReloadGuard
+    TimeProvider time)
 {
     public async ValueTask<IAsyncDisposable> BeginAsync(Guid instanceId, CancellationToken cancellationToken)
     {
@@ -24,7 +23,7 @@ internal sealed partial class WorkloadSessionReloadGuard(
         var workloads = await ResolveWorkloadInstanceIdsAsync(instanceId, cancellationToken).ConfigureAwait(false);
         if (workloads.Count == 0)
         {
-            return NoPluginReloadGuard.Nothing;
+            return NothingToFence.Instance;
         }
 
         var reason = $"the plugin instance {instanceId} is being reloaded on this replica";
@@ -90,6 +89,13 @@ internal sealed partial class WorkloadSessionReloadGuard(
                 instanceId);
             return [];
         }
+    }
+
+    private sealed class NothingToFence : IAsyncDisposable
+    {
+        public static readonly NothingToFence Instance = new();
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class Bracket(IWorkloadFenceHold hold, Guid instanceId, ILogger logger) : IAsyncDisposable

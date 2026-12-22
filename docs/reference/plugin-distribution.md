@@ -324,8 +324,8 @@ use of the type in a pool, the pool describes the assembly in its fetched copy o
 and the backend compares the answer with the section: an assembly that exports no plugin of the manifest's type id is
 refused `type_not_found`, one that differs anywhere is refused `declaration_mismatch` naming the member path, and either
 refusal is audited as `plugin.load.rejected`. A hand-edited on-disk manifest is obeyed as far as it matches its
-assembly, which is inside the trust model; a swapped artifact is still caught by the assembly watcher's hash (within an
-hour when its length and timestamp are preserved) and, in a pool that has not described it, by that comparison.
+assembly, which is inside the trust model; a swapped artifact is caught by
+that comparison in a pool that has not described it.
 
 ### One artefact, several builds
 

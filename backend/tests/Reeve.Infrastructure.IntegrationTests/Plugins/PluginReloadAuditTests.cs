@@ -18,6 +18,9 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
+using Reeve.Tests.Shared;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Reeve.Workloads.Testing;
 
@@ -28,7 +31,6 @@ public sealed class PluginReloadAuditTests
 {
     private readonly IAuthorizationService authorizationService = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pluginInstanceManager = Substitute.For<IPluginInstanceManager>();
-    private readonly IPluginAssemblyChangeStore assemblyChangeStore = Substitute.For<IPluginAssemblyChangeStore>();
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly ISystemClock systemClock = Substitute.For<ISystemClock>();
     private readonly IReplicaIdentity replicaIdentity = new ReplicaIdentity(envReplicaId: "test-replica", configuredReplicaId: null);
@@ -64,7 +66,6 @@ public sealed class PluginReloadAuditTests
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             pluginInstanceManager,
-            assemblyChangeStore,
             auditWriter,
             settingsStore,
             authorizationService,
@@ -106,7 +107,6 @@ public sealed class PluginReloadAuditTests
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             pluginInstanceManager,
-            assemblyChangeStore,
             auditWriter,
             settingsStore,
             authorizationService,
@@ -134,19 +134,6 @@ public sealed class PluginReloadAuditTests
         public T CurrentValue { get; }
         public T Get(string? name) => CurrentValue;
         public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-
-    private static IPluginFactory CreateFactory(string typeId, string displayName = "Test Plugin")
-    {
-        var factory = Substitute.For<IPluginFactory>();
-        factory.PluginTypeId.Returns(typeId);
-        factory.DisplayName.Returns(displayName);
-        factory.Description.Returns("A test plugin.");
-        factory.Category.Returns(PluginCategory.Input);
-        factory.ConfigurationSchema.Returns([
-            new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, null, null)
-        ]);
-        return factory;
     }
 
     [Fact]
@@ -185,47 +172,42 @@ public sealed class PluginReloadAuditTests
     private static JsonElement SerializeMetadata(object? metadata)
         => JsonSerializer.SerializeToDocument(metadata).RootElement;
 
-    [Fact]
-    public async Task ReloadInstanceAsync_audit_toSha_is_on_disk_SHA_when_change_store_returns_null()
+    private static IPluginFactory Installed(string typeId, string assemblyPath) =>
+        InertPooledFactories.Create().Create(
+            typeId, "1.0.0", assemblyPath,
+            new PluginDeclaration(
+                PluginDeclarationSchema.Current,
+                new PluginFactoryDescriptor("Test Plugin", "A test plugin.", PluginCategory.Input, [], [], [], [], [], true),
+                new PluginPartsDescriptor([], [], [])));
+
+    private async Task<string?> RequestedShaAsync(PluginManagementService service, Guid instanceId)
     {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(ReloadInstanceAsync_audit_toSha_is_on_disk_SHA_when_change_store_returns_null),
-            factories);
+        var captured = ConfigureAuditCapture();
+        await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+        var requested = captured.Should().ContainSingle(entry => entry.Action == "plugin.reload.requested").Subject;
+        return SerializeMetadata(requested.Metadata).GetProperty("toSha").GetString();
+    }
 
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Race Test", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        var fixtureBytes = Encoding.UTF8.GetBytes("fixture:race-fixture-2026-05-22:" + Guid.NewGuid());
-        var (assemblyPath, onDiskSha) = await WriteTempDllAsync(fixtureBytes);
-
+    [Fact]
+    public async Task A_reload_is_audited_with_the_hash_the_installed_build_has_when_it_is_requested()
+    {
+        var (assemblyPath, installedSha) = await WriteTempDllAsync("fixture:OLD-bytes-fixture"u8.ToArray());
         try
         {
-            const string staleLoadedSha = "abababababababababababababababababababababababababababababababab";
-            pluginInstanceManager.GetHealthSnapshot(instanceId)
-                .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, assemblyPath, "plugin.test"));
-            pluginInstanceManager.GetLoadedAssemblySha(assemblyPath).Returns(staleLoadedSha);
+            var (service, dbContext) = CreateService(
+                nameof(A_reload_is_audited_with_the_hash_the_installed_build_has_when_it_is_requested),
+                new Dictionary<string, IPluginFactory> { ["plugin.test"] = Installed("plugin.test", assemblyPath) });
+            var instanceId = Guid.NewGuid();
+            dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Replace Test", true, systemClock.UtcNow));
+            await dbContext.SaveAllAsync();
+            var replacement = "fixture:NEW-bytes-fixture-after-operator-swap"u8.ToArray();
 
-            assemblyChangeStore.GetPendingSha(assemblyPath).Returns((string?)null);
+            var before = await RequestedShaAsync(service, instanceId);
+            await File.WriteAllBytesAsync(assemblyPath, replacement);
+            var after = await RequestedShaAsync(service, instanceId);
 
-            var captured = ConfigureAuditCapture();
-
-            await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-
-            var requested = captured.Should().ContainSingle(e => e.Action == "plugin.reload.requested").Subject;
-            var metadata = SerializeMetadata(requested.Metadata);
-
-            metadata.GetProperty("toSha").ValueKind.Should().NotBe(JsonValueKind.Null,
-                "toSha must NOT be null just because the change-store is empty");
-            metadata.GetProperty("toSha").GetString().Should().Be(onDiskSha,
-                "toSha must equal the SHA-256 of the bytes we just wrote to the DLL on disk");
-            metadata.GetProperty("toSha").GetString().Should().NotBe(staleLoadedSha,
-                "toSha must reflect disk, not the (pretend-stale) in-memory loaded SHA");
-
-            metadata.GetProperty("toSha").GetString().Should().MatchRegex("^[0-9a-f]{64}$",
-                "toSha must be 64 lower-case hex chars (no separators / prefix)");
+            before.Should().Be(installedSha);
+            after.Should().Be(Convert.ToHexString(SHA256.HashData(replacement)).ToLowerInvariant());
         }
         finally
         {
@@ -234,114 +216,48 @@ public sealed class PluginReloadAuditTests
     }
 
     [Fact]
-    public async Task ReloadInstanceAsync_audit_toSha_reflects_current_disk_bytes_when_file_was_replaced()
+    public async Task A_reload_whose_installed_build_is_missing_is_audited_without_a_hash()
     {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
+        var missing = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.dll");
         var (service, dbContext) = CreateService(
-            nameof(ReloadInstanceAsync_audit_toSha_reflects_current_disk_bytes_when_file_was_replaced),
-            factories);
-
+            nameof(A_reload_whose_installed_build_is_missing_is_audited_without_a_hash),
+            new Dictionary<string, IPluginFactory> { ["plugin.test"] = Installed("plugin.test", missing) });
         var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Replace Test", true, systemClock.UtcNow));
+        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Missing Test", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        var oldBytes = Encoding.UTF8.GetBytes("fixture:OLD-bytes-fixture");
-        var oldSha = Convert.ToHexString(SHA256.HashData(oldBytes)).ToLowerInvariant();
-
-        var newBytes = Encoding.UTF8.GetBytes("fixture:NEW-bytes-fixture-after-operator-swap");
-        var newSha = Convert.ToHexString(SHA256.HashData(newBytes)).ToLowerInvariant();
-        newSha.Should().NotBe(oldSha, "fixture sanity: old/new bytes must hash differently");
-
-        var assemblyPath = Path.Combine(Path.GetTempPath(), $"probe-replace-{Guid.NewGuid():N}.dll");
-        await File.WriteAllBytesAsync(assemblyPath, newBytes);
-
-        try
-        {
-            pluginInstanceManager.GetHealthSnapshot(instanceId)
-                .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, assemblyPath, "plugin.test"));
-            pluginInstanceManager.GetLoadedAssemblySha(assemblyPath).Returns(oldSha);
-            assemblyChangeStore.GetPendingSha(assemblyPath).Returns((string?)null);
-
-            var captured = ConfigureAuditCapture();
-
-            await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-
-            var requested = captured.Should().ContainSingle(e => e.Action == "plugin.reload.requested").Subject;
-            var metadata = SerializeMetadata(requested.Metadata);
-
-            metadata.GetProperty("fromSha").GetString().Should().Be(oldSha,
-                "fromSha is the in-memory loaded SHA — the cached pre-swap value (unchanged)");
-            metadata.GetProperty("toSha").GetString().Should().Be(newSha,
-                "toSha must reflect the NEW bytes currently on disk (the content the reload is about to install)");
-            metadata.GetProperty("toSha").GetString().Should().NotBe(oldSha,
-                "toSha must NOT echo the stale loaded SHA when the file has been replaced");
-        }
-        finally
-        {
-            File.Delete(assemblyPath);
-        }
+        (await RequestedShaAsync(service, instanceId)).Should().BeNull();
     }
 
     [Fact]
-    public async Task Concurrent_reloads_of_distinct_instances_each_record_their_own_on_disk_toSha()
+    public async Task Concurrent_reloads_of_two_types_each_record_the_hash_of_their_own_build()
     {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
-        var testName = nameof(Concurrent_reloads_of_distinct_instances_each_record_their_own_on_disk_toSha);
-        var (serviceA, dbContext) = CreateService(testName, factories);
-        var serviceB = CreateSecondService(testName, factories);
-
-        var instanceA = Guid.NewGuid();
-        var instanceB = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceA, "plugin.test", "Concurrent A", true, systemClock.UtcNow));
-        dbContext.PluginInstances.Add(new PluginInstance(instanceB, "plugin.test", "Concurrent B", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
         var (pathA, shaA) = await WriteTempDllAsync(Encoding.UTF8.GetBytes("fixture:concurrent-A:" + Guid.NewGuid()));
         var (pathB, shaB) = await WriteTempDllAsync(Encoding.UTF8.GetBytes("fixture:concurrent-B:" + Guid.NewGuid()));
-        shaA.Should().NotBe(shaB, "fixture sanity: distinct content must hash differently");
-
         try
         {
-            pluginInstanceManager.GetHealthSnapshot(instanceA)
-                .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, pathA, "plugin.test"));
-            pluginInstanceManager.GetHealthSnapshot(instanceB)
-                .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, pathB, "plugin.test"));
-            pluginInstanceManager.GetLoadedAssemblySha(pathA).Returns("aaaa" + new string('0', 60));
-            pluginInstanceManager.GetLoadedAssemblySha(pathB).Returns("bbbb" + new string('0', 60));
-            assemblyChangeStore.GetPendingSha(pathA).Returns((string?)null);
-            assemblyChangeStore.GetPendingSha(pathB).Returns((string?)null);
-
+            var factories = new Dictionary<string, IPluginFactory>
+            {
+                ["plugin.a"] = Installed("plugin.a", pathA),
+                ["plugin.b"] = Installed("plugin.b", pathB),
+            };
+            var testName = nameof(Concurrent_reloads_of_two_types_each_record_the_hash_of_their_own_build);
+            var (serviceA, dbContext) = CreateService(testName, factories);
+            var serviceB = CreateSecondService(testName, factories);
+            var instanceA = Guid.NewGuid();
+            var instanceB = Guid.NewGuid();
+            dbContext.PluginInstances.Add(new PluginInstance(instanceA, "plugin.a", "Concurrent A", true, systemClock.UtcNow));
+            dbContext.PluginInstances.Add(new PluginInstance(instanceB, "plugin.b", "Concurrent B", true, systemClock.UtcNow));
+            await dbContext.SaveAllAsync();
             var captured = ConfigureAuditCapture();
 
-            var reloadA = serviceA.ReloadInstanceAsync(actorUserId, instanceA, CancellationToken.None);
-            var reloadB = serviceB.ReloadInstanceAsync(actorUserId, instanceB, CancellationToken.None);
-            await Task.WhenAll(reloadA, reloadB);
+            await Task.WhenAll(
+                serviceA.ReloadInstanceAsync(actorUserId, instanceA, CancellationToken.None),
+                serviceB.ReloadInstanceAsync(actorUserId, instanceB, CancellationToken.None));
 
-            var requestedEntries = captured.Where(e => e.Action == "plugin.reload.requested").ToList();
-            requestedEntries.Should().HaveCount(2, "exactly two requested entries — one per concurrent reload");
-
-            var byInstance = requestedEntries.ToDictionary(
-                e =>
-                {
-                    var md = SerializeMetadata(e.Metadata);
-                    return md.GetProperty("instanceId").GetGuid();
-                },
-                e => SerializeMetadata(e.Metadata));
-
-            byInstance.Should().ContainKey(instanceA);
-            byInstance.Should().ContainKey(instanceB);
-
-            byInstance[instanceA].GetProperty("toSha").GetString().Should().Be(shaA,
-                "instance A's audit row must carry instance A's on-disk SHA");
-            byInstance[instanceB].GetProperty("toSha").GetString().Should().Be(shaB,
-                "instance B's audit row must carry instance B's on-disk SHA");
-
-            byInstance[instanceA].GetProperty("toSha").GetString().Should().NotBe(shaB,
-                "no cross-contamination — A's toSha must not be B's");
-            byInstance[instanceB].GetProperty("toSha").GetString().Should().NotBe(shaA,
-                "no cross-contamination — B's toSha must not be A's");
+            captured.Where(entry => entry.Action == "plugin.reload.requested")
+                .ToDictionary(entry => entry.EntityId!.Value, entry => SerializeMetadata(entry.Metadata).GetProperty("toSha").GetString())
+                .Should().Equal(new Dictionary<Guid, string?> { [instanceA] = shaA, [instanceB] = shaB });
         }
         finally
         {

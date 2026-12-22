@@ -154,7 +154,7 @@ public sealed class SecretReferencesStepTests : IAsyncDisposable
         var disabled = home.AddPlugin("Lamp", Key);
         var disabledMeanwhile = home.AddPlugin("Heating", Key);
         home.Enabled.Remove(disabled);
-        home.Outcomes[disabledMeanwhile] = () => new CallResult.NotStarted(NotStartedReason.RowDisabled);
+        home.Outcomes[disabledMeanwhile] = () => new CallResult.Gone();
         home.AddReplicas(1);
         await home.Replicas[0].HoldAsync(Key, Old);
         home.Values[Key] = New;
@@ -259,7 +259,7 @@ public sealed class SecretReferencesStepTests : IAsyncDisposable
         public Home()
         {
             Audit.TryWriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(true);
-            plugins.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
+            plugins.ReloadPluginInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
             {
                 var plugin = call.Arg<Guid>();
                 Restarts.Add(plugin);

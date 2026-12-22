@@ -38,11 +38,6 @@ the host acknowledges first and stops a moment later; the page then loses its co
 
 Fix: nothing. Wait for the replica to come back and reload.
 
-### Why does a discovery scan report success but miss a device whose plugin runs on another replica?
-
-The home runs one scan at a time, on one replica, and it covers the providers and plugin instances running there. A
-plugin loaded only on a peer contributes nothing to that scan, which still reports success.
-
 ### A request for a just-installed plugin answers 503, or the plugin shows "restart required"
 
 Cause: an install made on one replica reaches the others by broadcast and by catch-up. A replica that has not loaded the
