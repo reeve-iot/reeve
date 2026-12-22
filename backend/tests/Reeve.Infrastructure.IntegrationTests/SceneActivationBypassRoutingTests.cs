@@ -57,7 +57,7 @@ public sealed class SceneActivationBypassRoutingTests
         await privileged.Received(1).SendCanonicalCommandBypassingAccessAsync(
             userId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
         await deviceService.DidNotReceive().SendCanonicalCommandAsync(
-            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>());
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class SceneActivationBypassRoutingTests
 
         result.DispatchedActionCount.Should().Be(1);
         await deviceService.Received(1).SendCanonicalCommandAsync(
-            userId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>());
+            userId, deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
         await privileged.DidNotReceive().SendCanonicalCommandBypassingAccessAsync(
             Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
     }
@@ -83,7 +83,7 @@ public sealed class SceneActivationBypassRoutingTests
         var (userId, sceneId, deviceId) = await SeedSceneWithActionAsync(dbContext, bypassExecutorPermissions: false);
         var (service, deviceService, _) = CreateService(dbContext);
         deviceService
-            .SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+            .SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns<Task<Reeve.Contracts.DeviceCommandResponse>>(_ => throw new InvalidDeviceCommandException("refused", Reeve.Contracts.Devices.DeviceModelFindingCodes.ChannelMissing));
 
         var result = await service.ActivateSceneAsync(userId, sceneId);
@@ -120,7 +120,7 @@ public sealed class SceneActivationBypassRoutingTests
         var entered = 0;
         var deviceService = Substitute.For<IDeviceService>();
         deviceService
-            .SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+            .SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns<Task<Reeve.Contracts.DeviceCommandResponse>>(async ci =>
             {
                 var index = deviceIds.IndexOf(ci.ArgAt<Guid>(1));
@@ -156,9 +156,9 @@ public sealed class SceneActivationBypassRoutingTests
     }
 
     [Fact]
-    public async Task ActivateScene_aborts_with_one_devices_db_fault_and_cancels_the_others()
+    public async Task ActivateScene_surfaces_one_devices_db_fault_after_the_others_were_commanded()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(ActivateScene_aborts_with_one_devices_db_fault_and_cancels_the_others));
+        using var dbContext = TestDbContextFactory.Create(nameof(ActivateScene_surfaces_one_devices_db_fault_after_the_others_were_commanded));
         var userId = Guid.NewGuid();
         dbContext.SeedUser(userId);
         var scene = new Scene(Guid.NewGuid(), "One faults", null, null, null, true, userId, Clock.UtcNow, bypassExecutorPermissions: false);
@@ -174,39 +174,24 @@ public sealed class SceneActivationBypassRoutingTests
         dbContext.Scenes.Add(scene);
         await dbContext.SaveChangesAsync();
 
-        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var bothIn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var inFlight = 0;
-        var cancelled = new System.Collections.Concurrent.ConcurrentBag<Guid>();
+        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var commanded = new System.Collections.Concurrent.ConcurrentBag<Guid>();
         var deviceService = Substitute.For<IDeviceService>();
         deviceService
-            .SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+            .SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns<Task<Reeve.Contracts.DeviceCommandResponse>>(async ci =>
             {
                 var deviceId = ci.ArgAt<Guid>(1);
-                var ct = ci.ArgAt<CancellationToken>(3);
                 if (deviceId == deviceIds[0])
                 {
-                    await bothIn.Task.WaitAsync(ct);
+                    faulted.SetResult();
                     throw new DbUpdateException("boom");
                 }
 
-                if (Interlocked.Increment(ref inFlight) == 2)
-                {
-                    bothIn.TrySetResult();
-                }
-
-                try
-                {
-                    await Task.Delay(Timeout.Infinite, ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    cancelled.Add(deviceId);
-                    throw;
-                }
-
-                throw new InvalidOperationException("unreachable");
+                await faulted.Task;
+                ci.ArgAt<CancellationToken>(3).ThrowIfCancellationRequested();
+                commanded.Add(deviceId);
+                return new Reeve.Contracts.DeviceCommandResponse(Guid.NewGuid(), deviceId, "light.isOn", "Accepted", null, Clock.UtcNow, Clock.UtcNow);
             });
         var preflight = Substitute.For<ICommandAssignmentPreflight>();
         preflight
@@ -217,11 +202,10 @@ public sealed class SceneActivationBypassRoutingTests
             modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(),
             scopeFactory: SceneDispatchScopes.Over(deviceService, Substitute.For<IPrivilegedDeviceCommandDispatcher>(), preflight));
 
-        var act = () => service.ActivateSceneAsync(userId, scene.Id, guard.Token);
+        var act = () => service.ActivateSceneAsync(userId, scene.Id);
 
         await act.Should().ThrowExactlyAsync<DbUpdateException>();
-        guard.IsCancellationRequested.Should().BeFalse("the siblings were cancelled by the abort, not by the guard");
-        cancelled.Should().BeEquivalentTo(deviceIds.Skip(1));
+        commanded.Should().BeEquivalentTo(deviceIds.Skip(1));
     }
 
     [Fact]
@@ -248,7 +232,7 @@ public sealed class SceneActivationBypassRoutingTests
 
         var deviceService = Substitute.For<IDeviceService>();
         deviceService
-            .SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+            .SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns<Task<Reeve.Contracts.DeviceCommandResponse>>(ci => throw new DeviceCommandTimeoutException(ci.ArgAt<Guid>(1), "test"));
         var preflight = Substitute.For<ICommandAssignmentPreflight>();
         preflight

@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Persistence;
 
@@ -15,7 +14,6 @@ internal sealed partial class PluginHostedService(
     PluginOrphanArtifactBootReporter orphanArtifactReporter,
     IServiceScopeFactory serviceScopeFactory,
     IPluginInstanceRowStore instanceRows,
-    ISafeModeState safeModeState,
     PluginStartupState startupState,
     IReplicaPhase replicaPhase,
     TimeProvider timeProvider,
@@ -32,13 +30,6 @@ internal sealed partial class PluginHostedService(
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            logger.LogWarning("Safe mode is active. Skipping plugin instance loading.");
-            startupState.MarkSettled();
-            return;
-        }
-
         try
         {
             var reported = await orphanArtifactReporter.ReportAsync(cancellationToken);
@@ -171,10 +162,6 @@ internal sealed partial class PluginHostedService(
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            return;
-        }
         await _stopping.CancelAsync().ConfigureAwait(false);
         try
         {

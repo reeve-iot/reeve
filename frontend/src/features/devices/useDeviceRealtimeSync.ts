@@ -20,10 +20,17 @@ import { queryKeys } from '../../lib/queryKeys'
 import {
   createRestartLoop,
   hubConnectionBuilder,
+  IMMEDIATE_RECONNECT,
 } from '../../lib/hubConnection'
 import { relayDeviceHubConnected, relayDeviceModelFindingsChanged } from '../../lib/deviceFindingsEvents'
 import { useAuthStore } from '../auth/authStore'
 import { noteDevicePush } from './devicePushEpoch'
+import {
+  noteRealtimeConnected,
+  noteRealtimeLost,
+  noteRealtimeUpToDate,
+  resetRealtimeConnection,
+} from './realtimeConnectionStore'
 import { api } from '../../lib/http'
 import type { AutomationNotificationEvent } from '../../contracts/generated/automations'
 
@@ -224,19 +231,24 @@ function patchHouseholdSettings(event: LogicalDeviceChangedEvent) {
 const LIST_REFRESH_SPREAD_MS = 5_000
 
 function invalidateLogicalDeviceLists() {
-  const queries = queryClient.getQueryCache().findAll({ queryKey: ['logical-devices'] })
-  for (const query of queries) {
-    const key = query.queryKey
-    if (!Array.isArray(key) || key.length !== 2 || typeof key[1] === 'string') continue
-    void queryClient.invalidateQueries({ queryKey: key, exact: true })
-  }
+  return Promise.all(
+    queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ['logical-devices'] })
+      .map((query) => query.queryKey)
+      .filter((key) => Array.isArray(key) && key.length === 2 && typeof key[1] !== 'string')
+      .map((queryKey) => queryClient.invalidateQueries({ queryKey, exact: true })),
+  )
 }
 
-function invalidateDeviceLists() {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true })
-  void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevicesBulk([]) })
-  void queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices, exact: true })
-  invalidateLogicalDeviceLists()
+function refetchAfterGap() {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.typedDevicesBulk([]) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices, exact: true }),
+    invalidateLogicalDeviceLists(),
+    queryClient.refetchQueries({ type: 'active', predicate: (query) => query.state.status === 'error' }),
+  ])
 }
 
 function patchPhysicalLayerFromSnapshot(snapshot: LogicalDevice) {
@@ -412,7 +424,7 @@ export function useDeviceRealtimeSync() {
     }
 
     const connection = hubConnectionBuilder('/hubs/devices')
-      .withAutomaticReconnect([0, 1000, 2000, 5000, 10000])
+      .withAutomaticReconnect(IMMEDIATE_RECONNECT)
       .configureLogging(LogLevel.Information)
       .build()
 
@@ -595,7 +607,7 @@ export function useDeviceRealtimeSync() {
         queryKeys.logicalDevices.activeSource(event.logicalDeviceId),
         () => event.snapshot.activeSourceId ?? null,
       )
-      invalidateLogicalDeviceLists()
+      void invalidateLogicalDeviceLists()
       patchHouseholdSettings(event)
 
       const physicalListStale = physicalListNeedsRefetch(event.snapshot)
@@ -670,29 +682,30 @@ export function useDeviceRealtimeSync() {
     connection.on('deviceModelFindingsChanged', relayDeviceModelFindingsChanged)
 
     let disposed = false
-    let connectedBefore = false
-    let listRefreshTimer: ReturnType<typeof setTimeout> | null = null
+    let refetchTimer: ReturnType<typeof setTimeout> | null = null
 
-    const scheduleListRefreshAfterGap = () => {
-      if (listRefreshTimer !== null || disposed) return
-      listRefreshTimer = setTimeout(() => {
-        listRefreshTimer = null
-        if (!disposed) invalidateDeviceLists()
+    const scheduleRefetchAfterGap = () => {
+      if (refetchTimer !== null || disposed) return
+      refetchTimer = setTimeout(() => {
+        refetchTimer = null
+        void refetchAfterGap().then(() => {
+          if (!disposed) noteRealtimeUpToDate()
+        })
       }, Math.random() * LIST_REFRESH_SPREAD_MS)
     }
 
-    const restartLoop = createRestartLoop(() => {
-      void startConnection({ probeFirst: true })
-    })
-    const scheduleRestart = () => {
-      if (!disposed) {
-        restartLoop.schedule()
-      }
+    const noteReconnected = () => {
+      window.dispatchEvent(new Event('reeve:realtime-reconnected'))
+      scheduleRefetchAfterGap()
     }
 
-    const startConnection = async ({ probeFirst }: { probeFirst: boolean }) => {
+    const restartLoop = createRestartLoop(() => {
+      void startConnection({ restart: true })
+    })
+
+    const startConnection = async ({ restart }: { restart: boolean }) => {
       updateSignalRDiagnostics({ phase: 'starting' })
-      if (probeFirst) {
+      if (restart) {
         await probeSession()
         if (disposed) {
           return
@@ -700,7 +713,6 @@ export function useDeviceRealtimeSync() {
       }
       try {
         await connection.start()
-        restartLoop.reset()
         if (typeof window !== 'undefined') {
           ;(window as SignalRDiagnosticWindow).signalrConnected = true
         }
@@ -712,13 +724,17 @@ export function useDeviceRealtimeSync() {
           await connection.stop()
           return
         }
+        noteRealtimeConnected()
         availabilityAppliedAt.clear()
         relayDeviceHubConnected()
         for (const deviceId of readVisibleDeviceIds()) {
           void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevice(deviceId) })
         }
-        if (connectedBefore) scheduleListRefreshAfterGap()
-        connectedBefore = true
+        if (restart) {
+          noteReconnected()
+        } else {
+          noteRealtimeUpToDate()
+        }
       } catch (error) {
         if (disposed) {
           return
@@ -727,12 +743,13 @@ export function useDeviceRealtimeSync() {
         const message = error instanceof Error ? error.message : String(error)
         console.error('SignalR connection error:', message)
         updateSignalRDiagnostics({ phase: 'start-failed', lastError: message })
-        scheduleRestart()
+        restartLoop.schedule()
       }
     }
 
     connection.onreconnecting((error) => {
       console.warn('SignalR reconnecting:', error?.message)
+      noteRealtimeLost()
       void probeSession()
       if (typeof window !== 'undefined') {
         ;(window as SignalRDiagnosticWindow).signalrConnected = false
@@ -744,6 +761,7 @@ export function useDeviceRealtimeSync() {
     })
 
     connection.onreconnected(() => {
+      noteRealtimeConnected()
       if (typeof window !== 'undefined') {
         ;(window as SignalRDiagnosticWindow).signalrConnected = true
       }
@@ -756,10 +774,11 @@ export function useDeviceRealtimeSync() {
       for (const deviceId of readVisibleDeviceIds()) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevice(deviceId) })
       }
-      scheduleListRefreshAfterGap()
+      noteReconnected()
     })
 
     connection.onclose((error) => {
+      if (!disposed) noteRealtimeLost()
       if (typeof window !== 'undefined') {
         ;(window as SignalRDiagnosticWindow).signalrConnected = false
       }
@@ -770,15 +789,17 @@ export function useDeviceRealtimeSync() {
       if (error) {
         console.error('SignalR connection closed with error:', error.message)
       }
-      scheduleRestart()
+      restartLoop.schedule()
     })
 
-    void startConnection({ probeFirst: false })
+    noteRealtimeLost()
+    void startConnection({ restart: false })
 
     return () => {
       disposed = true
       restartLoop.cancel()
-      if (listRefreshTimer !== null) clearTimeout(listRefreshTimer)
+      resetRealtimeConnection()
+      if (refetchTimer !== null) clearTimeout(refetchTimer)
       if (physicalListWindow !== null) clearTimeout(physicalListWindow)
       if (connection.state !== HubConnectionState.Disconnected) {
         void connection.stop().catch(() => undefined)

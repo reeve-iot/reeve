@@ -13,7 +13,7 @@ public sealed class ReplicaReportStoreTests
     private static ReplicaTypeReport Report(Guid incarnation, long sequence, string? version, string type = "zwave", string replica = "replica-A") =>
         new(replica, type, incarnation, sequence,
             version is null ? ReplicaTypeState.Booting : ReplicaTypeState.LoadedAt, version,
-            SafeModeCause.Off, Array.Empty<FaultOccurrences>());
+            Array.Empty<FaultOccurrences>());
 
     [Fact]
     public void A_read_uses_only_the_census_incarnation()

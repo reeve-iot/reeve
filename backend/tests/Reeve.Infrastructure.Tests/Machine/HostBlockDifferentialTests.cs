@@ -126,7 +126,7 @@ public sealed class HostBlockDifferentialTests
             $"failing write {policy}",
             graph,
             effects => effects.Devices.SetRawPropertiesAsync(
-                    Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, System.Text.Json.JsonElement>>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+                    Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, System.Text.Json.JsonElement>>(), Arg.Any<CancellationToken>())
                 .Returns<Task<Reeve.Contracts.DeviceCommandResponse>>(_ => throw new InvalidOperationException("device offline")));
 
         run.Machine.RawCommandCount.Should().Be(1);
