@@ -319,7 +319,7 @@ public sealed class WorkflowHostSeamRegistrationTests
         provider.GetRequiredService<IWorkflowRunSlotGate>()
             .Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveRunSlotGate>();
         provider.GetRequiredService<ReeveWorkflow.Core.Execution.IWorkflowFireDedup>()
-            .Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveWorkflowFireDedup>();
+            .Should().BeOfType<Reeve.Infrastructure.Automations.Seams.EveryFireIsNew>();
         provider.GetRequiredService<IWorkflowRunLockProvider>()
             .GetType().Assembly.Should().BeSameAs(typeof(ReeveWorkflowMetrics).Assembly);
     }

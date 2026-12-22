@@ -13,7 +13,6 @@ using Reeve.Infrastructure.Onboarding;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.Infrastructure.Secrets;
-using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 
@@ -25,10 +24,8 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
     private static readonly string[] Moved =
     [
         WorkflowJournalReconcileOwnedUnit.Key,
-        HelperTimeTickOwnedUnit.Key,
         BlueprintRepositorySyncOwnedUnit.Key,
         WidgetRepositorySyncOwnedUnit.Key,
-        TriggerHostOwnedUnit.Key,
         OAuthTokenRefreshOwnedUnit.Key,
         ConfigFlowReconciliationJob.Key,
         CommandCleanupJob.Key,

@@ -3,8 +3,8 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Applications;
-using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
@@ -55,7 +55,7 @@ public sealed class MatterBridgeRemotePublisher(
         await bus.PublishAsync(
             ClusterChannels.MatterBridgeButtonPress,
             new MatterBridgeButtonPress(
-                snapshot.LogicalDeviceId, button, snapshot.OccurredAtUtc, FireDedupKey.ForEventFire(snapshot), replica.Local.ProcessId),
+                snapshot.LogicalDeviceId, button, snapshot.OccurredAtUtc, DeviceEventKey.OfPress(snapshot), replica.Local.ProcessId),
             ct).ConfigureAwait(false);
         metrics.RecordMatterBridgeButtonPress("forwarded");
     }

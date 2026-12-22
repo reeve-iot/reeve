@@ -3,7 +3,7 @@ using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Devices;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 
@@ -41,7 +41,7 @@ internal sealed partial class MatterBridgeButtonPressDelivery
     {
         if (!pressesOpen() || snapshot.Payload.ButtonIndex is not int buttonIndex) return Task.CompletedTask;
         return DeliverPressAsync(snapshot.LogicalDeviceId, buttonIndex, snapshot.OccurredAtUtc,
-            () => FireDedupKey.ForEventFire(snapshot), Guid.Empty, ct);
+            () => DeviceEventKey.OfPress(snapshot), Guid.Empty, ct);
     }
 
     internal Task OnForwardedPressAsync(MatterBridgeButtonPress press, CancellationToken ct) =>

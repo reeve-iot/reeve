@@ -147,17 +147,14 @@ alert on the backend target.
 ### Worth watching beyond the shipped rules
 
 - Any increase in `reeve_trigger_runs_dropped_total`: a trigger fired and its run never ran. With
-  `reason="queue_full"`, raise `Automations:TriggerRuns:MaxConcurrent` if long-sleeping automations fill every slot.
-- Any increase in `reeve_trigger_runs_unordered_total`: a run gave up waiting for the fire queued before it (same
-  automation, `Automations:TriggerRuns:AdmissionOrderWaitSeconds`) and was admitted out of order; the same advice about
-  `MaxConcurrent` applies.
+  `reason="queue_full"`, 1,000 fires waited in one queue of a replica: look for automations that fire without pause, for
+  many runs that sleep without parking and hold the replica's 32 places, and for a slow PostgreSQL.
 - Any increase in `reeve_telemetry_dedup_store_failures_total`: Redis operations failed or were skipped during the
   five-second backoff, so change-only de-duplication and cross-replica copy suppression are briefly unavailable and a
   reading may be stored more than once ([telemetry de-duplication](running-multiple-replicas.md#telemetry-de-duplication)).
 - Any increase in `reeve_device_ingest_queue_dropped_total`: device ingest items were dropped before they were stored.
 - A gap between `reeve_cluster_bus_published_total` and `reeve_cluster_bus_received_total` for one channel: missed
   broadcasts.
-- `reeve_cluster_redis_policy_uses_total{policy="grant"}`: window claims admitted because Redis failed.
 - The count of automations parked in a suspended state, the depth of parked plugin updates, telemetry table growth on
   any history table with no retention policy, and the blocked-egress log.
 
@@ -359,11 +356,9 @@ data, use `tools/sql-plan-compare`.
 | `reeve_workflow_recovery_claimed_rows` | histogram | Run rows each recovery pass claimed, one measurement per pass on every replica, zero included. A row can be claimed by more than one pass. `_count` stops rising while a pass is busy as well as when the sweep has stopped or its claim fails. `le="0"` is passes that found nothing; buckets end at 1 000, the most `Workflow:Engine:ResumeMaxBatch` allows |
 | `reeve_workflow_recovery_endings_total` | counter | `reason` (`dispatched_by_another_run \| block_not_idempotent_during_recovery \| block_not_idempotent_at_reentry \| replayed_by_recovery \| resume_failed \| not_admitted \| resume_value_invalid`): claimed runs recovery ended without re-entering them, spelled as the `reason` of the run's `workflow.execution.ended_by_recovery` audit entry. `replayed_by_recovery` is not a lost run (it started again from the beginning); `resume_value_invalid` is a run whose checkpoint does not read back, abandoned rather than replayed |
 | `reeve_workflow_suspension_wakes_total` | counter | `outcome` (`taken \| not_ready \| not_mine \| lost \| held \| dropped \| failed`). `held` is not terminal: a held wake is counted again when a pass takes, refuses or drops it, so the terminal outcomes add up to the wakes published. A trigger's wake `held` or `dropped` is a run that waited a poll interval or more past its fire |
-| `reeve_trigger_runs_dropped_total` | counter | `reason` (`queue_full \| notification_queue_full \| shutting_down`) |
-| `reeve_trigger_runs_unordered_total` | counter | — |
+| `reeve_trigger_runs_dropped_total` | counter | `reason` (`queue_full \| shutting_down`) |
 | `reeve_device_commands_total` | counter | `plugin`, `result` |
 | `reeve_device_ingest_queue_dropped_total` | counter | `sink_kind`, `reason`: device ingest items dropped |
-| `reeve_window_claim_errors_total` | counter | `use`: window claims admitted because Redis failed in a way the cluster library does not decide |
 | `reeve_device_ingest_batch_size` | histogram | `plugin_type`: state updates per device ingest batch; buckets end at 50, the most one batch takes. Mostly `le="1"` means updates arrive further apart than `DeviceIngest:BatchWindow`, so the per-batch device view is loaded once per update |
 | `reeve_telemetry_dedup_store_failures_total` | counter | `operation` (`read \| claim \| release \| settle \| advance \| forget`): Redis failures and calls skipped during the five-second backoff. A failed `settle` leaves claims at the 30 s commit window, so copies are de-duplicated for longer rather than stored twice |
 | `reeve_plugin_errors_total` | counter | `plugin`, `error_type` |

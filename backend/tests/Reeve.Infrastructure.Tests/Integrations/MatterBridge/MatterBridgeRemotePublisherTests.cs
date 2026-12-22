@@ -5,7 +5,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins;
@@ -62,7 +62,7 @@ public sealed class MatterBridgeRemotePublisherTests : IAsyncLifetime
         await events.PublishAsync(press, CancellationToken.None);
 
         bus.Published.Should().Equal((ClusterChannels.MatterBridgeButtonPress, new MatterBridgeButtonPress(
-            press.LogicalDeviceId, 2, press.OccurredAtUtc, FireDedupKey.ForEventFire(press), replica.Local.ProcessId)));
+            press.LogicalDeviceId, 2, press.OccurredAtUtc, DeviceEventKey.OfPress(press), replica.Local.ProcessId)));
         metrics.Outcomes.Should().Equal("forwarded");
     }
 

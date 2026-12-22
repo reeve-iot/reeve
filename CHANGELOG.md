@@ -14,14 +14,26 @@ Added:
   `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start.
 - **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
+- **A schedule that did not run says so.** The alert `automation.schedule_missed` names the automation and the first
+  missed time when a `Cron` or `Sun` trigger could not start within 10 minutes of its due time. An occurrence missed by
+  less runs late, once ([schedules](docs/reference/automation-and-workflows.md#schedules-and-missed-occurrences)).
 - **Spread plugins evenly over a pool's replicas.** A button on the card of a pool with more than one active replica
   moves running plugins until the replicas' counts differ by at most one; each moved plugin restarts once
   ([spreading the plugins](docs/operations/plugin-pools.md#spreading-the-plugins-over-the-replicas)).
 - **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
   ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
 
+Changed:
+
+- **Automations no longer depend on one replica that holds the triggers.** Reports, phone locations and webhook calls are
+  evaluated on the replica that receives them, and one clock runs the schedules and moves to another replica when its own
+  stops ([when a replica dies](docs/operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
+- **The minimum interval of a camera trigger holds across a restart and a Redis outage.** It is stored in PostgreSQL.
+
 Fixed:
 
+- **The first state change after a restart starts its automation**, and a state-change trigger on one channel of a device
+  sees every reported change.
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
   answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
   or a 403.
@@ -31,6 +43,17 @@ Upgrading:
 - **Stop every replica before this upgrade.** From this release a migration needs every replica stopped; a release
   without one may replace the replicas one at a time. A build that has to migrate waits up to 2 minutes for the others to
   stop, then exits and names them. An older build does not start on a newer database: going back is a restore.
+- **Breaking: plugins no longer add trigger types.** An automation that uses one stays stored, does not fire and raises
+  `automation.trigger_unarmed`. List these automations before the upgrade and choose another trigger, usually
+  `DeviceEvent` or `StateChange` on a device of the plugin.
+- **A webhook answers 202 once its start is decided, and 503 with `Retry-After: 5` when it could not be.** On 503 the
+  caller has to call again. A caller that gives up early and calls again can start two runs.
+- **Schedules start fresh with this upgrade.** An occurrence that was due while the replicas were stopped for it does not
+  run.
+- **The settings `Automations:TriggerRuns:*` and `Workflow:Engine:FireDedupWindowSeconds` are gone.** A replica starts at
+  most 32 runs from triggers at once. The metrics `reeve_trigger_runs_unordered_total` and
+  `reeve_window_claim_errors_total` are gone too, and so is the reason `notification_queue_full` of
+  `reeve_trigger_runs_dropped_total`.
 - **Safe mode, the start-up watchdog and the build window are gone**, with:
   - the flags `--safe-mode`, `--cluster-floor`, `--roll-from-for-testing` and `--migrate-only`, and the Docker build
     argument `REEVE_ROLL_FROM`;

@@ -178,6 +178,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<AutomationTrigger> AutomationTriggers => Set<AutomationTrigger>();
 
+    public DbSet<TriggerMark> TriggerMarks => Set<TriggerMark>();
+
     public DbSet<AutomationFolder> AutomationFolders => Set<AutomationFolder>();
 
     public DbSet<WorkflowEnabledState> WorkflowEnabledStates => Set<WorkflowEnabledState>();
@@ -1605,6 +1607,19 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.HasOne(entity => entity.Automation)
                 .WithMany(entity => entity.Triggers)
                 .HasForeignKey(entity => entity.AutomationId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TriggerMark>(builder =>
+        {
+            builder.ToTable("trigger_marks", "automations");
+            builder.HasKey(entity => new { entity.TriggerId, entity.Subject });
+            builder.Property(entity => entity.TriggerId).HasColumnName("trigger_id");
+            builder.Property(entity => entity.Subject).HasColumnName("subject").HasMaxLength(TriggerMark.SubjectMaxLength);
+            builder.Property(entity => entity.AtUtc).HasColumnName("at_utc");
+            builder.HasOne<AutomationTrigger>()
+                .WithMany()
+                .HasForeignKey(entity => entity.TriggerId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

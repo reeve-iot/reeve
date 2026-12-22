@@ -68,15 +68,6 @@ public sealed class WorkflowEngineOptions
                 nameof(value), value, "Workflow:Engine:CancellationPollSeconds must be between 1 and 3600.");
     } = 5;
 
-    public int FireDedupWindowSeconds
-    {
-        get;
-        set => field = value is >= 1 and <= 300
-            ? value
-            : throw new ArgumentOutOfRangeException(
-                nameof(value), value, "Workflow:Engine:FireDedupWindowSeconds must be between 1 and 300.");
-    } = 5;
-
     public bool RetryOnlyIdempotentBlocks { get; set; } = true;
 
     public int? ContainerTimeoutSeconds

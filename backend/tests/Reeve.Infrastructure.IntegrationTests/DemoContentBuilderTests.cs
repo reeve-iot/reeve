@@ -571,7 +571,6 @@ public sealed partial class DemoContentBuilderTests
                 WorkflowContextForTests.CatalogOver(db, registry),
                 new TestClock(DateTimeOffset.UtcNow),
                 registry,
-                new Reeve.Infrastructure.Automations.TriggerPluginRegistry([], []),
                 Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
                 Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All));
         return engine;
@@ -1206,7 +1205,7 @@ public sealed partial class DemoContentBuilderTests
                 $"'{automationName}' fires on {expectedEvent}");
             cfg.RootElement.GetProperty("offsetMinutes").ValueKind.Should().Be(JsonValueKind.Number,
                 "the sun-trigger editor writes the offset as a number");
-            Reeve.Infrastructure.Automations.Triggers.SunTriggerPlugin.OffsetMinutesOf(TriggerSyncRunner.ParseTriggerConfiguration(trigger.ConfigurationJson))
+            Reeve.Infrastructure.Automations.Clock.ClockSchedule.OffsetMinutesOf(TriggerConfiguration.Parse(trigger.ConfigurationJson))
                 .Should().Be(expectedOffset);
         }
 
