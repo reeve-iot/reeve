@@ -78,7 +78,8 @@ public sealed class PluginRepositoryServiceAutoUpdateRolloutTests : IDisposable
       "declared": {{PluginFixtureEntry.DeclaredSection}},
       "minSdkVersion": "1.0.0",
       "sha256": "{{Sha256}}",
-      "permissions": [{{(version == CandidateVersion ? "\"devices.read\", \"devices.write\"" : "\"devices.read\"")}}]
+      "permissions": ["devices.read", "http.outbound"],
+      "hosts": [{{(version == CandidateVersion ? "\"api.example.com\", \"cloud.example.com\"" : "\"api.example.com\"")}}]
     }
     """;
 

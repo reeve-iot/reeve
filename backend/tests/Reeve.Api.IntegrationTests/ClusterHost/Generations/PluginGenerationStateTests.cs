@@ -30,25 +30,6 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
     }
 
     [Fact]
-    public async Task An_unchanged_type_keeps_the_object_of_the_previous_state()
-    {
-        await factory.ResetDatabaseAsync();
-        var kept = $"state.kept.{Guid.NewGuid():N}";
-        var moved = $"state.moved.{Guid.NewGuid():N}";
-        await SeedInstallationAsync(kept, "1.0.0");
-        await SeedInstallationAsync(moved, "1.0.0");
-        var first = await ReconcileAsync(previous: null);
-
-        await UpdateVersionAsync(moved, "1.1.0");
-        var second = await ReconcileAsync(previous: first);
-
-        ReferenceEquals(second.Types[kept], first.Types[kept]).Should().BeTrue(
-            "the deferred activation compares the key's state by reference");
-        ReferenceEquals(second.Types[moved], first.Types[moved]).Should().BeFalse();
-        second.Types[moved].InstalledVersion.Should().Be("1.1.0");
-    }
-
-    [Fact]
     public async Task A_stored_instance_is_in_the_state_with_its_type_enable_flag_and_revision()
     {
         await factory.ResetDatabaseAsync();
@@ -201,15 +182,6 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         db.PluginInstallations.Add(new PluginInstallation(Guid.NewGuid(), typeId, version, Guid.NewGuid(), DateTimeOffset.UtcNow));
-        await db.SaveChangesAsync();
-    }
-
-    private async Task UpdateVersionAsync(string typeId, string version)
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var installation = await db.PluginInstallations.SingleAsync(i => i.PluginTypeId == typeId);
-        installation.SetInstalledVersion(version, DateTimeOffset.UtcNow);
         await db.SaveChangesAsync();
     }
 

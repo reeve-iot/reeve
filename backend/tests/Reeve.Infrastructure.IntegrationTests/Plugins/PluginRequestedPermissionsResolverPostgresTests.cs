@@ -58,21 +58,6 @@ public sealed class PluginRequestedPermissionsResolverPostgresTests
     }
 
     [Fact]
-    public async Task An_uninstalled_type_whose_code_is_still_loaded_is_granted_nothing_it_declares()
-    {
-        await using var db = TestDbContextFactory.Create(
-            nameof(An_uninstalled_type_whose_code_is_still_loaded_is_granted_nothing_it_declares));
-        db.PluginOperations.Add(new PluginOperation(
-            Reeve.Contracts.PluginOperationKind.Uninstall, Type, null, "1.0.0", null, Guid.NewGuid(), "replica-1", DateTimeOffset.UnixEpoch));
-        await db.SaveChangesAsync();
-        db.ChangeTracker.Clear();
-
-        var codes = await EffectiveCodesAsync(db, new PluginManifestPermissions([PluginPermissions.HttpOutbound], [], [], []));
-
-        codes.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task A_type_nothing_loads_takes_its_identity_from_the_release_that_declares_it()
     {
         await using var db = TestDbContextFactory.Create(

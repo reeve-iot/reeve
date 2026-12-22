@@ -8,7 +8,7 @@ public sealed class PluginTypeNotRunnableHereException(string pluginTypeId) : Pl
 public sealed class PluginTypeNotLoadedException : Exception
 {
     public PluginTypeNotLoadedException(string pluginTypeId)
-        : base($"Plugin type '{pluginTypeId}' is installed but not loaded on this replica yet. Retry shortly; if it persists, restart this replica.")
+        : base($"Plugin type '{pluginTypeId}' is installed but not loaded on this replica. The replica's log names the reason.")
     {
     }
 }

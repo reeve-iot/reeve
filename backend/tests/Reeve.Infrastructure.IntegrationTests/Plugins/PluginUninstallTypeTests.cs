@@ -219,9 +219,9 @@ public sealed class PluginUninstallTypeTests
             services.GetRequiredService<IServiceScopeFactory>(), new FakeBackendReplicas(), TimeProvider.System);
         var install = await operations.BeginAsync(
             new PluginOperationStart(PluginOperationKind.Install, PluginTypeId, null, null, "1.0.0", Guid.NewGuid()), CancellationToken.None);
-        var registry = NewRegistry();
+        var pluginTypes = Substitute.For<IPluginTypeView>();
 
-        var act = () => CreateService(db, registry, operations: operations)
+        var act = () => CreateService(db, operations: operations, pluginTypes: pluginTypes)
             .UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
         (await act.Should().ThrowAsync<PluginOperationRunningException>())
@@ -229,7 +229,7 @@ public sealed class PluginUninstallTypeTests
         db.ChangeTracker.Clear();
         (await db.PluginInstallations.CountAsync()).Should().Be(1);
         (await db.PluginGrants.CountAsync()).Should().Be(1);
-        registry.IsLoaded(PluginTypeId).Should().BeTrue();
+        await pluginTypes.DidNotReceive().RefreshAsync(Arg.Any<CancellationToken>());
         (await operations.OpenAsync(CancellationToken.None)).Should().ContainSingle().Which.Id.Should().Be(install.Id);
     }
 
