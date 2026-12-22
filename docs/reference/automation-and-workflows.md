@@ -825,7 +825,7 @@ list every 15 seconds and after each cancel.
 
 **Crash recovery.** Every replica runs the library's recovery sweep, and a row two replicas see is taken by exactly
 one. The interval, batch size, abandonment cutoff and give-up bound come from the `Workflow:Engine` settings. Signals
-between replicas (a `Restart` superseding their runs, a debugger command) travel on the cluster bus. A missed signal
+between replicas (a `Restart` superseding their runs, a debugger command) travel over Redis publish/subscribe. A missed signal
 is not a correctness failure, because the durable state is in Postgres. The cost is a takeover or a step, never a run
 that should not have started.
 
@@ -1195,7 +1195,7 @@ The stop runs from three places:
 
 - **Removal.** After a device is deleted (device removal, plugin uninstall, instance removal, a plugin reporting a
   device gone, a merge or the retired-device purge), the host sweeps every running automation that names it.
-- **Maintenance.** The one-minute device model retention pass sweeps every running automation, which also covers
+- **Maintenance.** The `device-follow-ups` maintenance step, once a minute, sweeps every running automation, which also covers
   references that exist at startup.
 - **Run.** Before admitting a run, the match gate checks whether the automation is stopped for a removed device and
   skips the run if so. A clean answer is reused for up to a minute, until this replica sees another removal. A failed

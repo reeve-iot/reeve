@@ -875,7 +875,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (removal.DeviceDeleted)
         {
             await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, cancellationToken);
-            services.GetRequiredService<IDeviceHistorySweepSignal>().Request();
 
             await services.GetRequiredService<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>()
                 .SyncDevicesAsync([logicalDevice.Id], cancellationToken);

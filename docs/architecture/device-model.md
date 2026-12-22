@@ -572,7 +572,7 @@ transaction it was handed. A new writer of several workflow or automation rows m
 - A job that applied a model event reads pending until its paired revalidation is done. A source whose device link was
   cleared has nothing to re-describe against.
 - Model events and terminal model jobs are kept for `DeviceModel:EventRetention`, thirty days by default (1 to 3650 days),
-  and purged each minute in bounded amounts by the owner of the `device-model-retention` kind. Removing a device or source
+  and purged hourly in bounded amounts by the `device-model-retention` maintenance step. Removing a device or source
   leaves its model history readable until the period ends. Once purged, the diff behind an older finding is gone and a
   rediscover job reads `404`. An operator who needs longer history raises the option.
 

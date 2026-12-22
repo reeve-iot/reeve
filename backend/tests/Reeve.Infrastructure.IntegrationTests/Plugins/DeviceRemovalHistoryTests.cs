@@ -15,13 +15,13 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Testing;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Xunit;
-using Reeve.Infrastructure.Tests.Cluster;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
@@ -34,16 +34,14 @@ public sealed class DeviceRemovalHistoryTests
     public DeviceRemovalHistoryTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
 
     [Fact]
-    public async Task Removing_a_plugin_instance_commits_and_signals_and_the_sweep_then_deletes_its_devices_history()
+    public async Task Removing_a_plugin_instance_commits_and_the_sweep_then_deletes_its_devices_history()
     {
         var guard = new RemovalGuard();
-        var signal = new CountingSignal();
-        var arranged = await ArrangePluginInstanceAsync(nameof(Removing_a_plugin_instance_commits_and_signals_and_the_sweep_then_deletes_its_devices_history), guard, signal);
+        var arranged = await ArrangePluginInstanceAsync(nameof(Removing_a_plugin_instance_commits_and_the_sweep_then_deletes_its_devices_history), guard);
 
         await arranged.Service.DeleteInstanceAsync(Guid.NewGuid(), arranged.InstanceId, CancellationToken.None);
 
         guard.TrackedHistoryAtRemoval.Should().Be(0, "the removal never loads history into the change tracker");
-        signal.Requests.Should().Be(1);
         (await arranged.DbContext.LogicalDevices.AsNoTracking().AnyAsync(d => d.Id == arranged.DeviceId)).Should().BeFalse();
         (await arranged.DbContext.MergeSuggestions.AsNoTracking().AnyAsync()).Should().BeFalse("the suggestion pointed at the removed device");
         await AssertHistoryAsync(arranged.DbContext, arranged.DeviceId, expected: RowsPerKind, "the removal returned without touching history");
@@ -58,8 +56,7 @@ public sealed class DeviceRemovalHistoryTests
     public async Task Removing_a_plugin_instance_with_many_devices_leaves_every_devices_history_to_the_sweep()
     {
         var guard = new RemovalGuard();
-        var signal = new CountingSignal();
-        var arranged = await ArrangePluginInstanceAsync(nameof(Removing_a_plugin_instance_with_many_devices_leaves_every_devices_history_to_the_sweep), guard, signal);
+        var arranged = await ArrangePluginInstanceAsync(nameof(Removing_a_plugin_instance_with_many_devices_leaves_every_devices_history_to_the_sweep), guard);
         var more = new List<Guid>();
         for (var i = 0; i < 3; i++)
         {
@@ -82,21 +79,19 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     [Fact]
-    public async Task A_failed_plugin_instance_removal_signals_nothing_and_leaves_every_row_in_place()
+    public async Task A_failed_plugin_instance_removal_leaves_every_row_in_place()
     {
         var guard = new RemovalGuard();
-        var signal = new CountingSignal();
-        var arranged = await ArrangePluginInstanceAsync(nameof(A_failed_plugin_instance_removal_signals_nothing_and_leaves_every_row_in_place), guard, signal);
+        var arranged = await ArrangePluginInstanceAsync(nameof(A_failed_plugin_instance_removal_leaves_every_row_in_place), guard);
         arranged.InstanceManager.StopInstanceAsync(arranged.InstanceId, Arg.Any<CancellationToken>()).Returns(async _ =>
         {
-            await using var concurrentWriter = TestDbContextFactory.Create(nameof(A_failed_plugin_instance_removal_signals_nothing_and_leaves_every_row_in_place), ensureFresh: false);
+            await using var concurrentWriter = TestDbContextFactory.Create(nameof(A_failed_plugin_instance_removal_leaves_every_row_in_place), ensureFresh: false);
             await MakeRemovalFailInDatabaseAsync(concurrentWriter, arranged.DeviceId);
         });
 
         var act = async () => await arranged.Service.DeleteInstanceAsync(Guid.NewGuid(), arranged.InstanceId, CancellationToken.None);
 
         (await act.Should().ThrowAsync<PluginInstanceDeleteUnfinishedException>()).WithInnerException<DbUpdateException>();
-        signal.Requests.Should().Be(0);
         (await arranged.DbContext.MergeSuggestions.AsNoTracking().CountAsync()).Should().BeGreaterThan(0, "the suggestion delete rolled back with the failed save");
         await SweepToCompletionAsync(arranged.DbContext);
         await AssertHistoryAsync(arranged.DbContext, arranged.DeviceId, expected: RowsPerKind, "the device is still there, so its history is not an orphan's");
@@ -108,11 +103,10 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     [Fact]
-    public async Task A_device_removed_by_its_plugin_commits_and_signals_and_the_sweep_then_deletes_its_history()
+    public async Task A_device_removed_by_its_plugin_commits_and_the_sweep_then_deletes_its_history()
     {
         var guard = new RemovalGuard();
-        var signal = new CountingSignal();
-        await using var arranged = await ArrangeSinkAsync(nameof(A_device_removed_by_its_plugin_commits_and_signals_and_the_sweep_then_deletes_its_history), guard, signal);
+        await using var arranged = await ArrangeSinkAsync(nameof(A_device_removed_by_its_plugin_commits_and_the_sweep_then_deletes_its_history), guard);
 
         arranged.SeedContext.DeviceModelEvents.Add(new DeviceModelEvent(Guid.NewGuid(), arranged.DeviceId, Guid.NewGuid(),
             "capabilities-changed", "Breaking", null, null, "[]", At));
@@ -124,7 +118,6 @@ public sealed class DeviceRemovalHistoryTests
         await arranged.Sink.DeviceRemovedAsync(arranged.ExternalId, CancellationToken.None);
 
         guard.TrackedHistoryAtRemoval.Should().Be(0, "the removal never loads history into the change tracker");
-        signal.Requests.Should().Be(1);
         (await arranged.SeedContext.LogicalDevices.AsNoTracking().AnyAsync(d => d.Id == arranged.DeviceId)).Should().BeFalse();
         (await arranged.SeedContext.DeviceModelEvents.AsNoTracking().CountAsync(e => e.DeviceId == arranged.DeviceId))
             .Should().Be(eventsBefore, "removing the last source records no event, and earlier events are kept for their retention");
@@ -142,9 +135,8 @@ public sealed class DeviceRemovalHistoryTests
     [Fact]
     public async Task A_device_a_utility_meter_reads_from_is_kept_offline_with_an_alert_when_its_plugin_removes_it()
     {
-        var signal = new CountingSignal();
         await using var arranged = await ArrangeSinkAsync(
-            nameof(A_device_a_utility_meter_reads_from_is_kept_offline_with_an_alert_when_its_plugin_removes_it), new RemovalGuard(), signal);
+            nameof(A_device_a_utility_meter_reads_from_is_kept_offline_with_an_alert_when_its_plugin_removes_it), new RemovalGuard());
         arranged.SeedContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Main meter", UtilityType.Electricity, arranged.DeviceId,
             "energy", "kWh", MeasurementKind.CumulativeCounter, null, null, true, null, At));
         await arranged.SeedContext.SaveChangesAsync();
@@ -157,7 +149,6 @@ public sealed class DeviceRemovalHistoryTests
         device.Sources.Should().ContainSingle(source => source.ExternalId == arranged.ExternalId)
             .Which.Health.Should().Be(SourceHealth.Offline);
         device.Availability.Should().Be(DeviceAvailability.Offline);
-        signal.Requests.Should().Be(0, "the device stays, so there is no history for the sweep to delete");
         await arranged.KeptAlerts.Received(1).KeptAsync(arranged.DeviceId, "Removed lock",
             Arg.Is<IReadOnlyList<string>>(names => names.SequenceEqual(new[] { "Main meter" })), Arg.Any<CancellationToken>());
 
@@ -175,8 +166,7 @@ public sealed class DeviceRemovalHistoryTests
     public async Task Removing_one_of_two_sources_records_one_event_and_one_job()
     {
         var guard = new RemovalGuard();
-        var signal = new CountingSignal();
-        await using var arranged = await ArrangeSinkAsync(nameof(Removing_one_of_two_sources_records_one_event_and_one_job), guard, signal);
+        await using var arranged = await ArrangeSinkAsync(nameof(Removing_one_of_two_sources_records_one_event_and_one_job), guard);
         var otherInstanceId = Guid.NewGuid();
         arranged.SeedContext.SeedPluginInstance(otherInstanceId);
         arranged.SeedContext.ChangeTracker.Clear();
@@ -199,14 +189,13 @@ public sealed class DeviceRemovalHistoryTests
         removalEvents.Should().ContainSingle();
         (await arranged.SeedContext.DeviceModelEvents.AsNoTracking().CountAsync(modelEvent => modelEvent.DeviceId == arranged.DeviceId)).Should().Be(eventsBefore + 1);
         (await arranged.SeedContext.DeviceModelJobs.AsNoTracking().CountAsync(job => job.DeviceId == arranged.DeviceId)).Should().Be(jobsBefore + 1);
-        signal.Requests.Should().Be(0, "the device survives, so there is no history for the sweep to delete");
     }
 
     [Fact]
     public async Task Rows_written_for_a_device_while_it_is_being_removed_are_swept_too()
     {
         var guard = new RemovalGuard();
-        await using var arranged = await ArrangeSinkAsync(nameof(Rows_written_for_a_device_while_it_is_being_removed_are_swept_too), guard, new CountingSignal());
+        await using var arranged = await ArrangeSinkAsync(nameof(Rows_written_for_a_device_while_it_is_being_removed_are_swept_too), guard);
         await arranged.Sink.DeviceRemovedAsync(arranged.ExternalId, CancellationToken.None);
         await SweepToCompletionAsync(arranged.SeedContext);
 
@@ -218,17 +207,15 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     [Fact]
-    public async Task A_failed_device_removal_by_its_plugin_signals_nothing_and_leaves_every_row_in_place()
+    public async Task A_failed_device_removal_by_its_plugin_leaves_every_row_in_place()
     {
         var guard = new RemovalGuard();
-        var signal = new CountingSignal();
-        await using var arranged = await ArrangeSinkAsync(nameof(A_failed_device_removal_by_its_plugin_signals_nothing_and_leaves_every_row_in_place), guard, signal);
+        await using var arranged = await ArrangeSinkAsync(nameof(A_failed_device_removal_by_its_plugin_leaves_every_row_in_place), guard);
         await MakeRemovalFailInDatabaseAsync(arranged.SeedContext, arranged.DeviceId);
 
         var act = async () => await arranged.Sink.DeviceRemovedAsync(arranged.ExternalId, CancellationToken.None);
 
         await act.Should().ThrowAsync<DbUpdateException>();
-        signal.Requests.Should().Be(0);
         (await arranged.SeedContext.MergeSuggestions.AsNoTracking().CountAsync()).Should().BeGreaterThan(0, "the suggestion delete rolled back with the failed save");
         await SweepToCompletionAsync(arranged.SeedContext);
         await AssertHistoryAsync(arranged.SeedContext, arranged.DeviceId, expected: RowsPerKind, "the device is still there, so its history is not an orphan's");
@@ -291,9 +278,9 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     [Fact]
-    public async Task The_sweep_deletes_history_of_devices_that_no_longer_exist_without_any_signal_and_keeps_the_rest()
+    public async Task The_sweep_deletes_history_of_devices_that_no_longer_exist_and_keeps_the_rest()
     {
-        await using var db = TestDbContextFactory.Create(nameof(The_sweep_deletes_history_of_devices_that_no_longer_exist_without_any_signal_and_keeps_the_rest));
+        await using var db = TestDbContextFactory.Create(nameof(The_sweep_deletes_history_of_devices_that_no_longer_exist_and_keeps_the_rest));
         var orphanA = Guid.NewGuid();
         var orphanB = Guid.NewGuid();
         var liveId = Guid.NewGuid();
@@ -474,22 +461,13 @@ public sealed class DeviceRemovalHistoryTests
 
     private static async Task<long> SweepToCompletionAsync(ReeveDbContext db)
     {
-        var services = new ServiceCollection().AddScoped<IDeviceHistoryStore>(_ => new DeviceHistoryStore(db)).BuildServiceProvider();
-        var logger = new WarningTrackingLogger<DeviceHistoryOrphanSweepJob>();
-        var sweep = new DeviceHistoryOrphanSweepJob(
-            services.GetRequiredService<IServiceScopeFactory>(),
-            new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()), TimeProvider.System, logger);
-        var tenure = new Reeve.Tests.Shared.TestOwnedContext(DeviceHistoryOrphanSweepJob.Key);
-
-        long total = 0;
-        long deleted;
-        while ((deleted = await sweep.RunPassAsync(tenure, CancellationToken.None)) > 0)
+        var store = new CountingHistoryStore(new DeviceHistoryStore(db));
+        var sweep = new DeviceHistoryOrphansStep(store, NullLogger<DeviceHistoryOrphansStep>.Instance);
+        while (await sweep.RunAsync(CancellationToken.None) is StepOutcome.MoreToDo)
         {
-            total += deleted;
         }
 
-        logger.AssertNoWarningsOrErrors();
-        return total;
+        return store.Deleted;
     }
 
     private static async Task MakeRemovalFailInDatabaseAsync(ReeveDbContext db, Guid deviceId)
@@ -540,7 +518,7 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     private static async Task<(PluginManagementService Service, ReeveDbContext DbContext, IPluginInstanceManager InstanceManager, Guid InstanceId, Guid DeviceId, Guid OtherDeviceId)>
-        ArrangePluginInstanceAsync(string testName, RemovalGuard guard, CountingSignal signal)
+        ArrangePluginInstanceAsync(string testName, RemovalGuard guard)
     {
         var dbContext = TestDbContextFactory.Create(testName, interceptors: [guard]);
         var clock = Substitute.For<ISystemClock>();
@@ -574,7 +552,6 @@ public sealed class DeviceRemovalHistoryTests
             HostModuleStore.InstanceRepository(dbContext),
             HostModuleStore.Context(dbContext),
             replicaIdentity: Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
-            historySweep: signal,
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: null, workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
             activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
@@ -587,7 +564,7 @@ public sealed class DeviceRemovalHistoryTests
         return (service, dbContext, instanceManager, instanceId, deviceId, otherDeviceId);
     }
 
-    private static async Task<SinkHarness> ArrangeSinkAsync(string testName, RemovalGuard guard, CountingSignal signal)
+    private static async Task<SinkHarness> ArrangeSinkAsync(string testName, RemovalGuard guard)
     {
         var seed = TestDbContextFactory.Create(testName);
         var clock = new TestClock(At);
@@ -605,7 +582,6 @@ public sealed class DeviceRemovalHistoryTests
         services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
-        services.AddSingleton<IDeviceHistorySweepSignal>(signal);
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
         services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>());
@@ -670,17 +646,18 @@ public sealed class DeviceRemovalHistoryTests
         }
     }
 
-    private sealed class CountingSignal : IDeviceHistorySweepSignal
+    private sealed class CountingHistoryStore(IDeviceHistoryStore inner) : IDeviceHistoryStore
     {
-        private int requests;
+        public long Deleted { get; private set; }
 
-        public int Requests => Volatile.Read(ref requests);
+        public Task<IReadOnlyList<Guid>> FindOrphansAsync(CancellationToken cancellationToken) => inner.FindOrphansAsync(cancellationToken);
 
-        public void Request() => Interlocked.Increment(ref requests);
-
-        public Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public IDisposable ListenForPeers() => Substitute.For<IDisposable>();
+        public async Task<long> DeleteHistoryAsync(Guid logicalDeviceId, CancellationToken cancellationToken)
+        {
+            var deleted = await inner.DeleteHistoryAsync(logicalDeviceId, cancellationToken);
+            Deleted += deleted;
+            return deleted;
+        }
     }
 
     private sealed class DeleteCounter : DbCommandInterceptor

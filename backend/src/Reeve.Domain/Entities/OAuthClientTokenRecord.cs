@@ -39,25 +39,12 @@ public sealed class OAuthClientTokenRecord
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
     public void Update(string accessTokenEncrypted, string? refreshTokenEncrypted, DateTimeOffset expiresAt,
-        string scopeSpaceSeparated, DateTimeOffset updatedAtUtc, bool preserveRefreshTokenIfNull = true)
+        string scopeSpaceSeparated, DateTimeOffset updatedAtUtc)
     {
         AccessTokenEncrypted = accessTokenEncrypted ?? throw new ArgumentNullException(nameof(accessTokenEncrypted));
-        if (refreshTokenEncrypted is not null)
-        {
-            RefreshTokenEncrypted = refreshTokenEncrypted;
-        }
-        else if (!preserveRefreshTokenIfNull)
-        {
-            RefreshTokenEncrypted = null;
-        }
+        RefreshTokenEncrypted = refreshTokenEncrypted;
         ExpiresAt = expiresAt;
         ScopeSpaceSeparated = scopeSpaceSeparated ?? string.Empty;
-        UpdatedAtUtc = updatedAtUtc;
-    }
-
-    public void ClearRefreshToken(DateTimeOffset updatedAtUtc)
-    {
-        RefreshTokenEncrypted = null;
         UpdatedAtUtc = updatedAtUtc;
     }
 }

@@ -93,7 +93,7 @@ public sealed class WidgetRepositoryServiceChecksumTests : IDisposable
             db: db, auditWriter: Substitute.For<IAuditWriter>(), clock: clock, httpClientFactory: null!,
             objectStorageProvider: storage, hostPolicy: null!, credentialStore: Substitute.For<IRepositoryCredentialStore>(),
             ociClient: ociClient, ssrfGuard: null!, blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-            indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All);
+            indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: null!);
     }
 
     private async Task<WidgetCacheEntry> SyncAsync()

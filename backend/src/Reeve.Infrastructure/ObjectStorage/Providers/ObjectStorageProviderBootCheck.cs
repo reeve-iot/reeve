@@ -58,7 +58,7 @@ public static class ObjectStorageProviderBootCheck
     {
         var raw = await db.RuntimeSettings
             .AsNoTracking()
-            .Where(r => r.Category == MigrationStatusCache.RuntimeSettingsCategory && r.Key == MigrationStatusCache.ActiveBackendKey)
+            .Where(r => r.Category == ObjectStorageStateCache.RuntimeSettingsCategory && r.Key == ObjectStorageStateCache.ActiveBackendKey)
             .Select(r => r.Value)
             .FirstOrDefaultAsync(cancellationToken);
         return ActiveName(raw);

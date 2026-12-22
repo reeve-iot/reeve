@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Repositories;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
-using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Api.Controllers;
 
@@ -96,8 +95,7 @@ public sealed class ResourceIndexesController(
         {
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Index not found"));
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException
-            && !DatabaseContention.IsDatabaseFault(ex))
+        catch (Exception ex) when (ex is RepositorySyncFailedException or TimeoutException or OperationCanceledException)
         {
             return Accepted();
         }

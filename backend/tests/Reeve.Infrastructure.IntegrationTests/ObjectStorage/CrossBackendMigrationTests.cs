@@ -39,7 +39,7 @@ public sealed class CrossBackendMigrationTests : IDisposable
         }
     }
 
-    private (ServiceProvider Sp, ObjectStorageMigrationEngine Engine, MigrationStatusCache Cache, FilesystemObjectStorageBackend Fs)
+    private (ServiceProvider Sp, ObjectStorageMigrationEngine Engine, ObjectStorageStateCache Cache, FilesystemObjectStorageBackend Fs)
         BuildHarness(ReeveDbContext db)
     {
         var services = new ServiceCollection();
@@ -64,19 +64,16 @@ public sealed class CrossBackendMigrationTests : IDisposable
             NullLogger<FilesystemObjectStorageBackend>.Instance));
         services.AddKeyedSingleton<IObjectStorageBackend>("fs", (sp, _) => sp.GetRequiredService<FilesystemObjectStorageBackend>());
 
-        services.AddSingleton<MigrationStatusCache>();
-        services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(
-            sp, sp.GetRequiredService<MigrationStatusCache>(), new[] { "db", "fs" }));
+        services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(sp));
         services.AddSingleton<IObjectStorageBackendCapProvider>(sp =>
             new RegisteredBackendCapProvider(sp.GetRequiredService<BackendCapReader>(), new[] { "db", "fs" }));
 
         services.AddLogging();
-        services.AddSingleton<IMigrationFence, PlainMigrationFence>();
-        services.AddSingleton<ObjectStorageMigrationEngine>();
+        services.AddStorageSwitch();
 
         var sp2 = services.BuildServiceProvider();
         var engine = sp2.GetRequiredService<ObjectStorageMigrationEngine>();
-        var cache = sp2.GetRequiredService<MigrationStatusCache>();
+        var cache = sp2.GetRequiredService<ObjectStorageStateCache>();
         var fs = sp2.GetRequiredService<FilesystemObjectStorageBackend>();
         return (sp2, engine, cache, fs);
     }
@@ -120,7 +117,7 @@ public sealed class CrossBackendMigrationTests : IDisposable
             });
             await db.SaveChangesAsync();
 
-            await engine.RunAsync(id, new TestOwnedContext(), CancellationToken.None);
+            await engine.RunAsync(id, CancellationToken.None);
 
             using var verify = await TestDbContextFactory.CreateAsync(
                 nameof(DB_to_FS_migration_preserves_sensitive_flag_round_trip_decrypts), ensureFresh: false);
@@ -131,15 +128,7 @@ public sealed class CrossBackendMigrationTests : IDisposable
             final.CopiedObjects.Should().Be(2);
             final.Error.Should().BeNull();
 
-            var snapshotRows = await verify.ObjectStorageMigrationObjects
-                .AsNoTracking()
-                .Where(o => o.MigrationId == id)
-                .ToListAsync();
-            snapshotRows.Should().HaveCount(2);
-            snapshotRows.Single(r => r.Key == "config").Sensitive.Should().BeFalse();
-            snapshotRows.Single(r => r.Key == "fabric/abc").Sensitive.Should().BeTrue();
-
-            cache.ActiveBackend.Should().Be("fs");
+            cache.Get().ActiveBackend.Should().Be("fs");
 
             await using var plainRead = await fs.OpenReadAsync("matter-plugin", "config", CancellationToken.None);
             plainRead.Should().NotBeNull();
@@ -193,9 +182,9 @@ public sealed class CrossBackendMigrationTests : IDisposable
             });
             await db.SaveChangesAsync();
 
-            await engine.RunAsync(id, new TestOwnedContext(), CancellationToken.None);
+            await engine.RunAsync(id, CancellationToken.None);
 
-            cache.ActiveBackend.Should().Be("fs");
+            cache.Get().ActiveBackend.Should().Be("fs");
             (await fs.GetMetadataAsync("widgets", "deleted-since", CancellationToken.None)).Should().BeNull();
             await using var kept = await fs.OpenReadAsync("widgets", "kept", CancellationToken.None);
             using var reader = new StreamReader(kept!);
@@ -224,14 +213,14 @@ public sealed class CrossBackendMigrationTests : IDisposable
             });
             await db.SaveChangesAsync();
 
-            await engine.RunAsync(id, new TestOwnedContext(), CancellationToken.None);
+            await engine.RunAsync(id, CancellationToken.None);
 
             using var verify = await TestDbContextFactory.CreateAsync(nameof(DB_to_FS_migration_with_no_objects_completes), ensureFresh: false);
             var final = await verify.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == id);
 
             final.Status.Should().Be(ObjectStorageMigrationStatus.Done);
             final.TotalObjects.Should().Be(0);
-            cache.ActiveBackend.Should().Be("fs");
+            cache.Get().ActiveBackend.Should().Be("fs");
         }
     }
 

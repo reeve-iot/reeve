@@ -6,13 +6,7 @@ namespace Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 internal static class TestObjectStorageProviderHelpers
 {
     public static ObjectStorageProvider CreateProvider(IObjectStorageBackend backend) =>
-        new(new FixedBackendGate(backend));
-
-    private sealed class FixedBackendGate(IObjectStorageBackend backend) : IObjectStorageGate
-    {
-        public IObjectStorageBackend CurrentBackendHint => backend;
-
-        public Task<ObjectStorageLease> EnterAsync(bool mutating, CancellationToken ct) =>
-            Task.FromResult(new ObjectStorageLease(backend, owned: null, ownedContext: null, mutating));
-    }
+        new(
+            new ObjectStorageStateCache(_ => Task.FromResult(new ObjectStorageState("db", null, null))),
+            new MapBackendResolver(new Dictionary<string, IObjectStorageBackend> { ["db"] = backend }));
 }

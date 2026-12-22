@@ -17,7 +17,7 @@ namespace Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 [Collection("InfrastructureIntegration")]
 public sealed class ObjectStorageMigrationSizeTests
 {
-    private static (ServiceProvider Sp, ObjectStorageMigrationEngine Engine, MigrationStatusCache Cache, SizeRecordingBackend Target)
+    private static (ServiceProvider Sp, ObjectStorageMigrationEngine Engine, ObjectStorageStateCache Cache, SizeRecordingBackend Target)
         BuildHarness(ReeveDbContext db)
     {
         var services = new ServiceCollection();
@@ -42,16 +42,13 @@ public sealed class ObjectStorageMigrationSizeTests
             return target;
         });
 
-        services.AddSingleton<MigrationStatusCache>();
-        services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(
-            sp, sp.GetRequiredService<MigrationStatusCache>(), new[] { "db", "sizespy" }));
+        services.AddScoped<IObjectStorageBackendResolver>(sp => new KeyedBackendResolver(sp));
         services.AddSingleton<IObjectStorageBackendCapProvider>(new DefaultObjectStorageBackendCapProvider(new[] { "db", "sizespy" }));
         services.AddLogging();
-        services.AddSingleton<IMigrationFence, PlainMigrationFence>();
-        services.AddSingleton<ObjectStorageMigrationEngine>();
+        services.AddStorageSwitch();
 
         var sp = services.BuildServiceProvider();
-        return (sp, sp.GetRequiredService<ObjectStorageMigrationEngine>(), sp.GetRequiredService<MigrationStatusCache>(), target);
+        return (sp, sp.GetRequiredService<ObjectStorageMigrationEngine>(), sp.GetRequiredService<ObjectStorageStateCache>(), target);
     }
 
     private static async Task SeedSourceAsync(
@@ -94,19 +91,12 @@ public sealed class ObjectStorageMigrationSizeTests
         var (sp, engine, _, target) = BuildHarness(db);
         await using (sp)
         {
-            await engine.RunAsync(id, new TestOwnedContext(), CancellationToken.None);
+            await engine.RunAsync(id, CancellationToken.None);
 
             using var verify = await TestDbContextFactory.CreateAsync(
                 nameof(Copy_streams_with_known_size_without_buffering_whole_object), ensureFresh: false);
             var final = await verify.ObjectStorageMigrations.AsNoTracking().FirstAsync(m => m.Id == id);
             final.Status.Should().Be(ObjectStorageMigrationStatus.Done);
-
-            var snap = await verify.ObjectStorageMigrationObjects.AsNoTracking()
-                .Where(o => o.MigrationId == id)
-                .Select(o => new { o.Namespace, o.Key, o.Size, o.Sensitive })
-                .ToListAsync();
-            snap.Should().Contain(o => o.Namespace == "plain" && o.Key == "doc" && o.Size == plainPayload.Length);
-            snap.Should().Contain(o => o.Namespace == "secret" && o.Key == "cred" && o.Size == secretPayload.Length);
 
             target.SizeHintFor("plain", "doc").Should().Be(plainPayload.Length,
                 "the copy step must stream a non-sensitive object with a known length, not size: null");

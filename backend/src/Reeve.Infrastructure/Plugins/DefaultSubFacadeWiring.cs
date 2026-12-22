@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Security;
@@ -373,20 +374,6 @@ internal sealed class ScopedPushDeviceAccess(IServiceScopeFactory scopeFactory) 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await db.UserPushDevices.Where(d => d.Id == deviceId).ExecuteDeleteAsync(ct);
-    }
-}
-
-internal sealed class ScopedOAuthClientTokenAccess(IServiceScopeFactory scopeFactory, string ownerPluginTypeId) : IOAuthClientTokenAccess
-{
-    public async Task<OAuthClientTokenSet?> GetAsync(Guid pluginInstanceId, CancellationToken ct)
-    {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var ownsInstance = await db.PluginInstances.AsNoTracking()
-            .AnyAsync(i => i.Id == pluginInstanceId && i.PluginTypeId == ownerPluginTypeId, ct);
-        if (!ownsInstance) return null;
-        var store = scope.ServiceProvider.GetRequiredService<IPluginOAuthClientTokenStore>();
-        return await store.GetAsync(pluginInstanceId, ct);
     }
 }
 

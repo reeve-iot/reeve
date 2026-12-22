@@ -8,3 +8,5 @@ public sealed class RepositoryCredentialAttachRefusedException(string reason, st
 
     public string Reason { get; } = reason;
 }
+
+public sealed class RepositorySyncFailedException(string message) : Exception(message);

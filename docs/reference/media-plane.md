@@ -358,12 +358,12 @@ viewer a reconnect. Registration never changes the hold, or the second viewer of
 A path is registered when a viewer first opens that camera, and nothing in deleting a camera, removing a plugin
 instance or re-keying a device source reaches the plane. The sweep closes that: it reads every path the plane holds,
 works out which ones this backend would register for the device sources that still exist, and deletes the rest. It
-runs on the one replica that owns the `media-plane-path-sweep` kind, and a plane that is not deployed is never asked
+is the maintenance step `media-paths`, which runs once in the home, and a plane that is not deployed is never asked
 anything.
 
-It runs hourly, and as soon as the owning replica applies a switch change; a switch made on another replica reaches
-the owner over the cluster bus. While it has something outstanding (a path it had to skip because a viewer was
-reading it, or a plane that did not answer) it runs once a minute, since nothing signals a reader leaving. The sweep
+It runs every five minutes, which is also how long a switch change can wait for it. While it has something
+outstanding (a path it had to skip because a viewer was reading it, or a plane that did not say whether one is) it
+runs once a minute, since nothing signals a reader leaving. The sweep
 reads the plane before the cameras, so a camera that appears in between owns any path it finds. A database read
 failure abandons the sweep.
 
