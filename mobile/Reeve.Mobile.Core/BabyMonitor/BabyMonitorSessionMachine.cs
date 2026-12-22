@@ -4,7 +4,7 @@ namespace Reeve.Mobile.Core.BabyMonitor;
 
 public static class BabyMonitorSessionMachine
 {
-    public static MonitorStep Reduce(MonitorSession s, MonitorInput input, TimeSpan now, MonitorTimings t)
+    public static MonitorStep Reduce(MonitorSession s, MonitorInput input, TimeSpan now, MonitorTimings t, bool anotherRoomRings = false)
     {
         var fx = new List<MonitorEffect>();
         s = input switch
@@ -22,8 +22,13 @@ public static class BabyMonitorSessionMachine
             DeadManFired when s.Lifecycle != MonitorLifecycle.Off => s with { DeadManForced = true },
             _ => s,
         };
-        return new MonitorStep(Settle(s, now, t, fx), fx);
+        return new MonitorStep(Settle(s, now, t, anotherRoomRings, fx), fx);
     }
+
+    public static MonitorSession AfterRingInAnotherRoom(MonitorSession s, RingKind kind)
+        => kind == RingKind.Lost
+            ? s with { LossRung = s.LossRung || s.Loss is not null }
+            : EndLossRing(s);
 
     private static MonitorSession OnStart(MonitorSession s, StartRequested start, TimeSpan now)
     {
@@ -212,6 +217,9 @@ public static class BabyMonitorSessionMachine
     private static MonitorSession EndEpisodeRing(MonitorSession s)
         => s.Ring is { Kind: RingKind.Episode } ? s with { Ring = null } : s;
 
+    private static MonitorSession EndLossRing(MonitorSession s)
+        => s.Ring is { Kind: RingKind.Lost } ? s with { Ring = null } : s;
+
     private static MonitorSession Offer(MonitorSession s, Guid episodeId, int ringCount, TimeSpan now, List<MonitorEffect> fx)
     {
         var heard = s.Heard is { } h && h.EpisodeId == episodeId ? h : null;
@@ -329,7 +337,7 @@ public static class BabyMonitorSessionMachine
     {
         if (ack.EpisodeId is not { } named)
         {
-            return s.Ring is { Kind: RingKind.Test } ? s with { Ring = null } : s;
+            return s.Ring is { Kind: not RingKind.Episode } ? s with { Ring = null } : s;
         }
 
         if (named != s.OpenEpisodeId)
@@ -337,7 +345,7 @@ public static class BabyMonitorSessionMachine
             return s;
         }
 
-        if (s.Ring is { Kind: RingKind.Test })
+        if (s.Ring is { Kind: not RingKind.Episode })
         {
             return s with { Ring = null };
         }
@@ -413,19 +421,19 @@ public static class BabyMonitorSessionMachine
         return MonitorSession.Off(s.ProfileId, s.ProfileName, reason, s.Seq + 1);
     }
 
-    private static MonitorSession Settle(MonitorSession s, TimeSpan now, MonitorTimings t, List<MonitorEffect> fx)
+    private static MonitorSession Settle(MonitorSession s, TimeSpan now, MonitorTimings t, bool anotherRoomRings, List<MonitorEffect> fx)
     {
         if (s.Lifecycle == MonitorLifecycle.Off)
         {
             return s;
         }
 
-        if (s.Ring is { } ring && now - ring.StartedAt >= t.RingCap)
+        if (s.Ring is { } ring && now - ring.StartedAt >= t.CapOf(ring.Kind))
         {
             s = s with { Ring = null };
         }
 
-        s = SettleLoss(s, now, t);
+        s = SettleLossRing(SettleLoss(s, now, t), now, t, anotherRoomRings, fx);
         if (!s.InFlight && now >= s.NextRequestAt)
         {
             var seq = s.Seq + 1;
@@ -440,7 +448,7 @@ public static class BabyMonitorSessionMachine
     {
         if (s.LossClearSince is { } since && now - since >= t.ProblemLatchClearAfter)
         {
-            s = s with { LossLatch = [], LossClearSince = null };
+            s = s with { LossLatch = [], LossClearSince = null, LossRung = false };
         }
 
         var cause = LossCause(s, now, t);
@@ -465,6 +473,22 @@ public static class BabyMonitorSessionMachine
         return s.LossLatch.Count > 0 ? s with { LossClearSince = s.LossClearSince ?? now } : s;
     }
 
+    private static MonitorSession SettleLossRing(MonitorSession s, TimeSpan now, MonitorTimings t, bool anotherRoomRings, List<MonitorEffect> fx)
+    {
+        if (s.Loss is not { } loss)
+        {
+            return EndLossRing(s);
+        }
+
+        if (s.LossRung || s.Ring is not null || anotherRoomRings || t.LossRingAfter is not { } after || now - loss.Since < after)
+        {
+            return s;
+        }
+
+        fx.Add(new RingStarted(s.ProfileId, RingKind.Lost, null));
+        return s with { LossRung = true, Ring = new MonitorRing(RingKind.Lost, now, null) };
+    }
+
     private static LossKind? LossCause(MonitorSession s, TimeSpan now, MonitorTimings t)
     {
         if (now - (s.LastContactAt ?? s.StartedAt) >= t.LinkLossAfter)
@@ -474,7 +498,7 @@ public static class BabyMonitorSessionMachine
 
         if (s.DeadManForced) return LossKind.NoServer;
         if (s.EvaluatorStale) return LossKind.EvaluatorStale;
-        return s.CameraFaults.Count > 0 ? LossKind.CameraHealth : null;
+        return BabyMonitorLiveness.CameraLoss(s.CameraFaults);
     }
 
     private static MonitorSession Emit(MonitorSession s, List<MonitorEffect> fx, MonitorEffect effect)

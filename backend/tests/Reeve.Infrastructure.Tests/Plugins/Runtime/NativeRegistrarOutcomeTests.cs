@@ -255,22 +255,22 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     [Fact]
     public async Task A_targetable_type_whose_artifact_exports_no_factory_is_a_kind_change_at_the_version()
     {
-        var dir = StageFixture("PluginWithTrigger", "PluginWithTrigger.dll", "trigger-now");
-        _targetable = new FakeTargetableTypes("trigger-now");
+        var dir = StageFixture("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", "blocks-now");
+        _targetable = new FakeTargetableTypes("blocks-now");
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Result.Should().Be(new CallResult.Failed("kind changed", Version) { RepeatsOnBoot = true });
-        SingleOccurrence("trigger-now").Key.Should().Be(new OccurrenceKey(
-            "replica-a", SingleOccurrence("trigger-now").Key.Incarnation, new FaultSubject.Registration("trigger-now"), Version));
+        SingleOccurrence("blocks-now").Key.Should().Be(new OccurrenceKey(
+            "replica-a", SingleOccurrence("blocks-now").Key.Incarnation, new FaultSubject.Registration("blocks-now"), Version));
     }
 
     [Fact]
     public async Task The_rows_decide_a_kind_change_not_a_copy_read_earlier()
     {
-        var dir = StageFixture("PluginWithTrigger", "PluginWithTrigger.dll", "trigger-now");
+        var dir = StageFixture("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", "blocks-now");
         _records.ReplaceTargetable([]);
-        _targetable = new FakeTargetableTypes("trigger-now");
+        _targetable = new FakeTargetableTypes("blocks-now");
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
@@ -280,53 +280,85 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     [Fact]
     public async Task A_kind_change_whose_rows_cannot_be_read_is_a_fault_that_blames_no_version()
     {
-        var dir = StageFixture("PluginWithTrigger", "PluginWithTrigger.dll", "trigger-now");
+        var dir = StageFixture("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", "blocks-now");
         _targetable = FakeTargetableTypes.Unreadable();
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Result.Should().Be(new CallResult.Failed("could not read whether the type has instances", null));
-        _records.Occurrences.ForType("trigger-now").Should().ContainSingle().Which.Key.Version.Should().BeNull();
+        _records.Occurrences.ForType("blocks-now").Should().ContainSingle().Which.Key.Version.Should().BeNull();
     }
 
     [Fact]
     public async Task A_type_without_instances_whose_artifact_exports_no_factory_is_not_applicable_and_records_nothing()
     {
-        var dir = StageFixture("PluginWithTrigger", "PluginWithTrigger.dll", "trigger-only");
+        var dir = StageFixture("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", "blocks-only");
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Result.Should().Be(new CallResult.NotApplicable());
-        _records.Occurrences.ForType("trigger-only").Should().BeEmpty();
-        _registry.IsInstanceless("trigger-only", Version).Should().BeTrue(
+        _records.Occurrences.ForType("blocks-only").Should().BeEmpty();
+        _registry.IsInstanceless("blocks-only", Version).Should().BeTrue(
             "the native registrar must publish the version-scoped kind used by config and options flow resolution");
+    }
+
+    [Theory]
+    [InlineData("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", "blocks-only", "blocks-only.counting")]
+    [InlineData("PluginWithLazyDependency", FixtureDll, FixtureTypeId, "lazy-dependency-block")]
+    public async Task A_declared_trigger_type_is_named_in_one_warning_and_the_other_parts_register(
+        string fixture, string entryDll, string typeId, string blockTypeId)
+    {
+        var dir = StageFixture(fixture, entryDll, typeId, adjust: descriptor => descriptor with
+        {
+            Parts = descriptor.Parts with { Triggers = [new TriggerTypeDescriptor("fixture.trigger", "Fixture", "Fixture", [], [])] },
+        });
+        var log = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingLog<NativeRegistrar>();
+        var blocks = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true);
+
+        var outcome = await Registrar(log: log, blocks: blocks).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
+        await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        blocks.OwnedBy(typeId).Select(block => block.BlockTypeId).Should().Contain(blockTypeId);
+        log.At(Microsoft.Extensions.Logging.LogLevel.Warning).Should().ContainSingle()
+            .Which.Should().ContainAll(typeId, Version, "fixture.trigger");
+    }
+
+    [Fact]
+    public async Task A_plugin_that_declares_no_trigger_type_registers_without_a_warning()
+    {
+        var dir = StageFixture("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", "blocks-only");
+        var log = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingLog<NativeRegistrar>();
+
+        await Registrar(log: log).RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
+
+        log.At(Microsoft.Extensions.Logging.LogLevel.Warning).Should().BeEmpty();
     }
 
     [Fact]
     public async Task A_declined_native_registration_keeps_an_existing_instanceless_mark()
     {
-        var dir = StageFixture("PluginWithTrigger", "PluginWithTrigger.dll", "trigger-now");
-        _targetable = new FakeTargetableTypes("trigger-now");
-        _registry.MarkInstanceless("trigger-now", "1.0.0");
+        var dir = StageFixture("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", "blocks-now");
+        _targetable = new FakeTargetableTypes("blocks-now");
+        _registry.MarkInstanceless("blocks-now", "1.0.0");
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Result.Should().Be(new CallResult.Failed("kind changed", Version) { RepeatsOnBoot = true });
-        _registry.IsInstanceless("trigger-now", "1.0.0").Should().BeTrue();
-        _registry.IsInstanceless("trigger-now", Version).Should().BeFalse();
+        _registry.IsInstanceless("blocks-now", "1.0.0").Should().BeTrue();
+        _registry.IsInstanceless("blocks-now", Version).Should().BeFalse();
     }
 
     [Fact]
     public async Task A_gate_decline_keeps_an_existing_instanceless_mark()
     {
         var dir = NewDir();
-        WriteManifest(dir, "trigger-now", "Missing.dll", describable: false);
-        _registry.MarkInstanceless("trigger-now", "1.0.0");
+        WriteManifest(dir, "blocks-now", "Missing.dll", describable: false);
+        _registry.MarkInstanceless("blocks-now", "1.0.0");
 
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Result.Should().BeOfType<CallResult.Failed>();
-        _registry.IsInstanceless("trigger-now", "1.0.0").Should().BeTrue();
+        _registry.IsInstanceless("blocks-now", "1.0.0").Should().BeTrue();
     }
 
     [Fact]
@@ -344,8 +376,8 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     [Fact]
     public async Task A_hot_native_registration_only_type_resolves_as_not_found_when_a_flow_is_started()
     {
-        const string typeId = "trigger-only";
-        var dir = StageFixture("PluginWithTrigger", "PluginWithTrigger.dll", typeId);
+        const string typeId = "blocks-only";
+        var dir = StageFixture("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll", typeId);
         var registration = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
         registration.Result.Should().BeOfType<CallResult.NotApplicable>();
 
@@ -467,22 +499,25 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         await db.SaveChangesAsync();
     }
 
-    private NativeRegistrar Registrar(NativeBootLedger? ledger = null, Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue? catalogue = null) =>
+    private NativeRegistrar Registrar(
+        NativeBootLedger? ledger = null, Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue? catalogue = null,
+        Microsoft.Extensions.Logging.ILogger<NativeRegistrar>? log = null, Reeve.Infrastructure.Automations.WorkflowBlockRegistry? blocks = null) =>
         new(
             catalogue ?? Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(),
             _registry,
-            NullLogger<NativeRegistrar>.Instance,
+            log ?? NullLogger<NativeRegistrar>.Instance,
             _targetable,
             _records,
             ledger ?? new NativeBootLedger(),
-            new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true),
+            blocks ?? new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true),
             new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(),
-            pooledParts: PooledParts(ledger),
+            pooledParts: PooledParts(ledger, blocks),
             verification: Reeve.Tests.Shared.InertTypeVerification.Instance);
 
-    private Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar PooledParts(NativeBootLedger? ledger) =>
+    private Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar PooledParts(
+        NativeBootLedger? ledger, Reeve.Infrastructure.Automations.WorkflowBlockRegistry? blocks) =>
         Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.RegistrarOver(
-            _paths, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), ledger ?? new NativeBootLedger(), _records,
+            _paths, blocks ?? new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), ledger ?? new NativeBootLedger(), _records,
             new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots());
 
     private FaultOccurrences SingleOccurrence(string pluginTypeId) =>
