@@ -187,7 +187,7 @@ These unit kinds are registered on every replica and placed by the cluster libra
 | Group | Kinds |
 |---|---|
 | Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the observation sweep, the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
-| Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
+| Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
 | Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
@@ -227,7 +227,7 @@ Each job asks the library whether the replica still owns the kind immediately be
 - If no replica owns the kind at that moment, the request is lost and the new owner's first pass refreshes.
 - Every replica also refreshes its own cache of the references it holds when the owner publishes changed candidates and when its bus connection is restored, and restarts its local instances that use a rotated secret.
 
-Demo content is seeded by a durable cluster command of the kind `demo-content-seed`, not inside the request that asks for it. Any replica writes the command row and the kind's owner runs it. A run interrupted by the owner's loss is run again by the next owner, and every step resumes from what the previous attempt left. The run goes on once the plugin instance runs on the owner, and its devices count as synced only when they appear in the database within 30 s. When the instance cannot run there, the outcome says why. Any replica answers a run's progress from the same row, long-polling up to 2 s, and the row is kept for the library's command retention (24 hours).
+Demo content is seeded by one run at a time for the whole installation, not inside the request that asks for it. A start while a run is active answers that run. Any replica answers the state of the last run. When the replica that carries the run stops, the run fails with "The run was interrupted by a restart. Start it again.", and a new run reuses what it left. The devices count as synced only when they appear in the database within 30 s. When the plugin instance cannot run, the outcome says why.
 
 The object-storage migration runs on the owner of `object-storage-migration`, and a backend switch asked of any
 replica wakes that owner's loop. A new owner resumes whatever the former one left, and a snapshot interrupted midway

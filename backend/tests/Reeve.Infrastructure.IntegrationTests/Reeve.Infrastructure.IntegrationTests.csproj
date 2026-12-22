@@ -74,6 +74,7 @@
     <Compile Include="..\Shared\ReeveMachineProbeBlocks.cs" Link="Shared\ReeveMachineProbeBlocks.cs" />
     <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Spin.cs" Link="Shared\Spin.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\DemoContent\ScriptedSeeder.cs" Link="Shared\ScriptedSeeder.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestWakeSource.cs" Link="Shared\TestWakeSource.cs" />
     <Compile Include="..\Shared\TestTriggerRunDispatcher.cs" Link="Shared\TestTriggerRunDispatcher.cs" />
