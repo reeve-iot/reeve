@@ -6,7 +6,6 @@ using Reeve.Cluster.Redis;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Configuration.Features;
-using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.Repositories.Reconciling;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Security.Reconciling;
@@ -72,7 +71,6 @@ internal static class ClusterHostRegistration
         services.AddConfigView<StoredMediaPlaneSwitches>(MediaPlaneReconciler.Type);
         services.AddFeatureConfig(FeatureKeys.MediaPlane, configuration, ManagedMediaPlane.Binding);
         services.AddConfigView<MatterBridgeState>(MatterBridgeReconciler.Type);
-        services.AddConfigView<AppliedSnapshotState>(AppliedSnapshotReconciler.Type);
         services.AddConfigView<EgressAllowlistSnapshot>(EgressReconciler.Type);
         services.AddFeatureConfig(FeatureKeys.Egress, configuration, ManagedEgress.Binding);
         services.AddConfigView<HomeConfig>(HomeReconciler.Type);
@@ -86,7 +84,6 @@ internal static class ClusterHostRegistration
 
         if (!migrateOnly)
         {
-            services.AddSingleton<IHostedService, Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotUnmanageService>();
             services.AddClusterAskAuthentication(configuration);
             services.AddReeveClusterRedis(options =>
             {

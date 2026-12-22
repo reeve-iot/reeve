@@ -5,14 +5,22 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Reeve.Cluster;
+using Reeve.Application.Alerts;
+using Reeve.Application.Secrets;
+using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
+using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Infrastructure.Workloads.HostSettings;
+using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Providers;
@@ -34,11 +42,14 @@ internal sealed class HostSettingsHarness
 
     private readonly ReeveDbContext db;
 
+    private readonly IManagedWorkloadSettings managed;
+
     private readonly ServiceProvider provider;
 
-    public HostSettingsHarness(ReeveDbContext db, IDataProtectionProvider? keys = null)
+    public HostSettingsHarness(ReeveDbContext db, IDataProtectionProvider? keys = null, IManagedWorkloadSettings? managed = null)
     {
         this.db = db;
+        this.managed = managed ?? new ManagedWorkloadSettings(ProvidersManaged: false, OrchestratorManaged: false);
         Clock = new TestClock(Now);
         Keys = keys ?? new EphemeralDataProtectionProvider();
         var services = new ServiceCollection();
@@ -52,6 +63,7 @@ internal sealed class HostSettingsHarness
             db,
             new RuntimeSettingsStore(db, new RuntimeSettingsEncryptor(TestDbContextFactory.DataProtectionProvider), new KnownSecretRegistry()),
             new WorkloadSecretProtection(Keys, Rules),
+            this.managed,
             Clock);
         ChangeLog = Substitute.For<IChangeLog>();
         Judge = Substitute.For<IWorkloadOrchestratorSettingsJudge>();
@@ -70,9 +82,8 @@ internal sealed class HostSettingsHarness
 
     public void UseRealJudge(params Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance[] instances)
     {
-        var repository = Substitute.For<IWorkloadInstanceRepository>();
-        repository.ListAllAsync(Arg.Any<CancellationToken>()).Returns((IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance>)instances);
-        var volumes = Substitute.For<IRetainedVolumeRepository>();
+        Instances = instances;
+        repository.ListAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Instances);
         volumes.ListActiveAsync(Arg.Any<CancellationToken>()).Returns((IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume>)[]);
         Judge = new WorkloadOrchestratorSettingsJudge(
             Source,
@@ -86,6 +97,44 @@ internal sealed class HostSettingsHarness
 
     private bool useSourceAsRefresh;
 
+    private readonly IWorkloadInstanceRepository repository = Substitute.For<IWorkloadInstanceRepository>();
+
+    private readonly IRetainedVolumeRepository volumes = Substitute.For<IRetainedVolumeRepository>();
+
+    public IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance> Instances { get; set; } = [];
+
+    public IWorkloadConsentEnforcer Consent { get; } = Substitute.For<IWorkloadConsentEnforcer>();
+
+    public DeclaredWorkloadSettingsWriter DeclaredWriter(IConfiguration declaration)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(db);
+        services.AddSingleton<IWorkloadSettingsStore>(Store);
+        services.AddSingleton(Scope);
+        services.AddSingleton(Rules);
+        services.AddSingleton(Judge);
+        services.AddSingleton(repository);
+        services.AddSingleton(volumes);
+        services.AddSingleton(Consent);
+        services.AddSingleton(provider.GetRequiredService<ICompiledProviderCatalog>());
+        services.AddSingleton<IAlertRegistry>(new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()));
+        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var secrets = Substitute.For<ISecretResolver>();
+        secrets.ResolveUncachedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new SecretProviderException(SecretProviderFailureKind.NotFound, "not found"));
+        var time = new FakeTimeProvider(Now);
+        return new DeclaredWorkloadSettingsWriter(
+            scopes,
+            managed,
+            new DeclaredWorkloadSettingsReader(declaration, ManagedDirectoryState.None, secrets, new KnownSecretRegistry(), time),
+            new ManagedWorkloadJudgement(scopes, Source),
+            Source,
+            Substitute.For<IWorkloadOrchestratorSettingsChanges>(),
+            new EfOpenAlertReader(scopes),
+            time,
+            NullLogger<DeclaredWorkloadSettingsWriter>.Instance);
+    }
+
     public WorkloadSettingsWriteScope Scope { get; }
 
     public IDataProtectionProvider Keys { get; }
@@ -98,7 +147,7 @@ internal sealed class HostSettingsHarness
 
     public IWorkloadOrchestratorSettingsJudge Judge { get; private set; }
 
-    public WorkloadOrchestratorSettingsWriter OrchestratorWriter(bool managedProviders = false) => new(
+    public WorkloadOrchestratorSettingsWriter OrchestratorWriter() => new(
         Scope,
         Store,
         Rules,
@@ -107,16 +156,9 @@ internal sealed class HostSettingsHarness
         Served(),
         useSourceAsRefresh ? Source : Substitute.For<IWorkloadSettingsRefresh>(),
         Substitute.For<IWorkloadOrchestratorSettingsChanges>(),
-        ManagedSettings(managedProviders),
+        managed,
         NullLogger<WorkloadOrchestratorSettingsWriter>.Instance,
-        Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
-
-    private static Reeve.Infrastructure.Workloads.Managed.IManagedWorkloadSettings ManagedSettings(bool providersManaged)
-    {
-        var managed = Substitute.For<Reeve.Infrastructure.Workloads.Managed.IManagedWorkloadSettings>();
-        managed.ProvidersManaged.Returns(providersManaged);
-        return managed;
-    }
+        DeploymentCapabilities.All);
 
     public WorkloadProviderId ActiveProvider { get; set; } = Reeve.Workloads.Providers.Kubernetes.KubernetesProvider.Id;
 

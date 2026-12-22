@@ -252,12 +252,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     internal DbSet<Reeve.Infrastructure.ObjectStorage.Providers.ObjectStorageProviderEntity> ObjectStorageProviders =>
         Set<Reeve.Infrastructure.ObjectStorage.Providers.ObjectStorageProviderEntity>();
 
-    internal DbSet<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotVersionEntity> AppliedSnapshotVersions =>
-        Set<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotVersionEntity>();
-
-    internal DbSet<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotHeadEntity> AppliedSnapshotHeads =>
-        Set<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotHeadEntity>();
-
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("core");
@@ -298,7 +292,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         ConfigureObjectStorageSchema(modelBuilder);
         ConfigureRuntimeSettingsSchema(modelBuilder);
         ConfigureObjectStorageMigrationSchema(modelBuilder);
-        ConfigureAppliedSnapshotSchema(modelBuilder);
         ConfigureWorkloadApplicationsSchema(modelBuilder);
         SeedReferenceData(modelBuilder);
 
@@ -2196,42 +2189,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.UpdatedUtc)
                 .HasColumnName(UpdatedUtcColumn)
                 .IsRequired();
-        });
-    }
-
-    private static void ConfigureAppliedSnapshotSchema(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotVersionEntity>(builder =>
-        {
-            builder.ToTable("applied_snapshot_versions", "core");
-            builder.HasKey(entity => new { entity.Feature, entity.Version });
-
-            builder.Property(entity => entity.Feature).HasColumnName("feature").HasMaxLength(64);
-            builder.Property(entity => entity.Version).HasColumnName("version");
-            builder.Property(entity => entity.Sha).HasColumnName("sha").HasMaxLength(64).IsRequired();
-            builder.Property(entity => entity.Document).HasColumnName("document").HasColumnType(JsonbColumnType).IsRequired();
-            builder.Property(entity => entity.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).IsRequired();
-            builder.Property(entity => entity.SupersededAtUtc).HasColumnName("superseded_at_utc").IsRequired(false);
-            builder.HasIndex(entity => entity.SupersededAtUtc).HasDatabaseName("ix_applied_snapshot_versions_superseded_at_utc");
-        });
-
-        modelBuilder.Entity<Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotHeadEntity>(builder =>
-        {
-            builder.ToTable("applied_snapshot_heads", "core");
-            builder.HasKey(entity => entity.Feature);
-
-            builder.Property(entity => entity.Feature).HasColumnName("feature").HasMaxLength(64);
-            builder.Property(entity => entity.ActiveVersion).HasColumnName("active_version").IsRequired(false);
-            builder.Property(entity => entity.LastVersion).HasColumnName("last_version").HasDefaultValue(0).IsRequired();
-            builder.Property(entity => entity.PendingSha).HasColumnName("pending_sha").HasMaxLength(64).IsRequired(false);
-            builder.Property(entity => entity.PendingCode).HasColumnName("pending_code").HasMaxLength(64).IsRequired(false);
-            builder.Property(entity => entity.PendingReason).HasColumnName("pending_reason").IsRequired(false);
-            builder.Property(entity => entity.PendingSinceUtc).HasColumnName("pending_since_utc").IsRequired(false);
-            builder.Property(entity => entity.EffectsDoneVersion).HasColumnName("effects_done_version").IsRequired(false);
-            builder.Property(entity => entity.EffectsError).HasColumnName("effects_error").IsRequired(false);
-            builder.Property(entity => entity.EffectsFailingSinceUtc).HasColumnName("effects_failing_since_utc").IsRequired(false);
-            builder.Property(entity => entity.ReleasedBy).HasColumnName("released_by").HasMaxLength(253).IsRequired(false);
-            builder.Property(entity => entity.ReleasedAtUtc).HasColumnName("released_at_utc").IsRequired(false);
         });
     }
 

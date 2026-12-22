@@ -166,15 +166,9 @@ public sealed partial class WorkloadOrchestratorSettingsController(
 
     private async Task<WorkloadSettingsResponse> ReadAsync(CancellationToken cancellationToken)
     {
-        Reeve.Workloads.Abstractions.Contracts.WorkloadOrchestratorSettingsResponse library;
-        WorkloadProvidersConfig providers;
-        WorkloadOrchestratorConfig orchestrator;
-        using (managedState.ServeUnservedAsDefaults())
-        {
-            library = await settingsService.GetAsync(cancellationToken);
-            providers = providersFeature.TryGet() ?? new WorkloadProvidersConfig();
-            orchestrator = orchestratorFeature.TryGet() ?? new WorkloadOrchestratorConfig();
-        }
+        var library = await settingsService.GetAsync(cancellationToken);
+        var providers = providersFeature.TryGet() ?? new WorkloadProvidersConfig();
+        var orchestrator = orchestratorFeature.TryGet() ?? new WorkloadOrchestratorConfig();
 
         return new WorkloadSettingsResponse
         {

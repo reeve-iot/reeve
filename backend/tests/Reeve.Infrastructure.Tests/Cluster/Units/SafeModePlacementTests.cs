@@ -11,7 +11,6 @@ using Reeve.Cluster;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Cluster.Units;
-using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelChanges;
@@ -55,8 +54,8 @@ public sealed class SafeModePlacementTests
         await new SafeModeCapabilityAdvertiser(new SafeModeState(true, "test"), safe).StartingAsync(CancellationToken.None);
         await new SafeModeCapabilityAdvertiser(new SafeModeState(false, null), normal).StartingAsync(CancellationToken.None);
 
-        safe.Current.Should().BeEquivalentTo([AppliedSnapshotCapability.Name, SafeModeCapability.Name]);
-        normal.Current.Should().Equal(AppliedSnapshotCapability.Name);
+        safe.Current.Should().BeEquivalentTo([SafeModeCapability.Name]);
+        normal.Current.Should().BeEmpty();
     }
 
     private static async Task<IReadOnlyList<string>> OfferedAsync(IReadOnlyDictionary<string, EligibilityFilter> kinds, bool safeMode)

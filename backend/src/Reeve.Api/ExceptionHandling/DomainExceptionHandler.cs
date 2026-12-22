@@ -27,7 +27,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Core;
@@ -203,13 +202,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             problem.Extensions["feature"] = managed.Feature;
         }
 
-        if (exception is ManagedWorkloadSettingsNotServedException notServed)
-        {
-            problem.Extensions[ErrorCodeKey] = ManagedWorkloadSettingsNotServedException.ErrorCode;
-            problem.Extensions["feature"] = notServed.Feature;
-            problem.Extensions["reason"] = notServed.Reason;
-        }
-
         if (exception is WorkloadConsentRenewalRefusedException renewalRefused)
         {
             problem.Extensions[ErrorCodeKey] = renewalRefused.Code;
@@ -382,7 +374,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
             FeatureManagedException => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkloadProviderSwitchPendingException => (StatusCodes.Status409Conflict, ConflictTitle),
-            ManagedWorkloadSettingsNotServedException => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             CapabilitySwitchedOffException => (StatusCodes.Status409Conflict, ConflictTitle),
             HomeNotConfiguredException => (StatusCodes.Status409Conflict, ConflictTitle),
             DuplicateResourceException => (StatusCodes.Status409Conflict, ConflictTitle),

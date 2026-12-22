@@ -51,7 +51,6 @@ public sealed class PluginTypeStateReconcilerConstructionTests
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.Workloads.HostSettings.IWorkloadSettingsRefresh>());
         services.AddSingleton(Substitute.For<IWorkloadOrchestratorSettingsChanges>());
         services.AddSingleton<MatterBridgeStateSignal>();
-        services.AddSingleton(new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotIssues(Substitute.For<Reeve.Infrastructure.Configuration.Managed.IManagedConfigurationReporter>()));
         services.AddSingleton<IDataProtectionProvider, EphemeralDataProtectionProvider>();
         services.AddSingleton<RuntimeSettingsEncryptor>();
         services.AddSingleton<ObjectStorageProviderCatalog>();

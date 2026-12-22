@@ -56,7 +56,7 @@ POOL_CONNECT_SECONDS = 300
 TRIGGER_ARM_SECONDS = 35
 LAST_RELEASE_WITHOUT_ASK_KEY = (1, 0, 1)
 SETTLE_SECONDS = 15
-REMOVED_UNIT_KINDS = {"system-plugin-bootstrap"}
+REMOVED_UNIT_KINDS = {"applied-snapshot-retention", "applied-snapshots", "system-plugin-bootstrap"}
 CHECKS = {1: "sign-in and config write", 2: "one owner per unit kind", 3: "outsider refused with reason",
           4: "event fires once", 5: "plugin update refused, then accepted", 6: "parameter encryption"}
 

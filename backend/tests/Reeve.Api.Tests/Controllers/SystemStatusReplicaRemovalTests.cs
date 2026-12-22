@@ -140,72 +140,6 @@ public sealed class SystemStatusReplicaRemovalTests
         box.State.Should().Be("Unavailable");
     }
 
-    private const string Feature = "snapshot-test";
-
-    private static readonly string ShaX = new('a', 64);
-
-    private static readonly string ShaY = new('b', 64);
-
-    private static ReplicaStatusReport Declaring(string replicaId, string sha) =>
-        ReportOf(replicaId) with { DeclaredSnapshots = [new DeclaredSnapshotStatus(Feature, sha, null, [])] };
-
-    [Fact]
-    public async Task The_declaration_shown_for_a_feature_counts_the_running_replicas_and_not_those_that_are_draining()
-    {
-        var reports = new Dictionary<string, ReplicaStatusReport>
-        {
-            ["r1"] = Declaring("r1", ShaX),
-            ["r2"] = Declaring("r2", ShaY),
-            ["d1"] = Declaring("d1", ShaY),
-            ["d2"] = Declaring("d2", ShaY),
-        };
-        var status = Substitute.For<Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader>();
-        status.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Reeve.Application.Configuration.Snapshots.AppliedSnapshotFeatureStatus>>([]));
-        var controller = CreateController(BootRows(Stopped("d1"), Stopped("d2")), ["r1", "r2"], "r1", reportStore: reports, snapshotStatus: status);
-
-        var shown = await controller.ReadAppliedSnapshotsAsync(CancellationToken.None);
-
-        shown.Should().ContainSingle().Which.DeclaredSha.Should().Be(ShaX, "the running replicas split evenly and the smaller SHA wins, whatever the draining ones report");
-    }
-
-    [Fact]
-    public async Task The_declaration_shown_for_a_feature_is_the_one_most_running_replicas_report()
-    {
-        var reports = new Dictionary<string, ReplicaStatusReport>
-        {
-            ["r1"] = Declaring("r1", ShaX),
-            ["r2"] = Declaring("r2", ShaY),
-            ["r3"] = Declaring("r3", ShaY),
-        };
-        var status = Substitute.For<Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader>();
-        status.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Reeve.Application.Configuration.Snapshots.AppliedSnapshotFeatureStatus>>([]));
-        var controller = CreateController(BootRows(), ["r1", "r2", "r3"], "r1", reportStore: reports, snapshotStatus: status);
-
-        var shown = await controller.ReadAppliedSnapshotsAsync(CancellationToken.None);
-
-        shown.Should().ContainSingle().Which.DeclaredSha.Should().Be(ShaY);
-    }
-
-    [Theory]
-    [InlineData(true, null)]
-    [InlineData(false, "The replica does not declare the feature")]
-    public async Task A_replica_that_does_not_declare_a_feature_is_an_error_only_while_the_feature_is_managed(bool released, string? expected)
-    {
-        var reports = new Dictionary<string, ReplicaStatusReport>
-        {
-            ["r1"] = ReportOf("r1") with { DeclaredSnapshots = [new DeclaredSnapshotStatus("another-feature", ShaX, null, [])] },
-        };
-        var head = new Reeve.Application.Configuration.Snapshots.AppliedSnapshotFeatureStatus(Feature, null, null, null, null, null, null, null,
-            released ? "r1" : null, released ? DateTimeOffset.UtcNow : null);
-        var status = Substitute.For<Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader>();
-        status.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Reeve.Application.Configuration.Snapshots.AppliedSnapshotFeatureStatus>>([head]));
-        var controller = CreateController(BootRows(), ["r1"], "r1", reportStore: reports, snapshotStatus: status);
-
-        var shown = await controller.ReadAppliedSnapshotsAsync(CancellationToken.None);
-
-        shown!.Single(snapshot => snapshot.Feature == Feature).Replicas.Should().ContainSingle().Which.Error.Should().Be(expected);
-    }
-
     private static ISystemClock SystemNow()
     {
         var clock = Substitute.For<ISystemClock>();
@@ -628,7 +562,6 @@ public sealed class SystemStatusReplicaRemovalTests
         IReadOnlyDictionary<string, ReplicaStatusReport>? reportStore = null,
         IRunningReplicas? running = null,
         IReplicaRequestRelay? relay = null,
-        Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader? snapshotStatus = null,
         Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null)
     {
         var alerts = alertsStub ?? Substitute.For<IAlertQuery>();
@@ -649,7 +582,7 @@ public sealed class SystemStatusReplicaRemovalTests
             null!, null!, new StartupLogBuffer(), Substitute.For<Reeve.Infrastructure.Plugins.IPluginHealthView>(), null!,
             Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, Substitute.For<Reeve.Application.Configuration.IManagedConfigurationErrors>(),
             NullLogger<SystemStatusController>.Instance, capabilities ?? DeploymentCapabilities.All,
-            Substitute.For<Reeve.Application.Configuration.IDeclaredCapabilities>(), new Reeve.Application.Versioning.HostRuntimeVersion(10), snapshotStatus);
+            Substitute.For<Reeve.Application.Configuration.IDeclaredCapabilities>(), new Reeve.Application.Versioning.HostRuntimeVersion(10));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -705,7 +638,6 @@ public sealed class SystemStatusReplicaRemovalTests
             UnresolvedSecretReferences = report.UnresolvedSecretReferences,
             UnresolvedSecretReferencesScannedAtUtc = report.UnresolvedSecretReferencesScannedAtUtc,
             HeldUnitKinds = report.HeldUnitKinds ?? [],
-            DeclaredSnapshots = report.DeclaredSnapshots,
         }.ToSectionValues()),
     };
 

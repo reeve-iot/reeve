@@ -1,8 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
-using Reeve.Application.Configuration.Snapshots;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -35,16 +33,18 @@ public sealed class ManagedWorkloadJudgementTests
         return new ManagedWorkloadJudgement(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), source);
     }
 
+    private static DeclaredWorkloadOrchestrator Selection(string provider) => new() { Provider = provider };
+
     [Fact]
     public async Task A_selection_is_judged_against_the_list_the_other_feature_serves()
     {
         var served = ServedOnKubernetes with { ConfiguredProviders = [KubernetesProvider.Id] };
         var judgement = Judgement(served);
 
-        var undeclared = await judgement.JudgeSelectionAsync(ManagedWorkloadKit.Selection("docker"), CancellationToken.None);
-        var declared = await judgement.JudgeSelectionAsync(ManagedWorkloadKit.Selection("kubernetes"), CancellationToken.None);
+        var undeclared = await judgement.JudgeSelectionAsync(Selection("docker"), CancellationToken.None);
+        var declared = await judgement.JudgeSelectionAsync(Selection("kubernetes"), CancellationToken.None);
 
-        undeclared.Code.Should().Be(WorkloadSettingsBlockCodes.TargetNotConfigured);
+        ManagedWorkloadJudgement.RefusalOf(undeclared)!.Code.Should().Be(WorkloadSettingsBlockCodes.TargetNotConfigured);
         declared.IsApplicable.Should().BeTrue();
     }
 
@@ -53,11 +53,11 @@ public sealed class ManagedWorkloadJudgementTests
     {
         var judgement = Judgement(ServedOnKubernetes, [InstanceOn(KubernetesProvider.Id, "acme.zwave", "controller")]);
 
-        var switching = await judgement.JudgeSelectionAsync(ManagedWorkloadKit.Selection("docker"), CancellationToken.None);
-        var staying = await judgement.JudgeSelectionAsync(ManagedWorkloadKit.Selection("kubernetes"), CancellationToken.None);
+        var switching = await judgement.JudgeSelectionAsync(Selection("docker"), CancellationToken.None);
+        var staying = await judgement.JudgeSelectionAsync(Selection("kubernetes"), CancellationToken.None);
 
-        switching.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderSwitchBlocked);
-        switching.Reason.Should().Contain("acme.zwave/controller");
+        ManagedWorkloadJudgement.RefusalOf(switching)!.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderSwitchBlocked);
+        ManagedWorkloadJudgement.RefusalOf(switching)!.Reason.Should().Contain("acme.zwave/controller");
         staying.IsApplicable.Should().BeTrue();
     }
 
@@ -71,8 +71,8 @@ public sealed class ManagedWorkloadJudgementTests
         var kept = await judgement.JudgeProvidersAsync(
             new DeclaredWorkloadProviders { Docker = new DeclaredDockerProvider(), Kubernetes = new DeclaredKubernetesProvider() }, CancellationToken.None);
 
-        dropped.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
-        dropped.Reason.Should().Contain("kubernetes");
+        ManagedWorkloadJudgement.RefusalOf(dropped)!.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
+        ManagedWorkloadJudgement.RefusalOf(dropped)!.Reason.Should().Contain("kubernetes");
         kept.IsApplicable.Should().BeTrue();
     }
 
@@ -87,8 +87,8 @@ public sealed class ManagedWorkloadJudgementTests
             CancellationToken.None);
 
         verdict.IsApplicable.Should().BeFalse();
-        verdict.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
-        verdict.Reason.Should().Contain("docker");
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Reason.Should().Contain("docker");
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class ManagedWorkloadJudgementTests
         var verdict = await Judgement(served).JudgeProvidersAsync(
             new DeclaredWorkloadProviders { Manual = new DeclaredManualProvider { ExternalGatewayUrl = "" } }, CancellationToken.None);
 
-        verdict.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
     }
 
     [Fact]
@@ -112,8 +112,8 @@ public sealed class ManagedWorkloadJudgementTests
         var verdict = await Judgement(served, [terminating]).JudgeProvidersAsync(
             new DeclaredWorkloadProviders { Manual = new DeclaredManualProvider { ExternalGatewayUrl = "" } }, CancellationToken.None);
 
-        verdict.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
-        verdict.Reason.Should().Contain("kubernetes");
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Reason.Should().Contain("kubernetes");
     }
 
     [Fact]
@@ -136,13 +136,13 @@ public sealed class ManagedWorkloadJudgementTests
         var verdict = await judgement.JudgeProvidersAsync(
             new DeclaredWorkloadProviders { Manual = new DeclaredManualProvider { ExternalGatewayUrl = "" } }, CancellationToken.None);
 
-        verdict.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderSwitchBlocked);
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderSwitchBlocked);
     }
 
     [Fact]
     public async Task Docker_can_be_the_selected_target()
     {
-        var verdict = await Judgement(ServedOnKubernetes).JudgeSelectionAsync(ManagedWorkloadKit.Selection("docker"), CancellationToken.None);
+        var verdict = await Judgement(ServedOnKubernetes).JudgeSelectionAsync(Selection("docker"), CancellationToken.None);
 
         verdict.IsApplicable.Should().BeTrue();
     }
@@ -161,8 +161,8 @@ public sealed class ManagedWorkloadJudgementTests
 
         var verdict = await Judgement(ServedOnKubernetes).JudgeProvidersAsync(declared, CancellationToken.None);
 
-        verdict.Code.Should().Be(ManagedWorkloadJudgement.DeclarationInvalidCode);
-        verdict.Reason.Should().NotContain("super-secret-not-a-kubeconfig");
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Code.Should().Be(DeclarationRefusal.InvalidCode);
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Reason.Should().NotContain("super-secret-not-a-kubeconfig");
     }
 
     [Fact]
@@ -178,11 +178,11 @@ public sealed class ManagedWorkloadJudgementTests
             ],
         };
 
-        var mapped = ManagedWorkloadJudgement.Map(verdict);
+        var refusal = ManagedWorkloadJudgement.RefusalOf(verdict)!;
 
-        mapped.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderSwitchBlocked);
-        mapped.Reason.Should().Be("switch");
-        ManagedWorkloadJudgement.Map(new WorkloadSettingsVerdict()).IsApplicable.Should().BeTrue();
+        refusal.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderSwitchBlocked);
+        refusal.Reason.Should().Be("switch");
+        ManagedWorkloadJudgement.RefusalOf(new WorkloadSettingsVerdict()).Should().BeNull();
     }
 
     [Fact]
@@ -198,10 +198,10 @@ public sealed class ManagedWorkloadJudgementTests
             ],
         };
 
-        var mapped = ManagedWorkloadJudgement.Map(verdict);
+        var refusal = ManagedWorkloadJudgement.RefusalOf(verdict)!;
 
-        mapped.Code.Should().Be(WorkloadSettingsBlockCodes.TargetNotConfigured);
-        mapped.Reason.Should().Be("target");
+        refusal.Code.Should().Be(WorkloadSettingsBlockCodes.TargetNotConfigured);
+        refusal.Reason.Should().Be("target");
     }
 
     [Fact]
@@ -210,10 +210,10 @@ public sealed class ManagedWorkloadJudgementTests
         var served = ServedOnKubernetes with { ConfiguredProviders = [KubernetesProvider.Id] };
         var judgement = Judgement(served, [InstanceOn(KubernetesProvider.Id, "acme.zwave", "controller")]);
 
-        var verdict = await judgement.JudgeSelectionAsync(ManagedWorkloadKit.Selection("docker"), CancellationToken.None);
+        var verdict = await judgement.JudgeSelectionAsync(Selection("docker"), CancellationToken.None);
 
-        verdict.Code.Should().Be(WorkloadSettingsBlockCodes.TargetNotConfigured);
-        verdict.Reason.Should().Contain("'docker'").And.NotContain("acme.zwave/controller");
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Code.Should().Be(WorkloadSettingsBlockCodes.TargetNotConfigured);
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Reason.Should().Contain("'docker'").And.NotContain("acme.zwave/controller");
     }
 
     private static RetainedVolume RetainedOn(WorkloadProviderId provider) => RetainedVolume.Record(
@@ -230,7 +230,7 @@ public sealed class ManagedWorkloadJudgementTests
 
         var verdict = await Judgement(served, volumes: [RetainedOn(KubernetesProvider.Id)]).JudgeProvidersAsync(ManualOnly, CancellationToken.None);
 
-        verdict.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public sealed class ManagedWorkloadJudgementTests
 
         var verdict = await Judgement(served, [InstanceOn(KubernetesProvider.Id)]).JudgeProvidersAsync(ManualOnly, CancellationToken.None);
 
-        verdict.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Code.Should().Be(WorkloadSettingsBlockCodes.ProviderInUse);
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public sealed class ManagedWorkloadJudgementTests
             Blocks = [new WorkloadSettingsBlock { Code = "future_rule", Reason = "later", Provider = DockerProvider.Id }],
         };
 
-        ManagedWorkloadJudgement.Map(verdict).Code.Should().Be("future_rule");
+        ManagedWorkloadJudgement.RefusalOf(verdict)!.Code.Should().Be("future_rule");
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public sealed class ManagedWorkloadJudgementTests
         var served = Doc(
             """{ "provider": "kubernetes", "providers": { "kubernetes": { "namespace": "reeve", "connectionMode": "remoteKubeconfig" } } }""");
 
-        var verdict = await Judgement(served).JudgeSelectionAsync(ManagedWorkloadKit.Selection("kubernetes"), CancellationToken.None);
+        var verdict = await Judgement(served).JudgeSelectionAsync(Selection("kubernetes"), CancellationToken.None);
 
         verdict.IsApplicable.Should().BeTrue();
     }

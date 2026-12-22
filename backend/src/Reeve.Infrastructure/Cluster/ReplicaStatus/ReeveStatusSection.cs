@@ -20,7 +20,6 @@ public sealed class ReeveStatusSection(
     SecretDiagnosticsSnapshot secretDiagnostics,
     HeldUnitKinds heldKinds,
     IManagedConfigurationErrors configurationErrors,
-    IAppliedSnapshotDeclarations snapshotDeclarations,
     PoolAbsenceRule poolAbsence,
     IPoolClientFaultSource poolClientFaults) : IStatusSectionSource
 {
@@ -67,8 +66,6 @@ public sealed class ReeveStatusSection(
                 .Select(error => error with { Reason = Truncate(error.Reason, SingleReasonLength)! }).ToArray(),
             ManagedConfigurationAwaitingRestart = configurationErrors.AwaitingRestart
                 .Select(waiting => waiting with { Reason = Truncate(waiting.Reason, SingleReasonLength)! }).ToArray(),
-            DeclaredSnapshots = snapshotDeclarations.Current()
-                .Select(item => item with { Error = Truncate(item.Error) }).ToArray(),
         };
     }
 

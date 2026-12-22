@@ -1,5 +1,4 @@
 using Reeve.Infrastructure.Authorization.Reconciling;
-using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Repositories.Reconciling;
@@ -40,6 +39,5 @@ public static class ReeveReconcilers
         typeof(MediaPlaneReconciler),
         typeof(WorkloadSettingsReconciler),
         typeof(MatterBridgeReconciler),
-        typeof(AppliedSnapshotReconciler),
     ];
 }

@@ -142,9 +142,10 @@ The Kubernetes entry is used as written. See [workloads](../architecture/workloa
 
 ## Managed workload settings
 
-The deployment can declare the provider entries and the selection as two separate
-[applied snapshots](managed-configuration.md#applied-snapshots). Declare either, both or neither. A feature that is not
-declared keeps its rows, edited in the panel, and the other feature's declaration is judged against what is served.
+The deployment can declare the provider entries and the selection in two separate sections. Reeve writes them into the
+ordinary workload settings ([declared workload settings](managed-configuration.md#declared-workload-settings)). Declare
+either, both or neither. A feature that is not declared is edited in the panel, and the other feature's declaration is
+judged against it.
 
 | Section | Holds |
 |---|---|
@@ -174,7 +175,7 @@ refused as a shape error naming the provider. To declare a provider with no real
 | `Provider` | required | `docker`, `kubernetes` or `manual`. There is no automatic detection, and an empty value is refused |
 | `Mirrors` | empty | A list of `MatchRegistry` and `MirrorRegistry` |
 
-The former `AllowUnpinnedImages` key no longer exists. A declaration that still names it is refused, naming the key, and the previously applied version keeps serving until the key is deleted.
+The former `AllowUnpinnedImages` key no longer exists. A declaration that still names it is refused, naming the key, and the stored settings stay in force until the key is deleted.
 
 ```json
 {
@@ -201,43 +202,34 @@ The former `AllowUnpinnedImages` key no longer exists. A declaration that still 
 The secrets are `Kubernetes:Kubeconfig` and each `Docker:RegistryCredentials:<n>:Token`, in the forms `X`, `X_FILE` and
 `X_REF`. A reference or a file is recommended.
 
-- An inline value is stored in the snapshot, protected. Changing it makes a new version.
-- A value rotated under the same reference or file is picked up at the next restart or activation. It is not a new version.
+- Every form is resolved and stored encrypted in the workload settings, so a removed declaration leaves working secrets.
+- A value rotated under the same reference or file is written by a later pass, without a restart.
 - A file or reference for a kubeconfig must hold the whole kubeconfig, self-contained.
 
-When a managed list is removed, a reference that does not resolve on the releasing replica is left not set, and nothing
-else changes. The replica logs each field that came back not set (the provider and the field, never a value). Enter those secrets again in the panel.
+### Errors and waiting declarations
 
-- A remote Kubernetes entry keeps its namespace, connection mode and context, with the kubeconfig not set.
-- A registry credential keeps its host pattern, user name and auth type, with the token not set.
-- The Docker socket is carried over.
-- Entering a missing kubeconfig is not a relocation. While it is not set, the entry does not block writes to another entry or to the selection. Enter the kubeconfig of the same cluster. A different cluster cannot be judged, because the entry has no API server to compare.
-
-### Errors and waiting versions
-
-A declaration never stops the boot.
-
-- A shape error (an unknown key, a provider that cannot be declared, a missing `Provider`, a value out of range) and a reference that does not resolve on a replica are reported in the system status for that replica and as `configuration.invalid`. The fleet keeps serving the last applied version, or the database rows when none has been applied.
-- A declaration that is well formed but judged unsafe waits as a pending version with one of the codes below. The active version keeps serving. A reason that lasts 15 minutes raises `configuration.pending`.
+A declaration never stops the boot. One that is invalid or judged unsafe is not written: the stored settings stay in
+force, `configuration.pending` is raised with one of the codes below, and the declaration is tried again every 60
+seconds.
 
 When several codes apply, the first in the table is reported. A configuration error comes before the instances and volumes
-that would also hold the version, because removing them cannot help while the configuration is wrong. The reason names the instances, volumes or entries involved and never a secret value.
+that would also hold the declaration, because removing them cannot help while the configuration is wrong. The reason names the instances, volumes or entries involved and never a secret value.
 
-| Code | The version waits because |
+| Code | The declaration waits because |
 |---|---|
-| `declaration_invalid` | A declared value fails the provider's own content check, for example a kubeconfig that does not parse or has no usable context |
-| `target_not_configured` | The selection names a provider the served list does not configure |
+| `declaration_invalid` | The declaration cannot be read (an unknown key, a missing `Provider`, a value out of range), a reference or file does not resolve, or a value fails the provider's own content check, for example a kubeconfig that does not parse or has no usable context |
+| `target_not_configured` | The selection names a provider the stored list does not configure |
 | `provider_switch_blocked` | The selection moves to another provider while instances still run on the current one |
 | `provider_in_use` | A provider is dropped while it is the active provider, or dropped or relocated while instances or retained volumes are bound to it. A provider counts as configured whether or not it has an entry, so leaving out the active provider is held even when it never had settings |
 
 ### Changing providers
 
-Each feature is judged against the other as it is served: the providers list against the active selection, and the selection against the active list.
+Each feature is judged against the other as it is stored: the providers list against the stored selection, and the selection against the stored list.
 
-A commit that drops the active provider's entry and in the same commit switches to an entry that is not yet active waits on both
-features. Add the new entry first and let it activate. After that:
+A commit that drops the active provider's entry and in the same commit switches to an entry that is not yet stored waits on both
+features. Add the new entry first and let it be written. After that:
 
-- One commit that switches the selection and drops the old entry activates in two steps: the selection first, then the list, because nothing runs on the old provider any more.
+- One commit that switches the selection and drops the old entry is written in two steps: the selection first, then the list, because nothing runs on the old provider any more.
 - Switching the selection in one commit and dropping the old entry in a later one works as well.
 
 The old entry stays in the list until nothing runs on it.
@@ -245,8 +237,7 @@ The old entry stays in the list until nothing runs on it.
 ### Pending provider switch
 
 While the selection is managed and the declared `Provider` differs from the provider in force, the host holds a pending
-switch. This includes the first managed start of an installation that auto-detected. It also applies on a replica that
-cannot serve the orchestrator settings or the providers list.
+switch. This includes the first managed start of an installation that auto-detected.
 
 These answer `409 provider_switch_pending`. The body names `declaredTarget`, `activeProvider` and the pending reason when there is one:
 
@@ -264,9 +255,8 @@ uninstall), the reconciliation pause, the provider test and the gateway status. 
 
 | Member | Meaning |
 |---|---|
-| a state per feature | `declaredSha`, `declarationError`, the `active` version (null while the rows serve), the `pending` head, and `notServedReason` |
-| `notServedReason` | Set when this replica cannot serve the active snapshot (a reference that does not resolve here). It names the field and the reference, never a value. The read still answers `200`, with that feature's part left empty |
-| `configuredProviders` | The providers the served list configures |
+| a state per feature | `pending`, set while the declaration is not written: the code, the reason and since when |
+| `configuredProviders` | The providers the written declaration configures, null before it was first written |
 | `switchPending` | Whether a provider switch is pending |
 | `secrets` | The declared secrets by form: `inline`, `file`, `reference` |
 
@@ -278,11 +268,11 @@ instances or retained volumes stand on. Either write saves only its own part of 
 ### Consent
 
 Declaring the orchestrator settings is the operator's consent to them. Consent for an individual workload is never
-declared. It stays an approval in the panel. When an activation widens what a workload may do, that workload is suspended
+declared. It stays an approval in the panel. When a declaration widens what a workload may do, that workload is suspended
 until it is approved there, like any update that escalates.
 
-To remove a section, restart without it. The feature returns to the rows as described in
-[handing a snapshot feature back](managed-configuration.md#handing-a-snapshot-feature-back). See
+To remove a section, restart without it. The settings stay as declared and become editable
+([handing the workload settings back](managed-configuration.md#handing-the-workload-settings-back)). See
 [upgrading](upgrading.md#rolling-a-release-back) for rolling back while a workload feature is managed.
 
 ## Reconciler and repair thresholds

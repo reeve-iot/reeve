@@ -59,7 +59,7 @@ public sealed class WorkloadSettingsRowsTests
     [InlineData("false")]
     public void A_selection_row_that_still_holds_the_retired_switch_loads_as_if_it_were_absent(string stored)
     {
-        var rows = new WorkloadSettingsRows("{}", $$"""{"provider":"manual","allowUnpinnedImages":{{stored}},"mirrors":[]}""");
+        var rows = new WorkloadSettingsRows("{}", $$"""{"provider":"manual","allowUnpinnedImages":{{stored}},"mirrors":[]}""", null);
 
         var joined = rows.ToDocument(false);
 

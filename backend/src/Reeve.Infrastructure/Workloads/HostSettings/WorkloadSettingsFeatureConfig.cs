@@ -1,13 +1,12 @@
 using Reeve.Application.Configuration;
 using Reeve.Contracts.Workloads;
-using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.Abstractions.Contracts;
 
 namespace Reeve.Infrastructure.Workloads.HostSettings;
 
 public sealed class WorkloadSettingsFeatureConfig<TConfig>(
     string feature,
-    ManagedWorkloadSettingsSource source,
+    DatabaseWorkloadSettingsSource source,
     bool managed,
     Func<WorkloadOrchestratorSettings, TConfig> project) : IFeatureConfig<TConfig>
     where TConfig : class
@@ -22,10 +21,6 @@ public sealed class WorkloadSettingsFeatureConfig<TConfig>(
     public void EnsureWritable()
     {
         if (managed) throw new FeatureManagedException(Feature);
-        foreach (var held in new[] { FeatureKeys.WorkloadProviders, FeatureKeys.WorkloadOrchestrator })
-        {
-            if (source.HeldBySnapshot(held)) throw new FeatureManagedException(held);
-        }
     }
 
     public static WorkloadProvidersConfig Providers(WorkloadOrchestratorSettings document) =>
