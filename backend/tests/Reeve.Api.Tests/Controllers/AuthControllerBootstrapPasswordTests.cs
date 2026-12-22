@@ -6,7 +6,6 @@ using NSubstitute.ExceptionExtensions;
 using Reeve.Api.Controllers;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authentication;
-using Reeve.Application.Bootstrap;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Configuration.Managed;
 using Xunit;
@@ -28,7 +27,7 @@ public sealed class AuthControllerBootstrapPasswordTests
         }
 
         return new AuthController(
-            authService, Substitute.For<ISessionStore>(), Substitute.For<IAuditWriter>(), Substitute.For<ISafeModeState>(),
+            authService, Substitute.For<ISessionStore>(), Substitute.For<IAuditWriter>(),
             Substitute.For<IOidcHandoffStore>(), DeploymentCapabilities.All)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

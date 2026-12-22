@@ -1,11 +1,11 @@
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
@@ -18,12 +18,12 @@ public sealed class WebhookManagementServiceTests
 {
     private const string WebhookId = "shared-webhook";
 
-    private static WebhookManagementService CreateService(ReeveDbContext db)
+    private static WebhookManagementService CreateService(ReeveDbContext db, IAutomationFires? fires = null)
     {
         var triggers = new WebhookTriggerService(
             NullLogger<WebhookTriggerService>.Instance,
             ScopeFactoryForTests.Handing(db),
-            Substitute.For<IHostApplicationLifetime>());
+            fires ?? Substitute.For<IAutomationFires>());
         return new WebhookManagementService(
             db, triggers, Substitute.For<IHttpContextAccessor>(),
             Options.Create(new ApplicationOptions()), NullLogger<WebhookManagementService>.Instance);
@@ -79,10 +79,12 @@ public sealed class WebhookManagementServiceTests
         db.WebhookInvocations.AddRange(formerOwners, ownerless, own);
         db.Entry(ownerless).Property(x => x.OwnerUserId).CurrentValue = null;
         await db.SaveChangesAsync();
-        var service = CreateService(db);
+        var fires = Substitute.For<IAutomationFires>();
+        var service = CreateService(db, fires);
 
         (await service.ReplayInvocationAsync(current, WebhookId, formerOwners.Id)).Should().BeFalse();
         (await service.ReplayInvocationAsync(current, WebhookId, ownerless.Id)).Should().BeFalse();
         (await service.ReplayInvocationAsync(current, WebhookId, own.Id)).Should().BeTrue();
+        await fires.Received(1).FireAsync(Arg.Any<AutomationFire>(), Arg.Any<CancellationToken>());
     }
 }

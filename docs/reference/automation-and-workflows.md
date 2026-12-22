@@ -146,9 +146,9 @@ as **Failed** with a `failureReason` and appears under "has errors" in the autom
 
 A run already under way is never re-judged. A refusal is reported by door:
 
-- The trigger runner (every webhook fire goes through it) logs it once per verdict at Warning.
+- A trigger's start, a webhook's included, logs the refusal once per verdict at Warning.
 - A script's `Host.TriggerWorkflowAsync` throws `WorkflowStartRefusedException` with the reason and the problems. The
-  reason is `NotAdmitted` when the concurrency mode or safe mode did not let the run start.
+  reason is `NotAdmitted` when the concurrency mode did not let the run start.
 - A debug execute answers the refusal and ends the session `Cancelled`. For the two findings reasons the answer is a
   400 with the findings under `diagnostics`.
 
@@ -159,81 +159,58 @@ A script-started run that parks on a wait before reaching an ending (`WaitForTri
 
 ## Triggers
 
-Each trigger type is a plugin registered under a string id. Triggers run off the request thread.
+The trigger types are built in, and [the table](#trigger-types) is complete. A plugin cannot add one: it reports a state
+or a device event of its device, and a `StateChange` or `DeviceEvent` trigger starts the automation. A save with an
+unknown trigger type is refused. A stored trigger of an unknown type stays stored and never fires. The form says that the
+type does not exist any more and offers another one, and System status shows `automation.trigger_unarmed`.
 
-A plugin's trigger type id must be its own. A plugin that runs in a pool describes its trigger types, and the backend
-registers them from that description: an id that is already registered by a built-in type, or by
-another plugin, is refused for that plugin alone, logged, and the plugin's other trigger types are registered. A
-plugin's types follow its installed version and are removed when it is uninstalled. The trigger types of a pooled
-plugin are available once the pool described the plugin, at once when its description is stored, and its triggers
-wait for no restart after an install or an update: an update re-arms them on the new version at the next sync.
+### Where a trigger is evaluated
 
-**Where they run.** `Cron`, `Sun`, `Webhook` and every third-party trigger type run on **one** replica, the
-one that holds the `trigger-host` role. When that replica drains or loses the role, its triggers stop firing. The other
-types (`StateChange`, `DeviceEvent`, the geofence and camera types) are armed on **every** replica, so the replica that
-received a broadcast can fire on it, and fire de-duplication collapses the fan-out to one run. State such a trigger
-keeps between fires must be cluster-wide, never a field on the plugin.
+A start comes from one of four sources. Each event is evaluated once, on the replica that learns about it:
 
-The de-duplication key includes the trigger row, so it collapses only copies of one fire made by sibling replicas. One
-event that matches two triggers is two fires and runs twice, as on a single replica.
+| Source | Triggers | Evaluated on |
+|---|---|---|
+| Device report | `StateChange` (devices and helpers), `DeviceEvent`, the camera triggers | The replica that processes the report or the helper change |
+| Location report | `GeofenceEnter`, `GeofenceLeave` | The replica that takes the report |
+| Webhook call | `Webhook` | The replica that receives the call |
+| Clock | `Cron`, `Sun` | The one replica that runs [the clock](#schedules-and-missed-occurrences) |
+
+Every replica holds the device and geofence triggers in memory, taken from the configuration it has applied. A webhook is
+looked up in PostgreSQL at each call. An edit to an automation or a trigger is in effect on every serving replica when the
+save is answered. Before a run starts, the match gate reads the automation from PostgreSQL once more, so a disabled or
+edited trigger never starts a run from an older copy, and the run uses the workflow, the inputs and the debug mode the
+automation holds at that moment.
+
+One event that matches two triggers is two fires and starts two runs.
 
 **A device the workflow's owner may not view.** A trigger bound to one device (`StateChange` on a device, `DeviceEvent`,
 `CameraMotion`, `CameraObjectDetected`, `CameraPlateRecognized` or `CameraSoundDetected`) asks, when it fires, whether the owner of the automation's workflow
-may view that device. The check is the one the device read blocks use, including time windows. It comes before the
-fire is claimed. If the owner may not view the device, the fire is dropped: it starts no run and wakes no parked run.
-The drop is logged once per automation and device until the owner may view the device again. A failed lookup drops its
-fires with a warning.
+may view that device. The check is the one the device read blocks use, including time windows. If the owner may not view
+the device, the fire is dropped: it starts no run and wakes no parked run. The drop is logged once per automation and
+device until the owner may view the device again. A failed lookup drops its fires with a warning.
 
-### Fire de-duplication keys
+### Schedules and missed occurrences
 
-A replica's trigger sees only what that replica ingested, so the key is built only from what every copy of one
-occurrence carries identically, never from a replica's clock. Sources with an observed-at (Zigbee2MQTT `last_seen`,
-plugins setting `LastUpdateUtc`, helper change times, location fixes, geofence crossings, events with an observed-at)
-get a key that names the occurrence. Sources without one (Zigbee2MQTT without `last_seen`, Home Assistant discovery,
-virtual devices) get a key from a hash of the payload, which names only the
-payload.
+One clock serves `Cron` and `Sun` triggers for the whole installation. It runs on one replica and moves to another when
+that replica stops. It reads the enabled schedules when it starts, when an automation changes and at least every 60
+seconds.
 
-A state snapshot with no observed-at, no raw payload and no canonical values has no key. The trigger refuses it with a
-logged warning instead of firing on every replica. A producer event id (Frigate's names a tracked object that several
-events share) does not name an occurrence, so two ids are two keys.
+Each schedule has a stored mark: the time up to which its occurrences are handled. The clock moves the mark forward
+before it starts a run, and only the caller that moved it starts one. An occurrence therefore starts at most once, also
+when the clock moves to another replica at that moment.
 
-A payload-named key (it starts with `payload:`) is held by the first replica process that claims it, for the
-de-duplication window. Each later claim by the same process renews the window, and any other process is refused. A
-motion sensor reporting `true`, `false`, `true` with identical payloads runs twice, and one broadcast still runs once.
-While Redis answers, no occurrence runs on two replicas. An occurrence can be under-fired: a repeat that only a
-non-holder sees is not run, a restarted replica or a camera trigger whose cooldown claim another replica won is
-refused while the holder keeps the key, and a draining or fenced holder refuses its own fires and every peer's, so a
-repeat inside its window runs nowhere. The key lapses one window after the holder's last claim. A redelivery of one
-message to the holder (an MQTT QoS 1 duplicate) runs again when the key is payload-named, although a state trigger
-still sees no edge in it.
+The clock looks at the occurrences after the mark, or after the trigger's creation while it has no mark, and never at one
+from before the last edit of the automation. An automation enabled or edited at 07:05 does not run its 07:00 occurrence.
 
-### Re-arming and bounded starts
+| Situation | Result |
+|---|---|
+| The newest open occurrence is at most 10 minutes old | It runs once, late if it has to. Earlier ones are passed over without an alert, so an every-minute schedule runs once after a pause. |
+| Every open occurrence is older than 10 minutes | Nothing runs. The event alert `automation.schedule_missed` names the automation and the first missed time, once for the whole gap. |
+| The start fails, or is not decided within 30 seconds | The occurrence counts as missed and raises the same alert. |
+| PostgreSQL does not answer | No run can start. The clock tries again at each tick, under the same 10-minute rule. |
 
-A trigger's plugin is built from its identity (type and configuration). The automation's run parameters (workflow,
-inputs, debug mode) are read when a run is taken up. Every automation, trigger and workflow write reaches all replicas
-and wakes their trigger lanes, with a 30 s sync as the backstop. A cycle rebuilds only a trigger whose identity differs
-from its row. Until a replica has rebuilt it, a run from the old plugin is refused and its fire wakes no parked run,
-so a stale plugin never answers an event the new configuration ignores. Editing the workflow, inputs or debug mode
-rebuilds nothing, and the next run on any replica uses the new values, including one already queued.
-
-Each trigger's `StartAsync` gets 5 s. A start that throws or times out writes an in-memory failed-to-arm record (reason
-`TimedOut`, or `Faulted` with the exception message, and the UTC time), cleared when the trigger arms. An abandoned
-start is never armed and cannot fire an automation. A start that never finishes leaves a built-in trigger
-unarmed until the process restarts, and System status shows `automation.trigger_unarmed` (see [Traps](#traps)).
-
-A trigger of a plugin that runs in a pool is armed again after its pool restarted. The restart ends the trigger's scope
-in the pool, and the trigger host asks every pooled trigger's scope on each pass whether it is still open: a trigger whose
-scope is not open, does not answer, or whose type moved to another pool is stopped and started again in the same pass.
-The passes run every 30 s and when an automation changes, when the trigger host registers with a pool and when a type
-moves, so a restarted pool's triggers are armed again at the pass after the pool is back. A start while the pool is not
-connected fails at once instead of waiting for it, and System status shows `automation.trigger_unarmed` only under the
-same bound as any failed start (30 s and two passes). A trigger of a pooled type is armed at the trigger host, as any
-other trigger of the leader lane ([the lanes](../architecture/automation.md#triggers-lie-in-two-lanes-feed-and-leader)).
-While a pool is not connected, the triggers of its types are not armed, the log holds one Information line per trigger
-for the stretch and no Error, and they arm again when the pool connects or runs again ([what "not connected"
-means](../operations/plugin-pools.md#what-not-connected-means)). A pooled trigger whose `StartAsync` never returns is
-retried at every pass instead: each try leaves its hung start in the pool until the pool restarts, and the alert names
-the trigger after 30 s and two passes.
+The 10 minutes are fixed. After a missed occurrence, start the automation by hand if it still matters. An automation saved
+in the seconds between its due time and its start skips that occurrence.
 
 ### Trigger types
 
@@ -248,49 +225,41 @@ the trigger after 30 s and two passes.
 | `CameraObjectDetected` | A camera recognised an object (`camera.objectDetected`). Optional filters: object class, zone, confidence floor, and a cluster-wide minimum interval between fires. |
 | `CameraPlateRecognized` | A camera read a plate (`camera.plateRecognized`), matched against the trigger's own list in one of three modes: one of the list, not in the list, any plate. |
 | `CameraSoundDetected` | A camera named a sound (`camera.soundDetected`). Optional comma-separated list of sound classes (matched ignoring case) and a cluster-wide minimum interval per sound class. |
-| `CameraMotion` | A camera's motion started or stopped (`camera.motionStarted` / `camera.motionStopped`), from whichever source saw it. Bound to one camera with an `edge` of `started` (default) or `stopped`. Fires once per edge per stretch of motion. Optional cluster-wide minimum interval. |
+| `CameraMotion` | A camera's motion started or stopped (`camera.motionStarted` / `camera.motionStopped`), from whichever source saw it. Bound to one camera with an `edge` of `started` (default) or `stopped`. Fires on that edge of each stretch of motion. Optional cluster-wide minimum interval. |
 
 | Rule | Detail |
 |---|---|
-| Coordinates gate sun triggers | A sun trigger has no firing time while the home has no location (`latitude` and `longitude` are `null`; `0, 0` is a real place). Each trigger logs one warning when it starts waiting and one line when it resumes. The one-minute maintenance pass raises `home.location_missing` with the count of enabled automations whose sun triggers wait. |
+| Coordinates gate sun triggers | A sun trigger has no firing time while the home has no location (`latitude` and `longitude` are `null`; `0, 0` is a real place). The one-minute maintenance pass raises `home.location_missing` with the count of enabled automations whose sun triggers wait. |
 | One subject per state-change trigger | Exactly one of a device id or a helper id. A device form must supply the **canonical** capability key; a vendor-only key is rejected. Switching the subject in the automation form clears the other one. |
 | A state-change trigger needs a target value | `toValue` is required and a blank string counts as missing. The form marks the field required and refuses the save while it, or the device, capability or helper, is empty. |
 | A comparison fires on the crossing | `Any → Y` fires when the comparison starts holding and stays quiet while it keeps holding. `lt 20` fires at 19.9 and not again at 19.8. It fires a second time only after the value leaves the predicate and re-enters. |
 | Equality compares meaning | `eq`, `ne` and `fromValue` match two numbers that are the same number however written (`1E+16` and `10000000000000000`) on a Number capability and on a helper holding a JSON number. On a helper they also match two JSON strings that decode to the same text (`"R\u0026B"` and `"R&B"`). Everything else, including every Text, OpenEnum and Enum capability, compares as exact text, so `1.1` and `1.10` differ. |
 | A comparison needs numbers on both sides | `gt`/`gte`/`lt`/`lte` parse both sides invariantly. A side that does not parse makes the predicate false, so a text capability compared numerically never fires. An absent observed value satisfies nothing, `ne` included, so a device that stopped reporting does not read as "not equal to 22". |
-| An operator and a `fromValue` are mutually exclusive | `X → Y` is an equality on both ends, so pairing it with an operator is refused at admission. A configuration key holding JSON `null` counts as absent. An unrecognised operator name is refused too. A hand-edited row carrying one arms a trigger that satisfies nothing. |
+| An operator and a `fromValue` are mutually exclusive | `X → Y` is an equality on both ends, so pairing it with an operator is refused at admission. A configuration key holding JSON `null` counts as absent. An unrecognised operator name is refused too. A hand-edited row carrying one never fires. |
 | Helper changes | Helper writes emit synthetic events, so ordinary state-change triggers fire on them. The trigger compares the change's own previous and new value. |
-| Geofence consent | A geofence trigger defaults to the automation owner and refuses another user unless explicitly authorised. |
+| Geofence consent | A geofence trigger follows the automation's owner. One whose `userId` names another user never fires. |
 | No expressions in trigger config | Expressions apply to action-block input ports only. |
 
-**First edge after arming.** A device `StateChange` trigger keeps the last value it saw per instance. A fresh instance
-(created, edited, enabled, restarted or failed over to) has none, and the first real edge must still fire. So the
-trigger takes its reference from the row the incoming report replaced:
+**The previous value of a state change.** The previous value of a device `StateChange` is the stored state that the report
+replaced. The trigger keeps no value of its own, so a restart, a failover or an edit loses no edge, and the first alarm
+after it still fires.
 
-| Event reaching the trigger | Result |
+| Report | Result |
 |---|---|
-| The replaced row reads the key, the instance has no reference | The replaced row's value is the previous value. It fires if that is the configured transition. |
-| First report ever, or the replaced row cannot read the key or held no typed state (raw-only) | The report seeds the instance. No edge. |
-| The instance has a reference | Its own value is the previous value, unless it missed writes on the same source (a version gap). Then the replaced row's value is used. |
-| A report the freshness gate drops, another source's report, a raw-only report, the location service, a helper | No edge from the replaced row. The instance's own value is used, or the first sighting seeds. |
+| The replaced state holds the capability | Its value is the previous value. The trigger fires if that is the configured transition. |
+| The report repeats the stored value | No edge. |
+| The first report ever, or the replaced state cannot read the capability or held no typed state (raw-only) | No previous value, so no fire. The next change is seen. |
+| A report without a typed state (raw-only), or one from a source that is not the active one | No fire. |
+| A report older than `Automations:Freshness:StaleTtlSeconds` | No fire. A later fresh report with the same value has no edge either. |
 
-A replaced row of a source that is not the active one is never used. A source that mixes raw-only and canonical
-reports leaves the first canonical report after a raw-only one without a reference, so a fresh instance seeds on it
-and the first edge does not fire.
+After a switch of the active source, the first report is compared with the last state of that source. A helper change
+carries its own previous and new value.
 
-**Configuring a trigger in the editor.** The built-in types with a form of their own (`StateChange`, `DeviceEvent`,
-`Cron`, the geofence, `Sun`, `Webhook` and camera triggers) keep it. Every other type, which includes every type a
-plugin ships, gets a form built from the configuration schema `GET /api/trigger-types` returns, rendered by the same
-field components as a plugin instance's configuration. Picking the type fills in the fields' defaults, and an empty
-field is left out of the trigger's `configurationJson`; keys the schema does not name are kept. Values are saved as
-strings, as a plugin's `Create` receives them. A type with an empty schema shows that it has no settings. A sensitive
-field behaves as on a plugin instance: a stored value shows as `(unchanged)` and is sent back as `***`, which the
-server replaces with the stored value, and clearing it removes it. It takes a typed value only, never a secret
-provider reference: trigger secrets are encrypted at rest and not resolved through a provider, so the server refuses
-a `ref:` value. The editor checks no field itself; the server refuses a save that lacks a required field without a
-default.
+**Configuring a trigger in the editor.** Every trigger type has a form of its own. `GET /api/trigger-types` lists the types
+with their configuration and payload fields. A sensitive field takes a typed value only, never a secret provider
+reference.
 
-**Trigger secrets are encrypted at rest.** A field the trigger type declares Sensitive (the `Webhook` secret) is stored
+**Trigger secrets are encrypted at rest.** A sensitive field (the `Webhook` secret) is stored
 as `enc:` plus data-protection ciphertext, and the owner-facing API shows it as `***`. A value that cannot be
 decrypted (a lost key) becomes a random string, so the webhook refuses every caller. Trigger secrets are never
 resolved through a secret provider: a save that puts a `ref:` value in a Sensitive field is refused with a bad request
@@ -312,14 +281,17 @@ that cannot detect never fires.
 
 - The zone filter matches the **first** zone the plugin reported. An object in both `porch` and `driveway` may not
   match `zone=driveway`.
-- The object, sound and motion triggers have a minimum interval. The plate trigger has none.
+- The object, sound and motion triggers have a minimum interval (`cooldownSeconds`). The plate trigger has none. The
+  interval counts per trigger and, for objects, per object class and zone, for sounds per sound class. The time of the
+  last fire is stored in PostgreSQL, so the interval holds across replicas and restarts. A fire takes the interval before
+  its run starts, so a run that the match gate or the concurrency mode refuses still spends it.
 - A plate is a claim made by whatever published to the camera's broker, which listens anonymously on the workload
   network. A wrong firing can open a gate.
 - React to a sound with `CameraSoundDetected`, not `DeviceEvent`: the generic trigger carries no sound class. A sound
   reported without a class never matches a sound filter.
 
 `CameraMotion` fires on the published edges of a stretch of motion. Each edge carries the stretch id
-(`${trigger.stretchId}`) so a workflow can pair a start with its stop. An edge the host publishes twice fires once.
+(`${trigger.stretchId}`) so a workflow can pair a start with its stop.
 
 `CameraMotion` differs from a `StateChange` on `camera.motion`. `StateChange` watches only the owning plugin's own
 motion sensor and is not PTZ-masked. `CameraMotion` counts every source. Motion that starts during or just after a
@@ -337,25 +309,28 @@ date (it would read as text after a wait; send an ISO string or a number), a val
 value over 1024 bytes with its key, and every key past the 32nd. An object or array is kept as a read-only JSON copy
 taken at the fire, and `${trigger.<field>}` reads it whole as `Json`.
 
-A fire does not run the workflow. The host puts a work item on the replica's **trigger run queue** and returns, so
-the plugin that fired is never held up by a run. Otherwise a long `WaitForDuration` in one automation would stall the
-loop that hands each device state change to every subscriber, and other automations would miss state changes.
+A device or location report never waits for a run. Its fires go into queues in the memory of the replica, eight of them
+with room for 1,000 fires each. The automation decides the queue, so the fires of one automation start in the order in
+which they arrived. A full queue drops the new fire, counts it in `reeve_trigger_runs_dropped_total` with
+`reason="queue_full"` and logs a throttled warning. A webhook call and the clock do not use the queues: they wait until
+the start is decided.
 
-The queue has two lanes. A fire passes through them in this order:
+Every fire takes these steps in this order:
 
-| Step | Lane | What happens |
-|---|---|---|
-| Waiters | Notification (two workers) | A wake is published for every run parked on that trigger. These are short lookups on a lane of their own, so a `WaitForTrigger` hears its trigger even while every run slot is held by a sleeping run. Only then is the fire's run queued, so a run that suspends on its own trigger is not woken by the fire that started it. |
-| Match gate | Run (`MaxConcurrent` workers) | Checked when a worker takes the run up, which can be minutes after the fire. The run is skipped when the automation or the firing trigger has since been disabled or deleted, so switching off a misbehaving automation also stops its queued runs. It is also skipped, and the automation stopped, when a named device was removed (see [Removed device stop](#removed-device-stop)); a failed check lets the run start. An `All` automation checks its other triggers now. |
-| Run | Run | The workflow starts with the fire, the automation's inputs and its debug flag. The concurrency mode decides what happens if a run is already going (see [Concurrency](#concurrency)). |
+| Step | What happens |
+|---|---|
+| Minimum interval | A camera trigger with a minimum interval ends here while the interval runs. |
+| Device access | The fire ends here if the owner of the workflow may not view the firing device. |
+| Payload | Keys that break the limits above are dropped. |
+| Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. A disabled, deleted or edited trigger wakes nothing. A wake that fails is logged and does not stop the start. |
+| Match gate | The run is skipped when the automation or the trigger has been disabled, deleted or edited since the fire, or when a named device was removed and the automation is stopped (see [Removed device stop](#removed-device-stop)); a failed check for removed devices lets the run start. An `All` automation checks its other triggers now. |
+| Start | The run starts with the fire, the automation's inputs and its debug flag. The concurrency mode decides what happens if a run is already going (see [Concurrency](#concurrency)). The step ends when the start is accepted, queued or refused, and never waits for the end of the run. |
 
 | Rule | Detail |
 |---|---|
-| The run's token is the queue's | Runs are cancelled when the queue stops, not when their trigger is stopped or re-armed. A configuration edit does not cancel a run its old trigger already started. Deleting the workflow does. |
-| A full lane drops the newest fire | Each lane holds `QueueCapacity` items (default 1000). A full notification lane drops the whole fire, counted as `reason="notification_queue_full"`. If the run lane refuses after a successful de-duplication claim, the fire is dropped with a throttled warning and `reason="queue_full"`. It never runs inline. |
-| A run holds its worker for its whole length | A sleeping run occupies a slot until it wakes. `Automations:TriggerRuns:MaxConcurrent` defaults to 32 and must exceed the number of sleeping automations expected at once, or every other automation's fire waits. A sleep of `DurableSleepParkWhenAtLeastSeconds` or longer parks instead (see [A long sleep parks its run](#a-long-sleep-parks-its-run)). |
-| Shutdown | Fires are accepted and runs keep going until every trigger host has stopped. Then the queue stops accepting, cancels running runs, discards queued ones and waits for the workers up to the host's shutdown timeout. A discarded run, or a fire refused after that point, counts as `reason="shutting_down"`. Resumable state is in Postgres. |
-| Order and trace | Fires of one automation are admitted in the order they were queued (see [Concurrency](#concurrency)). The run opens a `trigger.run` span (tagged `automation.id`, `trigger.id`) under the fire's trace. |
+| A configuration edit does not cancel a run | A run that a trigger has started goes on when the trigger is edited or disabled. Deleting the workflow cancels it. |
+| 32 trigger-started runs at once per replica | A start above that waits until one of them ends. A sleeping run keeps its place until it wakes, but a sleep of `DurableSleepParkWhenAtLeastSeconds` or longer parks and frees it (see [A long sleep parks its run](#a-long-sleep-parks-its-run)). |
+| Fires in memory end with their replica | A stopping replica starts no more trigger runs, and a crash loses the fires still waiting in its queues. The state of parked and resumable runs is in PostgreSQL. |
 
 ## Combining triggers
 
@@ -373,7 +348,7 @@ outside below 10" fires whichever threshold crosses last: inside crossing while 
 outside crossing later finds inside satisfied and runs. One physical situation starts exactly one run.
 
 Only `StateChange` (a device canonical capability or a helper value) can answer "satisfied now?". `DeviceEvent`,
-`Webhook`, `Cron`, `Sun`, `Camera*`, `Geofence*` and every third-party type cannot, because an event has no
+`Webhook`, `Cron`, `Sun`, `Camera*` and `Geofence*` cannot, because an event has no
 value outside its own instant. A sibling bound to a device the workflow's owner may not view counts as not satisfied,
 and its state is not read, so the run cannot leak the device state one bit per fire. A failed lookup counts those
 siblings as not satisfied.
@@ -384,16 +359,12 @@ siblings as not satisfied.
 | An `X → Y` state change counts as an event | It can be the one edge but never answers as a sibling. |
 | A leaf that cannot be evaluated holds the run back | Device deleted, value never reported, an evaluator that threw. The skip is logged, no audit row is written. |
 | A disabled trigger is not a leaf | It is neither counted at admission nor consulted at fire time. Wakes still go out on a held-back fire. |
-| The firing trigger's identity is checked at fire time | Its type and configuration must equal what its plugin was built from, or the run is refused. The run then uses the workflow, inputs and debug mode the automation holds at that moment. |
-| Siblings are read at fire time | A trigger is re-armed only when its own type or configuration changes, so a sibling edit takes effect at once. |
-| A failure to read the mode runs the automation | Almost every automation is `Any`, and holding them back on a transient read failure would silence the home. Every uncertainty after the mode is known to be `All` fails closed. |
+| The firing trigger is checked at fire time | Its type and configuration must equal those the event was matched with, or the run is refused. The run then uses the workflow, inputs and debug mode the automation holds at that moment. |
+| Siblings are read at fire time | A sibling edit takes effect at once. |
+| An automation that cannot be read does not run | The gate and the run both need PostgreSQL. Every uncertainty about a sibling holds the run back too. |
 
 Time-of-day and sun windows are not available as `All` leaves: a window that opens needs a scheduled wake at its
 boundary, or "inside below 20 and after sunset" would go silent when sunset arrives after the temperature crossed.
-
-**Host-reserved configuration key.** Every trigger plugin receives
-`__triggerId` in its configuration: the trigger row's id as a GUID string, and the only stable identity a trigger has
-(`TriggerContext.OwnerId` is the automation author's user id). A stored value for that key is overwritten.
 
 ## Blocks
 
@@ -754,13 +725,12 @@ cheatsheet comes from `GET /api/workflow-scripting-metadata`, which describes th
 ## Concurrency
 
 One coordinator per workflow decides what happens when a trigger fires while a run is in progress. **The budget is per
-workflow, not per trigger**: several triggers on one workflow share it. Trigger fires reach it through the replica's
-trigger run queue (see [How a fire becomes a run](#how-a-fire-becomes-a-run)), whose worker count is a ceiling on
-trigger-started runs executing at once on that replica across all workflows.
+workflow, not per trigger**: several triggers on one workflow share it. On top of it, one replica executes at most 32
+trigger-started runs at once across all workflows (see [How a fire becomes a run](#how-a-fire-becomes-a-run)).
 
 The budget holds across replicas. `Single` and `Restart` use a cluster-wide run lock, `Parallel` and `Queued` a
-cluster-wide slot count, and fire de-duplication makes one physical event open one run rather than one per replica. A
-host that does not provide all three does not start. A replica that is starting up or fenced does not hold the run
+cluster-wide slot count. A host that does not provide both does not start. A replica that is starting up or fenced does
+not hold the run
 lock, so a `Single` or `Restart` run is skipped there as if a peer ran it, and a run ends at its first heartbeat
 (every 10 s) after its lock is lost.
 
@@ -778,11 +748,9 @@ lock, so a `Single` or `Restart` run is skipped there as if a peer ran it, and a
 | `Queued` | Run | Enqueue if the queue has room, else apply overflow | Yes |
 | `Parallel` | Run | Apply overflow directly, no queue | Yes |
 
-**Order of fires.** Fires of one automation reach admission in the order they were queued, so an "on" and an "off"
-trigger of the same `Restart` automation in one ingest batch leave the newer run standing. The order is best effort and
-per replica. After `Automations:TriggerRuns:AdmissionOrderWaitSeconds` (default 30, 1 to 300), or when the run queue is
-full, a waiting run is admitted out of order, counted in `reeve_trigger_runs_unordered_total` and named in a throttled
-warning.
+**Order of fires.** Fires of one automation reach admission in the order in which they arrived at the replica, so an "on"
+and an "off" trigger of the same `Restart` automation in one ingest batch leave the newer run standing. The order is per
+replica.
 
 **Changing the budget.** A reconfiguration applies to runs already queued. A lowered queue capacity keeps its waiters
 and refuses the next one. A `Restart` trigger waiting for the permit stands aside when a newer one queues behind it,
@@ -941,8 +909,7 @@ its body). The claimed row ends one of these ways:
   claimed and is retried about every five minutes. A run already older than the bound when its replica died gets one
   attempt.
 
-Recovery does not run while the host is in safe mode, and the rows wait for a normal boot. Suspensions and execution
-state are runtime state, protected only by database backup.
+Suspensions and execution state are runtime state, protected only by database backup.
 
 ## Webhook triggers
 
@@ -957,9 +924,21 @@ than about once every two seconds gets 429. The limiter runs before the id is lo
 too. The count lives in Redis. With Redis unreachable the endpoint answers 503 with `Retry-After` instead of letting
 a fire through uncounted.
 
+Any replica takes the call. It stores the call, decides the start and then answers:
+
+| Status | Meaning |
+|---|---|
+| `202` | The call is stored and its start is decided; the body carries the `invocationId`. It is the answer too when the match gate or the concurrency mode does not start a run. |
+| `404` | Unknown id, inactive trigger or wrong secret. |
+| `429` | Over the budget. |
+| `503` with `Retry-After: 5` | The call could not be stored, or the start failed. A stored call shows 503 in the history. Call again. |
+
+A caller that closes the connection after the call is stored does not cancel the start. A caller whose timeout is shorter
+than the start takes, and that calls again, can start two runs; raise its timeout.
+
 | Config field | Type | Required | Notes |
 |---|---|---|---|
-| `webhookId` | Text | yes | Becomes the path segment. Re-registering an id in use overwrites the previous callback. An id with leading or trailing whitespace is refused when the trigger is saved. |
+| `webhookId` | Text | yes | Becomes the path segment. An id that a trigger of another user holds is refused when the trigger is saved, and so is an id with leading or trailing whitespace. |
 | `secret` | Password | no | Compared in constant time against the `X-Webhook-Secret` header. |
 
 **A webhook is a fire signal, not a data channel.** The body is **not** mapped into workflow input ports, and the
@@ -975,8 +954,8 @@ owner's calls.
 There is no body-signature scheme. The header secret is the whole auth model, and **an unconfigured secret leaves that
 id open to anyone who can reach the endpoint.** An unknown id, an inactive trigger and a wrong secret all return the
 same not-found response so ids cannot be enumerated. A missing or wrong secret is written to the backend log with the
-id and source address, and nothing of the call is stored. Replay re-fires a stored invocation and does not re-check
-the secret.
+id and source address, and nothing of the call is stored. Replay sends a stored invocation down the same path, answers
+once its start is decided and does not re-check the secret.
 
 ## Debugger
 
@@ -1095,9 +1074,10 @@ dashboards and automations that have a missing reference, replacing the user's e
 | A workflow input value silently becomes empty | An edge maps a source output that no longer exists. The dangling wire is skipped. Fix or delete the mapping. |
 | An expression referencing device state previews correctly but is **always null at run time** | The device namespace is **not populated during execution**. Read state with a device-property block and reference that node's output (see [expressions](expressions.md#device-state-in-a-workflow)). |
 | Inside a branch, a reference to an earlier top-level node resolves to nothing | The sub-canvas is seeded only with the branching node's inputs. Carry the value in on the parent node: ticking its name in that node's **passthrough** list gives the parent the input port to wire it into. See [crossing the sub-canvas boundary](#crossing-the-sub-canvas-boundary). |
-| A suspended run never resumes and never times out | For a trigger wait, the referenced trigger belongs to a disabled automation or a broken plugin. For a helper-only expression wait, the named helper does not exist, so the expression stays null. |
-| An automation never fires and System status shows `automation.trigger_unarmed` | The trigger host cannot arm a trigger: its type is not installed, or its start failed or timed out, for at least 30 seconds and two syncs. The message names the type and the reason. |
-| A sun-triggered automation never fires | The home has no location. There is no execution record and the debugger shows nothing. System status carries `home.location_missing` and the backend logs one warning per trigger. |
+| A suspended run never resumes and never times out | For a trigger wait, the referenced trigger belongs to a disabled automation or has a type that does not exist. For a helper-only expression wait, the named helper does not exist, so the expression stays null. |
+| An automation never fires and System status shows `automation.trigger_unarmed` | A trigger can never fire: its type does not exist, or its schedule or configuration is invalid. The message names the type and the reason. Correct the trigger or choose another type. |
+| A scheduled automation did not run and System status shows `automation.schedule_missed` | No replica could start it within 10 minutes of its due time. Start it by hand if it still matters (see [schedules](#schedules-and-missed-occurrences)). |
+| A sun-triggered automation never fires | The home has no location. There is no execution record and the debugger shows nothing. System status carries `home.location_missing`. |
 | `${trigger.<field>}` is empty inside an `IfElse` branch, a `ForLoop`, `IterateOver` or `WhileLoop` body, or a `TryCatch` branch | Sub-canvases start with no trigger and no envelope. Read the field in the outer graph and pass it into the sub-canvas as an input. |
 | A camera media link answers "the camera workload answered unexpectedly" | The plugin's retention has expired the file, and the upstream 404 is restated as a gateway error. The same wording covers a genuinely broken workload, so the age of the link tells them apart. |
 | A camera plate trigger blocks every save of its automation, including a rename | Its watched-plate list is longer than 100 entries. The cap is enforced in the editor only, so a list written through the API runs fine but cannot be saved from the editor, which re-validates every trigger on submit. Trim the list through the API. |
@@ -1107,6 +1087,7 @@ dashboards and automations that have a missing reference, replacing the user's e
 - Connection-level transforms or conditionals. Use typed ports and explicit conversion blocks.
 - A generic "watch any expression" trigger or a dedicated helper trigger type. Helpers carry the cadence lever, and
   helper writes ride the device event sink.
+- Trigger types from plugins, and a configurable limit for a late schedule.
 - Falling back to the current version when a pinned version is missing, auto-connecting orphan roots, and
   warn-and-continue for loop caps.
 - A per-run execution budget, sandboxing the scripting block, and a separate execution status for skipped runs.
@@ -1186,7 +1167,7 @@ folder moves the revision of every workflow it unfiles.
 An enabled automation is stopped when a device that no longer exists is named by a bound input, by a published
 workflow block, or by its enabled triggers so that it can no longer fire. In `All` mode any such trigger counts. In
 `Any` mode every enabled trigger must be affected, so an `Any` automation that loses one of several triggers keeps
-running with that trigger unarmed. The stop switches the automation off with the reason `device removed`.
+running on the others. The stop switches the automation off with the reason `device removed`.
 `DisabledDetail` names the device ("Device 'Oven plug' was removed.", or "Device '{name}' and {n} more were
 removed."; a device whose name is no longer known is given by its id). A device-model disable on the same automation
 becomes this reason. An automation the operator switched off, or one off for its workflow's inputs, keeps its state.

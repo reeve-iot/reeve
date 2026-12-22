@@ -9,7 +9,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Persistence;
-using Reeve.PluginAbstractions;
 using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
@@ -32,7 +31,7 @@ public sealed class AutomationResumeMarkerWriteTests
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, _clock.UtcNow, null);
         await db.SeedWorkflowAsync(workflow);
         var automation = new Automation(Guid.NewGuid(), "Auto", null, workflow.Id, null, true, false, userId, _clock.UtcNow);
-        var trigger = new AutomationTrigger(Guid.NewGuid(), automation.Id, "test-trigger", "{}", true, _clock.UtcNow);
+        var trigger = new AutomationTrigger(Guid.NewGuid(), automation.Id, "Cron", """{"cronExpression":"0 12 * * *"}""", true, _clock.UtcNow);
         db.Automations.Add(automation);
         db.AutomationTriggers.Add(trigger);
         await db.SaveChangesAsync();
@@ -50,10 +49,7 @@ public sealed class AutomationResumeMarkerWriteTests
 
     private AutomationService ServiceOver(ReeveDbContext db)
     {
-        var factory = Substitute.For<ITriggerPluginFactory>();
-        factory.TriggerTypeId.Returns("test-trigger");
-        var registry = new TriggerPluginRegistry([factory], []);
-        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), alerts: Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
+        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance, new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), alerts: Substitute.For<IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
     }
 
     private static async Task<bool> StoredMarkerAsync(string dbName, Guid automationId)
@@ -78,7 +74,7 @@ public sealed class AutomationResumeMarkerWriteTests
         var s = await SeedStaleAsync(nameof(A_save_that_replaces_the_trigger_set_clears_the_marker));
 
         await s.Service.UpdateAutomationAsync(s.UserId, s.Automation.Id, new UpdateAutomationRequest("Auto", null, s.Workflow.Id, null,
-            Triggers: [new UpdateAutomationTriggerItem(null, "test-trigger", "{}")]));
+            Triggers: [new UpdateAutomationTriggerItem(null, "Cron", """{"cronExpression":"0 12 * * *"}""")]));
 
         (await StoredMarkerAsync(s.DbName, s.Automation.Id)).Should().BeFalse();
     }
@@ -110,7 +106,7 @@ public sealed class AutomationResumeMarkerWriteTests
     {
         var s = await SeedStaleAsync(nameof(Adding_a_trigger_clears_the_marker));
 
-        await s.Service.AddTriggerAsync(s.UserId, s.Automation.Id, new CreateAutomationTriggerRequest("test-trigger", "{}"));
+        await s.Service.AddTriggerAsync(s.UserId, s.Automation.Id, new CreateAutomationTriggerRequest("Cron", """{"cronExpression":"0 12 * * *"}"""));
 
         (await StoredMarkerAsync(s.DbName, s.Automation.Id)).Should().BeFalse();
     }
@@ -120,7 +116,7 @@ public sealed class AutomationResumeMarkerWriteTests
     {
         var s = await SeedStaleAsync(nameof(Editing_a_trigger_clears_the_marker));
 
-        await s.Service.UpdateTriggerAsync(s.UserId, s.Automation.Id, s.TriggerId, new UpdateAutomationTriggerRequest("test-trigger", """{"a":1}"""));
+        await s.Service.UpdateTriggerAsync(s.UserId, s.Automation.Id, s.TriggerId, new UpdateAutomationTriggerRequest("Cron", """{"cronExpression":"0 13 * * *"}"""));
 
         (await StoredMarkerAsync(s.DbName, s.Automation.Id)).Should().BeFalse();
     }
@@ -166,10 +162,10 @@ public sealed class AutomationResumeMarkerWriteTests
 
         var write = writer switch
         {
-            "update" => s.Service.UpdateTriggerAsync(s.UserId, s.Automation.Id, s.TriggerId, new UpdateAutomationTriggerRequest("test-trigger", """{"a":1}""")),
+            "update" => s.Service.UpdateTriggerAsync(s.UserId, s.Automation.Id, s.TriggerId, new UpdateAutomationTriggerRequest("Cron", """{"cronExpression":"0 13 * * *"}""")),
             "remove" => s.Service.DeleteTriggerAsync(s.UserId, s.Automation.Id, s.TriggerId),
             "save" => s.Service.UpdateAutomationAsync(s.UserId, s.Automation.Id, new UpdateAutomationRequest("Auto", null, s.Workflow.Id, null,
-                Triggers: [new UpdateAutomationTriggerItem(s.TriggerId, "test-trigger", """{"a":1}""")])),
+                Triggers: [new UpdateAutomationTriggerItem(s.TriggerId, "Cron", """{"cronExpression":"0 13 * * *"}""")])),
             _ => new AutomationFolderService(s.Db, s.Db.WorkflowStore(), WorkflowContextForTests.TransactionFor(s.Db), _clock, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>()).DeleteFolderAsync(s.UserId, folder.Id),
         };
         await AutomationLockProbe.WaitUntilWaitingOnALockAsync(s.DbName, write);

@@ -5,7 +5,6 @@ using Reeve.Infrastructure.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
@@ -149,7 +148,7 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
         var factory = new RecordingFactory("Pulse", "DeviceEvent");
         var engine = Substitute.For<IWorkflowEngine>();
         var runner = new TriggerSyncRunner(
-            scopes, new TriggerPluginRegistry(factory.PerType, []), engine, reloader, new SafeModeState(false, null),
+            scopes, new TriggerPluginRegistry(factory.PerType, []), engine, reloader,
             NullLogger<TriggerSyncRunner>.Instance, dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving());
@@ -172,10 +171,8 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
         var db = TestDbContextFactory.Create(dbName, ensureFresh: false, ensureCreated: false);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
-        var registry = new TriggerPluginRegistry(new RecordingFactory("Pulse", "DeviceEvent").PerType, []);
         var service = new AutomationService(
-            db, WorkflowContextForTests.SharingStoreWith(db), clock,
-            registry, TestTriggerConfigProtector.For(registry),
+            db, WorkflowContextForTests.SharingStoreWith(db), clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
         var edge = new EdgeReplica(service, async () =>
         {

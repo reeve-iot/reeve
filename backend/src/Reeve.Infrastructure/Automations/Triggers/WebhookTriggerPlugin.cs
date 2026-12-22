@@ -1,49 +1,18 @@
-using Reeve.Application.Automations;
 using Reeve.PluginAbstractions;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
-public sealed class WebhookTriggerPlugin(
-    IReadOnlyDictionary<string, string> config,
-    IWebhookTriggerService webhookService) : ITriggerPlugin
+public sealed class WebhookTriggerPlugin : ITriggerPlugin
 {
-    private string? _webhookId;
+    public Task StartAsync(TriggerContext context, CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task StartAsync(TriggerContext context, CancellationToken cancellationToken)
-    {
-        _webhookId = config.GetValueOrDefault("webhookId");
-        var secret = config.GetValueOrDefault("secret");
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-        if (string.IsNullOrWhiteSpace(_webhookId))
-        {
-            throw new ArgumentException("Webhook ID is required and cannot be empty.");
-        }
-
-        webhookService.RegisterWebhook(_webhookId, context.OwnerId, secret, cancellationToken => context.FireAsync(null, null, cancellationToken));
-        return Task.CompletedTask;
-    }
-
-    public Task StopAsync(CancellationToken cancellationToken)
-    {
-        if (_webhookId != null)
-        {
-            webhookService.UnregisterWebhook(_webhookId);
-        }
-        return Task.CompletedTask;
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        if (_webhookId != null)
-        {
-            webhookService.UnregisterWebhook(_webhookId);
-        }
-        return ValueTask.CompletedTask;
-    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
-public sealed class WebhookTriggerPluginFactory(IWebhookTriggerService webhookService) : ITriggerPluginFactory
+public sealed class WebhookTriggerPluginFactory : ITriggerPluginFactory
 {
     public string TriggerTypeId => "Webhook";
     public string DisplayName => "Webhook Trigger";
@@ -55,5 +24,5 @@ public sealed class WebhookTriggerPluginFactory(IWebhookTriggerService webhookSe
         new PluginConfigField("secret", "Secret", PluginConfigFieldType.Password, false, true, null, "An optional secret to validate incoming requests via X-Webhook-Secret header.")
     };
 
-    public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) => new WebhookTriggerPlugin(config, webhookService);
+    public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) => new WebhookTriggerPlugin();
 }

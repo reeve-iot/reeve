@@ -42,7 +42,7 @@ database clock. Reeve builds on these primitives:
 The `reeve_cluster` schema belongs to the library. Reeve reads it for diagnosis and through the library's API, and writes
 it only through the library. The one direct read is the start-up window check ([rolling upgrades](#rolling-upgrades)).
 
-The app always runs as a cluster, with one replica or many. Owned work, held mutexes, fire de-duplication, the
+The app always runs as a cluster, with one replica or many. Owned work, held mutexes, the
 host-build check, requests between replicas, configuration writes, the Matter bridge's live-state relay, the plugin
 roll's census and observation replication (on by default) run at every replica count. Only observation replication has an off switch,
 and no setting declares a replica count: the replicas that count are the active silos of the backend cluster.
@@ -91,6 +91,15 @@ The cluster store holds the membership table (Orleans' ADO.NET clustering), the 
 reminder service) and the state of grains (Orleans' ADO.NET grain storage, registered as the default provider). A grain
 that wants its state kept takes an `IPersistentState<T>`. Domain data belongs in ordinary tables, the durable state of a
 run lives in the workflow library's tables, and no secret goes into grain state.
+
+### The automation clock is one grain
+
+`AutomationClockGrain` has one activation in the backend cluster. It starts the schedule and sun triggers and requests
+the helpers that read the time, so none of this is an owned unit. Orleans activates it on another replica when its silo
+stops or dies. For a moment two activations can exist, so correctness does not rest on there being one: the conditional
+write of a schedule's mark in PostgreSQL decides which of them starts a run
+([automation](automation.md#one-clock-grain-serves-every-schedule)). Every other trigger is evaluated on the replica that
+receives the event and needs no owner.
 
 ### Address, port and certificates
 
@@ -255,9 +264,8 @@ The unit host retries a start that threw, with a backoff growing from 1 s to 30 
 placement pass after it serves. The kinds a replica holds are in its `reeve` status section and on the Cluster tab. The
 list is advisory, because a kind can show on two replicas for a moment while it moves.
 
-Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
-triggers only), the OAuth token
-refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
+Singleton work placed this way includes the repository syncs, the OAuth token
+refresh, the Matter bridge link, the workflow journal reconcile, the baby monitor evaluator, the
 workload presence, orphan and observation sweeps and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
@@ -300,25 +308,22 @@ fallback ([constraint](constraints.md#advisory-locks)). Without the fallback a s
 
 | Use | Primitive | When the store does not answer |
 |---|---|---|
-| Fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
+| The baby monitor's sound and test-alert claims | Redis claim, `Grant` policy | Admits: each replica that sees the event runs it |
+| Schedule occurrences, minimum intervals of camera triggers | Conditional write in PostgreSQL (`automations.trigger_marks`) | Refuses: nothing starts, and no run could start without PostgreSQL |
 | Workflow run slots (`Parallel`, `Queued`), camera viewer and event-media slots | PostgreSQL held slot | Admits |
 | OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
-Fire de-duplication and cooldowns are best effort, so they are not worth a database write per event. A slot is held by
+The baby monitor's windows are best effort, so they are not worth a database write per event. A slot is held by
 a run or a socket on one replica, so it must end at that replica's fence, which only the database's member rows can tell.
 
 The windows are the stated exception to at-most-once. While Redis does not answer,
 `reeve_cluster_redis_policy_uses_total` counts each admission, and a Redis failover that loses a key can admit one event
 twice. A use that must fail closed is not a Redis claim. Only a serving replica wins a claim or takes a slot.
 
-`WindowClaim` is first-claimant-wins and nothing releases it. `HolderWindowClaim` lets the first claimant hold the key for
-the window: later claims by the same process admit and renew, others are refused until a window passes with no holder claim,
-and a restarted process is a different holder. The cooldown gate is a cluster-wide minimum interval between fires. It
-admits on a non-positive window and on any backend failure, and refuses while the replica is not serving.
+`WindowClaim` is first-claimant-wins and nothing releases it.
 
-A single node behaves the same: it claims each keyed fire in Redis, takes a PostgreSQL slot for each `Parallel` or `Queued`
-run, and drops a fire queued while it is not serving. The host's claim is the only de-duplication.
+A single node behaves the same: it takes a PostgreSQL slot for each `Parallel` or `Queued` run.
 
 ### A tenure is checked before an effect outside the cluster
 
@@ -392,7 +397,7 @@ starting replica catches up before it serves.
 A write waits for the slowest serving replica. A crashed replica holds it at most `AckTimeout` (51 s). A stalled one
 fences after `ReconcileTimeout` plus `ApplyStallLimit` (45 s). The web application and the companion show a notice and
 re-read on both answers. Some components converge after the answer (plugin instance starts, the pool a plugin type runs
-in, trigger arms, the Matter exposure gate, the egress allowlist). The dispatch checks refuse a stale instance key
+in, the Matter exposure gate, the egress allowlist). The dispatch checks refuse a stale instance key
 and a moved grant meanwhile; none reads the pool of a type, so an instance keeps serving in the pool it runs in until
 its reload, and for as long as the assigned pool refuses the type
 ([moving a type](plugins.md#moving-a-type)).
@@ -568,7 +573,7 @@ ask share. The take budget is at most 5 s of that. An action budget below 3 s is
 
 ### A workflow run starts where it is asked
 
-A run starts on the replica that is asked to start it: the one that holds the trigger's fire, the one a debug request
+A run starts on the replica that is asked to start it: the one that evaluated the trigger, the one a debug request
 reached, or the one that resumes it. Which pools its blocks are in does not move it. The run opens a scope grain of each
 pool it needs and calls it from where it runs ([the block](plugins.md#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow)).
 

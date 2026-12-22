@@ -23,7 +23,6 @@ public enum ProviderRefusal
     NothingToPurge,
     PurgeSourceIsActive,
     PurgeSourceUnknown,
-    MixedFleet,
     SameStorage,
     NothingToAbort,
 }
@@ -206,9 +205,6 @@ internal static class ObjectStorageProviderRules
             : null;
     }
 
-    public static ProviderRefusal? MixedFleet(bool fleetHasSeveralBuilds) =>
-        fleetHasSeveralBuilds ? ProviderRefusal.MixedFleet : null;
-
     public static string Code(this ProviderRefusal refusal) => refusal switch
     {
         ProviderRefusal.InvalidName => "storage_provider_name_invalid",
@@ -230,7 +226,6 @@ internal static class ObjectStorageProviderRules
         ProviderRefusal.NothingToPurge => "storage_purge_nothing_to_purge",
         ProviderRefusal.PurgeSourceIsActive => "storage_purge_source_active",
         ProviderRefusal.PurgeSourceUnknown => "storage_purge_source_unknown",
-        ProviderRefusal.MixedFleet => "storage_mixed_fleet",
         ProviderRefusal.SameStorage => "storage_provider_same_storage",
         ProviderRefusal.NothingToAbort => "storage_abort_nothing_running",
         _ => throw new ArgumentOutOfRangeException(nameof(refusal)),
@@ -257,7 +252,6 @@ internal static class ObjectStorageProviderRules
         ProviderRefusal.NothingToPurge => "There is no completed migration whose source still needs purging.",
         ProviderRefusal.PurgeSourceIsActive => "The completed migration names the active provider as its source; refusing to purge active storage.",
         ProviderRefusal.PurgeSourceUnknown => "The source provider of the completed migration has no definition on this replica; cannot purge.",
-        ProviderRefusal.MixedFleet => "Replicas of different builds are running. Finish the rolling update before adding, editing or removing a provider, switching or aborting a migration.",
         ProviderRefusal.SameStorage => $"A probe object written through one provider was readable through '{name}': the two reach the same storage, under a different spelling of the endpoint, an IP address and a DNS name, a symlink or a bind mount. Nothing was copied or deleted.",
         ProviderRefusal.NothingToAbort => "No migration is running: the latest one has already completed or failed.",
         _ => throw new ArgumentOutOfRangeException(nameof(refusal)),
