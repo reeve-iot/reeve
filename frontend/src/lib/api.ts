@@ -105,6 +105,7 @@ import {
   pluginPermissionsResponseSchema,
   type PluginPoolDeployRequest,
   type PluginPoolUpdateRequest,
+  pluginPoolDetailsResponseSchema,
   pluginPoolResponseSchema,
   pluginPoolSpreadResponseSchema,
   pluginPoolTypeResponseSchema,
@@ -3621,6 +3622,12 @@ export const apiClient = {
       apiRequest(
         { method: 'GET', url: '/api/plugins/pools' },
         z.array(pluginPoolResponseSchema),
+        signal,
+      ),
+    details: (poolId: string, signal?: AbortSignal) =>
+      apiRequest(
+        { method: 'GET', url: `/api/plugins/pools/${encodeURIComponent(poolId)}/details` },
+        pluginPoolDetailsResponseSchema,
         signal,
       ),
     deploy: (req: PluginPoolDeployRequest) =>

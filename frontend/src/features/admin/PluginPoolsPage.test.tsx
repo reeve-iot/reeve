@@ -207,6 +207,15 @@ describe('PluginPoolsPage', () => {
     expect(within(screen.getByTestId('pool-default')).queryByText('Default', { selector: '.MuiChip-label' })).not.toBeInTheDocument()
   })
 
+  it('links the name of each pool to its page', async () => {
+    listPools([connectedPool])
+    serveNoApplications()
+
+    await renderApp({ path: PATH, user: buildUser(['integrations.manage']) })
+
+    expect(await screen.findByRole('link', { name: 'Garage pool' })).toHaveAttribute('href', '/app/admin/plugin-pools/garage')
+  })
+
   it('asks before a new token, then has Reeve restart the pool with it and shows no token', async () => {
     let rotations = 0
     listPools([defaultPool, connectedPool])

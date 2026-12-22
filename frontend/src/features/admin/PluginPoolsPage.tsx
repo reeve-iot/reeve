@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link as RouterLink } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import CircularProgress from '@mui/material/CircularProgress'
 import FormControl from '@mui/material/FormControl'
+import Link from '@mui/material/Link'
 import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
@@ -19,23 +21,22 @@ import Typography from '@mui/material/Typography'
 import AddIcon from '@mui/icons-material/Add'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import { Timestamp } from '../../lib/Timestamp'
 import { PageHeader } from '../../components/PageHeader'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
-import { ConfirmDialog } from '../ui/ConfirmDialog'
 import type { PluginPoolResponse, PluginPoolTypeResponse } from '../../contracts/generated/plugins'
-import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { PageTabs } from '../layout/PageTabs'
 import { PLUGIN_TABS } from '../layout/pageTabsConfig'
-import { DeployPoolDialog, PoolApplicationSection, PoolReplicasDialog, PoolsUpdateSection } from './PluginPoolDeployment'
+import { DeployPoolDialog, PoolApplicationSection, PoolsUpdateSection } from './PluginPoolDeployment'
+import { PoolState } from './PoolState'
+import { usePoolActions, type PoolActionSet } from './poolActions'
+import { poolPagePath } from './poolPagePath'
 import { usePluginPoolApplications } from './pluginPoolApplications'
 import { NO_PLUGIN_POOL_TEXT } from './NoPluginPoolNotice'
 
 const NO_OTHER_POOL_TITLE = 'No other pool exists'
 const NO_POOL_TITLE = 'No pool exists'
 const NO_DEFAULT_TEXT = 'No pool is the default: each native plugin install names its pool.'
-const DELETE_DEFAULT_TEXT =
-  'This pool is the default. After it is deleted no pool is the default, and installing a native plugin needs a pool chosen in the install dialog.'
 
 function withPool(pools: PluginPoolResponse[] | undefined, pool: PluginPoolResponse): PluginPoolResponse[] {
   const rest = (pools ?? []).filter((p) => p.id !== pool.id)
@@ -56,32 +57,6 @@ function PoolReplicas({ pool }: { pool: PluginPoolResponse }) {
       {pool.replicas === 1 ? '1 replica' : `${pool.replicas} replicas`}
       {pool.activeReplicas !== null ? `, ${pool.activeReplicas} of ${pool.replicas} active` : null}
     </Typography>
-  )
-}
-
-function spreadResultText(moved: number): string {
-  if (moved === 0) return 'No plugin was moved.'
-  return moved === 1 ? '1 plugin is moving to another replica.' : `${moved} plugins are moving to other replicas.`
-}
-
-function PoolState({ pool }: { pool: PluginPoolResponse }) {
-  return (
-    <>
-      {pool.connected ? (
-        <Typography variant="body2" color="textSecondary">
-          Connected since <Timestamp value={pool.since} />
-          {pool.build ? <>. Build {pool.build}.</> : null}
-        </Typography>
-      ) : pool.since ? (
-        <Typography variant="body2" color="textSecondary">
-          Not connected since <Timestamp value={pool.since} />
-        </Typography>
-      ) : (
-        <Typography variant="body2" color="textSecondary">
-          This replica holds no client for this pool
-        </Typography>
-      )}
-    </>
   )
 }
 
@@ -209,22 +184,36 @@ function PoolTypes({
   )
 }
 
-const APPROVE_REQUIRED_TITLE = 'Changing the replica count needs the workloads.approve permission.'
+function PoolActionButtons({ actions }: { actions: PoolActionSet }) {
+  const shown = [actions.defaultChange, actions.replicas, actions.spread, actions.token, actions.remove]
+  return (
+    <Stack direction="row" spacing={1}>
+      {shown.filter((action) => action !== null).map((action) => (
+        <Button
+          key={action.ariaLabel}
+          size="small"
+          variant={action.destructive ? 'text' : 'outlined'}
+          color={action.destructive ? 'error' : 'primary'}
+          disabled={action.disabled}
+          title={action.title}
+          aria-label={action.ariaLabel}
+          onClick={action.run}
+        >
+          {action.label}
+        </Button>
+      ))}
+    </Stack>
+  )
+}
 
 export function PluginPoolsPage() {
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const canChange = pluginInstallOn
-  const canApprove = hasPermission('workloads.approve', permissions)
   const queryClient = useQueryClient()
 
   const [deployOpen, setDeployOpen] = useState(false)
-  const [replicasTarget, setReplicasTarget] = useState<PluginPoolResponse | null>(null)
-  const [rotateTarget, setRotateTarget] = useState<PluginPoolResponse | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<PluginPoolResponse | null>(null)
-  const [spreadTarget, setSpreadTarget] = useState<PluginPoolResponse | null>(null)
-  const [spreadResult, setSpreadResult] = useState<{ poolId: string; moved: number } | null>(null)
   const [moving, setMoving] = useState<{ type: PluginPoolTypeResponse; pool: PluginPoolResponse | null } | null>(null)
 
   const poolsQuery = useQuery({
@@ -247,43 +236,7 @@ export function PluginPoolsPage() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools, refetchType: 'none' })
   }
 
-  const rotateMutation = useMutation({
-    mutationFn: (poolId: string) => apiClient.pluginPools.rotateToken(poolId),
-    onSuccess: () => setRotateTarget(null),
-    onError: () => undefined,
-  })
-
-  const deleteMutation = useMutation({
-    mutationFn: (poolId: string) => apiClient.pluginPools.remove(poolId),
-    onSuccess: (_result, poolId) => {
-      queryClient.setQueryData<PluginPoolResponse[]>(queryKeys.pluginPools, (old) =>
-        (old ?? []).filter((p) => p.id !== poolId))
-      markStale()
-      void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
-      setDeleteTarget(null)
-    },
-    onError: () => undefined,
-  })
-
-  const spreadMutation = useMutation({
-    mutationFn: (poolId: string) => apiClient.pluginPools.spread(poolId),
-    onSuccess: ({ moved }, poolId) => {
-      setSpreadResult({ poolId, moved })
-      setSpreadTarget(null)
-    },
-    onError: () => undefined,
-  })
-
-  const defaultMutation = useMutation({
-    mutationFn: (change: { poolId: string; makeDefault: boolean }) =>
-      change.makeDefault
-        ? apiClient.pluginPools.setDefault(change.poolId)
-        : apiClient.pluginPools.clearDefault(change.poolId),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools })
-    },
-    onError: () => undefined,
-  })
+  const poolActions = usePoolActions()
 
   const handleDeployed = (pool: PluginPoolResponse) => {
     queryClient.setQueryData<PluginPoolResponse[]>(queryKeys.pluginPools, (old) => withPool(old, pool))
@@ -379,9 +332,9 @@ export function PluginPoolsPage() {
         </Paper>
       )}
 
-      {defaultMutation.isError && (
+      {poolActions.defaultError && (
         <Alert severity="error" role="alert" sx={{ mt: 2 }} data-testid="pool-default-error">
-          {defaultMutation.error.message}
+          {poolActions.defaultError.message}
         </Alert>
       )}
 
@@ -391,7 +344,9 @@ export function PluginPoolsPage() {
             <Stack direction="row" spacing={2} sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
               <Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{pool.name}</Typography>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                    <Link component={RouterLink} to={poolPagePath(pool.id)}>{pool.name}</Link>
+                  </Typography>
                   {pool.isDefault && <Chip size="small" color="primary" label="Default" />}
                   <Chip size="small" variant="outlined" label={pool.connected ? 'Connected' : 'Not connected'} color={pool.connected ? 'success' : 'warning'} />
                 </Stack>
@@ -399,73 +354,9 @@ export function PluginPoolsPage() {
                 <PoolState pool={pool} />
                 <PoolReplicas pool={pool} />
               </Box>
-              <Stack direction="row" spacing={1}>
-                {pool.isDefault ? (
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    disabled={defaultMutation.isPending}
-                    aria-label={`Clear default ${pool.name}`}
-                    onClick={() => defaultMutation.mutate({ poolId: pool.id, makeDefault: false })}
-                  >
-                    Clear default
-                  </Button>
-                ) : (
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    disabled={!canChange || defaultMutation.isPending}
-                    title={writeTitle}
-                    aria-label={`Make ${pool.name} the default`}
-                    onClick={() => defaultMutation.mutate({ poolId: pool.id, makeDefault: true })}
-                  >
-                    Make default
-                  </Button>
-                )}
-                <Button
-                  size="small"
-                  variant="outlined"
-                  disabled={!canChange || !canApprove || pool.applicationId === null}
-                  title={writeTitle ?? (canApprove ? undefined : APPROVE_REQUIRED_TITLE)}
-                  aria-label={`Change replicas of ${pool.name}`}
-                  onClick={() => setReplicasTarget(pool)}
-                >
-                  Replicas
-                </Button>
-                {(pool.activeReplicas ?? 0) > 1 && (
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    aria-label={`Spread plugins evenly on ${pool.name}`}
-                    onClick={() => { spreadMutation.reset(); setSpreadResult(null); setSpreadTarget(pool) }}
-                  >
-                    Spread plugins evenly
-                  </Button>
-                )}
-                <Button
-                  size="small"
-                  variant="outlined"
-                  disabled={pool.applicationId === null}
-                  aria-label={`New token for ${pool.name}`}
-                  onClick={() => { rotateMutation.reset(); setRotateTarget(pool) }}
-                >
-                  New token
-                </Button>
-                <Button
-                  size="small"
-                  color="error"
-                  aria-label={`Delete ${pool.name}`}
-                  onClick={() => { deleteMutation.reset(); setDeleteTarget(pool) }}
-                >
-                  Delete
-                </Button>
-              </Stack>
+              <PoolActionButtons actions={poolActions.actionsOf(pool)} />
             </Stack>
-            {spreadResult?.poolId === pool.id && (
-              <Alert severity="success" role="status" sx={{ mt: 2 }} onClose={() => setSpreadResult(null)}>
-                {spreadResultText(spreadResult.moved)}
-              </Alert>
-            )}
+            {poolActions.spreadResultOf(pool.id)}
             <PoolApplicationSection
               pool={pool}
               application={poolApplications.applications.find((candidate) => candidate.id === pool.applicationId) ?? null}
@@ -499,8 +390,6 @@ export function PluginPoolsPage() {
         />
       )}
 
-      {replicasTarget && <PoolReplicasDialog pool={replicasTarget} onClose={() => setReplicasTarget(null)} />}
-
       <DeployPoolDialog
         open={deployOpen}
         type={poolApplications.type}
@@ -508,50 +397,7 @@ export function PluginPoolsPage() {
         onDeployed={handleDeployed}
       />
 
-      <ConfirmDialog
-        open={rotateTarget !== null}
-        title="New token"
-        message={`A new token ends the live session of the pool ${rotateTarget?.id ?? ''} and the old token stops working. Reeve restarts the pool with the new token.`}
-        confirmLabel="Create new token"
-        destructive={false}
-        busy={rotateMutation.isPending}
-        onConfirm={() => { if (rotateTarget) rotateMutation.mutate(rotateTarget.id) }}
-        onCancel={() => { rotateMutation.reset(); setRotateTarget(null) }}
-      >
-        {rotateMutation.isError && (
-          <Alert severity="error" role="alert" sx={{ mt: 2 }}>{rotateMutation.error.message}</Alert>
-        )}
-      </ConfirmDialog>
-
-      <ConfirmDialog
-        open={spreadTarget !== null}
-        title="Spread plugins evenly"
-        message={`Spread the running plugins of the pool ${spreadTarget?.id ?? ''} evenly over its active replicas? Each moved plugin restarts once and its devices do not answer for a moment.`}
-        confirmLabel="Spread"
-        destructive={false}
-        busy={spreadMutation.isPending}
-        onConfirm={() => { if (spreadTarget) spreadMutation.mutate(spreadTarget.id) }}
-        onCancel={() => { spreadMutation.reset(); setSpreadTarget(null) }}
-      >
-        {spreadMutation.isError && (
-          <Alert severity="error" role="alert" sx={{ mt: 2 }}>{spreadMutation.error.message}</Alert>
-        )}
-      </ConfirmDialog>
-
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        title="Delete pool"
-        message={`Delete the pool ${deleteTarget?.id ?? ''}? Reeve tears down its workload and its live session ends. This cannot be undone.${deleteTarget?.isDefault ? ` ${DELETE_DEFAULT_TEXT}` : ''}`}
-        confirmLabel="Delete"
-        busy={deleteMutation.isPending}
-        onConfirm={() => { if (deleteTarget) deleteMutation.mutate(deleteTarget.id) }}
-        onCancel={() => { deleteMutation.reset(); setDeleteTarget(null) }}
-      >
-        {deleteMutation.isError && (
-          <Alert severity="error" role="alert" sx={{ mt: 2 }}>{deleteMutation.error.message}</Alert>
-        )}
-      </ConfirmDialog>
-
+      {poolActions.dialogs}
     </Box>
   )
 }

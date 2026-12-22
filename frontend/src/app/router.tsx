@@ -55,6 +55,7 @@ import {
   LazyPluginRepositoriesPage,
   LazyPluginTrustedKeysPage,
   LazyPluginPoolsPage,
+  LazyPluginPoolDetailPage,
   LazyPluginRepositoryDetailPage,
   LazyPluginMarketplacePage,
   LazyPluginMarketplaceDetailPage,
@@ -393,6 +394,10 @@ const routes: RouteObject[] = [
           {
             path: 'admin/plugin-pools',
             element: <LazyPage><LazyPluginPoolsPage /></LazyPage>,
+          },
+          {
+            path: 'admin/plugin-pools/:id',
+            element: <LazyPage><LazyPluginPoolDetailPage /></LazyPage>,
           },
           {
             path: 'admin/plugin-repositories/:id',
