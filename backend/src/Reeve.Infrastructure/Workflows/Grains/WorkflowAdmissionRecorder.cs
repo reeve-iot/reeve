@@ -31,7 +31,7 @@ internal sealed partial class WorkflowAdmissionRecorder(
                 case MachineWorkflowAudit.Refused refused:
                     refusals.Add(refused);
                     break;
-                case MachineWorkflowAudit.StoodAside:
+                case MachineWorkflowAudit.Granted or MachineWorkflowAudit.StoodAside:
                     break;
                 default:
                     throw new InvalidOperationException($"Unknown workflow audit {audit}.");

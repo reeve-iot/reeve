@@ -50,7 +50,7 @@ public sealed class WorkflowAdmissionRecorderTests
     [Fact]
     public async Task A_start_that_stood_aside_is_not_recorded()
     {
-        await recorder.RecordAsync(WorkflowId, Actions(new MachineWorkflowAudit.StoodAside(Row())));
+        await recorder.RecordAsync(WorkflowId, Actions(new MachineWorkflowAudit.StoodAside(Row(), "superseded")));
 
         metrics.DidNotReceiveWithAnyArgs().RecordSupersession(default, default!, default!);
         scopes.DidNotReceive().CreateScope();
