@@ -79,10 +79,10 @@ public sealed class PluginPoolFollowerTests
     }
 
     [Fact]
-    public async Task Nothing_is_started_while_replicas_run_different_builds()
+    public async Task Nothing_is_started_while_the_update_is_held()
     {
         applications.PreviewPluginPoolsUpdateAsync(Arg.Any<CancellationToken>())
-            .ThrowsAsync(new ApplicationRefusedException(ApplicationRefusedException.Held, "Replicas run 9.9.8 and 9.9.9."));
+            .ThrowsAsync(new ApplicationRefusedException(ApplicationRefusedException.Held, "A workload provider switch is pending."));
 
         var outcome = await Follower().FollowAsync(TestContext.Current.CancellationToken);
 

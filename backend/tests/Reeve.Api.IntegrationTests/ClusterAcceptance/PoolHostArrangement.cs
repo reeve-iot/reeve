@@ -32,8 +32,6 @@ internal sealed class PoolHostArrangement
 
     public const string RemoteTypeId = PoolFixtureManifest.RemoteTypeId;
 
-    public const string FiringTriggerTypeId = "pool-fixture.firing-trigger";
-
     public const string DeviceSourceId = "fixture-1";
 
     private const string ReleaseVersion = "1.0.0";
@@ -272,9 +270,9 @@ internal sealed class PoolHostArrangement
         return (long)(await command.ExecuteScalarAsync())!;
     }
 
-    public async Task WaitConnectedEverywhereAsync(HostedPool pool, params IServiceProvider[] alsoAt)
+    public async Task WaitConnectedEverywhereAsync(HostedPool pool)
     {
-        await Task.WhenAll(new[] { B.Services, C.Services }.Concat(alsoAt).Distinct().Select(host => Waits.UntilAsync(
+        await Task.WhenAll(Replicas.Select(host => Waits.UntilAsync(
             () => host.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
             "a replica connects its client to the silo of the pool",
             PoolHostBounds.Admission)));

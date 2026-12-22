@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Infrastructure.Plugins.Runtime;
@@ -10,7 +9,6 @@ public sealed record TypeRuntimeState(
     string PluginTypeId,
     ReplicaTypeState State,
     string? Version,
-    SafeModeCause SafeMode,
     IReadOnlyList<FaultOccurrences> Occurrences)
 {
     public BlockSwapOutcome? Blocks { get; init; }
@@ -28,7 +26,6 @@ public sealed class PluginRuntimeRecords
     private readonly ConcurrentDictionary<string, BlockRetirementOutcome> _retirements = new(StringComparer.OrdinalIgnoreCase);
     private readonly PluginRegistry _registry;
     private readonly NativeBootLedger _ledger;
-    private readonly SafeModeCause _safeMode;
     private readonly TaskCompletionSource _bootFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile HashSet<string> _targetable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -40,7 +37,6 @@ public sealed class PluginRuntimeRecords
     public PluginRuntimeRecords(
         PluginRegistry registry,
         NativeBootLedger ledger,
-        ISafeModeState safeMode,
         IReplicaIdentity replicaIdentity,
         ReplicaProcessIdentity process,
         ISystemClock clock,
@@ -48,9 +44,6 @@ public sealed class PluginRuntimeRecords
     {
         _registry = registry;
         _ledger = ledger;
-        _safeMode = !safeMode.IsActive
-            ? SafeModeCause.Off
-            : safeMode.IsAutoEngaged ? SafeModeCause.AutoAfterBootFailures : SafeModeCause.Manual;
         Occurrences = new OccurrenceLog(replicaIdentity.ReplicaId, process.Local.ProcessId, clock);
         foreach (var fault in ledger.Occurrences)
         {
@@ -78,8 +71,6 @@ public sealed class PluginRuntimeRecords
     public bool IsBootFinished => _bootFinished.Task.IsCompleted;
 
     public Task BootFinished => _bootFinished.Task;
-
-    public SafeModeCause SafeMode => _safeMode;
 
     public IReadOnlySet<string> Targetable => _targetable;
 
@@ -217,7 +208,7 @@ public sealed class PluginRuntimeRecords
             registered?.Version,
             ForType(pluginTypeId),
             _ledger.RegisteredPartsOf(pluginTypeId)));
-        return new TypeRuntimeState(pluginTypeId, state.State, state.Version, _safeMode, Occurrences.ForType(pluginTypeId))
+        return new TypeRuntimeState(pluginTypeId, state.State, state.Version, Occurrences.ForType(pluginTypeId))
         {
             Blocks = _blocks.GetValueOrDefault(pluginTypeId),
             AlertSubscribers = _alertSubscribers.GetValueOrDefault(pluginTypeId),
