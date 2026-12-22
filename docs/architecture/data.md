@@ -753,8 +753,8 @@ the context is never shared.
   its epoch and is delivered, and silencing again at a higher level raises the stored level. By silencing a problem at
   its worst the operator accepted it, so a milder form of it is no news. One suppression row per fingerprint and mode is
   enough. The Snoozed and Silenced lists are narrowed by the server, never on the client, so a page and its total agree.
-- Maintenance runs on one replica. Snooze expiry and the purge of old inactive rows are the `alert-maintenance` job,
-  run by the owner of that kind, each re-checked under the fingerprint's lock.
+- Maintenance runs on one replica. Snooze expiry and the purge of old inactive rows are part of
+  the [health pass](../reference/alerts.md#the-health-pass), each re-checked under the fingerprint's lock.
 
 ### Alert delivery
 
@@ -774,19 +774,26 @@ a backstop.
 - Only a raise enqueues. Lifting a suppression, a snooze expiry, an acknowledgement and a settings change send
   nothing; an alert suppressed when raised stays unsent until it rises or starts a new occurrence. The bubble already
   brings back an alert a suppression held, and a backfill would flood the sink the moment an operator turns it on.
-- One replica sends. The owner of the `alert-delivery` kind claims a batch and sends row by row. Each send first
-  counts the attempt and extends the claim (a null answer means the claim was lost or the row is no longer pending, so it
-  is not sent), and the dispatcher checks its tenure before every send, so a replica whose stop has begun sends nothing; a
-  refused tenure ends the pass without counting as a sink failure. Delivery is at least once.
+- Every replica sends. Rows are claimed with `SKIP LOCKED` under a claim token that expires after two minutes, so the
+  database shares the work and no replica owns it. Each send first counts the attempt and extends the claim (a null
+  answer means the claim was lost or the row is no longer pending, so it is not sent). A replica that dies leaves its
+  claims to expire, and another one sends the rows. Delivery is at least once.
+- A claim takes a share of every sink. A sink with a long queue or without an answer would otherwise fill every
+  claim and hold up the others, so the claim is limited per sink and leaves out the sinks the replica is still sending to.
 - The dispatcher re-checks suppression just before sending and marks the row `Skipped`. A condition that resolved
   before dispatch is still sent, with no damping of flapping; flapping is a known risk, not handled.
-- A failed send is retried and capped. It is tried five times, after 30 seconds, 2, 10 and 30 minutes, then marked
-  `Failed`; failed rows are kept seven days, and the Delivery box shows the time of the last failure. No alert kind is
-  raised for a delivery failure. The sinks are third-party, so a failure is retried, and capped so an unreachable sink
-  cannot keep a row alive. A sink not running on the owner of `alert-delivery` only gets retries and then fails.
+- A failed send is retried for a day. It is tried again after 30 seconds, 2, 10 and 30 minutes, then every 30 minutes
+  until the row is 24 hours old, and is then marked `Failed`; failed rows are kept seven days, and the Delivery box shows
+  the time of the last failed alert. No alert kind is raised for a delivery failure. The sinks are third-party, so an
+  outage of hours is ordinary, and the end keeps an unreachable sink from keeping a row alive. The sink is looked up
+  before the attempt is counted, so one that is restarting costs none.
+- A user notification shares the outbox. `core.user_notifications` holds the message and the outbox row names it instead of
+  an alert; a check constraint demands exactly one of the two. The sinks that get a row are read from
+  `is_notification_sink` on the plugin instance, which is set when a sink is first seen running, because a sink that is
+  down cannot say that it is one.
 - The text attributes plugin-written text to the instance: the title is the kind's display name, with the plugin
   instance's name first for a plugin alert, and the message is capped before the page path is appended, so the path is
-  never truncated. The selectable sinks are the notification sinks running on the answering replica plus those already
+  never truncated. The selectable sinks are the known, enabled notification sinks plus those already
   selected, so a `home.manage` holder sees sink display names without holding `integrations.manage`. A change writes
   the audit row `alerts.delivery_changed`. There is no test-send button; the plugin page has
   "Send test".

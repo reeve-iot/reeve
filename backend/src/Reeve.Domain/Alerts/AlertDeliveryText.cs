@@ -23,8 +23,9 @@ public sealed record AlertDeliveryText(string Title, string Message)
         return Cap(instanceName, Math.Max(0, TitleLimit - tail.Length)) + tail;
     }
 
-    private static string Cap(string value, int limit)
+    public static string Cap(string value, int limit)
     {
+        ArgumentNullException.ThrowIfNull(value);
         if (value.Length <= limit) return value;
         var end = limit > 0 && char.IsHighSurrogate(value[limit - 1]) ? limit - 1 : limit;
         return value[..end];

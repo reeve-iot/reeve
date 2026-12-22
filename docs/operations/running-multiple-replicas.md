@@ -169,7 +169,7 @@ A leader the broker cannot reach lets go. Its mutex is released when its link dr
 
 PostgreSQL arbitrates ownership, liveness and held slots, so a partition collapses to one question for each replica: can it reach the database? There are two exceptions:
 
-- Fire de-duplication, trigger cooldowns and the baby monitor's claims are window claims on the cluster library's Redis claims with the `Grant` policy. While Redis does not answer, each replica that sees an event runs it and a cooldown admits. Rate limits stay on Redis through the host's own store and fail closed.
+- Fire de-duplication and trigger cooldowns are window claims on the cluster library's Redis claims with the `Grant` policy. While Redis does not answer, each replica that sees an event runs it and a cooldown admits. Rate limits stay on Redis through the host's own store and fail closed.
 - Config and repair flows keep their state and recorded owner in Redis, and a step write lands only while the writing process is still the recorded owner.
 
 Locks that guard owned work (plugin operations, plugin connections, workflow runs, the workloads engine) are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
@@ -188,10 +188,10 @@ These unit kinds are registered on every replica and placed by the cluster libra
 |---|---|
 | Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the observation sweep, the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
 | Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
-| Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
+| Automations | the workflow journal reconcile, the helper time tick, the trigger host |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
 | Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
-| Alerts and status (leader jobs) | `alert-maintenance`, `alert-delivery`, `cluster-workload-alert`, `replica-status-alert`, `replica-id-conflict-alert` |
+| Alerts and status (leader jobs) | `replica-id-conflict-alert` |
 | Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `command-cleanup`, `device-model-retention`, `onboarding-session-maintenance`, `plugin-grant-restore`, `secret-reference-refresh`, `trusted-keys-revalidation` |
 | Periodic (leader jobs) | `discovery-cleanup`, `blueprint-validation`, `media-plane-path-sweep` |
 | Storage | `object-storage-migration` |
@@ -201,7 +201,7 @@ The library also places three convergent units of its own: `reeve.once-sweeper`,
 
 The placer assigns a kind to one serving replica, moves it when that replica drains, and starts it again elsewhere within the library's failover bound after a crash. A unit whose feature is off is still placed and does nothing. A start that throws is logged and retried with a growing backoff (1 s up to 30 s) until the replica loses the kind. The kinds a replica holds are in its `reeve` status section (`HeldUnitKinds`), refreshed every 3 s, and the Cluster tab lists them under each replica ("Runs ..."). The list is advisory: during a hand-over a kind can appear on two replicas for a moment. A replica in safe mode is offered none of the kinds that need a plugin or skip in safe mode (see [a replica in safe mode](#a-replica-in-safe-mode)).
 
-**Leader jobs.** Each alert, status, maintenance and periodic kind has one owner that runs its loop. A single node starts them one placement pass after it serves, and the replica-id conflict alert is registered on every node (at one replica it finds no conflict). Every replica still writes its own buffered alert raises every 10 s and at shutdown. Only the snooze expiry and the purge belong to `alert-maintenance`.
+**Leader jobs.** Each maintenance and periodic kind has one owner that runs its loop. A single node starts them one placement pass after it serves, and the replica-id conflict alert is registered on every node (at one replica it finds no conflict). Every replica still writes its own buffered alert raises every 10 s and at shutdown. Everything that derives alerts from the state of the home, and the snooze expiry and the purge, run in the [health pass](../reference/alerts.md#the-health-pass) on one replica of the backend cluster.
 
 Each job asks the library whether the replica still owns the kind immediately before an effect outside the cluster (a send, an announcement, a delete, a validation, a fetch of an index, a call to the media plane, a fetch from the secret store). A replica whose stop has begun therefore does none of them, but a pass already past that check finishes. A pause longer than the member lease between that check and the effect can still produce one stale effect. A delivery row the old owner had claimed keeps its claim until it expires and is then sent by the new owner.
 
@@ -399,7 +399,7 @@ The options are in [configuration](workloads-configuration.md#the-plugin-roll).
 
 **Status reports.** Each replica publishes its `reeve` section of the cluster status registry (PostgreSQL, every 3 s) from memory and bounded plugin-health reads. A source not yet observed reads `unknown`, never empty. The report interval is validated: two reports must fit in the roster's 45 s staleness window, and the interval must cover the plugin-health reads. A section older than 45 s, or unreadable, is no report, and the replica reads as silent. The roster always includes the replica answering the operator.
 
-The owner of `replica-status-alert` reads the sections every 30 s and raises the plugin-fault, secret-provider, unresolved-reference and safe-mode alerts while any live report shows the condition. A replica that stops reports nothing after 45 s and, once the reader has seen it silent for two minutes, stops holding an alert open. An alert clears only on a report that says the condition is gone, and never while a known replica has not reported. A pass that cannot read the cluster status changes nothing, and after a gap the replicas report again at different moments, so clears wait until each has reported. A replica that has just restarted reports what it does not know yet as unknown, which keeps the alert as it is. The owner also waits two minutes after it takes the kind before it treats a silent replica as gone. The details are in [alerts](../reference/alerts.md#replica-status-reports).
+The [health pass](../reference/alerts.md#the-health-pass) reads the sections every 30 s and raises the plugin-fault, secret-provider, unresolved-reference and safe-mode alerts while any live report shows the condition. A replica that stops reports nothing after 45 s and, once the reader has seen it silent for two minutes, stops holding an alert open. An alert clears only on a report that says the condition is gone, and never while a known replica has not reported. A pass that cannot read the cluster status changes nothing, and after a gap the replicas report again at different moments, so clears wait until each has reported. A replica that has just restarted reports what it does not know yet as unknown, which keeps the alert as it is. A replica that takes the health pass over waits two minutes before it treats a silent replica as gone. The details are in [alerts](../reference/alerts.md#replica-status-reports).
 
 ## Redis in a cluster
 
@@ -418,7 +418,7 @@ Failure behaviour differs by feature:
 | Feature | While Redis does not answer |
 |---|---|
 | Rate limits, failed-login gate | Fail closed |
-| Fire de-duplication, trigger cooldowns, baby monitor claims | Admit (`Grant`): each replica that sees an event runs it |
+| Fire de-duplication, trigger cooldowns | Admit (`Grant`): each replica that sees an event runs it |
 | Telemetry de-duplication | Fails open: duplicate rows, no lost readings ([below](#telemetry-de-duplication)) |
 | Workload presence | A read for one instance propagates the fault, so a Redis blip is never read as "offline" and healthy sockets are not force-closed. Fleet-wide presence reads and writes swallow faults. |
 | Workload handshake limiter | Fails open |
@@ -686,7 +686,7 @@ A replica in safe mode is fenced on the host side. `/health/ready` answers 503, 
 - It does not take the workloads-engine mutex. It advertises the `safe-mode` capability before it joins, and the placer
   gives it no kind that forbids it. The trigger host, alert delivery, the OAuth refresh, the secret rotation, the
   blueprint, widget and resource-index syncs, the artifact-store repair, the Matter bridge link, the config-flow
-  reconciliation, the baby monitor and `plugin-pool-follower` run on a peer. A lone replica in safe mode leaves those unowned and keeps running
+  reconciliation and `plugin-pool-follower` run on a peer. A lone replica in safe mode leaves those unowned and keeps running
   the database-only kinds.
 - It runs no plugins, so a request that needs a plugin type loaded (starting a flow, creating an instance) is refused.
 - OIDC answers 503 on the sign-in routes it still serves, so a federated sign-in whose challenge or callback lands there (Compose) fails and has to be retried. A login page loaded from it shows the password form and no provider button until a reload lands elsewhere. With local login disabled it accepts a password only from an account holding the Administrator role.

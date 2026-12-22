@@ -147,5 +147,5 @@ Those dials are checked against a snapshot of the known ids that is kept for 60 
 at most every 5 seconds per replica, whether or not the read succeeded. A second caller does not wait for a read
 already in flight, and a read gives up after 3 seconds. A failing lookup is logged at most once a minute.
 
-The `replica-status-alert` job deletes, once an hour, rows of other ids that were last touched more than five
+The [health pass](alerts.md#the-health-pass) deletes, once an hour, rows of other ids that were last touched more than five
 minutes ago. The box shows the bridge as "Matter bridge".

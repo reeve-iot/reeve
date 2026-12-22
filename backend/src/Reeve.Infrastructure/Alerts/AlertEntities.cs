@@ -40,10 +40,11 @@ public sealed class AlertRow
 public sealed class AlertDeliveryOutboxRow
 {
     public long Id { get; set; }
-    public Guid AlertId { get; set; }
-    public string Fingerprint { get; set; } = null!;
-    public int Occurrence { get; set; }
-    public IssueSeverity Severity { get; set; }
+    public Guid? AlertId { get; set; }
+    public string? Fingerprint { get; set; }
+    public int? Occurrence { get; set; }
+    public IssueSeverity? Severity { get; set; }
+    public long? UserNotificationId { get; set; }
     public Guid SinkInstanceId { get; set; }
     public string Title { get; set; } = null!;
     public string Message { get; set; } = null!;
@@ -54,6 +55,7 @@ public sealed class AlertDeliveryOutboxRow
     public Guid? ClaimToken { get; set; }
     public DateTimeOffset? ClaimedUntilUtc { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
+    public DateTimeOffset ExpiresAtUtc { get; set; }
     public DateTimeOffset? CompletedAtUtc { get; set; }
     public string? LastError { get; set; }
 }

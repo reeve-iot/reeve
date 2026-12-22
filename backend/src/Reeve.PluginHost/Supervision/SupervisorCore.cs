@@ -46,11 +46,12 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         await mutation.WaitAsync().ConfigureAwait(true);
         try
         {
-            var draft = new Draft(persisted.Instances.ToDictionary(instance => instance.InstanceId, SupervisorSnapshots.Resume), persisted.Generation);
+            var now = clock.GetUtcNow();
+            var draft = new Draft(persisted.Instances.ToDictionary(instance => instance.InstanceId, instance => SupervisorSnapshots.Resume(instance, now)), persisted.Generation);
             written = persisted;
             lineage = persisted.Lineage == Guid.Empty ? Guid.NewGuid() : persisted.Lineage;
             epoch = persisted.Epoch + 1;
-            draft.Sweep(clock.GetUtcNow());
+            draft.Sweep(now);
             await CommitAsync(draft, strict: true).ConfigureAwait(true);
         }
         finally

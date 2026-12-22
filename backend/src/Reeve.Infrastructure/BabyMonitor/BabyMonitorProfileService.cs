@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Reeve.Application;
@@ -10,10 +11,10 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.BabyMonitor;
 
@@ -25,7 +26,8 @@ public sealed class BabyMonitorProfileService(
     IDeviceModelRevalidator modelRevalidator,
     IDeviceModelFindingQuery modelFindingQuery,
     IOptions<BabyMonitorOptions> options,
-    IBabyMonitorSessionStore sessionStore) : IBabyMonitorProfileService
+    IBackendCluster cluster,
+    ILogger<BabyMonitorProfileService> logger) : IBabyMonitorProfileService
 {
     private static readonly TimeSpan SoundClassHistory = TimeSpan.FromDays(30);
     private const int MaxObservedSoundClasses = 50;
@@ -65,6 +67,7 @@ public sealed class BabyMonitorProfileService(
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "babymonitor.profile.created", $"Baby monitor profile '{profile.Name}' created.",
             new { profile.Id, profile.Name, profile.CameraDeviceId, MemberUserIds = memberIds }));
         await SaveAsync(profile.Name, cancellationToken);
+        await TellRoomAsync(profile.Id);
         await modelRevalidator.RevalidateObjectAsync(ReferenceObjectType, profile.Id, [], cancellationToken);
 
         return await GetAsync(actorUserId, profile.Id, cancellationToken);
@@ -99,6 +102,7 @@ public sealed class BabyMonitorProfileService(
                 RemovedUserIds = change.Removed.Select(member => member.UserId),
             }));
         await SaveAsync(profile.Name, cancellationToken);
+        await TellRoomAsync(profile.Id);
         await modelRevalidator.RevalidateObjectAsync(ReferenceObjectType, profile.Id, devicesBeforeWrite, cancellationToken);
 
         return await GetAsync(actorUserId, profile.Id, cancellationToken);
@@ -115,6 +119,7 @@ public sealed class BabyMonitorProfileService(
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "babymonitor.profile.deleted", $"Baby monitor profile '{profile.Name}' deleted.",
             new { profile.Id, profile.Name }));
         await dbContext.SaveChangesAsync(cancellationToken);
+        await TellRoomAsync(profile.Id);
         await modelRevalidator.RevalidateObjectAsync(ReferenceObjectType, profile.Id, devicesBeforeWrite, cancellationToken);
     }
 
@@ -170,7 +175,7 @@ public sealed class BabyMonitorProfileService(
             throw new BabyMonitorProfileNotFoundException(profileId);
         }
 
-        var live = await ReadLiveAsync(sessionStore, profileId, cancellationToken);
+        var live = await ReadLiveAsync(profileId, cancellationToken);
         if (live.Count == 0)
         {
             return [];
@@ -183,21 +188,32 @@ public sealed class BabyMonitorProfileService(
         return ToLiveSessionResponses(live, names);
     }
 
-    internal static async Task<IReadOnlyList<BabyMonitorSessionRecord>> ReadLiveAsync(
-        IBabyMonitorSessionStore store, Guid profileId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<BabyMonitorSession>> ReadLiveAsync(Guid profileId, CancellationToken cancellationToken)
     {
         try
         {
-            return (await store.ListAsync(profileId, cancellationToken)).Live;
+            return await cluster.Grains.GetGrain<IBabyMonitorProfileGrain>(profileId).GetSessionsAsync().WaitAsync(cancellationToken);
         }
-        catch (Exception exception) when (exception is RedisException or RedisTimeoutException)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             throw new BabyMonitorUnavailableException(exception);
         }
     }
 
+    private async Task TellRoomAsync(Guid profileId)
+    {
+        try
+        {
+            await cluster.Grains.GetGrain<IBabyMonitorProfileGrain>(profileId).ProfileChangedAsync();
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "The running baby monitor was not told that profile {ProfileId} changed; it reads the change within a minute.", profileId);
+        }
+    }
+
     internal static IReadOnlyList<BabyMonitorLiveSessionResponse> ToLiveSessionResponses(
-        IReadOnlyList<BabyMonitorSessionRecord> live, IReadOnlyDictionary<Guid, string> names)
+        IReadOnlyList<BabyMonitorSession> live, IReadOnlyDictionary<Guid, string> names)
         => live
             .Select(session => new BabyMonitorLiveSessionResponse(
                 session.SessionId, session.UserId, names.GetValueOrDefault(session.UserId) ?? "Unknown user", DeviceTag(session.InstallationId)))
