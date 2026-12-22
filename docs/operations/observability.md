@@ -382,9 +382,8 @@ data, use `tools/sql-plan-compare`.
 | `reeve_cluster_retention_deleted_total` | counter | `record` (`claim`, `once`, `flight`, `budget`, `budget_id`, `counter`, `slot`) |
 | `reeve_cluster_redis_policy_uses_total` | counter | `primitive` (`claim`, `single_flight`, `budget`, `slot`); `policy` (`grant`, `refuse`): times a Redis primitive applied its unavailable-Redis policy |
 
-**Series and rules without a use here.** The cluster library also exports series about a change log, generations, skips and
-refused writes, and the shipped rules file and dashboard name some of them. Reeve does not use those parts of the library, so
-the series stand still and the rules on them do not fire.
+**Series without a use here.** The cluster library also exports series about a change log, generations and skips. Reeve does
+not use those parts of the library, so the series stand still.
 
 ## Traces
 

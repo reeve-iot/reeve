@@ -7,7 +7,7 @@
     { "type": "panel", "id": "stat", "name": "Stat", "version": "" }
   ],
   "annotations": { "list": [] },
-  "description": "Reeve cluster health when running several replicas: membership, convergence of the change log, ownership and mutexes, and the replica bus. Shows nothing on a single-node install.",
+  "description": "Reeve cluster health when running several replicas: membership, ownership and mutexes, and the replica bus. Shows nothing on a single-node install.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -96,86 +96,11 @@
         "defaults": {
           "unit": "short",
           "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}] }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
-      "id": 5,
-      "options": { "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "colorMode": "background", "graphMode": "none" },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "max(reeve_cluster_skip_open) or vector(0)",
-          "legendFormat": "",
-          "refId": "A"
-        }
-      ],
-      "title": "Open skips",
-      "type": "stat",
-      "description": "Change-log entries the applier skipped and nobody resolved."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}] }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 5 },
-      "id": 6,
-      "options": { "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "colorMode": "background", "graphMode": "none" },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(increase(reeve_cluster_capture_discards_total[1h]))",
-          "legendFormat": "",
-          "refId": "A"
-        }
-      ],
-      "title": "Capture discards",
-      "type": "stat",
-      "description": "Transactions whose change-log entries were discarded."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}] }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 5 },
-      "id": 7,
-      "options": { "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "colorMode": "background", "graphMode": "none" },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(increase(reeve_cluster_write_refused_total[1h]))",
-          "legendFormat": "",
-          "refId": "A"
-        }
-      ],
-      "title": "Writes refused",
-      "type": "stat",
-      "description": "Requests answered 503 write_refused."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": { "mode": "thresholds" },
           "thresholds": { "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 1}] }
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 5 },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
       "id": 8,
       "options": { "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "colorMode": "background", "graphMode": "none" },
       "targets": [
@@ -190,36 +115,11 @@
       "type": "stat",
       "description": "Release requests past their grace period."
     },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 1}] }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 5 },
-      "id": 9,
-      "options": { "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}, "colorMode": "background", "graphMode": "none" },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "count((reeve_cluster_change_log_head - on(instance) reeve_cluster_generation_head) > 0) or vector(0)",
-          "legendFormat": "",
-          "refId": "A"
-        }
-      ],
-      "title": "Lagging replicas",
-      "type": "stat",
-      "description": "Replicas whose generation is behind the change-log head right now."
-    },
-    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 9}, "id": 10, "title": "Membership", "type": "row" },
+    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 5}, "id": 10, "title": "Membership", "type": "row" },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 10 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
       "id": 11,
       "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
       "title": "Phase per replica",
@@ -237,7 +137,7 @@
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 10 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
       "id": 12,
       "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
       "title": "Fences and rejoins",
@@ -258,121 +158,11 @@
       ],
       "description": "One fence_start per pod is a graceful stop during a deploy; every other trigger, and every rejoin, is a fault."
     },
-    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 18}, "id": 13, "title": "Convergence", "type": "row" },
+    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 14}, "id": 18, "title": "Ownership and mutexes", "type": "row" },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 19 },
-      "id": 14,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Change-log head and generation head",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "reeve_cluster_change_log_head",
-          "legendFormat": "log head {{instance}}",
-          "refId": "A"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "reeve_cluster_generation_head",
-          "legendFormat": "generation {{instance}}",
-          "refId": "B"
-        }
-      ],
-      "description": "The head the applier last read against the head each replica serves. They match at rest on every replica."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "color": { "mode": "thresholds" },
-          "thresholds": { "mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 1}, {"color": "red", "value": 5}] }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 19 },
-      "id": 15,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Applier lag (entries)",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "reeve_cluster_change_log_head - on(instance) reeve_cluster_generation_head",
-          "legendFormat": "{{instance}}",
-          "refId": "A"
-        }
-      ],
-      "description": "Entries the log holds that the served generation does not. Zero at rest; held for 45 s it fences the replica."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 27 },
-      "id": 16,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Applier attempts by outcome",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (aggregate_type, outcome) (increase(reeve_cluster_applier_attempt_duration_seconds_count[$__rate_interval]))",
-          "legendFormat": "{{aggregate_type}} {{outcome}}",
-          "refId": "A"
-        }
-      ],
-      "description": "Reconciler attempts per aggregate type. failed and timed_out are not accepted."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 27 },
-      "id": 17,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Admission refusals",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (instance, reason) (increase(reeve_cluster_admission_refusals_total[$__rate_interval]))",
-          "legendFormat": "{{instance}} {{reason}}",
-          "refId": "A"
-        }
-      ],
-      "description": "Requests refused with 503 before anything ran. replica_not_serving and replica_fenced follow a deploy; replica_behind does not."
-    },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 35 },
-      "id": 25,
-      "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
-      "title": "Unconfirmed writes and cursor reloads",
-      "type": "timeseries",
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (instance) (increase(reeve_cluster_write_unconfirmed_total[$__rate_interval]))",
-          "legendFormat": "{{instance}} write_unconfirmed",
-          "refId": "A"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum by (instance) (increase(reeve_cluster_applier_invalid_cursor_reloads_total[$__rate_interval]))",
-          "legendFormat": "{{instance}} cursor reload",
-          "refId": "B"
-        }
-      ],
-      "description": "Requests answered 202 write_unconfirmed, with hub invocations that threw it, and applier passes that found the local cursor invalid and reloaded in full: a rewind or retention past the cursor."
-    },
-    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 43}, "id": 18, "title": "Ownership and mutexes", "type": "row" },
-    {
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 15 },
       "id": 19,
       "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
       "title": "Takeovers by kind",
@@ -390,7 +180,7 @@
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 44 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 15 },
       "id": 20,
       "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
       "title": "Slot results",
@@ -427,7 +217,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 52 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
       "id": 21,
       "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
       "title": "Lease renewal latency",
@@ -451,7 +241,7 @@
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 52 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 },
       "id": 22,
       "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
       "title": "Renewals by outcome",
@@ -469,7 +259,7 @@
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "fieldConfig": { "defaults": {"unit": "short"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 60 },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 31 },
       "id": 26,
       "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
       "title": "Runners per kind",
@@ -484,11 +274,11 @@
       ],
       "description": "Tenures each kind runs, summed over the replicas: 1 for a placed unit kind, 0 while it is ownerless; a keyed kind counts its keys. Replicas are scraped apart, so a handover can show 0 or 2 for one scrape."
     },
-    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 68}, "id": 23, "title": "Bus", "type": "row" },
+    { "collapsed": false, "gridPos": {"h": 1, "w": 24, "x": 0, "y": 39}, "id": 23, "title": "Bus", "type": "row" },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "fieldConfig": { "defaults": {"unit": "ops"}, "overrides": [] },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 69 },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 40 },
       "id": 24,
       "options": { "tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom"} },
       "title": "Bus published against received",
