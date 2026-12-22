@@ -294,8 +294,8 @@ while a peer takes over.
 - Instance create and delete take the update-start mutex for one commit and carry no `Lost` check.
 
 The database initialiser and the demo seed run before the replica serves, when every cluster primitive refuses an acquire.
-They take `BootLock`, a PostgreSQL session lock on its own connection, bounded at 60 attempts 2 s apart with an unguarded
-fallback ([constraint](constraints.md#advisory-locks)). Without the fallback a slow first boot would become a crash loop.
+They take `BootLock`, a PostgreSQL session lock on its own connection ([constraint](constraints.md#advisory-locks)). The
+initialiser waits for it as long as another replica holds it and never runs without it.
 
 ### Each at-most-once use names its store and its outage policy
 
@@ -922,9 +922,11 @@ nothing released inside it starts no stack and exits 0. See [end-to-end testing]
 A boot step (the database initializer, the demo seed) takes a Postgres session advisory lock on its own unpooled
 connection, held for that step only ([constraint](constraints.md#advisory-locks)). Closing the connection frees the lock,
 while a pooled connector would return to the pool still holding it. The advisory key of a lock name is derived with a
-stable scheme shared by every build in the window, so builds exclude each other during a rolling upgrade. The step retries
-a bounded number of times and then runs unguarded with a warning. It never waits without bound. The lock needs a database
-session that belongs to its client, so a pooler in front of PostgreSQL runs in session mode.
+stable scheme shared by every build in the window, so builds exclude each other during a rolling upgrade. The initializer
+tries every 2 s without a limit, logs at most every 30 s that it waits, and never runs without the lock. The connection of
+the lock sets short TCP keepalives on the server side, so PostgreSQL ends the session of a node that died, and frees its lock,
+after about 30 s. The lock needs a database session that belongs to its client, so a pooler in front of PostgreSQL runs in
+session mode.
 
 Transaction-scoped advisory keys serialise short critical sections across replicas: creating the first data-protection key,
 helper dependency-graph writes, workflow creation across the demo seeder and configuration import, and every writer of the
