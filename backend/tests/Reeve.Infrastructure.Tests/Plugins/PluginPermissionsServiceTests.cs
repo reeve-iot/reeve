@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -31,7 +32,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
     private readonly FakeClusterBus clusterBus = new();
     private readonly Microsoft.Extensions.Logging.ILogger<PluginPermissionsService> logger =
         Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginPermissionsService>.Instance;
-    private readonly IConfigView<PluginTypeState> stateView = Substitute.For<IConfigView<PluginTypeState>>();
+    private readonly FakePluginConfigView stateView = new();
     private readonly Guid actor = Guid.NewGuid();
     private readonly Guid repoId = Guid.NewGuid();
     private readonly Guid instanceId = Guid.NewGuid();
@@ -43,7 +44,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
             .UseInMemoryDatabase($"perm-{Guid.NewGuid():N}").Options;
         db = new ReeveDbContext(opts);
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
-        stateView.TryGet().Returns((PluginTypeState?)null);
+        stateView.Unload();
     }
 
     public void Dispose() => db.Dispose();
@@ -52,7 +53,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
 
     private PluginPermissionsService Sut(Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null) => new(db, authz, audit, clock, registry, clusterBus, logger,
-        consentEnforcer: null, pluginTypeStateView: stateView,
+        consentEnforcer: null, pluginConfig: stateView,
         deploymentCapabilities: capabilities ?? Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
     [Fact]
@@ -465,7 +466,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         factory.PluginTypeId.Returns(TypeId);
         registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory> { [TypeId] = factory }, new DiscoveryMatcherIndex([]));
-        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
+        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>(StringComparer.Ordinal)
         {
             [PluginTypeState.Fold(TypeId)] = new PluginTypeEntry(TypeId, null, null, null, DateTimeOffset.UnixEpoch),
         }.ToFrozenDictionary(StringComparer.Ordinal)));

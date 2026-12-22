@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using NSubstitute;
 using Orleans;
@@ -15,7 +16,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Supervision;
 public sealed class PooledInstancesServedTests
 {
     private const string Type = "fixture.plugin";
-    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
+    private readonly FakePluginConfigView generations = new();
     private readonly List<string> connected = [];
 
     private IPooledInstances Pooled()
@@ -29,10 +30,7 @@ public sealed class PooledInstancesServedTests
 
     private void Assigned(string? poolId)
     {
-        var generation = Substitute.For<IGeneration>();
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType)
-            .Returns(new PluginPoolAssignmentState((poolId is null ? [] : new Dictionary<string, string> { [Type] = poolId }).ToFrozenDictionary()));
-        generations.Current.Returns(generation);
+        generations.Publish(assignments: new PluginPoolAssignmentState((poolId is null ? [] : new Dictionary<string, string> { [Type] = poolId }).ToFrozenDictionary()));
     }
 
     [Fact]
@@ -54,7 +52,7 @@ public sealed class PooledInstancesServedTests
     [Fact]
     public void A_replica_before_its_first_generation_serves_nothing()
     {
-        generations.Current.Returns((IGeneration?)null);
+        generations.Unload();
         connected.Add("pool-a");
 
         Pooled().ServesLiveType(Type).Should().BeFalse();

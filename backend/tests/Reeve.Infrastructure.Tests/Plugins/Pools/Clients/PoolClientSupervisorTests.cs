@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -19,7 +20,7 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
 
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero));
     private readonly FakePhase phase = new(ReplicaPhase.Loading);
-    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
+    private readonly FakePluginConfigView generations = new();
     private readonly FakePoolClientFactory factory;
     private readonly PoolClients clients;
     private readonly PoolClientSupervisor supervisor;
@@ -36,10 +37,7 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
 
     private void SetPools(IReadOnlyDictionary<string, string> hashes)
     {
-        var generation = Substitute.For<IGeneration>();
-        generation.Get<PluginPoolState>(PluginPoolState.AggregateType).Returns(
-            PluginPoolState.Build([.. hashes.Select(pair => new PluginPool(pair.Key, pair.Key, pair.Value, clock.GetUtcNow()))], null));
-        generations.Current.Returns(generation);
+        generations.Publish(pools: PluginPoolState.Build([.. hashes.Select(pair => new PluginPool(pair.Key, pair.Key, pair.Value, clock.GetUtcNow()))], null));
     }
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;

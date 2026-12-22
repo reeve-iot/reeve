@@ -788,7 +788,7 @@ public sealed class PluginRollStageTests : IDisposable
         _census.Members = [new(Self, SelfInc), new(Peer, PeerInc)];
         _silos.Throws = new TimeoutException("no silos");
         await UpAsync(NewStage());
-        HintOf().Should().Contain("backend-silo health check").And.Contain("Give up");
+        HintOf().Should().Contain("log of the replica that leads the update").And.Contain("Give up");
 
         string HintOf() => _diagnostics.Diagnostics.Last().FixHint!;
     }

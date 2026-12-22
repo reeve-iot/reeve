@@ -16,7 +16,10 @@ public interface IBridgeProbeGrain : IGrainWithStringKey
     Task<bool> HasReminderAsync(string name);
 
     [Alias("RegisterReminder")]
-    Task RegisterReminderAsync(string name);
+    Task RegisterReminderAsync(string name, TimeSpan period);
+
+    [Alias("StartTimer")]
+    Task StartTimerAsync(string name, TimeSpan period);
 }
 
 [GenerateSerializer, Immutable, Alias("reeve.test.BridgeProbeAnswer")]
@@ -42,8 +45,20 @@ internal sealed class BridgeProbeGrain(
     public async Task<bool> HasReminderAsync(string name) =>
         (await this.GetReminders()).Any(reminder => reminder.ReminderName == name);
 
-    public async Task RegisterReminderAsync(string name) =>
-        await this.RegisterOrUpdateReminder(name, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    public async Task RegisterReminderAsync(string name, TimeSpan period) =>
+        await this.RegisterOrUpdateReminder(name, period, period);
+
+    public Task StartTimerAsync(string name, TimeSpan period)
+    {
+        this.RegisterGrainTimer(
+            () =>
+            {
+                recorder.Fired(name, silo.Name);
+                return Task.CompletedTask;
+            },
+            new GrainTimerCreationOptions(period, period));
+        return Task.CompletedTask;
+    }
 
     public Task ReceiveReminder(string reminderName, TickStatus status)
     {
@@ -60,22 +75,22 @@ public sealed class ProbeRecorder
 {
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> fired = new(StringComparer.Ordinal);
 
-    public Task<string> FiredOn(string reminder) => Signal(reminder).Task;
+    public Task<string> FiredOn(string name) => Signal(name).Task;
 
-    public void Fired(string reminder, string silo) => Signal(reminder).TrySetResult(silo);
+    public void Fired(string name, string silo) => Signal(name).TrySetResult(silo);
 
-    private TaskCompletionSource<string> Signal(string reminder) =>
-        fired.GetOrAdd(reminder, _ => new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously));
+    private TaskCompletionSource<string> Signal(string name) =>
+        fired.GetOrAdd(name, _ => new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously));
 }
 
 public static class BridgeProbeServices
 {
-    public static Action<IServiceCollection, string> For(ProbeRecorder recorder) =>
-        (services, siloName) =>
+    public static Action<IServiceCollection> For(ProbeRecorder recorder) =>
+        services =>
         {
-            services.AddSingleton(new MainHostName(siloName));
+            services.AddSingleton(provider => new MainHostName(provider.GetRequiredService<BackendSiloName>().Format()));
             services.AddSingleton(recorder);
-            services.AddScoped(_ => new ScopedProbe(siloName, Guid.NewGuid()));
+            services.AddScoped(provider => new ScopedProbe(provider.GetRequiredService<BackendSiloName>().Format(), Guid.NewGuid()));
             services.AddBackendSiloService<MainHostName>();
             services.AddBackendSiloService<ProbeRecorder>();
         };
