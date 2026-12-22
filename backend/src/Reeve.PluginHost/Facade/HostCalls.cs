@@ -30,10 +30,11 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool mayRepeat = false)
     {
         ThrowIfClosed();
-        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal), cancellationToken);
+        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal, mayRepeat), cancellationToken);
     }
 
     public async Task<TResponse> OrderedAsync<TRequest, TResponse>(
@@ -41,11 +42,12 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         Func<TRequest> build,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool mayRepeat = false)
     {
         ThrowIfClosed();
         var request = Build(target, build);
-        return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal), cancellationToken).ConfigureAwait(false);
+        return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal, mayRepeat), cancellationToken).ConfigureAwait(false);
     }
 
     public Task<TResponse> OrderedAsync<TRequest, TResponse>(
@@ -97,7 +99,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         CancellationToken cancellationToken)
     {
         ThrowIfClosed();
-        var options = new PoolCallOptions(null, null, PoolOwners.Work(identity.Owner, work), PoolCallClass.Normal, new PoolRoute.Binding(identity.BindingId), work);
+        var options = new PoolCallOptions(null, null, PoolOwners.Work(identity.Owner, work), PoolCallClass.Normal, RouteOf(mayRepeat: false), work);
         return SendAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
     }
 
@@ -140,13 +142,16 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         };
     }
 
-    private PoolCallOptions OptionsFor(TimeSpan? deadline, bool ordered, PoolCallClass callClass) =>
+    private PoolCallOptions OptionsFor(TimeSpan? deadline, bool ordered, PoolCallClass callClass, bool mayRepeat = false) =>
         new(
             deadline ?? PoolDeadlines.Call,
-            ordered ? PoolOwners.Lane(identity.BindingId) : null,
+            ordered ? PoolOwners.Lane(identity.ForInstance ? identity.SubjectId : identity.BindingId) : null,
             identity.Owner,
             callClass,
-            new PoolRoute.Binding(identity.BindingId));
+            RouteOf(mayRepeat));
+
+    private PoolRoute RouteOf(bool mayRepeat) =>
+        identity.ForInstance ? new PoolRoute.Instance(identity.SubjectId, mayRepeat) : new PoolRoute.Binding(identity.BindingId);
 
     private static TRequest Build<TRequest>(string target, Func<TRequest> build)
     {

@@ -8,7 +8,7 @@ using Reeve.Tests.Shared;
 
 namespace Reeve.PluginHost.Tests.Cluster;
 
-internal sealed record SpecPull(string Silo, Guid InstanceId, long Generation, string PluginTypeId, string AssemblySha256);
+internal sealed record SpecPull(string Silo, Guid InstanceId, string PluginTypeId, string AssemblySha256);
 
 internal sealed class InstanceMoveSilos : IAsyncDisposable
 {
@@ -140,9 +140,8 @@ internal sealed class InstanceMoveSilos : IAsyncDisposable
             }
 
             var create = rig.CreateRequest(request.InstanceId, Probe, ("drain", "state"));
-            return new InstanceSpecResponse(create with { Grant = rig.Files.Prepared(create.Grant) }, PoolRig.ReplicaId);
+            return new InstanceSpecResponse(create with { Grant = rig.Files.Prepared(create.Grant) });
         });
-        rig.Pair.A.Handle(HostInstanceTargets.Release, PoolPluginJson.Default.InstanceReleaseRequest, PoolProtocolJson.Default.PoolEmpty, (_, _, _) => Task.FromResult(new PoolEmpty()));
     }
 
     private TaskCompletionSource? HoldOf(string silo)
@@ -165,7 +164,7 @@ internal sealed class InstanceMoveSilos : IAsyncDisposable
     {
         lock (gate)
         {
-            pulls.Add(new SpecPull(silo, request.InstanceId, request.Generation, request.PluginTypeId, request.AssemblySha256));
+            pulls.Add(new SpecPull(silo, request.InstanceId, request.PluginTypeId, request.AssemblySha256));
             foreach (var wait in waiting.Where(wait => wait.Silo == silo && wait.InstanceId == request.InstanceId).ToList())
             {
                 waiting.Remove(wait);

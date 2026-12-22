@@ -137,11 +137,19 @@ while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and that
 its silo joined takes the silo out of the cluster when it is disposed.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
-defaults. A silo joins only when every active silo of the table answers it. A replica that crashed and returns at a new
-address therefore first has to evict its old silo: it starts to probe it after about 15 s and declares it dead after three
-missed probes, so it is active after about 30 s. One that returns at the same address replaces its old row at once. A
-membership table that cannot be written for a while costs no silo its membership, because silos that answer each other's
-probes do not declare each other dead.
+times, but two of Orleans' safeguards are off, in the backend's silos and in [those of a pool](plugins.md) alike
+(`SiloMembership`), so that a silo that falls silent, by a power loss or a cut network, is declared dead after about 10 s:
+
+- `EnableConnectionLivenessCheck` holds back the vote against a silo from which a message arrived in the last minute.
+- `EnableIndirectProbes` asks another silo to make the last probe. The silos of a pool wait for a cancelled call to be
+  acknowledged (`WaitForCancellationAcknowledgement`, which the calls into a pool rely on), so the silo asked waits for
+  the silent one and answers too late. Such a probe counts as unknown and brings no vote.
+
+A process that ends resets its connections, so its peers notice at once. A silo joins only when every active silo of the
+table answers it. A replica that crashed and returns at a new address therefore first has to evict its old silo: it
+starts to probe it after about 15 s and declares it dead after three missed probes, so it is active after about 30 s.
+One that returns at the same address replaces its old row at once. A membership table that cannot be written for a while
+costs no silo its membership, because silos that answer each other's probes do not declare each other dead.
 
 ### The gate
 
@@ -220,7 +228,7 @@ in-process fence and rejoin. A running peer that has not reported makes the roll
 
 The [fleet reader](#replica-status-and-alerting), and with it the status page, the replica logs, the restart and the
 alerts, takes the replicas from the membership of the backend cluster (`IBackendReplicas`). The plugin roll's census,
-observation shares, the request relay and the redescribe walk go through the cluster library's members. Reeve keeps no
+observation shares and the request relay go through the cluster library's members. Reeve keeps no
 membership table or heartbeat of its own. In the library a crashed replica stops counting as running when its lease runs
 out (`Cluster:LeaseTtl`).
 
@@ -396,10 +404,9 @@ starting replica catches up before it serves.
 A write waits for the slowest serving replica. A crashed replica holds it at most `AckTimeout` (51 s). A stalled one
 fences after `ReconcileTimeout` plus `ApplyStallLimit` (45 s). The web application and the companion show a notice and
 re-read on both answers. Some components converge after the answer (plugin instance starts, the pool a plugin type runs
-in, the Matter exposure gate, the egress allowlist). The dispatch checks refuse a stale instance key
-and a moved grant meanwhile; none reads the pool of a type, so an instance keeps serving in the pool it runs in until
-its reload, and for as long as the assigned pool refuses the type
-([moving a type](plugins.md#moving-a-type)).
+in, the Matter exposure gate, the egress allowlist). The dispatch checks refuse a stale instance key and a
+moved grant meanwhile; none reads the pool of a type, so an instance keeps serving in the pool it runs in until that
+pool is sent the set without it ([moving a type](plugins.md#moving-a-type)).
 
 ### Aggregate types with special rules
 
@@ -479,7 +486,7 @@ A replica's report, its log lines and its stop are asked through `IReplicaReques
 | Call | Addresses | Used for |
 |---|---|---|
 | `SendAsync` | A process | Flow submits, the flow end hook |
-| `SendToReplicaAsync` | A replica id, no process check | The redescribe walk, a plugin's holder call |
+| `SendToReplicaAsync` | A replica id, no process check | A plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
 
 A request for a unit kind's holder (the Matter link's verbs and its holder question) goes over the library's keyed ask to
@@ -596,13 +603,12 @@ A run starts on the replica that is asked to start it: the one that evaluated th
 reached, or the one that resumes it. Which pools its blocks are in does not move it. The run opens a scope grain of each
 pool it needs and calls it from where it runs ([the block](plugins.md#a-block-reaches-its-pool-from-the-replica-that-runs-the-workflow)).
 
-### Redescribe walks the running peers
+### Redescribe runs on the replica that has the job
 
-A manual redescribe asks its local plugin instance first, then each running peer in turn over the member ask. Only the
-plugin knows which connection lease serves a device, so the host has no lease key to read a holder for. A peer that
-crashed inside its lease still reads as running, and the ask to it waits `DeviceModel:RedescribeCallTimeout` (120 s) plus
-2 s before the walk moves on. The job stays durable in the device-model job store. Its lease is at least that timeout and
-is renewed while the job runs.
+The replica that claims a manual redescribe job runs it: it asks the plugin instance in its pool and applies the answer
+through the instance's event sink, which every replica can build. No other replica is asked. The job stays durable in the
+device-model job store. Its lease is at least `DeviceModel:RedescribeCallTimeout` (120 s) and is renewed while the job
+runs.
 
 ### Logs and restart ask one named replica
 

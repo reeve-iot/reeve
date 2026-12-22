@@ -927,7 +927,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
     private sealed class RecordingInstanceManager : IPluginInstanceManager
     {
-        public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
         public HashSet<Guid> RunningIds { get; } = new();
         public List<Guid> StartedIds { get; } = new();
         public List<Guid> ReloadedIds { get; } = new();

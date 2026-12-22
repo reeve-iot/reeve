@@ -137,7 +137,7 @@ internal sealed class FeedHandler
     }
 }
 
-internal sealed class AllTypesFeedScopes() : PooledFeedScopes(new FakePluginConfigView(), null!)
+internal sealed class AllTypesFeedScopes() : PooledFeedScopes(new FixedPluginConfig(), null!)
 {
     public override PluginDeviceTypeScope? Of(string pluginTypeId) => PluginDeviceTypeScope.AllTypes;
 }

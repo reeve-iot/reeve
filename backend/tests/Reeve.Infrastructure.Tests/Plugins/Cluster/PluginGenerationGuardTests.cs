@@ -9,92 +9,11 @@ namespace Reeve.Infrastructure.Tests.Plugins.Cluster;
 public sealed class PluginGenerationGuardTests
 {
     private const string Type = "acme.driver";
-    private static readonly Guid Instance = Guid.NewGuid();
 
     private readonly FakePluginConfigView _store = new();
     private int _published;
 
     private PluginGenerationGuard Guard() => new(_store);
-
-    private bool Register(PluginConfig? builtOn, bool publishResult = true) =>
-        Guard().TryRegister(Instance, builtOn, () => { _published++; return publishResult; });
-
-    private static PluginInstanceState Rows(params (Guid Id, string Type, bool Enabled, long Revision)[] rows) =>
-        PluginInstanceState.Build(rows, null);
-
-    private PluginConfig PublishRow(string type, bool enabled, long revision) =>
-        _store.Publish(instances: Rows((Instance, type, enabled, revision)), grants: PluginGrantState.Build([], null));
-
-    [Fact]
-    public void A_start_with_no_generation_publishes_without_a_check()
-    {
-        Register(builtOn: null).Should().BeTrue();
-
-        _published.Should().Be(1);
-    }
-
-    [Fact]
-    public void A_start_that_began_before_the_first_generation_is_refused_once_there_is_one()
-    {
-        PublishRow(Type, enabled: true, revision: 1);
-
-        Register(builtOn: null).Should().BeFalse("nothing was read from a generation, so nothing can say it is still current");
-
-        _published.Should().Be(0);
-    }
-
-    [Fact]
-    public void A_start_built_on_the_row_Current_still_holds_registers()
-    {
-        PublishRow(Type, enabled: true, revision: 3);
-
-        Register(Guard().BeginBuild()).Should().BeTrue();
-
-        _published.Should().Be(1);
-    }
-
-    [Theory]
-    [InlineData("revision")]
-    [InlineData("type")]
-    [InlineData("disabled")]
-    [InlineData("absent")]
-    public void A_start_whose_row_changed_since_it_began_is_refused_and_publishes_nothing(string change)
-    {
-        PublishRow(Type, enabled: true, revision: 3);
-        var builtOn = Guard().BeginBuild();
-        switch (change)
-        {
-            case "revision": PublishRow(Type, enabled: true, revision: 4); break;
-            case "type": PublishRow("acme.other", enabled: true, revision: 3); break;
-            case "disabled": PublishRow(Type, enabled: false, revision: 3); break;
-            default: _store.Publish(instances: Rows(), grants: PluginGrantState.Build([], null)); break;
-        }
-
-        Register(builtOn).Should().BeFalse();
-
-        _published.Should().Be(0, "a copy built from a row the newer generation replaced never enters the running map");
-    }
-
-    [Fact]
-    public void A_start_the_publish_declines_reports_it_did_not_register()
-    {
-        PublishRow(Type, enabled: true, revision: 1);
-
-        Register(Guard().BeginBuild(), publishResult: false).Should().BeFalse();
-    }
-
-    [Fact]
-    public void A_start_built_before_another_instances_row_changed_registers()
-    {
-        PublishRow(Type, enabled: true, revision: 1);
-        var builtOn = Guard().BeginBuild();
-        var other = Guid.NewGuid();
-        _store.Publish(instances: Rows((Instance, Type, true, 1), (other, Type, true, 7)));
-
-        Register(builtOn).Should().BeTrue();
-
-        _published.Should().Be(1);
-    }
 
     private static PluginGrant Granting(string type, params string[] codes) =>
         new(Guid.Parse("00000000-0000-0000-0000-0000000000a1"), type, codes, [], [], DateTimeOffset.UtcNow);
@@ -110,49 +29,15 @@ public sealed class PluginGenerationGuardTests
         Guard().TryArm(type, builtOn, () => { _published++; return true; });
 
     [Fact]
-    public void A_start_built_on_a_grant_that_was_revoked_since_is_refused_and_publishes_nothing()
+    public void An_arm_whose_type_gained_its_first_grant_row_since_it_began_publishes_nothing()
     {
-        PublishRow(Type, enabled: true, revision: 1);
-        var first = PublishGrants(null, Granting(Type, "devices.read"));
-        var builtOn = Guard().BeginBuild();
-        PublishGrants(first, Granting(Type));
-
-        Guard().TryRegister(Instance, builtOn, () => { _published++; return true; }).Should().BeFalse();
-
-        _published.Should().Be(0, "a facade wired with the revoked grant never becomes reachable");
-    }
-
-    [Fact]
-    public void A_start_built_before_another_types_grant_changed_registers_because_its_own_type_kept_its_state()
-    {
-        PublishRow(Type, enabled: true, revision: 1);
-        var first = PublishGrants(null, Granting(Type, "devices.read"));
-        var builtOn = Guard().BeginBuild();
-        PublishGrants(first, Granting(Type, "devices.read"), Granting("acme.other", "http.outbound"));
-
-        Guard().TryRegister(Instance, builtOn, () => { _published++; return true; }).Should().BeTrue();
-
-        _published.Should().Be(1);
-    }
-
-    [Fact]
-    public void A_start_whose_type_had_no_grant_rows_and_still_has_none_registers()
-    {
-        PublishRow(Type, enabled: true, revision: 1);
-        var builtOn = Guard().BeginBuild();
-        PublishGrants(_store.TryGet()!.Grants, Granting("acme.other", "http.outbound"));
-
-        Guard().TryRegister(Instance, builtOn, () => { _published++; return true; }).Should().BeTrue();
-    }
-
-    [Fact]
-    public void A_start_whose_type_gained_its_first_grant_row_since_it_began_is_refused()
-    {
-        PublishRow(Type, enabled: true, revision: 1);
+        PublishGrants(null, Granting("acme.other", "http.outbound"));
         var builtOn = Guard().BeginBuild();
         PublishGrants(_store.TryGet()!.Grants, Granting(Type, "devices.read"));
 
-        Guard().TryRegister(Instance, builtOn, () => { _published++; return true; }).Should().BeFalse();
+        Arm(builtOn).Should().BeFalse();
+
+        _published.Should().Be(0);
     }
 
     [Fact]

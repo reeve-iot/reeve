@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Reeve.PluginHost.Grains;
 
 namespace Reeve.PluginHost.Envelope;
 
@@ -66,8 +67,9 @@ internal sealed class BindingHomes
     public CancellationToken LostOfBinding(Guid bindingId) =>
         KeyOf(bindingId) is { } key ? LostOf(key.ReplicaId, key.Incarnation) : CancellationToken.None;
 
-    public void Settle(IReadOnlyDictionary<string, string> live)
+    public void Settle(LiveReplicas read)
     {
+        var live = read.Replicas.ToDictionary(replica => replica.ReplicaId, replica => replica.Incarnation, StringComparer.Ordinal);
         foreach (var key in homes.Values.Concat(LentKeys()).Distinct())
         {
             losses.GetOrAdd(key, _ => new CancellationTokenSource());
@@ -78,7 +80,7 @@ internal sealed class BindingHomes
             var isLive = live.TryGetValue(key.ReplicaId, out var incarnation) && (key.Incarnation is null || key.Incarnation == incarnation);
             switch (isLive, source.IsCancellationRequested)
             {
-                case (false, false):
+                case (false, false) when read.Complete:
                     source.Cancel();
                     break;
                 case (true, true):

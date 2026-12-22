@@ -6,6 +6,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Application.Abstractions;
@@ -19,7 +20,9 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Grains;
+using Reeve.PluginHost.Grains.Envelope;
 using Reeve.Infrastructure.Workloads.Gateway;
 
 using SourceHealth = Reeve.Domain.Entities.SourceHealth;
@@ -49,6 +52,7 @@ internal sealed class PoolHostArrangement
     private readonly string name;
     private readonly Action<IServiceCollection>? servicesAtC;
     private readonly IReadOnlyDictionary<string, string> settings;
+    private readonly HttpClient poolBackend;
 
     private PoolHostArrangement(
         ClusterAcceptanceFactory factory, string name, Action<IServiceCollection>? servicesAtC, IReadOnlyDictionary<string, string> settings,
@@ -58,6 +62,7 @@ internal sealed class PoolHostArrangement
         this.name = name;
         this.servicesAtC = servicesAtC;
         this.settings = settings;
+        poolBackend = factory.CreateClient();
         B = b;
         C = c;
     }
@@ -69,14 +74,13 @@ internal sealed class PoolHostArrangement
     public ProbeFile Probe => probe;
 
     public static async Task<PoolHostArrangement> StartAsync(
-        ClusterAcceptanceFactory factory, string name, Action<IServiceCollection>? servicesAtB = null, Action<IServiceCollection>? servicesAtC = null)
+        ClusterAcceptanceFactory factory, string name, Action<IServiceCollection>? servicesAtB = null, Action<IServiceCollection>? servicesAtC = null,
+        IReadOnlyDictionary<string, string>? settings = null)
     {
         await factory.ResetDatabaseAsync();
         await factory.AssertAllServingAsync(Waits.Deferred);
         await AcceptanceSupport.AdministratorAsync(factory, name);
-        var settings = new Dictionary<string, string>
-        {
-        };
+        settings ??= new Dictionary<string, string>();
         FencedReplica? b = null;
         FencedReplica? c = null;
         try
@@ -103,7 +107,7 @@ internal sealed class PoolHostArrangement
 
     private static Action<IServiceCollection> Quickly(Action<IServiceCollection>? configure) => services =>
     {
-        services.AddSingleton(Reeve.Infrastructure.Plugins.Pools.Clients.PoolClientSettings.Default with
+        services.AddSingleton(PoolClientSettings.Default with
         {
             RetryDelay = TimeSpan.FromMilliseconds(250),
             MaxRetryDelay = TimeSpan.FromMilliseconds(250),
@@ -116,6 +120,9 @@ internal sealed class PoolHostArrangement
 
     public Task InstallAsync(string typeId, string? poolId = null) =>
         InstallAsync(typeId, poolId, PoolFixtureManifest.DllPath, PoolFixtureManifest.DllAssetName, PoolFixtureManifest.Json);
+
+    public Task InstallWithEgressAsync() =>
+        InstallAsync(PluginTypeId, null, PoolFixtureManifest.DllPath, PoolFixtureManifest.DllAssetName, PoolFixtureManifest.JsonWithEgress);
 
     public Task InstallBlocksOnlyAsync() =>
         InstallAsync(
@@ -197,7 +204,7 @@ internal sealed class PoolHostArrangement
 
     public Task WaitConnectedOnAllReplicasAsync(HostedPool pool) =>
         Task.WhenAll(Replicas.Select((replica, index) => Waits.UntilAsync(
-            () => replica.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
+            () => replica.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
             $"replica {index} connects its client to the silo of {pool.Id}",
             PoolHostBounds.Admission)));
 
@@ -272,7 +279,7 @@ internal sealed class PoolHostArrangement
     public async Task WaitConnectedEverywhereAsync(HostedPool pool)
     {
         await Task.WhenAll(Replicas.Select(host => Waits.UntilAsync(
-            () => host.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
+            () => host.GetRequiredService<IPoolClientRoster>().Connected().Any(connected => connected.PoolId == pool.Id),
             "a replica connects its client to the silo of the pool",
             PoolHostBounds.Admission)));
     }
@@ -280,7 +287,7 @@ internal sealed class PoolHostArrangement
     private async Task<RunningSilo> StartSiloAsync(HostedPool pool, (int Silo, int Gateway)? ports = null)
     {
         var exits = new ExitLog();
-        var backend = new Reeve.PluginHost.Cluster.PoolBackendClient(B.Client, B.Client.BaseAddress!, pool.Token, exits.Add);
+        var backend = new Reeve.PluginHost.Cluster.PoolBackendClient(poolBackend, poolBackend.BaseAddress!, pool.Token, exits.Add);
         var identity = await Reeve.PluginHost.Cluster.PoolCertificateFetch.FetchAsync(backend, CancellationToken.None);
         using var first = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
         using var second = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
@@ -544,6 +551,13 @@ internal sealed class PoolHostArrangement
         return state?.RawPayloadJson?.RootElement.GetRawText();
     }
 
+    public static async Task<DateTimeOffset?> RecordedAtOfAsync(IServiceProvider host, Guid deviceId, string metric)
+    {
+        await using var scope = host.CreateAsyncScope();
+        var samples = scope.ServiceProvider.GetRequiredService<ReeveDbContext>().TelemetrySamples.AsNoTracking();
+        return (await samples.SingleOrDefaultAsync(sample => sample.LogicalDeviceId == deviceId && sample.MetricName == metric))?.RecordedAtUtc;
+    }
+
     public Task<HttpResponseMessage> SendEchoAsync(FencedReplica at, Guid deviceId) =>
         Within(
             at.Client.PostAsJsonAsync(
@@ -578,22 +592,6 @@ internal sealed class PoolHostArrangement
     public static InstanceState.Running? RunningOf(IServiceProvider host, Guid instanceId) =>
         host.GetRequiredService<PooledProxies>().StateOf(instanceId) as InstanceState.Running;
 
-    public async Task HomeOnAsync(FencedReplica home, Guid instanceId)
-    {
-        for (var attempt = 1; RunningOf(home.Services, instanceId)?.HomeReplicaId != home.ReplicaId; attempt++)
-        {
-            attempt.Should().BeLessThanOrEqualTo(3, "a reload right after {0} registers again pulls the spec from {0}", home.ReplicaId);
-            var before = RunningOf(home.Services, instanceId)?.Incarnation;
-            await home.Services.GetRequiredService<PoolObserverRegistrar>().RoundAsync(CancellationToken.None);
-            using var reload = await ReloadAsync(home, instanceId);
-            reload.StatusCode.Should().Be(HttpStatusCode.OK, await reload.Content.ReadAsStringAsync());
-            await Waits.UntilAsync(
-                () => RunningOf(home.Services, instanceId) is { } running && running.Incarnation != before,
-                $"replica {home.ReplicaId} observes the reloaded instance running",
-                PoolHostBounds.Settled);
-        }
-    }
-
     public async Task StopAsync(FencedReplica replica)
     {
         if (stopped.Add(replica))
@@ -602,15 +600,55 @@ internal sealed class PoolHostArrangement
         }
     }
 
+    public async Task KillAsync(FencedReplica replica)
+    {
+        factory.Kill(replica.Services);
+        using var noGrace = new CancellationTokenSource();
+        await noGrace.CancelAsync();
+        foreach (var pool in replica.Services.GetRequiredService<IPoolClientRoster>().Connected())
+        {
+            await ((IHostedService)pool.Client).StopAsync(noGrace.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        await StopAsync(replica);
+    }
+
+    public async Task ServeOnlyFromBAndCAsync()
+    {
+        var registrar = factory.Services.GetRequiredService<PoolObserverRegistrar>();
+        await registrar.StopAsync(CancellationToken.None);
+        factory.OnRestore(() => registrar.StartAsync(CancellationToken.None));
+    }
+
+    public static async Task LeavePoolAsync(FencedReplica replica, HostedPool pool)
+    {
+        await replica.Services.GetRequiredService<PoolObserverRegistrar>().StopAsync(CancellationToken.None);
+        await RegistryOf(replica, pool).Unregister(replica.ReplicaId);
+    }
+
+    public static Task ReturnToPoolAsync(FencedReplica replica) =>
+        replica.Services.GetRequiredService<PoolObserverRegistrar>().StartAsync(CancellationToken.None);
+
+    public static Task WaitPoolListsAsync(FencedReplica at, HostedPool pool, params FencedReplica[] expected) =>
+        Waits.UntilAsync(
+            async () => (await RegistryOf(at, pool).Live()) is { Complete: true } live
+                && live.Replicas.Select(replica => replica.ReplicaId).ToHashSet().SetEquals(expected.Select(replica => replica.ReplicaId)),
+            $"the registry of the pool lists {expected.Length} live replicas",
+            HostRegistryTimings.Expiry + PoolHostBounds.Settled);
+
+    private static IHostRegistryGrain RegistryOf(FencedReplica at, HostedPool pool) =>
+        at.Services.GetRequiredService<IPoolClientRoster>().Connected().Single(connected => connected.PoolId == pool.Id)
+            .Client.GetGrain<IHostRegistryGrain>(pool.Id);
+
     public static Task WaitRegistryKnowsLiveReplicasAsync(FencedReplica at) =>
         Waits.UntilAsync(
             async () =>
             {
-                var pool = at.Services.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>().Connected().First();
-                return await pool.Client.GetGrain<IHostRegistryGrain>(pool.PoolId).Replicas() is not null;
+                var pool = at.Services.GetRequiredService<IPoolClientRoster>().Connected().First();
+                return (await pool.Client.GetGrain<IHostRegistryGrain>(pool.PoolId).Live()).Complete;
             },
             "the registry of the pool lists the live replicas after its warm-up",
-            Reeve.PluginHost.Grains.Envelope.HostRegistryTimings.RegisterInterval + PoolHostBounds.Settled);
+            HostRegistryTimings.RegisterInterval + PoolHostBounds.Settled);
 
     public static IPluginInstanceManager ManagerOf(IServiceProvider host) => host.GetRequiredService<IPluginInstanceManager>();
 
@@ -646,7 +684,7 @@ internal sealed class PoolHostArrangement
         {
             await AttemptAsync(failures, async () =>
             {
-                using var delete = await Within(B.Client.DeleteAsync($"/api/plugins/instances/{instanceId}"), PoolHostBounds.Rest, "the instance is deleted");
+                using var delete = await Within((stopped.Contains(B) ? C : B).Client.DeleteAsync($"/api/plugins/instances/{instanceId}"), PoolHostBounds.Rest, "the instance is deleted");
                 delete.IsSuccessStatusCode.Should().BeTrue("the instance is deleted so the type can be uninstalled: {0}", await delete.Content.ReadAsStringAsync());
             });
         }

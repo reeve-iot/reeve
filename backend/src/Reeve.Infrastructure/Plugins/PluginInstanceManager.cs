@@ -286,15 +286,6 @@ public sealed partial class PluginInstanceManager(
         return latest is null ? $"Plugin type '{pluginTypeId}' is not loaded." : Catalogue.NativePluginRefusals.ProblemOf(latest.LatestReason);
     }
 
-    internal async Task ResumeWorkloadIngestionAsync(Guid instanceId, bool resync)
-    {
-        await WorkloadIngestion.TryActivateAsync(instanceId).ConfigureAwait(false);
-        if (resync)
-        {
-            await RequestSessionResyncAsync(instanceId).ConfigureAwait(false);
-        }
-    }
-
     internal async Task RequestSessionResyncAsync(Guid instanceId)
     {
         try
@@ -313,8 +304,6 @@ public sealed partial class PluginInstanceManager(
     }
 
     public IInputPlugin? GetInputPlugin(Guid instanceId) => RemoteCapability<IInputPlugin>(instanceId);
-
-    public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
 
     public bool IsInstanceRunning(Guid instanceId) => pooledInstances.IsRunning(instanceId);
 

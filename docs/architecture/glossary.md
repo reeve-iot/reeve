@@ -325,7 +325,7 @@ that its reconciler cannot apply.
 roll, the module-swap acknowledgement and requests between replicas, and unlike the library's epoch it survives a fence and rejoin.
 
 **Member ask** — the cluster library's request to one replica by its id, answered by that replica's one member handler;
-Reeve's flow steps and ends and redescribe travel on it. **Keyed ask** — the library's
+Reeve's flow steps and ends travel on it. **Keyed ask** — the library's
 request to whichever replica owns a unit kind's key, answered by the handler registered for that kind; the Matter
 bridge's commissioning verbs, its resync and its holder question travel on it to `matter-bridge-link`. **Keyed
 resource** — a unit kind whose keys the application creates and ends instead of the placer.

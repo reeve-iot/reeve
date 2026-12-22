@@ -38,7 +38,7 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 
 ## Requests between replicas
 
-A request one replica sends another travels over the cluster library's member ask, at every replica count. Examples are a flow step submitted to a replica that does not run the flow, a flow's end and a manual redescribe. The Matter bridge's commissioning verbs, its resync and the question of which replica holds its link use the library's keyed ask, which reaches whichever replica holds the `matter-bridge-link` unit.
+A request one replica sends another travels over the cluster library's member ask, at every replica count. Examples are a flow step submitted to a replica that does not run the flow and a flow's end. The Matter bridge's commissioning verbs, its resync and the question of which replica holds its link use the library's keyed ask, which reaches whichever replica holds the `matter-bridge-link` unit.
 
 A replica's logs and its restart go over the backend cluster instead, straight to the replica the request names ([logs and
 restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)), so they work while Redis is down.
@@ -69,14 +69,9 @@ Two cases are refused rather than supported:
 
   Run the DELETE only once the pod is gone. Deleting the row of a fenced replica whose process still runs makes it read as gone, so peers may adopt its flows. The same statement without the `state` filter is the housekeeping for rows that are `draining` or expired and whose pod is gone. The library never deletes member rows, so under a Deployment each pod replacement leaves one.
 
-**Manual device redescribe** uses the member ask on every deployment. The claiming replica first asks its local plugin
-instance. After `NotOwner`, or with no local instance, it tries the other running members in turn. A native instance
-runs only in its pool, so the walk is how the job reaches it from a replica that holds no local instance.
-
-- `TargetGone` and `NotTaken` move to the next peer, and so does a peer that also answers `NotOwner`.
-- No owner before the job deadline produces `failed/no-owner` after retry backoff.
-- `NoAnswer` and relay failure leave the job running so lease recovery can retry it.
-- With no running peer (always so with one replica), `NotOwner` produces `failed/unreachable` and a missing instance `failed/plugin-not-running`.
+**Manual device redescribe** runs on the replica that claims the job, and that replica asks the plugin instance in its
+pool. An instance that is not running produces `failed/plugin-not-running`. While the pool is not connected, the job is
+tried again until its deadline, and then fails with the same reason.
 
 ## Load balancing without session affinity
 
@@ -357,7 +352,7 @@ With a synchronous PostgreSQL standby a commit waits for the standby before it i
 | Sign-in and second-factor limits | Every attempt counter, challenge and one-time token, and every named rate-limit budget, is counted or consumed in one atomic step in Redis or PostgreSQL, so requests spread across replicas get no more tries than one replica allows. The named budgets and the failed-login gate fail closed while Redis does not answer. The global concurrency cap and the workload handshake limiter are per replica, because they guard that replica's own connection pool and crypto work. |
 | Object-storage backend switch | Decided in the database on every storage call ([object-storage backend switch](#object-storage-backend-switch)). |
 | Plugin object storage | Shared across replicas but last-write-wins with no version precondition. Pair it with a lease when mutual exclusion matters. A filesystem backend makes it per replica. |
-| MQTT client ids of plugins | Must be replica-unique; a plugin derives them from `ReplicaId` ([replica identity](#replica-identity-and-status)). For a plugin that has one copy, `ReplicaId` is the id of the replica that answered the instance's spec (its binding's home), which changes when the instance reloads. An id derived from it stays unique because there is one copy. |
+| MQTT client ids of plugins | Must be replica-unique; a plugin derives them from `ReplicaId` ([replica identity](#replica-identity-and-status)). For a plugin that has one copy, `ReplicaId` is the id of the replica that answered the instance's spec at its start, which can change when the instance starts again. An id derived from it stays unique because there is one copy. |
 | Telemetry | No replica is elected to write it ([telemetry de-duplication](#telemetry-de-duplication)). |
 | MQTT ingest | Zigbee2MQTT and Home Assistant MQTT discovery each take one ingest lease per instance: only the holder connects to the broker and ingests, and a command or Resync that reaches another replica is carried by the backend to the holder. A replica without the lease retries every 10 s, and a stopped instance releases it. |
 | A device's push | Who may receive it is read at broadcast time from the `access` state of the generation the push reads. A revoked or disabled user is out of the audience on every serving replica once the change is acknowledged. A replica that does not serve skips the push. |
@@ -385,7 +380,7 @@ The options are in [configuration](workloads-configuration.md#the-plugin-roll).
 
 **Every process needs a replica id**: `REPLICA_ID`, else `Workflow:Engine:ReplicaId`. The host refuses to start without one, or with one too wide for the workflow column. The same id serves workflow rows, cluster membership and the plugins' `ReplicaId`. A process also draws a process id at start, so a restarted pod that reuses its replica id is a different process. Nothing detects two live processes with one id. The Cluster tab then lists the id twice; give each process its own. On a Deployment the chart sets `REPLICA_ID` to the pod name. On a StatefulSet it is the stable pod name.
 
-**MQTT.** The host has no MQTT client. A plugin that talks to a broker opens its own connection and derives its client id from `ReplicaId`, so ids are distinct per replica; the broker disconnects the older of two connections that share an id, so a fixed id across replicas is a permanent reconnect storm. A plugin that has one copy sees the id of the replica that answered the instance's spec (its binding's home), which changes when the instance reloads, and only one connection carries it at a time.
+**MQTT.** The host has no MQTT client. A plugin that talks to a broker opens its own connection and derives its client id from `ReplicaId`, so ids are distinct per replica; the broker disconnects the older of two connections that share an id, so a fixed id across replicas is a permanent reconnect storm. A plugin that has one copy sees the id of the replica that answered the instance's spec at its start, which can change when the instance starts again, and only one connection carries it at a time.
 
 **Status reports.** System status asks every active replica of the backend cluster for its report when the page is read, and waits at most 4 s. The answering replica's own report is read in memory. A replica that does not answer stays on the Cluster tab as "Did not answer". A replica that stopped leaves the list at once, and one that crashed leaves it about 30 seconds later, when Orleans declares it dead. Nothing is stored, so there is no history and nothing to remove. A container that does not start is shown by the container platform, not by Reeve.
 
@@ -487,7 +482,6 @@ A pooled plugin has one copy, an instance grain in its pool, which every backend
 - A replica that is fenced closes its adapter sessions.
 - A frame whose call fails is dropped and the session stays open. The sink logs one line per plugin instance every 10 minutes: at Warning when the pool is not connected, at Error for any other failure.
 - A frame for an instance that is reloading or restarting is dropped. The replica that holds the session asks the adapter to reconnect when the pool's observation first shows the instance running again, so the snapshot follows the start.
-- When a pooled instance is deleted, a replica that neither served the delete nor answered the instance's spec keeps its cached owner and sink for the instance until it restarts. No frames arrive for them, because the workloads are torn down before the row is deleted.
 
 ### Plugin reloads and replicated sessions
 

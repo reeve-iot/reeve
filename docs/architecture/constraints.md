@@ -138,33 +138,21 @@ plugin probes for a capability and degrades, and never catches an exception to d
 
 ### A running plugin is dispatched to through the checked accessors
 
-Code that passes a running plugin to a request or background work gets it from the instance manager's checked
-accessors (`GetPlugin`, `GetOutputPlugin(s)` and the peer-callable, discovery and HTTP-endpoint lookups). They
-refuse unless the pinned `plugin_instance` generation admits the instance. `GetLoadedPlugin` skips the check
-and is for the observation members of the data-frame router (the consumer, the incarnation and the version) and
-the observation follow set only: it answers a copy that runs in this process and never a remote object.
-`GetLoadedOrRemotePlugin` is the lookup of management listings, views, navigation, the action list and diagnostics,
-and of the data-frame router's telemetry and data-frame ingestors and its "is the owner running" question, so that a
-backend sends an adapter's frames to the one copy; it answers the local copy, else a
-proxy. A proxy stands for an
-instance that runs in a pool: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
-`GetOutputPlugin(s)`, `GetOnboardingProviders`, `GetRunningEndpointPlugin`, `GetPluginTypeId(Async)`,
-`GetPeerCallableInstances`) hand it out only
-while this replica serves the cluster, the instance does not run here and the pool in
-the entry is the pool this replica has the type assigned to. A local copy always wins, and one that is not admitted
-answers nothing and never a remote object. `GetDiscoveryProviders`, `GetOutputPluginsOf`, `GetDeviceEventSink`,
-`GetPluginIncarnation`, `IsInstanceRunning`, `GetRunningInstanceIds`, `IsPermissionGranted`, health and the repair flow
-factory are local only. A start registers its instance only
-through `IPluginGenerationGuard.TryRegister`. This is what makes an acknowledged disable, edit or grant change
-hold on every path that reaches a plugin.
+Code that passes a running plugin to a request or background work gets it from the lookups of the instance manager.
+Every plugin instance runs in a pool, so each of them answers a proxy, on every replica alike. A proxy is handed out only
+while this replica serves the cluster and the pool the instance was observed in is the pool this replica has the type
+assigned to. The event sink and the host services of an instance come from `IPooledInstanceHosts`, not from the manager. It
+compares the row and the grant again after it has assembled the spec for a start, and refuses the spec when they moved.
+This is what makes an acknowledged disable, edit or grant change hold on every path that reaches a plugin.
 
 ### A component is built from the configuration it begins against
 
 An instance start or reload and an alert-subscriber build read the `plugin_instance`
-row, its configuration revision and the type's `plugin_grant` state from the `PluginConfig` that
-`IPluginGenerationGuard.BeginBuild` returns, not from PostgreSQL. A request that writes one of those rows does not start
-or restart a component itself. The convergence that follows the write does, on every replica. A component
-is published only through `TryRegister` or `TryArm` with the `PluginConfig` it began on.
+row, its configuration revision and the type's `plugin_grant` state from the loaded `PluginConfig`, not from
+PostgreSQL. A request that writes one of those rows does not start or restart a component itself. The convergence that
+follows the write does, on every replica. An alert subscriber is published only through
+`IPluginGenerationGuard.TryArm` with the `PluginConfig` it began on, and the spec of an instance only when its row and
+its grant are still the ones it was built from.
 
 ### No lock is held across a plugin's `StartAsync` or `StopAsync`
 
@@ -173,8 +161,8 @@ lifecycle runs in the instance's grain in its pool, and a caller that needs the 
 
 ### Boot never waits unbounded for one plugin's start
 
-The boot starts no plugin instance and waits for none. The supervisor of a pool starts the instances of its types once a
-serving replica sends the set, and bounds each start itself. A plugin's `StartAsync` has a 30-second budget, after which the
+The boot starts no plugin instance and waits for none. The supervisor of a pool starts the instances of its types once the
+backend has sent it the set, and bounds each start itself. A plugin's `StartAsync` has a 30-second budget, after which the
 start fails and the instance is faulted.
 
 ### Plugins hold no device state and lease before connecting
@@ -414,47 +402,58 @@ call on the grain of the instance or the scope, through the replica's client of 
 no connected client for fails the call with `session_ended` and the reason, without sending anything. A new caller takes
 `GrainPoolCallers` and never a client or a grain reference of its own.
 
-### A host endpoint resolves its binding within the calling replica
+### A host endpoint serves an instance on any replica and a binding on its own
 
 A pool performs no authorization. A `host.*` call names the subject it acts for, an instance id or the subject id of a
-type scope, and carries the id of its binding in the request meta (`binding`, a `Guid` in `N` format).
-`HostEndpoints.Handle` resolves that binding only among the bindings of the replica the call arrived from, checks that
-the subject the request names is the binding's subject, and checks that the binding's kind (Instance or Type) is one the
-target accepts; the first two failures are refused `instance_unknown` and the third `facade_not_granted`, each before
-any handler runs. A new target that serves something only an
-instance owns says so with `BindingKinds.Instance`. A subject's bindings on one backend are in its type's assigned pool,
-and during a move also in the pool it left until the convergence ends them; any other process that holds a binding of
-the same subject is the pool process of another backend replica. Within one pool the backend cannot tell which binding's
-code made a call: plugin code can name any binding of its pool, so the unit of isolation is the pool process and
-never the instance or the scope
-([the pool process is the unit of isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The subject id
-names the instance or the scope, not the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and
-sends in `plugin.create` or `plugin.scope.open`, and a copy that outlives its replacement therefore acts on nothing of
-the new copy. That check is the only one an endpoint makes of the binding meta: an endpoint set never makes its own, and a new host call reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the
-backend.
+type scope, and `HostEndpoints.Handle` checks it before any handler runs, in one of two ways:
+
+- A call of an instance carries no binding, and any replica serves it. `PooledInstanceHosts` admits it when the instance
+  is enabled, its type is not uninstalled and is assigned to the pool whose observer took the call, and builds the host
+  services from the configuration this replica holds. An endpoint must not keep anything about an instance that another
+  replica would need for its next call.
+- A call of a type scope or of a camera viewer carries the id of its binding in the request meta (`binding`, a `Guid` in
+  `N` format), and only the replica that issued the binding, its home, can serve it. The endpoint resolves the binding
+  among its own and checks that the subject the request names is the binding's.
+
+A failure of either is refused `instance_unknown`, and a kind of binding the target does not accept
+`facade_not_granted`. A target that serves only one kind says so with `BindingKinds`. The pool a call came from is the
+pool of the observer that took it, never one the message names. Within one pool the backend cannot tell which code made
+a call: plugin code can name any instance and any binding of its pool, so the unit of isolation is the pool process and
+never the instance or the scope ([the pool process is the unit of
+isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). These checks are the only ones an endpoint makes of
+the caller: an endpoint set never makes its own, and a new host call reaches the backend through `HostCalls` in the pool
+and `HostEndpoints.Handle` in the backend.
+
+### A pooled instance has no home in the backend
+
+Nothing ties a pooled instance to a backend replica: no spec binds it to one, no replica holds state it needs, and a
+replica that stops, dies or is replaced restarts no instance. A home belongs only to work that lives in one backend
+process, a type scope and a camera viewer ([who drives the supervisor](plugins.md#who-drives-the-supervisor)). A pool
+repeats a host call on another replica only when nothing was delivered or when the call is marked as repeatable
+(`PoolRoute.Instance.MayRepeat`), which only a call may be that has the same effect twice; any other call that was sent
+and not answered ends as "whether it took effect is not known".
 
 ### What a pooled binding has open in the backend is a handle keyed by the binding
 
 A read stream, an upload, a key listing or anything else a binding opens in the backend and uses over several calls
-lives in `PooledHandles`, keyed by the `PooledBinding` object of either kind, never by the subject id, and a call that
+lives in `PooledHandles`, keyed by the `PooledBinding` object of any kind, never by the subject id, and a call that
 names a handle looks it up under the binding it arrived with. The handle and upload caps and the subscription cap count
 per binding. A resource passed to `PooledHandles.Open` belongs to the registry from that call on, even when `Open`
 refuses it, and the registry disposes it; the caller disposes it no second time. The registry closes everything of a
-binding when the binding is unbound, so a handle outlives neither its binding nor its pool ([a pooled instance's handles
+binding when the binding is unbound, so a handle does not outlive its binding ([a pooled instance's handles
 and object storage](plugins.md#a-pooled-instances-handles-and-object-storage)). A WebRTC session of a pooled camera
 plugin is such a handle, kept for the life of the session and never closed for being idle, and the callback that tells
 its viewer the pool is lost is registered on the binding's `Ended` token, which is cancelled before the handles close
 ([WebRTC sessions](plugins.md#a-pooled-instances-webrtc-sessions)).
 
-### The ordered calls of one binding from the pool are ordered by the binding's lane
+### The ordered calls of one instance, scope or viewer share a lane
 
-Baseline calls from a pool to the backend that belong to one binding, the log, audit, device event and issue calls,
-carry the binding id as their lane (`PoolOwners.Lane`), and the backend handles them in the order they were sent.
-Calls of different bindings run concurrently, so a copy of an instance that outlived its restart does not queue
-behind its replacement. The signals of a WebRTC session are such calls: the backend's handler of `host.camera.signal`
-only queues the signal for the session's sink and answers, so the lane orders the signals of a session and a slow
-viewer holds none of it. Calls from the backend to a pool carry no lane and are not ordered with respect to
-each other.
+Baseline calls from a pool to the backend that belong to one instance, scope or viewer, the audit, device event and
+issue calls, carry its id as their lane (`PoolOwners.Lane`), and the pool sends the next call of a lane only when the
+one before it has finished. Calls of different lanes run concurrently. The signals of a WebRTC session are such calls:
+the backend's handler of `host.camera.signal` only queues the signal for the session's sink and answers, so the lane
+orders the signals of a session and a slow viewer holds none of it. Calls from the backend to a pool carry no lane and
+are not ordered with respect to each other.
 
 ### A host endpoint asks the binding's own host services for its facade
 
@@ -505,21 +504,21 @@ Destination names still go to the proxy unresolved.
 ### The proxy never accepts a connection without credentials
 
 The pool egress proxy offers username and password authentication and no other method, even when a client offers only
-"no authentication". Credentials are per binding, an instance's or a type scope's, and per start or open, held in
-memory, and refused once the binding is unbound: its instance is disposed, its start fails or is cancelled, its scope is
-closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
-connection or an abandoned replica is after the loss is confirmed, and the connections opened with them
-end at that moment. Another binding of the same pool can read a binding's credentials in the pool. They cross the pools'
+"no authentication". The password of an instance is derived with ASP.NET data protection from the pool and the instance,
+so every replica can check it without having issued it, and is accepted only while the instance is enabled and its type
+is assigned to that pool. The password of a type scope is random, held in memory by the replica that opened the scope,
+valid there only and refused once the scope is closed or its open fails or is cancelled. Connections end when their
+binding is unbound. Another binding of the same pool can read a binding's credentials in the pool. They cross the pools'
 network in clear and protect one binding and its allowlist, and so do every destination host name and port and the whole
-request and answer of a plain-HTTP target, which TLS on the pool's gateway URL does not cover. A connection is judged against
-the grant of the binding its credentials name, never against anything the client sends. The proxy has one listener,
-started only when `Plugins:Pools:EgressProxy` is set; it serves every pool. Port 0 is accepted only on a loopback listen address, where the
-system chooses the port. A credential is valid at the replica that holds its binding. The pool a binding
-runs in is told the advertised address, and a binding with an egress gate is refused while no address is configured. The
-lines of the listener name the end point it belongs to, and the pool process's warning for a request that failed because it
-could not reach the proxy names the proxy by host and port; the pool process writes it to its own output under the
-binding's category when the instance's minimum log level admits a Warning, so it is read in the pool's log and not in
-the backend's.
+request and answer of a plain-HTTP target, which TLS on the pool's gateway URL does not cover. A connection is judged
+against the grant of the binding its credentials name, never against anything the client sends. The proxy has one
+listener, started only when `Plugins:Pools:EgressProxy` is set; it serves every pool. Port 0 is
+accepted only on a loopback listen address, where the system chooses the port. A scope is told the advertised address of
+its home, an instance asks the pool for the address of a live replica at each request, and a binding with an egress gate
+is refused while no address is configured. The lines of the listener name the end point it belongs to, and the pool
+process's warning for a request that failed because it could not reach the proxy names the proxy by host and port; the
+pool process writes it to its own output under the binding's category when the instance's minimum log level admits a
+Warning, so it is read in the pool's log and not in the backend's.
 
 ### A report from a pool is never trusted to clear what the backend observed itself
 
@@ -945,7 +944,7 @@ Rate limits are not a cluster primitive. The named policies and the failed-login
 
 ### A request to another replica goes through a port
 
-A replica's report, its log lines and its stop are asked through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it". A flow step or end, a redescribe and a plugin's holder call go through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask.
+A replica's report, its log lines and its stop are asked through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it". A flow step or end and a plugin's holder call go through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask.
 
 The library writes the requests and answers of the relay to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
 
@@ -1074,7 +1073,7 @@ These are shared between replicas by name and are never renamed or reshaped in a
 - change-log types and their key formats
 - owned-unit kinds, keyed-resource kinds and their keys, capability names and eligibility filters
 - held-slot keys
-- Ask kinds (including `device.redescribe`, `plugin.holder-call` and the three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit`) and sealing purposes
+- Ask kinds (including `plugin.holder-call` and the three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit`) and sealing purposes
 - grain aliases, and the requests and answers of `IReplicaRequests`
 - the plugin connection lease key `plugin-conn:<type>:<instance>:<resource>`
 - the `plugin.holder-call` payload, including the typed `DeviceCommand` inside it. A holder refuses a field or enum value it does not know, so an addition reaches a holder only once its build knows it.

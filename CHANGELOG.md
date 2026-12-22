@@ -14,6 +14,14 @@ Added:
   `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start.
 - **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
+- **A plugin instance keeps running when a backend replica stops or dies.** It is no longer tied to the replica that
+  started it: every replica reaches it, and its own calls go to a replica that is up. The connections and uploads the
+  lost replica was serving end with it.
+- **A pool keeps device reports while no backend answers**: the newest state, availability and description of each
+  device, up to 2,000 reports for each instance, sent once a backend is back. Momentary events, such as a button press,
+  are not kept.
+- **The two pool alerts name the instances that were starting when the pool was last seen**, so you know which one to
+  disable when a plugin ends its pool.
 - **A schedule that did not run says so.** The alert `automation.schedule_missed` names the automation and the first
   missed time when a `Cron` or `Sun` trigger could not start within 10 minutes of its due time. An occurrence missed by
   less runs late, once ([schedules](docs/reference/automation-and-workflows.md#schedules-and-missed-occurrences)).
@@ -37,6 +45,8 @@ Fixed:
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
   answers 409 `plugin_directory_not_writable`, naming the folder and the setting to change, where it answered a bare 500
   or a 403.
+- **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
+  stayed a member for minutes, and plugins that were reached through it did not answer.
 
 Upgrading:
 
@@ -97,7 +107,7 @@ Upgrading:
   ([plugin pools](docs/operations/plugin-pools.md#when-a-replica-dies)).
 
 - **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
-  process that stops gracefully move to a surviving replica with their build, generation and drain, and the stopping
+  process that stops gracefully move to a surviving replica with their build and drain, and the stopping
   replica waits up to 13 s for the moves before it announces its stop. The pool process's
   exit bound is now 25 s, so a workload's termination grace period must be longer (Kubernetes' default of 30 s is).
   The pool silo runs Orleans' distributed grain directory, so a stopping silo does not end the activations of the others
