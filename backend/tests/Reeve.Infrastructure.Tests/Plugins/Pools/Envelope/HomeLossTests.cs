@@ -147,6 +147,23 @@ public sealed class HomeLossTests : IDisposable
     }
 
     [Fact]
+    public async Task A_call_to_a_replica_that_is_lost_but_still_listed_is_not_sent_and_says_so()
+    {
+        observers.Live = ["replica-a"];
+        await watch.ReadAsync(CancellationToken.None);
+        var listed = watch.Find("replica-a")!;
+        homes.LostOf(listed.ReplicaId, listed.Incarnation);
+        homes.Settle(new LiveReplicas(true, []));
+
+        var call = caller.CallAsync(
+            Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty,
+            new PoolCallOptions(Deadline: TimeSpan.FromMinutes(30), Route: new PoolRoute.Replica("replica-a")), CancellationToken.None);
+
+        (await ((Func<Task>)(() => call.WaitAsync(Guard))).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        entered.Task.IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_lane_is_free_after_a_loss_although_the_home_never_acknowledges_the_cut()
     {
         var silent = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
