@@ -14,13 +14,11 @@ using Reeve.Application.Repositories;
 using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
-using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Xunit;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
@@ -40,20 +38,17 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
 
     private readonly string dbName = Guid.NewGuid().ToString();
     private readonly Guid instanceId = Guid.NewGuid();
-    private readonly MutexRig rig = new();
     private readonly List<ReeveDbContext> contexts = [];
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IOciArtifactClient ociClient = Substitute.For<IOciArtifactClient>();
     private readonly Guid actorId = Guid.NewGuid();
     private readonly Guid repoId = Guid.NewGuid();
-    private readonly string pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-abandon-" + Guid.NewGuid().ToString("N"));
     private readonly Reeve.Plugins.Testing.TestPluginArtifactStore store = new();
-    private readonly INativePluginTypeRegistrar registrar = Substitute.For<INativePluginTypeRegistrar>();
+    private readonly IPluginTypeView types = Substitute.For<IPluginTypeView>();
     private int pulls;
 
     public PluginInstallAbandonContractTests()
     {
-        Directory.CreateDirectory(pluginsRoot);
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         ociClient.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -88,29 +83,6 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         {
             await context.DisposeAsync();
         }
-
-        await rig.DisposeAsync();
-        try { Directory.Delete(pluginsRoot, recursive: true); } catch (IOException) { }
-    }
-
-    [Fact]
-    public async Task An_install_whose_lock_is_lost_after_its_record_committed_still_completes_its_tail()
-    {
-        var recorder = new RecordingMutexProvider(rig.Provider);
-        var audit = Substitute.For<IAuditWriter>();
-        audit.WriteAsync(Arg.Is<AuditEntry>(entry => entry.Action == "plugin.permissions.granted"), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                rig.Phase.Set(ReplicaPhase.Draining);
-                await MutexRig.LostAsync(recorder.Last!);
-            });
-
-        var response = await Service(recorder, NewDb(), audit).InstallAsync(actorId, repoId, Request(OldVersion));
-
-        response.PluginTypeId.Should().Be(PluginTypeId, "the committed install is reported as the success it is");
-        await audit.Received(1).WriteAsync(
-            Arg.Is<AuditEntry>(entry => entry.Action == "plugin.install.succeeded"), Arg.Any<CancellationToken>());
-        (await InstalledVersionAsync()).Should().Be(OldVersion);
     }
 
     [Fact]
@@ -125,102 +97,19 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
                 return Task.CompletedTask;
             });
 
-        var response = await Service(rig.Provider, NewDb(), audit).InstallAsync(actorId, repoId, Request(OldVersion), cancellationToken: request.Token);
+        var response = await Service(NewDb(), audit).InstallAsync(actorId, repoId, Request(OldVersion), cancellationToken: request.Token);
 
         response.PluginTypeId.Should().Be(PluginTypeId, "a client that went away after the commit does not undo the install");
         await audit.Received(1).WriteAsync(
             Arg.Is<AuditEntry>(entry => entry.Action == "plugin.install.succeeded"),
             Arg.Is<CancellationToken>(token => !token.IsCancellationRequested));
-        await registrar.Received(1).RegisterFromDirectoryAsync(
-            Arg.Any<string>(), OldVersion, Arg.Is<CancellationToken>(token => !token.IsCancellationRequested));
-    }
-
-    [Fact]
-    public async Task An_auto_update_abandoned_before_its_record_commits_leaves_the_grant_at_the_installed_version()
-    {
-        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
-        await using (var seed = NewDb())
-        {
-            seed.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
-                Guid.NewGuid(), PluginTypeId, repoId, OldVersion, PluginAutoUpdateMode.FollowLatestMinor, Now));
-            await seed.SaveChangesAsync();
-        }
-
-        var recorder = new RecordingMutexProvider(rig.Provider);
-        var pullsBefore = pulls;
-        var db = new HookedDbContext(Options(), () => pulls > pullsBefore, async () =>
-        {
-            rig.Phase.Set(ReplicaPhase.Draining);
-            await MutexRig.LostAsync(recorder.Last!);
-        });
-        contexts.Add(db);
-        var audit = Substitute.For<IAuditWriter>();
-
-        await Service(recorder, db, audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
-
-        (await InstalledVersionAsync()).Should().Be(OldVersion, "the loop's final save must not commit the abandoned install's grant");
-        (await ReadDb(d => d.PluginInstallations.AsNoTracking().SingleAsync(i => i.PluginTypeId == PluginTypeId)))
-            .InstalledVersion.Should().Be(OldVersion);
-        File.Exists(Path.Combine(pluginsRoot, repoId.ToString("D"), NewVersion, InstalledPluginManifest.FileName))
-            .Should().BeFalse("an install abandoned at the commit boundary promoted nothing out of staging");
-        await audit.DidNotReceive().WriteAsync(
-            Arg.Is<AuditEntry>(entry => entry.Action == "plugin.autoupdate.applied"), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task An_auto_update_abandoned_mid_install_leaves_the_later_subscriptions_for_the_next_pass()
-    {
-        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
-        var laterSubscription = Guid.NewGuid();
-        await using (var seed = NewDb())
-        {
-            seed.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
-                Guid.NewGuid(), PluginTypeId, repoId, OldVersion, PluginAutoUpdateMode.FollowLatestMinor, Now));
-            await seed.SaveChangesAsync();
-            seed.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
-                laterSubscription, "other-plugin", repoId, OldVersion, PluginAutoUpdateMode.FollowLatestMinor, Now));
-            await seed.SaveChangesAsync();
-        }
-
-        var recorder = new RecordingMutexProvider(rig.Provider);
-        var pullsBefore = pulls;
-        var db = new HookedDbContext(Options(), () => pulls > pullsBefore, async () =>
-        {
-            rig.Phase.Set(ReplicaPhase.Draining);
-            await MutexRig.LostAsync(recorder.Last!);
-        });
-        contexts.Add(db);
-
-        await Service(recorder, db, Substitute.For<IAuditWriter>()).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
-
-        (await InstalledVersionAsync()).Should().Be(OldVersion);
-        (await ReadDb(d => d.PluginAutoUpdateSubscriptions.AsNoTracking().SingleAsync(s => s.Id == laterSubscription)))
-            .LastCheckedUtc.Should().BeNull("an abandoned install stops the pass; the next pass looks at the rest");
-    }
-
-    [Fact]
-    public async Task An_install_whose_lock_is_lost_before_its_record_commits_stores_no_artifact_and_commits_no_grant()
-    {
-        var recorder = new RecordingMutexProvider(rig.Provider);
-        var db = new HookedDbContext(Options(), () => pulls > 0, async () =>
-        {
-            rig.Phase.Set(ReplicaPhase.Draining);
-            await MutexRig.LostAsync(recorder.Last!);
-        });
-        contexts.Add(db);
-
-        var act = () => Service(recorder, db, Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(NewVersion));
-
-        (await act.Should().ThrowAsync<PluginInstallFailedException>())
-            .Which.Reason.Should().Be(PluginInstallFailedException.InstallInProgressReason);
-        (await store.GetAsync(LayerBlobDigest)).Should().BeNull("the stop comes before the cluster's copy is placed, so the retry places it");
-        (await InstalledVersionAsync()).Should().BeNull();
+        await types.Received(1).RefreshAsync(Arg.Is<CancellationToken>(token => !token.IsCancellationRequested));
     }
 
     [Fact]
     public async Task An_auto_update_that_fails_after_its_grant_is_tracked_does_not_let_its_failure_audit_commit_the_grant()
     {
-        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
+        await Service(NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
         await using (var seed = NewDb())
         {
             seed.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
@@ -233,7 +122,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         var audit = Substitute.For<IAuditWriter>();
         audit.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(async _ => { await db.SaveChangesAsync(); });
 
-        await Service(rig.Provider, db, audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
+        await Service(db, audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
 
         db.Failed.Should().BeTrue("the record commit failed with the new grant tracked");
         (await InstalledVersionAsync()).Should().Be(OldVersion, "every audit write saves the context, so the failed step must have dropped its grant");
@@ -244,7 +133,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
     [Fact]
     public async Task An_auto_update_whose_install_reports_an_anomaly_the_prediction_missed_parks_the_subscription_once()
     {
-        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
+        await Service(NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
         using var signingKey = new MlDsaTestKey();
         var trustedKey = signingKey.PublicKeyBase64;
         await using (var seed = NewDb())
@@ -262,9 +151,9 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         }
 
         var audit = Substitute.For<IAuditWriter>();
-        await Service(rig.Provider, NewDb(), audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
+        await Service(NewDb(), audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
         var pullsAfterPark = pulls;
-        await Service(rig.Provider, NewDb(), audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
+        await Service(NewDb(), audit).ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
 
         var sub = await ReadDb(d => d.PluginAutoUpdateSubscriptions.AsNoTracking().SingleAsync());
         sub.PendingApprovalVersion.Should().Be(NewVersion, "a signature that does not verify is a takeover signal the operator must approve");
@@ -280,7 +169,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
     [Fact]
     public async Task Installing_an_installed_type_from_another_repository_requires_acknowledging_the_source_change()
     {
-        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
+        await Service(NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, repoId, Request(OldVersion));
         var otherRepoId = Guid.NewGuid();
         await using (var seed = NewDb())
         {
@@ -293,7 +182,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             await seed.SaveChangesAsync();
         }
 
-        var act = () => Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, otherRepoId, Request(NewVersion));
+        var act = () => Service(NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, otherRepoId, Request(NewVersion));
 
         var anomaly = (await act.Should().ThrowAsync<PluginInstallRequiresConfirmationException>()).Which.Anomalies
             .Should().ContainSingle(a => a.Code == PluginAnomalyCodes.SourceRepositoryChanged).Which;
@@ -301,7 +190,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         anomaly.Previous.Should().Be($"{OciHost}/reeve-common-plugins/{PluginTypeId}");
         (await ReadDb(d => d.PluginInstallations.AsNoTracking().SingleAsync())).RepositoryId.Should().Be(repoId);
 
-        await Service(rig.Provider, NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, otherRepoId,
+        await Service(NewDb(), Substitute.For<IAuditWriter>()).InstallAsync(actorId, otherRepoId,
             Request(NewVersion) with { AcknowledgedAnomalies = ["unsigned_install", PluginAnomalyCodes.SourceRepositoryChanged] });
 
         (await ReadDb(d => d.PluginInstallations.AsNoTracking().SingleAsync(i => i.RepositoryId == otherRepoId)))
@@ -330,16 +219,13 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         return await read(db);
     }
 
-    private PluginRepositoryService Service(IClusterMutexProvider mutexes, ReeveDbContext db, IAuditWriter audit)
+    private PluginRepositoryService Service(ReeveDbContext db, IAuditWriter audit)
     {
         var pluginsOptions = Microsoft.Extensions.Options.Options.Create(
-            new PluginsOptions { CustomPluginsDirectory = pluginsRoot, InstallLockWaitSeconds = 0 });
+            new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Microsoft.Extensions.Options.Options.Create(
             new RepositoryHostPolicyOptions { AllowedHosts = [OciHost] }));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
-        registrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new NativeRegisterOutcome(true, PluginTypeId, null));
-
         return new PluginRepositoryService(
             db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
@@ -349,7 +235,6 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             Substitute.For<IInstanceConfigReader>(),
             Substitute.For<IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            mutexes,
             pluginsOptions,
             new FixedClock(Now),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -357,8 +242,8 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             ociClient,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            registrar,
+            types,
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -371,17 +256,15 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             store,
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
-            typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: Substitute.For<IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
@@ -437,25 +320,6 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             }
 
             return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        }
-    }
-
-    private sealed class HookedDbContext(
-        DbContextOptions<ReeveDbContext> options, Func<bool> armed, Func<Task> afterFirstArmedSave)
-        : ReeveDbContext(options)
-    {
-        private Func<Task>? hook = afterFirstArmedSave;
-
-        public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
-        {
-            var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-            if (hook is { } pending && armed())
-            {
-                hook = null;
-                await pending();
-            }
-
-            return saved;
         }
     }
 }

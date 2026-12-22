@@ -15,8 +15,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkTelemetryBoundsTests
 {
-    public InfrastructureDeviceEventSinkTelemetryBoundsTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 9, 10, 12, 41, 39, TimeSpan.Zero);
 
     [Fact]
@@ -182,7 +180,7 @@ public sealed class InfrastructureDeviceEventSinkTelemetryBoundsTests
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }
 }

@@ -9,12 +9,12 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 public sealed class PluginsOptionsTests
 {
     [Fact]
-    public void CustomPluginsDirectory_binds_from_Plugins_configuration_section()
+    public void PluginsDirectory_binds_from_the_Plugins_configuration_section()
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Plugins:CustomPluginsDirectory"] = "/var/lib/reeve/plugins",
+                ["Plugins:PluginsDirectory"] = "/srv/development-plugins",
             })
             .Build();
 
@@ -23,6 +23,6 @@ public sealed class PluginsOptionsTests
         using var sp = services.BuildServiceProvider();
 
         sp.GetRequiredService<IOptions<PluginsOptions>>().Value
-            .CustomPluginsDirectory.Should().Be("/var/lib/reeve/plugins");
+            .PluginsDirectory.Should().Be("/srv/development-plugins");
     }
 }

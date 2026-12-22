@@ -5,7 +5,7 @@ namespace Reeve.Tests.Shared.Fakes;
 
 internal sealed class FakeAlertSubscriberSlots : IAlertSubscriberSlots
 {
-    public AlertSubscriberReplacement Answer { get; set; } = new(AlertSubscriberReplacementResult.Replaced);
+    public AlertSubscriberReplacement Answer { get; set; } = new();
 
     public HashSet<string> Holding { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -14,13 +14,10 @@ internal sealed class FakeAlertSubscriberSlots : IAlertSubscriberSlots
     public bool HoldsSlotsOf(string pluginTypeId) => Holding.Contains(pluginTypeId);
 
     public Task<AlertSubscriberReplacement> ReplaceOwnedAsync(
-        string pluginTypeId, IReadOnlyList<PluginAlertSubscriberType> types, RegistryCommit commit,
-        CancellationToken cancellationToken)
+        string pluginTypeId, IReadOnlyList<PluginAlertSubscriberType> types, CancellationToken cancellationToken)
     {
         Replacements.Add((pluginTypeId, types));
-        if (Answer.Result == AlertSubscriberReplacementResult.Replaced && !commit(static () => { }))
-            return Task.FromResult(new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Superseded));
-        if (Answer.Result == AlertSubscriberReplacementResult.Replaced)
+        if (Answer.Failure is null)
             Holding.Add(pluginTypeId);
         return Task.FromResult(Answer);
     }

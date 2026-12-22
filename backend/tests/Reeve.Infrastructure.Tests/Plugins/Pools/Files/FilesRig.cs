@@ -1,12 +1,13 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Protocol.Session;
-using Reeve.PluginHost.Protocol.Tests;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Files;
 
@@ -18,13 +19,14 @@ internal sealed class FilesRig : IAsyncDisposable
 
     private readonly List<LoopbackPair> pairs = [];
 
-    public FilesRig(IPluginFileLists? lists = null, ILogger<PluginFilesHostEndpoints>? endpointLogger = null)
+    public FilesRig(IPluginFileLists? lists = null, IPluginBuilds? builds = null, IServedPluginBuilds? served = null, ILogger<PluginFilesHostEndpoints>? endpointLogger = null)
     {
         Root = System.IO.Directory.CreateTempSubdirectory("pool-files-").FullName;
         Directory = System.IO.Directory.CreateDirectory(Path.Combine(Root, "build")).FullName;
         Lists = lists ?? new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache());
-        Paths.Add(TypeId, EntryPath);
-        Endpoints = new PluginFilesHostEndpoints(Lists, () => Paths, endpointLogger ?? NullLogger<PluginFilesHostEndpoints>.Instance);
+        Builds = builds ?? TestPluginBuilds.Over(Lists);
+        Served.Add(TypeId, EntryPath);
+        Endpoints = new PluginFilesHostEndpoints(Builds, () => served ?? Served, endpointLogger ?? NullLogger<PluginFilesHostEndpoints>.Instance);
     }
 
     public string Root { get; }
@@ -33,7 +35,9 @@ internal sealed class FilesRig : IAsyncDisposable
 
     public IPluginFileLists Lists { get; }
 
-    public TypePaths Paths { get; } = new();
+    public IPluginBuilds Builds { get; }
+
+    public TypeBuilds Served { get; } = new();
 
     public PluginFilesHostEndpoints Endpoints { get; }
 

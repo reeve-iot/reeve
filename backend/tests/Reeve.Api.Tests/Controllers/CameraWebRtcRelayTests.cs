@@ -39,10 +39,6 @@ public class CameraWebRtcRelayTests
     {
         private readonly Channel<string> _fromViewer = Channel.CreateUnbounded<string>();
         private readonly Channel<string> _toViewer = Channel.CreateUnbounded<string>();
-        private readonly bool _blockAfterHandshake;
-        private int _sendCount;
-
-        public FakeTransport(bool blockAfterHandshake = false) => _blockAfterHandshake = blockAfterHandshake;
 
         public void FromViewer(string message) => _fromViewer.Writer.TryWrite(message);
 
@@ -56,12 +52,6 @@ public class CameraWebRtcRelayTests
 
         public ValueTask SendAsync(string message, CancellationToken cancellationToken)
         {
-            var sendNumber = Interlocked.Increment(ref _sendCount);
-            if (_blockAfterHandshake && sendNumber > 1)
-            {
-                return new ValueTask(Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken));
-            }
-
             _toViewer.Writer.TryWrite(message);
             return ValueTask.CompletedTask;
         }
@@ -122,27 +112,13 @@ public class CameraWebRtcRelayTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed record Rig(
-        CameraWebRtcRelay Relay, FakeTransport Transport, FakeSession Session, List<string> SlotEvents)
+    private sealed record Rig(CameraWebRtcRelay Relay, FakeTransport Transport, FakeSession Session)
     {
-        public Task RunAsync() => Relay.RunAsync(
-            Session,
-            Transport,
-            new CameraViewerSlot(
-                () => { SlotEvents.Add("renew"); return Task.FromResult(CameraSlotRenewalResult.Renewed); },
-                () => Record("release"),
-                TimeSpan.FromMinutes(5), TimeProvider.System),
-            CancellationToken.None);
-
-        private Task Record(string what)
-        {
-            SlotEvents.Add(what);
-            return Task.CompletedTask;
-        }
+        public Task RunAsync() => Relay.RunAsync(Session, Transport, CancellationToken.None);
     }
 
     private static Rig ARig() =>
-        new(new CameraWebRtcRelay(NullLogger.Instance), new FakeTransport(), new FakeSession(), []);
+        new(new CameraWebRtcRelay(NullLogger.Instance), new FakeTransport(), new FakeSession());
 
     [Fact]
     public async Task Announces_the_ice_servers_before_anything_else()
@@ -154,63 +130,6 @@ public class CameraWebRtcRelayTests
 
         rig.Transport.ViewerLeaves();
         await run.WaitAsync(Patience);
-    }
-
-    [Fact]
-    public async Task Sends_an_end_reason_and_releases_the_slot_when_renewal_is_refused()
-    {
-        var relay = new CameraWebRtcRelay(NullLogger.Instance);
-        var transport = new FakeTransport();
-        var session = new FakeSession();
-        var released = false;
-        var run = relay.RunAsync(
-            session,
-            transport,
-            new CameraViewerSlot(
-                () => Task.FromResult(CameraSlotRenewalResult.Refused),
-                () => { released = true; return Task.CompletedTask; },
-                TimeSpan.FromMilliseconds(10), TimeProvider.System),
-            CancellationToken.None);
-
-        (await transport.NextSentAsync()).Should().Contain("ice-servers");
-        var end = await transport.NextSentAsync();
-        end.Should().Contain("\"end\"").And.Contain("viewer limit");
-
-        await run.WaitAsync(Patience);
-        session.Disposed.Should().BeTrue();
-        released.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Tears_down_when_refusal_end_cannot_be_sent_from_a_full_queue()
-    {
-        var clock = new SignallingClock();
-        var relay = new CameraWebRtcRelay(NullLogger.Instance, timeProvider: clock);
-        var transport = new FakeTransport(blockAfterHandshake: true);
-        var session = new FakeSession();
-        var released = false;
-        for (var queued = 0; queued < 256; queued++)
-        {
-            await relay.RaiseAsync(new CameraSignal(CameraSignalKind.Candidate, Candidate: "queued"));
-        }
-
-        var run = relay.RunAsync(
-            session,
-            transport,
-            new CameraViewerSlot(
-                () => Task.FromResult(CameraSlotRenewalResult.Refused),
-                () => { released = true; return Task.CompletedTask; },
-                TimeSpan.FromMilliseconds(10), clock),
-            CancellationToken.None);
-
-        (await transport.NextSentAsync()).Should().Contain("ice-servers");
-        await clock.TimerWithDue(TimeSpan.FromMilliseconds(10)).WaitAsync(Patience);
-        clock.Advance(TimeSpan.FromMilliseconds(10));
-        await clock.TimerWithDue(TimeSpan.FromSeconds(2)).WaitAsync(Patience);
-        clock.Advance(TimeSpan.FromSeconds(2));
-        await run.WaitAsync(Patience);
-        session.Disposed.Should().BeTrue();
-        released.Should().BeTrue();
     }
 
     [Fact]
@@ -233,9 +152,7 @@ public class CameraWebRtcRelayTests
         rig.Transport.FromViewer("""{"type":"outcome","result":"connected","pair":"stun"}""");
         rig.Transport.ViewerLeaves();
 
-        await rig.Relay.RunAsync(rig.Session, rig.Transport,
-            new CameraViewerSlot(() => Task.FromResult(CameraSlotRenewalResult.Renewed), () => Task.CompletedTask,
-                TimeSpan.FromMinutes(5), TimeProvider.System), CancellationToken.None,
+        await rig.Relay.RunAsync(rig.Session, rig.Transport, CancellationToken.None,
             new ViewerIceServers([new RTCIceServer(["stun:stun.example.test:3478"])], "all"));
 
         rig.Session.Outcomes.Should().ContainSingle()
@@ -255,9 +172,7 @@ public class CameraWebRtcRelayTests
         Rig rig, SignallingClock clock, ViewerIceServers? servers)
     {
         var relay = new CameraWebRtcRelay(NullLogger.Instance, outcomeGrace: SignallingClock.Grace, timeProvider: clock);
-        var run = relay.RunAsync(rig.Session, rig.Transport,
-            new CameraViewerSlot(() => Task.FromResult(CameraSlotRenewalResult.Renewed), () => Task.CompletedTask,
-                TimeSpan.FromMinutes(5), TimeProvider.System), CancellationToken.None, servers);
+        var run = relay.RunAsync(rig.Session, rig.Transport, CancellationToken.None, servers);
         return (relay, run);
     }
 
@@ -335,9 +250,7 @@ public class CameraWebRtcRelayTests
         transport.FromViewer("""{"type":"outcome","result":"connected","pair":"stun"}""");
         transport.ViewerLeaves();
 
-        await relay.RunAsync(camera, transport,
-            new CameraViewerSlot(() => Task.FromResult(CameraSlotRenewalResult.Renewed), () => Task.CompletedTask,
-                TimeSpan.FromMinutes(5), TimeProvider.System), CancellationToken.None,
+        await relay.RunAsync(camera, transport, CancellationToken.None,
             new ViewerIceServers([new RTCIceServer(["stun:stun.example.test:3478"])], "all"));
 
         camera.Received.Should().BeEmpty();
@@ -379,7 +292,6 @@ public class CameraWebRtcRelayTests
         await rig.RunAsync();
 
         rig.Session.Disposed.Should().BeTrue();
-        rig.SlotEvents.Should().Contain("release");
     }
 
     [Fact]
@@ -397,22 +309,15 @@ public class CameraWebRtcRelayTests
     }
 
     [Fact]
-    public async Task Gives_the_viewer_slot_back_when_the_camera_refuses_to_close()
+    public async Task A_camera_that_refuses_to_close_does_not_fail_the_viewers_request()
     {
-        var events = new List<string>();
         var transport = new FakeTransport();
         transport.ViewerLeaves();
 
-        await new CameraWebRtcRelay(NullLogger.Instance).RunAsync(
-            new StubbornSession(),
-            transport,
-            new CameraViewerSlot(
-                () => Task.FromResult(CameraSlotRenewalResult.Renewed),
-                () => { events.Add("release"); return Task.CompletedTask; },
-                TimeSpan.FromMinutes(5), TimeProvider.System),
-            CancellationToken.None);
+        var run = () => new CameraWebRtcRelay(NullLogger.Instance).RunAsync(
+            new StubbornSession(), transport, CancellationToken.None);
 
-        events.Should().Contain("release");
+        await run.Should().NotThrowAsync();
     }
 
     [Fact]
@@ -442,7 +347,7 @@ public class CameraWebRtcRelayTests
         await relay.RaiseAsync(new CameraSignal(CameraSignalKind.Answer, Sdp: "v=0 marker"), default);
 
         var run = relay.RunAsync(
-            session, transport, ASlot(new List<string>()), CancellationToken.None);
+            session, transport, CancellationToken.None);
         var sendFinishedWhenTheRunEnded = run.ContinueWith(
             _ => transport.SendFinished, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
@@ -452,35 +357,6 @@ public class CameraWebRtcRelayTests
         transport.LetTheSendFinish.SetResult();
         await FluentActions.Awaiting(() => run.WaitAsync(Patience)).Should().ThrowAsync<IOException>();
         (await sendFinishedWhenTheRunEnded).Should().BeTrue("the run ends only once the camera direction has finished");
-    }
-
-    [Fact]
-    public async Task Keeps_renewing_after_a_renewal_fails()
-    {
-        var attempts = 0;
-        var attempted = new SemaphoreSlim(0);
-        var clock = new SignallingClock();
-        var transport = new FakeTransport();
-        var run = new CameraWebRtcRelay(NullLogger.Instance).RunAsync(
-            new FakeSession(),
-            transport,
-            new CameraViewerSlot(
-                () => { attempts++; attempted.Release(); return Task.FromResult(CameraSlotRenewalResult.Unavailable); },
-                () => Task.CompletedTask,
-                TimeSpan.FromMilliseconds(20), clock),
-            CancellationToken.None);
-
-        await clock.TimerWithDue(TimeSpan.FromMilliseconds(20)).WaitAsync(Patience);
-        for (var renewal = 0; renewal < 2; renewal++)
-        {
-            clock.Advance(TimeSpan.FromMilliseconds(20));
-            (await attempted.WaitAsync(Patience)).Should().BeTrue("each renewal period tries again");
-        }
-
-        transport.ViewerLeaves();
-        await run.WaitAsync(Patience);
-
-        attempts.Should().BeGreaterThan(1);
     }
 
     [Fact]
@@ -497,29 +373,18 @@ public class CameraWebRtcRelayTests
     }
 
     [Fact]
-    public async Task Gives_the_viewer_slot_back_even_when_the_socket_fails()
+    public async Task Ends_the_session_even_when_the_socket_fails()
     {
         var session = new FakeSession();
-        var events = new List<string>();
 
         await FluentActions.Awaiting(() => new CameraWebRtcRelay(NullLogger.Instance).RunAsync(
                 session,
                 new ExplodingTransport(),
-                new CameraViewerSlot(
-                    () => Task.FromResult(CameraSlotRenewalResult.Renewed),
-                    () => { events.Add("release"); return Task.CompletedTask; },
-                    TimeSpan.FromMinutes(5), TimeProvider.System),
                 CancellationToken.None))
             .Should().ThrowAsync<IOException>();
 
-        events.Should().Contain("release");
         session.Disposed.Should().BeTrue();
     }
-
-    private static CameraViewerSlot ASlot(List<string> events) => new(
-        () => Task.FromResult(CameraSlotRenewalResult.Renewed),
-        () => { events.Add("release"); return Task.CompletedTask; },
-        TimeSpan.FromMinutes(5), TimeProvider.System);
 
     private sealed class StubbornSession : ICameraWebRtcSession
     {

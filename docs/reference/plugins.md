@@ -101,8 +101,7 @@ parallel, so a slow `StartAsync` delays only the next step of its own instance.
 An operator's write reaches every replica as a generation of two aggregates, `plugin_instance` and `plugin_grant`. A
 request that creates, enables or edits an instance, or changes its permissions, writes the row. Every serving replica
 sends the pool the set of instances the generation holds, each with its configuration revision and the fingerprint of its
-grants, and the supervisor starts, reloads or stops what differs. Installing a plugin type is the exception: it pulls and
-loads inline, because no generation carries the files.
+grants, and the supervisor starts, reloads or stops what differs.
 
 - The Plugins page refetches its instance list every couple of seconds while an instance is enabled but neither running nor
   failed, for about 30 seconds.
@@ -136,9 +135,11 @@ Baseline capabilities need no declaration and are each instance-bound:
 
 The services a plugin sees are scoped to it:
 
-- The distributed cache is a per-instance view with the key prefix `plugin:{instanceId}:`. Every entry expires within
-  30 days, and an entry without a TTL gets 30 days. Deleting an instance deletes its keys with a bounded scan of up to
-  100 000 keys; the rest expire.
+- The distributed cache is a per-instance view of the table `integration.plugin_cache_entries`. Every entry expires within
+  30 days, and an entry without a TTL gets 30 days. Deleting an instance deletes its entries. All of them are gone
+  after a database crash or a failover. A key is at most about
+  2 500 bytes long, and PostgreSQL refuses a key or a value that contains a NUL character. Values are stored as the
+  plugin gives them, without encryption, and are part of a database backup.
 - A plugin type id longer than 93 characters has no settings namespace. The `settings` facade refuses every read and
   write for it.
 - The audit sink drops any actor the plugin sets and records every action as `plugin/<typeId>/<action>`, so a plugin
@@ -336,9 +337,9 @@ and the version field in the frame, not the package version, is what a receiver 
 
 ## Multiple replicas
 
-Every replica installs every plugin type and reads its manifest, and what differs is where an instance runs. A native
+Every replica offers every installed plugin type and reads its manifest, and what differs is where an instance runs. A native
 plugin has one copy: its instances run in the pool its type is assigned to, in that pool only, which every replica reaches
-through its own client of the pool. The replicas read the loaded and pending build of such an instance from the pool's
+through its own client of the pool. The replicas read the loaded build of such an instance from the pool's
 report, and a call for it goes straight to the instance.
 
 ### Plugin instance health
@@ -383,7 +384,7 @@ where they are not (the list ends with it):
 Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
 plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every
 replica.
-`RequiresRestart`, `HostUpgradeReason`, `ArtifactRejectedReason`, `WaitingForSecret` and `ReplicaId` stay per replica.
+`HostUpgradeReason`, `ArtifactRejectedReason`, `WaitingForSecret` and `ReplicaId` stay per replica.
 One request reads the workload rows once for all instances and the session presence in one batch.
 
 | Status | Means |
@@ -405,28 +406,19 @@ upgrade a replica on another build answers with its own report, and a section wi
 
 ### Cross-replica convergence
 
-Installed plugin types converge through a third generation type, `plugin_type`. After a generation that changes a
-type's entry, each replica pulls the artifact for every installed type it does not hold at the recorded version and
-registers it, unless a newer generation has replaced the entry meanwhile. A walk that leaves an entry unfinished for a
-reason that can pass (a pull cut off by `Plugins:TypeCatchUpTimeout`, a replica not ready, a busy lock, a type held by
-an open update) waits `Plugins:TypeCatchUpRetryDelay` and walks again, doubling the wait up to
-`Plugins:TypeCatchUpRetryMaxDelay`. An artifact the install judged invalid is not retried. A replica
-still booting waits for its boot first.
-
-Two versions of one type never prepare at once, and an uninstall waits for an activation in flight. An update reloads
-one replica at a time. After an uninstall, every replica deletes its copy of the artifact and evicts the registration;
-a reinstall that lands meanwhile wins.
+Every replica reads the installed plugin types from the installation records and registers each from the manifest stored on
+its record. It needs no file for that and downloads nothing. It reads the records at boot, after a generation that changes
+one of them, every 60 seconds, and before it answers a request that names a type it does not know. An uninstalled type is
+withdrawn the same way. A record this host cannot use is refused with a reason and does not affect the other types
+([every replica reads its plugin types from the installation
+records](../architecture/plugins.md#every-replica-reads-its-plugin-types-from-the-installation-records)).
 
 The plugin instance response includes `replicaId`, identifying the replica that supplied its
-in-memory assembly hashes, restart flags and other local plugin state. Diagnostics also names the
+loaded assembly hash and other local plugin state. Diagnostics also names the
 serving replica. These values can differ between requests routed to different replicas.
 
-A plugin update waits for as many live replicas as the backend cluster has active silos, counted on every call; the
-target is not stored in the roll row. When the silos cannot be counted the roll waits and says the backend cluster is not
-readable. Below the target, it waits for enough live members; a member stops counting
-when its cluster lease runs out, but there is no overall wait timeout. It processes every member in the current
-census.
-See [running multiple replicas](../operations/running-multiple-replicas.md#a-plugin-update-reloads-one-replica-at-a-time).
+A plugin update commits the version in the database and waits for no replica; every replica then loads it by itself.
+See [running multiple replicas](../operations/running-multiple-replicas.md#a-plugin-update-reaches-every-replica-from-the-database).
 
 - **Never keep device state in plugin memory.** A pool process is replaced or moved, so a cache goes stale and produces wrong behaviour.
 - Take a lease from the connection-ownership facade before opening a long-lived connection, observe
@@ -443,7 +435,7 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
   set-if-absent (`TrySetAsync`, one atomic round trip), but winning it is not a lease: it has no
   fencing and no renewal, and the winner may already be gone. Use it for a value that must be
   **the same in every process that runs your plugin** — a credential the plugin mints once and hands to its workload,
-  say — and take the connection-ownership lease for anything that must be **done by one process**.
+  say, as long as it can hand out a new one when the cache was emptied — and take the connection-ownership lease for anything that must be **done by one process**.
 - **Never mint a per-process secret for something a single peer verifies.** A `readonly` field
   initialised from a random generator is a different value in every process's plugin object, so
   whichever process configured the peer last is the only one that can then talk to it; every other
@@ -467,14 +459,12 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
 
 ## Which entry file loads
 
-A release's `reeve-plugin.json` names its entry; the host never globs a filename for an installed type. One
-resolver reads the manifest for every kind: a manifest yields the entry assembly under the version
-directory.
+A release's `reeve-plugin.json` names its entry; the host never globs a filename. For an installed type the host reads the
+manifest stored on the installation record.
 
-A release with several builds is selected at load time, every time. A flat manifest has one build, in the
-version directory itself. A `builds` list has one build per target framework, in `<version>/<framework>/`, and the
-host chooses among them on every boot, hot registration, reload and start, so a host whose runtime or version
-changes picks again without a re-pull. The choice is one pure function of the declared builds, the running runtime's
+A flat manifest has one build, at the root of the artifact. A `builds` list has one build per target framework, in
+`<framework>/`, and a replica chooses among them each time it registers the type, so a host whose runtime or version
+changes picks again after its restart without a new download. The choice is one pure function of the declared builds, the running runtime's
 major, the SDK version the host provides and the compatibility switch; nothing names a runtime major:
 
 0. A list in which no build declares a `minSdkVersion` is refused `sdk_floor_missing` before anything else.
@@ -487,43 +477,28 @@ major, the SDK version the host provides and the compatibility switch; nothing n
    floor is preferred whenever one exists.
 3. The highest framework wins; frameworks compare as numbers (`net100.0` ranks above `net99.0`).
 
-A flat manifest passes step 1 (its framework is read from the DLL) and its floor stays with the
-compatibility gates at install and start. For the selected entry the resolver also reads the assembly's target
-framework without loading it and refuses one newer than the running runtime. Boot, hot registration, reload and
-instance start apply any refusal before anything is loaded: boot skips the type, records a `plugin.load.rejected` audit
-and an occurrence, hot registration declines, a start marks the instance faulted and a reload fails while the running
-copy keeps running. The refusals are named `target_framework_unsupported` (the framework),
-`sdk_too_old`, `sdk_major_mismatch` and `sdk_floor_missing` (the floor) and `invalid_manifest` (a manifest the resolver cannot take an entry from), and
-what an install reads for each is in
-[the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+The floor of a flat manifest is judged by the same rule. A refusal is applied before anything is registered: the type is
+not offered, its reason is recorded as the type's registration occurrence, a start of its instances fails with that text,
+and the replica that served the install audits `plugin.load.rejected` when a newer Reeve cures it. The refusals are named
+`target_framework_unsupported` (the framework), `sdk_too_old`, `sdk_major_mismatch` and `sdk_floor_missing` (the floor),
+`declaration_missing` and `invalid_declaration` (the `declared` section), `manifest_unreadable` (a manifest that cannot be
+read), `not_stored` (a record without a manifest or a digest: install the plugin again) and `reserved_plugin_type_id`. What
+an install reads for each is in
+[the table of an install's outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
 The install gate judges the declaration of the manifest of that selected build and loads no assembly.
 
-Signing information is per installation and per framework. The boot and hot-registration check takes the hash and
-signature of the selected build, keyed by that entry's full path (`<version>/<framework>/<dll>`), so a dual-build plugin
-keeps its recorded verdict across boots and a change to the build that was not selected is not judged. Under
-`Plugins:RequireSignature` a DLL the resolver selected for a type that has an installation record, and for which no
-signing information could be found, is refused (`plugin.signature.rejected`, `signing_info_missing`) and never allowed.
-A type with no installation record (a hand-placed development drop with a manifest, in the image directory) still
-registers, and without `RequireSignature` a missing entry registers as unsigned. The signature and the signing keys come
-from the installation record itself: the manifest it stored at install (the release row only for a record that has none)
-and its repository's keys, so a removed repository does not unload what it installed; with the repository gone the key
-that verified the install is the candidate, unless it has since been revoked. A hot registration that cannot read the
-installation record declines with `signing_info_unavailable`. A hot registration verifies as boot does, before it
-registers anything and without loading the assembly: it refuses an entry that is not a managed assembly
-(`not_a_managed_assembly`) and, under `Plugins:RequireSignature`, a signature that does not verify
-(`signature_rejected`).
+The signature is verified at the install, which records the result on the installation, and again when the trusted keys
+change. Under `Plugins:RequireSignature` a type whose recorded result is not *verified* is refused with
+`signature_rejected`. Without it the result is shown and refuses nothing. An installation whose repository was removed is
+judged against the key that verified its install, unless that key has since been revoked. A development build has no
+installation record and is offered without a signature check.
 
 The install gate and the auto-update pre-check run the same selection on a `builds` list, before any download, so the
 refusal and the floor it names are the selected ones. A `targetFramework` is `netN.0` with N below 1000.
 
-A `Reeve.Plugins.*.dll` that no manifest owns is not loaded and is not resolved by any path: an instance start, a
-reload, a flow and the pruner find a native type's assembly only through the manifest beside it. The boot scan reports
-such a DLL in the image directory and in a separate install root, skipping everything in or below a directory that holds
-a manifest (a build's own subdirectory is never a second plugin) and the `.staging` area: the host logs an error naming
-the file and audits it as `plugin.load.rejected` with the reason `manifest_missing`. When
-`Plugins:CustomPluginsDirectory` separates the install root from the image directory, the install root holds installs
-only, and a type found there with no installation record is not loaded and its directories are removed. A development
-drop is a plugin directory in the image directory with a manifest that carries its `declared` section.
+A development build is a plugin directory below `Plugins:PluginsDirectory` with a manifest that carries its `declared`
+section. The option is empty by default. A build found there wins over the installed type of the same id until it is
+removed. A `Reeve.Plugins.*.dll` with no manifest beside it is not found.
 
 ## Reload
 

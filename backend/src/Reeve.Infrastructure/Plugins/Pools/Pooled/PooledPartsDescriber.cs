@@ -9,8 +9,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed record PooledParts(
     IReadOnlyList<IWorkflowBlockFactory> Blocks,
-    IReadOnlyList<string> AlertSubscribers,
-    string? Refusal)
+    IReadOnlyList<string> AlertSubscribers)
 {
     public IReadOnlyList<RefusedBlock> RefusedBlocks { get; init; } = [];
 
@@ -90,7 +89,7 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
             }
         }
 
-        return new PooledParts(factories, alertSubscribers, null) { RefusedBlocks = refused, RefusedParts = refusedParts };
+        return new PooledParts(factories, alertSubscribers) { RefusedBlocks = refused, RefusedParts = refusedParts };
     }
 
     private static string Cut(string text) => PoolCallLimits.CutMessage(text);

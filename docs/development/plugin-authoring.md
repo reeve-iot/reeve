@@ -33,7 +33,7 @@ Reference only the published packages: the plugin abstractions, the contracts, t
 
 ## The manifest
 
-`reeve-plugin.json` travels with the artifact and is saved in the install directory. Field names are case-sensitive.
+`reeve-plugin.json` travels with the artifact and is saved on the installation record. Field names are case-sensitive.
 
 | Field | Required | Notes |
 |---|---|---|
@@ -206,8 +206,7 @@ plugin needs a member it adds; your users then upgrade the platform first.
   `permissions`, `deviceTypes`, `hosts`, `deployment`, `discoveryMatchers` and the committed `minSdkVersion`.
 
 A native plugin directory needs a `reeve-plugin.json` that carries the section. The backend finds a native plugin only
-through its manifest and loads no assembly itself, so a `Reeve.Plugins.*.dll` with no manifest beside it is not loaded
-(the host logs an error naming the file and audits `plugin.load.rejected` with the reason `manifest_missing`), and a
+through its manifest and loads no assembly itself, so a `Reeve.Plugins.*.dll` with no manifest beside it is not found, and a
 manifest without the section makes its type unavailable (`declaration_missing`). The plugin template's build writes the
 section into the manifest copy of the build output, so a directory a generated project builds is a plugin directory as
 it is. A project that is built without the template has a source manifest without the section, and a backend does not
@@ -219,9 +218,8 @@ type with `declaration_mismatch` when they differ (the text names the member pat
 runtime environment can differ between the machine that packed the release and the host that runs it, and such a plugin
 is refused at its first use on the hosts where it differs. Build every declared text from constants. On a plain install
 the refusal is the install's outcome (*Rejected*). An update of a plugin that has a workload is answered 201 and the
-refusal comes at the roll's first turn, after the workload has moved: the roll halts, Retry does not change the refusal
-(it acknowledges it, and the roll can end with the refused version pinned), and the operator gives the update up and
-installs the previous version. `reeve-plugindev pack` refuses builds that declare different things, and
+refusal comes when a replica activates the committed version, after the workload has moved: the instances read faulted,
+and the operator installs the previous version. `reeve-plugindev pack` refuses builds that declare different things, and
 `reeve-plugindev validate` compares the declaration with the code and runs the host-type check; run both before a
 release is published.
 
@@ -425,7 +423,7 @@ the instance.
 
 ### Reporting plugin issues
 
-`RaiseIssueAsync(code, severity, message, ...)` and `ClearIssueAsync(code, ...)` report one issue per plugin instance and code. Use `IssueReport` to scope an issue to a device or node and attach a documentation link. The subject becomes part of the alert's identity, so clear the same subject with `ClearIssueAsync(code, subject, cancellationToken)`. A code the host maps to a core alert kind (such as `plugin.secret_unreadable`, `plugin.roll_incomplete` or `workload.diagnostic`) has a fixed identity: a non-blank subject on it, raised or cleared, throws `ArgumentException`. A `DocsUrl` must be an absolute HTTPS URL, and other links are rejected with `ArgumentException`.
+`RaiseIssueAsync(code, severity, message, ...)` and `ClearIssueAsync(code, ...)` report one issue per plugin instance and code. Use `IssueReport` to scope an issue to a device or node and attach a documentation link. The subject becomes part of the alert's identity, so clear the same subject with `ClearIssueAsync(code, subject, cancellationToken)`. A code the host maps to a core alert kind (such as `plugin.secret_unreadable` or `workload.diagnostic`) has a fixed identity: a non-blank subject on it, raised or cleared, throws `ArgumentException`. A `DocsUrl` must be an absolute HTTPS URL, and other links are rejected with `ArgumentException`.
 
 ```csharp
 await context.HostServices.IssueRegistry.RaiseIssueAsync(
@@ -531,10 +529,13 @@ What a plugin notices in a pool:
 - **Working directory.** The working directory is the pool process's, so a relative path resolves there and not where the
   backend runs. Use a path the host services or your configuration give you.
 - **The assembly's directory.** Write nothing in the directory of your build, in any pool: no cache, no log, no native
-  library unpacked at first use. The host offers a plugin no directory to write to. What it would have kept in a file
-  goes into `IObjectStorageAccess`, which keeps objects by key and is handed over with the `storage` permission, or
-  into `IPluginDistributedCache`, which keeps a string value by key for the time you give, at most 30 days, and is
-  handed over with the `cache` permission. A native library belongs in the build's own files, where it is listed. The
+  library unpacked at first use. The host offers a plugin no directory to write to. What must last goes
+  into `IObjectStorageAccess`, which keeps objects by key and is handed over with the `storage` permission, or into
+  `ISettingsStoreAccess`, handed over with the `settings` permission. `IPluginDistributedCache` (the `cache` permission)
+  keeps a string value by key for at most 30 days, and a value may be gone at any time, before its time to live too: a
+  database crash or a failover empties the cache. Keep there only what the plugin can fetch or compute again. A marker
+  set with `TrySetAsync`, for example "already sent", can be lost as well, so the action behind it may then happen
+  twice. A native library belongs in the build's own files, where it is listed. The
   rule is the platform's and binds every plugin in every pool; what a pool does about a file written there, and what it
   does not detect, is in [known
   limitations](../architecture/security/known-limitations.md#a-native-plugin-is-not-contained).

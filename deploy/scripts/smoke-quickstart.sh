@@ -20,7 +20,7 @@ or run manually.
 
 THE STACK IS DESTROYED WHEN THE SCRIPT EXITS: unless --keep is passed, it runs
 `docker compose down -v`, which deletes the stack's containers AND its volumes
-(database, Redis, plugins). It runs as its own Compose project, "reeve-smoke"
+(database, Redis). It runs as its own Compose project, "reeve-smoke"
 (override with SMOKE_PROJECT), so it never touches a stack started with a plain
 `docker compose up -d`; that stack's ports must be free while this one runs.
 

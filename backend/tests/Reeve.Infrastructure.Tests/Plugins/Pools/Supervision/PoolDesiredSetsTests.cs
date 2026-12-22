@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using AwesomeAssertions;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Grains;
@@ -92,15 +93,29 @@ public sealed class PoolDesiredSetsTests
     }
 
     [Fact]
-    public async Task An_uninstalled_type_leaves_the_set_and_is_not_unready()
+    public async Task A_build_that_cannot_be_opened_makes_only_the_instances_of_its_type_unready_and_names_the_cause()
     {
-        var inputs = Inputs(new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA }, uninstalled: [Type]);
-        builds.Loaded["kept.plugin"] = new PooledTypeLoad.Loaded("1.0.0");
+        var inputs = Inputs(new() { [first] = Row(Type, true, 1), [second] = Row("kept.plugin", true, 1) }, new() { [Type] = PoolA, ["kept.plugin"] = PoolA });
+        builds.Unopenable.Add(Type);
 
         var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
 
         desired.Set.Instances.Select(instance => instance.InstanceId).Should().Equal(second);
-        desired.Set.Unready.Should().BeEmpty();
+        desired.Set.Unready.Should().Equal(first);
+        desired.Refused.Should().ContainSingle().Which.Text.Should().Contain(Type).And.Contain("storage is unreachable");
+    }
+
+    [Fact]
+    public async Task A_type_loaded_from_another_artifact_of_the_same_version_leaves_its_instances_as_they_are()
+    {
+        var inputs = Inputs(new() { [first] = Row(Type, true, 1) }, new() { [Type] = PoolA }, installed: new() { [Type] = "2.0.0" }, artifact: new string('a', 64));
+        builds.Loaded[Type] = new PooledTypeLoad.Loaded("2.0.0", new string('b', 64));
+
+        var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
+
+        desired.Set.Instances.Should().BeEmpty();
+        desired.Set.Unready.Should().Equal(first);
+        builds.Built.Should().BeEmpty();
     }
 
     [Fact]
@@ -144,8 +159,8 @@ public sealed class PoolDesiredSetsTests
         Dictionary<Guid, PluginInstanceRowState> rows,
         Dictionary<string, string> assignments,
         Dictionary<string, string>? installed = null,
-        string[]? uninstalled = null,
-        Dictionary<string, PluginGrantTypeState>? grants = null)
+        Dictionary<string, PluginGrantTypeState>? grants = null,
+        string? artifact = null)
     {
         foreach (var typeId in rows.Values.Select(row => row.PluginTypeId).Distinct())
         {
@@ -155,12 +170,7 @@ public sealed class PoolDesiredSetsTests
         var types = new Dictionary<string, PluginTypeEntry>();
         foreach (var (typeId, version) in installed ?? [])
         {
-            types[typeId] = new PluginTypeEntry(typeId, null, version, null, null);
-        }
-
-        foreach (var typeId in uninstalled ?? [])
-        {
-            types[typeId] = new PluginTypeEntry(typeId, null, null, null, DateTimeOffset.UnixEpoch);
+            types[typeId] = new PluginTypeEntry(typeId, Guid.Empty, version, artifact, SignatureStatus.Verified);
         }
 
         return new DesiredInputs(
@@ -176,6 +186,8 @@ public sealed class PoolDesiredSetsTests
 
         public List<string> Built { get; } = [];
 
+        public HashSet<string> Unopenable { get; } = new(StringComparer.OrdinalIgnoreCase);
+
         public string Sha { get; set; } = "sha-1";
 
         PooledTypeLoad IPooledTypeBuilds.LoadOf(string pluginTypeId, string? installedVersion) => Loaded.GetValueOrDefault(pluginTypeId) ?? new PooledTypeLoad.Behind();
@@ -183,6 +195,11 @@ public sealed class PoolDesiredSetsTests
         public Task<PooledTypeBuild> BuildAsync(string pluginTypeId, CancellationToken cancellationToken)
         {
             Built.Add(pluginTypeId);
+            if (Unopenable.Contains(pluginTypeId))
+            {
+                throw new IOException("The storage is unreachable.");
+            }
+
             return Task.FromResult(new PooledTypeBuild(Sha, "digest-1", "Plugin.dll"));
         }
     }

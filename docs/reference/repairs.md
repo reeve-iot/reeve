@@ -16,7 +16,6 @@ same code on the same instance from any replica, or twice, updates one alert.
 | Code | Alert kind | Fingerprint parameters |
 |---|---|---|
 | `secret_unreadable` | `plugin.secret_unreadable` (Error) | plugin instance |
-| `workload.{id}.module_swap_incomplete` | `plugin.roll_incomplete` | plugin instance, workload |
 | `workload.{id}.stuck`, `.crashloop`, `.version_skew`, `.parked`, `.unavailable` | `workload.diagnostic` | plugin instance, the full code |
 | `workload.{id}.rollback_failed` | `workload.rollback_failed` | plugin instance, the full code |
 | anything else | `plugin.issue` | plugin instance, code |
@@ -176,37 +175,12 @@ The System status page, its sidebar badge and the bell refetch on the `AlertsCha
 
 ## Issues a plugin update raises
 
-The workloads library and Reeve's plugin roll raise issues on the plugin instance being updated, through the same
+The workloads library raises issues on the plugin instance being updated, through the same
 registry, one per workload of the update, coded `workload.{workloadId}.…`.
 
 | Code | Severity | Raised | Cleared |
 |---|---|---|---|
-| `workload.{id}.module_swap_incomplete` | `Warning` while waiting; `Error` when halted | A call of the plugin roll that has not finished the fleet, when the roll's detail, halt or named replica changed since the stage last raised it, or the stage's leadership tenure is new; metadata holds the latest update intent | When that intent is terminal, or an intent-less clear matches the instance and workload. |
-| `workload.{id}.rollback_failed` | `Error` | The instance's latest update ended `RollbackFailed`, a Give up included | When a later update of the instance supersedes it |
-
-Cluster diagnostics use current membership. The census is the cluster
-library's leased members that are not fenced or draining, each named by the id of its running process. A gracefully stopped replica leaves the census immediately. After a crash, its row stays in the census for at most
-the library's lease, `Cluster:LeaseTtl` (30 s), and the roll then waits for the fleet below the number of active silos. A peer
-whose process id cannot be read makes the census incomplete. Each stage call refreshes the census
-before choosing a turn. A membership read failure or a census without this replica leaves the roll waiting.
-
-The roll's message reads `The plugin roll of '{workload}' to {version} has not finished: {detail}.`, and its
-metadata carries `pluginTypeId`, `targetVersion`, `replicaId` and, for a halt, `haltId`. For a halt the detail is
-`halted: {replica} {reason}; halt {haltId}`, with `; and n more faults at {version}` before the halt id
-when the halt lists faults its reason does not quote. The fix hint depends on the halt:
-
-| The halt | Fix hint |
-|---|---|
-| A turn failed, or a fault at the new version | Fix the cause, then Retry with the halt id; or Give up and fix forward with another version |
-| A turn that did not finish | Restart the named replica if it is still running, then Retry with the halt id; or Give up |
-| A fault already acknowledged has repeated | Fix it and Retry, disable the failing instance and Retry, or Give up |
-
-While the roll waits rather than halts — for a turn, the fleet, fresh reports or a host rollout — the hint says it
-goes on by itself and to check the named replica's plugin host logs if it stays. After a Give up the roll's issue
-is cleared and the library raises `rollback_failed`, whose message quotes the stage's reason after `Why:`: who gave up, where
-the walk stood, whether the pin committed and which replicas report the new version. The rest of its text and its
-fix hint are the library's, about reconciling by hand; after a Give up the way on is an update to another version. The actions are in
-[the operations guide](../operations/upgrading.md#a-plugin-update-that-halts).
+| `workload.{id}.rollback_failed` | `Error` | The instance's latest update ended `RollbackFailed` | When a later update of the instance supersedes it |
 
 ## Out of scope
 

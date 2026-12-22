@@ -31,8 +31,6 @@ public sealed class DeviceRemovalHistoryTests
     private const int RowsPerKind = 40;
     private static readonly DateTimeOffset At = new(2026, 9, 17, 9, 0, 0, TimeSpan.Zero);
 
-    public DeviceRemovalHistoryTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     [Fact]
     public async Task Removing_a_plugin_instance_commits_and_the_sweep_then_deletes_its_devices_history()
     {
@@ -542,6 +540,7 @@ public sealed class DeviceRemovalHistoryTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instanceManager,
+            Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>(),
             Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance),
             Substitute.For<IAuthorizationService>(),
@@ -553,11 +552,10 @@ public sealed class DeviceRemovalHistoryTests
             replicaIdentity: Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: null, workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
-            activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(instanceManager));
         guard.Armed = true;
         return (service, dbContext, instanceManager, instanceId, deviceId, otherDeviceId);
@@ -584,7 +582,7 @@ public sealed class DeviceRemovalHistoryTests
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
         services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts>());
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         var provider = services.BuildServiceProvider();
 
         var instanceId = Guid.NewGuid();

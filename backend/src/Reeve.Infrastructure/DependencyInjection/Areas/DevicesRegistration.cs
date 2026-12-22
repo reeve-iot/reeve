@@ -27,13 +27,8 @@ public static partial class ServiceCollectionExtensions
             .Validate(
                 o => o.SourceTimeWindow > TimeSpan.Zero && o.SourceTimeWindow <= TimeSpan.FromDays(1),
                 "TelemetryIngest:SourceTimeWindow must be greater than zero and at most one day.")
-            .Validate(
-                o => o.CopyDedupWindow > TimeSpan.Zero && o.CopyDedupWindow <= TimeSpan.FromMinutes(1),
-                "TelemetryIngest:CopyDedupWindow must be greater than zero and at most one minute.")
-            .Validate(
-                o => o.CopyClaimCommitWindow >= o.CopyDedupWindow && o.CopyClaimCommitWindow <= TimeSpan.FromHours(1),
-                "TelemetryIngest:CopyClaimCommitWindow must be at least CopyDedupWindow and at most one hour.")
             .ValidateOnStart();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.TelemetryLastValues>();
 
         services
             .AddOptions<DeviceIngestOptions>()
@@ -135,19 +130,6 @@ public static partial class ServiceCollectionExtensions
         services.TryAddScoped<IDeviceModelFindingDeltaNotifier, NoOpDeviceModelFindingDeltaNotifier>();
         services.AddScoped<IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
         services.AddScoped<Reeve.PluginAbstractions.Devices.IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
-    }
-
-    private static void RegisterTelemetryLastValues(IServiceCollection services)
-    {
-        services.AddSingleton<Reeve.Infrastructure.Plugins.RedisTelemetryLastValueStore>(sp =>
-            new Reeve.Infrastructure.Plugins.RedisTelemetryLastValueStore(
-                new Lazy<StackExchange.Redis.IConnectionMultiplexer>(
-                    () => sp.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>()),
-                sp.GetRequiredService<ISystemClock>(),
-                sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.RedisTelemetryLastValueStore>>(),
-                sp.GetService<Reeve.Application.Telemetry.DomainMetrics>()));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.ITelemetryLastValueStore>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.RedisTelemetryLastValueStore>());
     }
 
     private static void RegisterDeviceServices(IServiceCollection services)

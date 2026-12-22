@@ -64,7 +64,7 @@ public sealed class PluginConfigViewTests
     private void Publish(PluginPoolState pools) => store.Publish(
         (PluginInstanceConvergence.AggregateType, PluginInstanceState.Build([], null)),
         (PluginPoolAssignmentState.AggregateType, PluginPoolAssignmentState.Build([], null)),
-        (PluginTypeCatchUp.AggregateType, PluginTypeState.Build([], [], null)),
+        (PluginTypeState.AggregateType, PluginTypeState.Build([])),
         (PluginGrantConvergence.AggregateType, PluginGrantState.Build([], null)),
         (PluginPoolState.AggregateType, pools));
 }

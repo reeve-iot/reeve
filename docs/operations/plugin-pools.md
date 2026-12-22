@@ -119,14 +119,14 @@ types to it and delete the old row ([upgrading](upgrading.md#plugin-pools-are-re
 ## A type that is in no pool
 
 A native type has a pool only when a row says so: the install writes it, and so does an assignment in the panel. A type
-that has no row, which is every bundled native type of an install that was never assigned and any type installed before
+that has no row, which is every development build that was never assigned and any type installed before
 placement existed, is **not in a pool** and does not run. Its instances show the health `Faulted` with the text "The
 plugin type '<type>' is not assigned to a pool, so it does not run. Assign it to a pool in Settings > Plugins > Pools
 (plugin_type_unplaced)", and the start of the backend logs one Warning that names every such type. Nothing starts a
 retry that you would have to wait for: assign the type in the Pools tab ("Not assigned to a pool"), and every
 replica starts its instances as soon as it applies the assignment, without a restart.
 
-A bundled type keeps its pool when its last instance is deleted; only an uninstall removes the row.
+A development build keeps its pool when its last instance is deleted; only an uninstall removes the row.
 
 ## Where Reeve runs a pool
 
@@ -311,9 +311,9 @@ An update is needed only when the built-in manifest of `plugin-pool` changes bet
 pools together, as one cohort of the type `plugin-pool`: the workloads keep one installed version for the type, so one
 pool is never updated apart from the others.
 
-- **On its own.** The cluster unit `plugin-pool-follower` runs on one replica, at its start and every
-  minute ([placed unit kinds](running-multiple-replicas.md#placed-unit-kinds)). When the pools lag the manifest and no
-  update of them runs, and every pool is started, its consent is in order and it has a requirements fingerprint, and the
+- **On its own.** The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) looks every minute, on one replica.
+  When the active replicas run one build, the pools lag the manifest, no
+  update of them runs, every pool is started, its consent is in order and it has a requirements fingerprint, and the
   new version widens no pool's consent and needs no privileged install, it starts the update as the system
   administrator user. The Pools tab says that Reeve updates the pools on its own, and while the update runs that they
   are being updated. An update to a version that a pool's last update did not complete, because it was rolled back,

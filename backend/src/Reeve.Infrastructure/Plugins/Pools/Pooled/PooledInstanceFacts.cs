@@ -38,7 +38,6 @@ internal static class InstanceRefusals
     {
         null => $"Plugin instance {instanceId} is not known to the backend.",
         { IsEnabled: false } => $"Plugin instance {instanceId} is disabled.",
-        _ when PluginTypeState.Uninstalled(facts.Type) => $"The plugin type '{facts.PluginTypeId}' of plugin instance {instanceId} is uninstalled.",
         { PoolId: null } => $"The plugin type '{facts.PluginTypeId}' of plugin instance {instanceId} is not assigned to a pool.",
         { PoolId: var assigned } when askingPoolId is not null && !string.Equals(assigned, askingPoolId, StringComparison.Ordinal) =>
             $"The plugin type of plugin instance {instanceId} is not assigned to the pool that asked.",
@@ -63,7 +62,7 @@ internal sealed class GenerationInstanceFacts(IConfigView<PluginConfig> view, IS
                     row.PluginTypeId,
                     row.IsEnabled,
                     row.ConfigRevision,
-                    config.Types.Types.GetValueOrDefault(PluginTypeState.Fold(row.PluginTypeId)),
+                    config.Types.Find(row.PluginTypeId),
                     config.Assignments.TryPoolOf(row.PluginTypeId),
                     GrantOf(config, row.PluginTypeId)),
                 config)
@@ -91,17 +90,12 @@ internal sealed class GenerationInstanceFacts(IConfigView<PluginConfig> view, IS
         var installations = await db.PluginInstallations.AsNoTracking()
             .Where(installation => installation.PluginTypeId == typeId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var uninstalls = await db.PluginUninstallTombstones.AsNoTracking()
-            .Where(tombstone => tombstone.TypeId == typeId)
-            .Select(tombstone => new { tombstone.TypeId, tombstone.UninstalledUtc })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
         return new InstanceReading(
             new InstanceRowFacts(
                 typeId,
                 row.IsEnabled,
                 row.ConfigRevision,
-                PluginTypeState.Build(installations, [.. uninstalls.Select(uninstall => (uninstall.TypeId, uninstall.UninstalledUtc))], null)
-                    .Types.GetValueOrDefault(PluginTypeState.Fold(typeId)),
+                PluginTypeState.Build(installations).Find(typeId),
                 PluginPoolAssignmentState.Build(assignments, null).TryPoolOf(typeId),
                 GrantOf(config, typeId)),
             config);

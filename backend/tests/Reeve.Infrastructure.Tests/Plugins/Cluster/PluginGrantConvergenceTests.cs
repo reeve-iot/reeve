@@ -47,7 +47,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
             subscribers ?? Plugins.NoAlertSubscriberGrants.Instance,
             NullLogger<PluginGrantReconciler>.Instance);
         return new PluginGrantConvergence(
-            reconciler, _pooled, _records, Options.Create(new PluginsOptions()), _time,
+            reconciler, _pooled, _records, _time,
             NullLogger<PluginGrantConvergence>.Instance, lifetime);
     }
 
@@ -59,7 +59,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), identity, membership,
+            _registry, identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 

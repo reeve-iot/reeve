@@ -91,6 +91,7 @@ export const queryKeys = {
   },
   pluginTypes: ['plugins', 'types'] as const,
   pluginNavigation: ['plugins', 'navigation'] as const,
+  pluginOperations: ['plugins', 'operations'] as const,
   pluginInstances: ['plugins', 'instances'] as const,
   pluginInstance: (instanceId: string) => ['plugins', 'instances', instanceId] as const,
   pluginDiagnosticsView: (instanceId: string) =>
@@ -199,11 +200,11 @@ export const queryKeys = {
   pluginPoolsUnplaced: ['plugin-pools', 'unplaced'] as const,
   pluginPoolsUpdate: ['plugin-pools', 'update'] as const,
   pluginRepositoryReleases: (repositoryId: string) => ['plugin-repositories', repositoryId, 'releases'] as const,
+  pluginMarketplace: ['plugin-marketplace'] as const,
   pluginMarketplaceSearch: (params: Record<string, unknown>) => ['plugin-marketplace', 'search', params] as const,
   pluginMarketplaceDetail: (repositoryId: string) => ['plugin-marketplace', 'detail', repositoryId] as const,
   pluginAutoUpdate: (pluginTypeId: string) => ['plugin-marketplace', 'auto-update', pluginTypeId] as const,
   pluginPermissions: (pluginTypeId: string) => ['plugins', 'types', pluginTypeId, 'permissions'] as const,
-  pluginReplicaOutcomes: (pluginTypeId: string) => ['plugins', 'types', pluginTypeId, 'replica-outcomes'] as const,
   workflowExecutionStates: (params?: Record<string, unknown>) =>
     ['workflow-execution-states', params ?? {}] as const,
   workflowExecutionState: (executionId: string) =>

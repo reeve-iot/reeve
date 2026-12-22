@@ -17,7 +17,6 @@ public sealed class PluginRuntimeRecordsTests
     private readonly ReplicaProcessIdentity _process = new(ReplicaA());
 
     private readonly PluginRegistry _registry = new(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
-    private readonly NativeBootLedger _ledger = new();
     private readonly StubLifetime _lifetime = new();
 
     private PluginRuntimeRecords NewRecords()
@@ -25,7 +24,7 @@ public sealed class PluginRuntimeRecordsTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(new DateTimeOffset(2026, 9, 26, 12, 0, 0, TimeSpan.Zero));
         return new PluginRuntimeRecords(
-            _registry, _ledger, ReplicaA(), _process, clock, _lifetime);
+            _registry, ReplicaA(), _process, clock, _lifetime);
     }
 
     private Guid Incarnation => _process.Local.ProcessId;
@@ -45,54 +44,6 @@ public sealed class PluginRuntimeRecordsTests
     }
 
     [Fact]
-    public void Read_returns_booting_until_boot_has_finished()
-    {
-        var records = NewRecords();
-        _registry.Register(Factory(Type), "2.0.0");
-
-        records.Read(Type).State.Should().Be(ReplicaTypeState.Booting);
-
-        records.MarkBootFinished();
-
-        records.BootFinished.IsCompleted.Should().BeTrue();
-        records.Read(Type).State.Should().Be(ReplicaTypeState.RegisteredAtNothingRunning);
-    }
-
-    [Fact]
-    public void Read_combines_the_registry_version_the_instance_records_and_registered_parts()
-    {
-        var records = NewRecords();
-        records.MarkBootFinished();
-        _registry.Register(Factory(Type), "2.0.0");
-        records.SetFinal(Guid.NewGuid(), Type, "2.0.0", InstanceStatus.Running);
-
-        records.Read(Type).Should().Match<TypeRuntimeState>(s => s.State == ReplicaTypeState.LoadedAt && s.Version == "2.0.0");
-
-        _ledger.RecordPartsLoaded(Type, PluginPartKinds.AlertSubscribers, "1.9.0");
-
-        records.Read(Type).Should().Match<TypeRuntimeState>(
-            s => s.State == ReplicaTypeState.LoadedAtNeedsRestart && s.Version == "2.0.0");
-    }
-
-    [Fact]
-    public void Registered_parts_recorded_at_the_registered_version_after_boot_clear_the_restart()
-    {
-        var records = NewRecords();
-        records.MarkBootFinished();
-        _registry.Register(Factory(Type), "2.0.0");
-        records.SetFinal(Guid.NewGuid(), Type, "2.0.0", InstanceStatus.Running);
-        _ledger.RecordPartsLoaded(Type, PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "1.9.0");
-
-        _ledger.RecordPartsLoaded(Type, PluginPartKinds.WorkflowBlocks, "2.0.0");
-
-        records.Read(Type).State.Should().Be(ReplicaTypeState.LoadedAtNeedsRestart);
-
-        _ledger.RecordPartsLoaded(Type, PluginPartKinds.AlertSubscribers, "2.0.0");
-
-        records.Read(Type).Should().Match<TypeRuntimeState>(s => s.State == ReplicaTypeState.LoadedAt && s.Version == "2.0.0");
-    }
-
-    [Fact]
     public void A_recorded_block_outcome_is_read_back_until_it_is_forgotten_and_each_change_is_announced()
     {
         var records = NewRecords();
@@ -108,18 +59,6 @@ public sealed class PluginRuntimeRecordsTests
 
         records.Read(Type).Blocks.Should().BeNull();
         changed.Should().Equal(Type, Type);
-    }
-
-    [Fact]
-    public void An_instance_of_another_type_does_not_count()
-    {
-        var records = NewRecords();
-        records.MarkBootFinished();
-        _registry.Register(Factory(Type), "2.0.0");
-
-        records.SetFinal(Guid.NewGuid(), "matter", "1.0.0", InstanceStatus.Running);
-
-        records.Read(Type).State.Should().Be(ReplicaTypeState.RegisteredAtNothingRunning);
     }
 
     [Fact]
@@ -168,19 +107,6 @@ public sealed class PluginRuntimeRecordsTests
     }
 
     [Fact]
-    public void ReadAll_covers_exactly_the_targetable_types()
-    {
-        var records = NewRecords();
-        _registry.Register(Factory("builtin"), null);
-
-        records.ReplaceTargetable(["zwave", "matter"]);
-
-        records.ReadAll().Select(s => s.PluginTypeId).Should().Equal("matter", "zwave");
-        records.IsTargetable("ZWAVE").Should().BeTrue();
-        records.IsTargetable("builtin").Should().BeFalse();
-    }
-
-    [Fact]
     public void From_stopping_on_records_do_not_change_and_no_occurrence_is_written()
     {
         var records = NewRecords();
@@ -197,47 +123,8 @@ public sealed class PluginRuntimeRecordsTests
         records.RecordOccurrence(Type, new FaultSubject.Instance(id), "2.0.0", "disposed while stopping").Should().BeNull();
 
         records.IsStopping.Should().BeTrue();
-        records.Read(Type).State.Should().Be(ReplicaTypeState.LoadedAt, "a stopping replica never announces nothing running");
         records.Read(Type).Occurrences.Should().BeEmpty();
         changed.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void A_type_with_instances_that_boot_found_without_a_factory_changed_kind_once()
-    {
-        _ledger.RecordNoFactory("trigger-now", "1.4.0");
-        var records = NewRecords();
-
-        records.ReplaceTargetable(["trigger-now"]);
-        records.ReplaceTargetable(["trigger-now"]);
-
-        var occurrence = records.Occurrences.ForType("trigger-now").Should().ContainSingle().Subject;
-        occurrence.Key.Version.Should().Be("1.4.0");
-        occurrence.LatestReason.Should().Be("kind changed");
-        occurrence.Count.Should().Be(1);
-    }
-
-    [Fact]
-    public void A_type_without_instances_that_boot_found_without_a_factory_is_out_of_scope()
-    {
-        _ledger.RecordNoFactory("trigger-only", "1.4.0");
-        var records = NewRecords();
-
-        records.ReplaceTargetable(["some-other-type"]);
-
-        records.Occurrences.ForType("trigger-only").Should().BeEmpty();
-    }
-
-    [Fact]
-    public void A_type_that_has_a_factory_again_by_the_time_instances_are_known_did_not_change_kind()
-    {
-        _ledger.RecordNoFactory("trigger-now", "1.4.0");
-        var records = NewRecords();
-        _registry.Register(Factory("trigger-now"), "1.5.0");
-
-        records.ReplaceTargetable(["trigger-now"]);
-
-        records.Occurrences.ForType("trigger-now").Should().BeEmpty();
     }
 
     private sealed class StubLifetime : IHostApplicationLifetime

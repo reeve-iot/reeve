@@ -46,7 +46,7 @@ rules a change must not break see [architecture constraints](../architecture/con
 | Page | Covers |
 |---|---|
 | [plugins.md](plugins.md) | The plugin model: lanes, trust, isolation, permissions, config host tokens, lifecycle, cluster behaviour |
-| [plugin-installs.md](plugin-installs.md) | Registration, install and update states, the artifact store and recovery |
+| [plugin-installs.md](plugin-installs.md) | Install, update and uninstall: the phases, every refusal and what to do, the artifact store, auto-update |
 | [plugin-distribution.md](plugin-distribution.md) | Packaging, the index, signing, install and update |
 | [adapter-microservice-pattern.md](adapter-microservice-pattern.md) | Sidecar adapters and the session plane they speak |
 

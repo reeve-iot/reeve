@@ -55,6 +55,9 @@ authentication:
 
 backend:
   environment: E2E
+  extraEnv:
+    - name: Plugins__PluginsDirectory
+      value: /app/plugins/e2e-notifications-source
   extraVolumes:
     - name: notifications-source
       hostPath:

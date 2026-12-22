@@ -30,14 +30,11 @@ services:
       Analytics__RoutingThresholdDays: ${ANALYTICS__ROUTINGTHRESHOLDDAYS:-7}
       CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
-      Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
       REPLICA_ID: reeve-backend
       ForwardedHeaders__Enabled: 'true'
       ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-2}
       ForwardedHeaders__TrustedNetworks: ${TRUST_SUBNETS:-}
       ForwardedHeaders__ForwardedForHeaderName: ${FORWARDEDHEADERS__FORWARDEDFORHEADERNAME:-X-Forwarded-For}
-      Workloads__ObservationReplication__PollIntervalMilliseconds: ${WORKLOADS_OBSERVATION_POLL_MS:-100}
-      Workloads__ObservationReplication__CheckpointIntervalSeconds: ${WORKLOADS_OBSERVATION_CHECKPOINT_SECONDS:-5}
   frontend:
     links:
     - balancer:backend
@@ -63,7 +60,7 @@ services:
   backend2:
     secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
-    stop_grace_period: 214s
+    stop_grace_period: 55s
     deploy:
       resources:
         limits:
@@ -71,7 +68,7 @@ services:
     environment:
       REPLICA_ID: reeve-backend-2
       ASPNETCORE_URLS: http://+:8080
-      Hosting__ShutdownTimeoutSeconds: "204"
+      Hosting__ShutdownTimeoutSeconds: "45"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
@@ -89,6 +86,7 @@ services:
       AUTHENTICATION__OIDC__CALLBACKBASEURL: ${AUTHENTICATION__OIDC__CALLBACKBASEURL:-http://localhost:5173}
       AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA: ${AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA:-false}
       AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA: ${AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA:-false}
+      Authentication__Oidc__AdministratorPasswordSignIn: ${AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN:-false}
       BootstrapAdmin__InitialPassword_FILE: /run/secrets/bootstrap_admin_password
       Bootstrap__DemoMode__Enabled: ${BOOTSTRAP__DEMOMODE__ENABLED:-false}
       VIRTUAL_DEVICES_BASE_URL: ${VIRTUAL_DEVICES_BASE_URL:-}
@@ -100,24 +98,18 @@ services:
       Analytics__RoutingThresholdDays: ${ANALYTICS__ROUTINGTHRESHOLDDAYS:-7}
       CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
-      Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
       Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
       Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
       Plugins__Pools__EgressProxy__AdvertisedHost: backend2
       Cameras__MediaPlane__ViewerStunUrls__0: ${CAMERAS_VIEWER_STUN_URL_0:-}
       Cameras__MediaPlane__ViewerStunUrls__1: ${CAMERAS_VIEWER_STUN_URL_1:-}
       Cameras__MediaPlane__IngestAddress: http://backend2:8080/
-      Workloads__ObservationReplication__ReaderMode: Polling
       ForwardedHeaders__Enabled: "true"
       ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-2}
       ForwardedHeaders__TrustedNetworks: ${TRUST_SUBNETS:-}
       ForwardedHeaders__ForwardedForHeaderName: ${FORWARDEDHEADERS__FORWARDEDFORHEADERNAME:-X-Forwarded-For}
-      Workloads__ObservationReplication__PollIntervalMilliseconds: ${WORKLOADS_OBSERVATION_FOLLOWER_POLL_MS:-100}
-      Workloads__ObservationReplication__CheckpointIntervalSeconds: ${WORKLOADS_OBSERVATION_CHECKPOINT_SECONDS:-5}
     ports:
     - 127.0.0.1:${BACKEND2_PORT:-8081}:8080
-    volumes:
-    - reeve-plugins-2:/var/lib/reeve/plugins
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -128,7 +120,7 @@ services:
   backend3:
     secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
-    stop_grace_period: 214s
+    stop_grace_period: 55s
     deploy:
       resources:
         limits:
@@ -136,7 +128,7 @@ services:
     environment:
       REPLICA_ID: reeve-backend-3
       ASPNETCORE_URLS: http://+:8080
-      Hosting__ShutdownTimeoutSeconds: "204"
+      Hosting__ShutdownTimeoutSeconds: "45"
       Database__Password_FILE: /run/secrets/postgres_password
       ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
       Redis__ConnectionString: redis:6379,abortConnect=false
@@ -154,6 +146,7 @@ services:
       AUTHENTICATION__OIDC__CALLBACKBASEURL: ${AUTHENTICATION__OIDC__CALLBACKBASEURL:-http://localhost:5173}
       AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA: ${AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA:-false}
       AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA: ${AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA:-false}
+      Authentication__Oidc__AdministratorPasswordSignIn: ${AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN:-false}
       BootstrapAdmin__InitialPassword_FILE: /run/secrets/bootstrap_admin_password
       Bootstrap__DemoMode__Enabled: ${BOOTSTRAP__DEMOMODE__ENABLED:-false}
       VIRTUAL_DEVICES_BASE_URL: ${VIRTUAL_DEVICES_BASE_URL:-}
@@ -165,24 +158,18 @@ services:
       Analytics__RoutingThresholdDays: ${ANALYTICS__ROUTINGTHRESHOLDDAYS:-7}
       CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
-      Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
       Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
       Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
       Plugins__Pools__EgressProxy__AdvertisedHost: backend3
       Cameras__MediaPlane__ViewerStunUrls__0: ${CAMERAS_VIEWER_STUN_URL_0:-}
       Cameras__MediaPlane__ViewerStunUrls__1: ${CAMERAS_VIEWER_STUN_URL_1:-}
       Cameras__MediaPlane__IngestAddress: http://backend3:8080/
-      Workloads__ObservationReplication__ReaderMode: Polling
       ForwardedHeaders__Enabled: "true"
       ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-2}
       ForwardedHeaders__TrustedNetworks: ${TRUST_SUBNETS:-}
       ForwardedHeaders__ForwardedForHeaderName: ${FORWARDEDHEADERS__FORWARDEDFORHEADERNAME:-X-Forwarded-For}
-      Workloads__ObservationReplication__PollIntervalMilliseconds: ${WORKLOADS_OBSERVATION_FOLLOWER_POLL_MS:-100}
-      Workloads__ObservationReplication__CheckpointIntervalSeconds: ${WORKLOADS_OBSERVATION_CHECKPOINT_SECONDS:-5}
     ports:
     - 127.0.0.1:${BACKEND3_PORT:-8082}:8080
-    volumes:
-    - reeve-plugins-3:/var/lib/reeve/plugins
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -190,7 +177,3 @@ services:
         condition: service_healthy
     image: ${COMPOSE_PROJECT_NAME}-backend
     pull_policy: never
-
-volumes:
-  reeve-plugins-2:
-  reeve-plugins-3:

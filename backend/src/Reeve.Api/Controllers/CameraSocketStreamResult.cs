@@ -13,7 +13,6 @@ namespace Reeve.Api.Controllers;
 internal sealed class CameraSocketStreamResult(
     CameraUpstreamResponse upstream,
     CameraMediaOptions options,
-    CameraViewerSlot slot,
     ILogger logger) : IActionResult
 {
     private const int MaxHeadBytes = 4 * 1024 * 1024;
@@ -52,7 +51,6 @@ internal sealed class CameraSocketStreamResult(
         finally
         {
             upstream.Dispose();
-            await slot.ReleaseAsync().ConfigureAwait(false);
         }
     }
 
@@ -113,8 +111,6 @@ internal sealed class CameraSocketStreamResult(
         using var sendLock = new SemaphoreSlim(1, 1);
         using var closing = http.CloseSocketOnShutdown(socket, sendLock, "the replica is shutting down");
         using var streaming = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-        using var renewStop = CancellationTokenSource.CreateLinkedTokenSource(streaming.Token);
-        var renewing = RenewWhileStreamingAsync(slot, socket, sendLock, streaming, renewStop);
         var watching = WatchForCloseAsync(socket, streaming);
 
         try
@@ -144,9 +140,7 @@ internal sealed class CameraSocketStreamResult(
         }
         finally
         {
-            await renewStop.CancelAsync().ConfigureAwait(false);
-            var refused = await renewing.ConfigureAwait(false);
-            if (!refused && !streaming.IsCancellationRequested)
+            if (!streaming.IsCancellationRequested)
             {
                 await CloseQuietlyAsync(socket, WebSocketCloseStatus.NormalClosure, "upstream ended", sendLock)
                     .ConfigureAwait(false);
@@ -221,63 +215,6 @@ internal sealed class CameraSocketStreamResult(
         finally
         {
             await streaming.CancelAsync().ConfigureAwait(false);
-        }
-    }
-
-    internal static async Task<bool> RenewWhileStreamingAsync(
-        CameraViewerSlot slot,
-        WebSocket socket,
-        SemaphoreSlim sendLock,
-        CancellationTokenSource streaming,
-        CancellationTokenSource renewalLifetime)
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(slot.RenewEvery, slot.Clock);
-            while (await timer.WaitForNextTickAsync(renewalLifetime.Token).ConfigureAwait(false))
-            {
-                if (await slot.RenewAsync().ConfigureAwait(false) == CameraSlotRenewalResult.Refused)
-                {
-                    using var closeDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                    try
-                    {
-                        await SendCloseOutputAsync(socket, sendLock, closeDeadline.Token).ConfigureAwait(false);
-                    }
-                    catch (Exception)
-                    {
-                    }
-
-                    await streaming.CancelAsync().ConfigureAwait(false);
-                    await renewalLifetime.CancelAsync().ConfigureAwait(false);
-                    return true;
-                }
-            }
-        }
-        catch (Exception)
-        {
-        }
-
-        return false;
-    }
-
-    private static async Task SendCloseOutputAsync(
-        WebSocket socket,
-        SemaphoreSlim sendLock,
-        CancellationToken cancellationToken)
-    {
-        await sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
-            {
-                await socket.CloseOutputAsync(
-                    WebSocketCloseStatus.PolicyViolation, "viewer limit", cancellationToken)
-                    .ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            sendLock.Release();
         }
     }
 

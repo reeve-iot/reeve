@@ -27,7 +27,6 @@ using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Update;
 using Xunit;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -49,7 +48,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
     private readonly Guid installingRepoId = Guid.NewGuid();
     private readonly Guid originRepoId = Guid.NewGuid();
     private readonly Guid instanceId = Guid.NewGuid();
-    private readonly string pluginsRoot;
 
     private static readonly string ManifestJson = $$"""
     {
@@ -84,9 +82,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
         db = new ReeveDbContext(options);
         TestPoolRows.AddDefault(db);
 
-        pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-staged-signature-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(pluginsRoot);
-
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -99,7 +94,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
     public void Dispose()
     {
         db.Dispose();
-        try { Directory.Delete(pluginsRoot, recursive: true); } catch (IOException) { }
     }
 
     private static byte[] BuildTarWithRealAssembly()
@@ -151,7 +145,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
 
     private PluginRepositoryService CreateService()
     {
-        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
+        var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
         {
             AllowedHosts = [OciHost],
@@ -169,7 +163,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            Substitute.For<IClusterMutexProvider>(),
             pluginsOptions,
             new FixedClock(DateTimeOffset.UnixEpoch),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -177,8 +170,8 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
             ociClient,
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<IWorkloadUpdateInitiator>(),
@@ -192,17 +185,15 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
-            typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());

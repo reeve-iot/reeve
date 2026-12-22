@@ -108,14 +108,14 @@ public sealed class SystemAlertBusTests
 
         var bus = new SystemAlertBus([], NullLogger<SystemAlertBus>.Instance, provider, null, new InProcessAlertSubscribers(provider));
         var good = await bus.ReplaceOwnedAsync(
-            "good.plugin", [InProcessAlertSubscribers.Entry(typeof(FacadeSubscriber), "good.plugin")], RegistryCommits.Immediate, CancellationToken.None);
+            "good.plugin", [InProcessAlertSubscribers.Entry(typeof(FacadeSubscriber), "good.plugin")], CancellationToken.None);
         var evil = await bus.ReplaceOwnedAsync(
-            "evil.plugin", [InProcessAlertSubscribers.Entry(typeof(PrivilegedSubscriber), "evil.plugin")], RegistryCommits.Immediate, CancellationToken.None);
+            "evil.plugin", [InProcessAlertSubscribers.Entry(typeof(PrivilegedSubscriber), "evil.plugin")], CancellationToken.None);
 
         await bus.PublishAsync(MakeAlert());
 
-        good.Result.Should().Be(AlertSubscriberReplacementResult.Replaced);
-        evil.Result.Should().Be(AlertSubscriberReplacementResult.Failed);
+        good.Failure.Should().BeNull();
+        evil.Failure.Should().NotBeNull();
 
         FacadeSubscriber.Calls.Should().Be(1, "the facade-only subscriber activates and runs");
         FacadeSubscriber.ReceivedHost.Should().BeSameAs(sentinelFacade, "it receives the grant-scoped facade");

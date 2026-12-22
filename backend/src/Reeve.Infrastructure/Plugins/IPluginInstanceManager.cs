@@ -39,9 +39,6 @@ public interface IPluginInstanceManager
 
     IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId);
 
-    void MarkRequiresRestart(Guid instanceId, string? reason);
-
-    string? GetRequiresRestart(Guid instanceId);
 
     void MarkHostUpgradeRequired(Guid instanceId, string? reason);
 

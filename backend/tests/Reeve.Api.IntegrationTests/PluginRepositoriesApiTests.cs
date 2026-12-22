@@ -36,8 +36,6 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
 
     private static readonly TimeSpan InstanceStart = TimeSpan.FromSeconds(10);
 
-    private static readonly TimeSpan PoolStart = TimeSpan.FromSeconds(60);
-
     public PluginRepositoriesApiTests(ReeveApiFactory factory)
     {
         this.factory = factory;
@@ -54,27 +52,7 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
         TestAuthHandler.UserName = defaultUserName;
         factory.Clock.Reset();
         factory.GitHubHttpResponder = null;
-    }
-
-    private async Task<AuditEntry?> IdentityMismatchAuditAsync()
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await db.AuditEntries
-            .Where(a => a.EventType == "plugin.load.identity_mismatch")
-            .OrderByDescending(a => a.CreatedAtUtc)
-            .FirstOrDefaultAsync();
-    }
-
-    private async Task<bool> RejectedAuditExistsAsync(string pluginTypeId)
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var rejected = await db.AuditEntries
-            .Where(a => a.EventType == "plugin.load.rejected")
-            .Select(a => a.MetadataJson)
-            .ToListAsync();
-        return rejected.Any(metadata => metadata is not null && metadata.Contains(pluginTypeId, StringComparison.Ordinal));
+        factory.PoolsAcceptEveryBuild = false;
     }
 
     private static async Task<bool> WaitUntilAsync(Func<Task<bool>> condition)
@@ -320,14 +298,13 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
         result.Should().NotBeNull();
         result!.PluginTypeId.Should().Be(fixturePluginTypeId);
         result.Version.Should().Be(version);
-        result.AssemblyPath.Should().EndWith(HelloWorldManifest.DllAssetName);
-
-        File.Exists(result.AssemblyPath).Should().BeTrue();
-        var written = await File.ReadAllBytesAsync(result.AssemblyPath);
-        written.Should().BeEquivalentTo(dllBytes);
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+
+        var installed = await db.PluginInstallations.AsNoTracking().SingleAsync(row => row.PluginTypeId == fixturePluginTypeId);
+        (await scope.ServiceProvider.GetRequiredService<IPluginArtifactStore>().GetAsync(installed.ArtifactSha256!))
+            .Should().Equal(dllBytes);
 
         (await db.PluginInstances.AsNoTracking().AnyAsync(p => p.PluginTypeId == fixturePluginTypeId))
             .Should().BeFalse("install leaves the installation record, not a running instance");
@@ -404,7 +381,7 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
     }
 
     [Fact]
-    public async Task An_enabled_instance_of_a_type_the_assembly_does_not_export_faults_with_type_not_found()
+    public async Task An_installation_of_a_type_the_assembly_does_not_export_is_refused_and_changes_nothing()
     {
         const string impostorTypeId = "impostor-type";
         await SeedAdministratorAsync();
@@ -420,39 +397,12 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
             new InstallPluginFromRepositoryRequest(version, "Impostor Instance", IsEnabled: false,
                 AcknowledgedAnomalies: new[] { "unsigned_install" }));
 
-        response.StatusCode.Should().Be(HttpStatusCode.Created,
-            "the content checks pass; nothing has been asked to start yet");
-
-        var instanceId = await factory.CreatePluginInstanceAsync(impostorTypeId, "Impostor Instance", isEnabled: false);
-        var records = factory.Services.GetRequiredService<PluginRuntimeRecords>();
-        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Observe(string pluginTypeId)
-        {
-            var occurrences = records.Occurrences.ForType(impostorTypeId);
-            if (occurrences.Any(occurrence => occurrence.Key.Subject is FaultSubject.Registration && occurrence.LatestReason.StartsWith("type_not_found: ", StringComparison.Ordinal))
-                && occurrences.Any(occurrence => occurrence.Key.Subject is FaultSubject.Instance instance && instance.InstanceId == instanceId && occurrence.LatestReason.Contains("type_not_found", StringComparison.Ordinal)))
-            {
-                faulted.TrySetResult();
-            }
-        }
-
-        records.Changed += Observe;
-        try
-        {
-            var enable = await client.PutAsJsonAsync(
-                $"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(IsEnabled: true));
-            enable.StatusCode.Should().Be(HttpStatusCode.OK);
-            Observe(impostorTypeId);
-
-            await faulted.Task.WaitAsync(PoolStart);
-        }
-        finally
-        {
-            records.Changed -= Observe;
-        }
-
-        (await WaitUntilAsync(() => RejectedAuditExistsAsync(impostorTypeId))).Should().BeTrue("the refusal of the type is audited as plugin.load.rejected");
-        (await IdentityMismatchAuditAsync()).Should().BeNull("a pooled factory is described by the pool, so no loaded factory can declare another type id");
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString().Should().Be("type_not_found");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        (await db.PluginInstallations.AnyAsync(installation => installation.PluginTypeId == impostorTypeId)).Should().BeFalse();
+        factory.Services.GetRequiredService<PluginRegistry>().IsLoaded(impostorTypeId).Should().BeFalse();
     }
 
     [Fact]
@@ -512,58 +462,7 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Native_type_update_starts_enabled_sibling_when_disabled_target_is_selected()
-    {
-        await SeedAdministratorAsync();
-        var (repoId, version, dllBytes, sha) = await SeedRepoWithReleaseAsync(
-            useCorrectSha256: true, pluginTypeId: FactoryDeclaredPluginTypeId);
-        ConfigureGitHubResponderForAssetDownload(dllBytes);
-        var installed = await client.PostAsJsonAsync($"/api/plugins/repositories/{repoId}/install",
-            new InstallPluginFromRepositoryRequest(version, "Native update", IsEnabled: false,
-                AcknowledgedAnomalies: new[] { "unsigned_install" }));
-        installed.StatusCode.Should().Be(HttpStatusCode.Created, await installed.Content.ReadAsStringAsync());
-
-        var enabledSiblingId = Guid.NewGuid();
-        var disabledTargetId = Guid.NewGuid();
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
-            db.PluginInstances.AddRange(
-                new PluginInstance(enabledSiblingId, FactoryDeclaredPluginTypeId, "Enabled sibling", true, now),
-                new PluginInstance(disabledTargetId, FactoryDeclaredPluginTypeId, "Disabled target", false, now.AddSeconds(1)));
-            var secondVersion = "1.1.0";
-            db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(Guid.NewGuid(), repoId, secondVersion,
-                now, CreateManifestFor(FactoryDeclaredPluginTypeId, sha, secondVersion),
-                $"https://github.com/octocat/test/releases/download/v{secondVersion}/{HelloWorldManifest.DllAssetName}",
-                sha, isYanked: false, now));
-            await db.SaveChangesAsync();
-        }
-
-        var manager = Substitute.For<IPluginInstanceManager>();
-        manager.GetRunningInstanceIds(FactoryDeclaredPluginTypeId).Returns(Array.Empty<Guid>());
-        manager.StartInstanceWithResultAsync(enabledSiblingId, Arg.Any<CancellationToken>())
-            .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok("1.1.0"));
-        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.RemoveAll<IPluginInstanceManager>();
-            services.AddSingleton(manager);
-
-            services.RemoveAll<IPluginTypeCatchUp>();
-            services.AddSingleton(Substitute.For<IPluginTypeCatchUp>());
-        }));
-        using var updateClient = host.CreateClient();
-        var updated = await updateClient.PostAsJsonAsync($"/api/plugins/repositories/{repoId}/install",
-            new InstallPluginFromRepositoryRequest("1.1.0", "Native update", InstanceId: disabledTargetId,
-                AcknowledgedAnomalies: new[] { "unsigned_install" }));
-
-        updated.StatusCode.Should().Be(HttpStatusCode.Created, await updated.Content.ReadAsStringAsync());
-        await manager.Received(1).StartInstanceWithResultAsync(enabledSiblingId, Arg.Any<CancellationToken>());
-        await manager.DidNotReceive().StartInstanceWithResultAsync(disabledTargetId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task InstallRepository_WritesManifestFileIntoInstallDirectory()
+    public async Task InstallRepository_records_the_manifest_of_the_installed_release()
     {
         await SeedAdministratorAsync();
 
@@ -576,13 +475,10 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
                 AcknowledgedAnomalies: new[] { "unsigned_install" }));
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        var result = await response.Content.ReadFromJsonAsync<InstallPluginFromRepositoryResponse>();
-
-        var manifestPath = Path.Combine(
-            Path.GetDirectoryName(result!.AssemblyPath)!, "reeve-plugin.json");
-        File.Exists(manifestPath).Should().BeTrue();
-
-        using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath));
+        using var scope = factory.Services.CreateScope();
+        var installed = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginInstallations.AsNoTracking()
+            .SingleAsync(row => row.PluginTypeId == fixturePluginTypeId);
+        using var doc = JsonDocument.Parse(installed.ArtifactManifestJson!);
         doc.RootElement.GetProperty("pluginTypeId").GetString().Should().Be(fixturePluginTypeId);
         doc.RootElement.GetProperty("dllAssetName").GetString().Should().Be(HelloWorldManifest.DllAssetName);
     }
@@ -1147,6 +1043,7 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
     [Fact]
     public async Task Install_SecondVersion_WithChangedDllName_Requires_And_Accepts_Confirmation()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, dllBytes) = await SeedRepoWithTwoVersionsChangingDllNameAsync();
         ConfigureGitHubResponderForAssetDownload(dllBytes);

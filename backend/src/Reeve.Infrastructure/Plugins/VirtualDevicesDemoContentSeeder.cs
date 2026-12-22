@@ -267,12 +267,8 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
             return (false, $"The virtual-devices plugin artifact was refused on this backend: {rejected}", null);
         }
 
-        if (response.RequiresRestart)
-        {
-            return (false, "The virtual-devices plugin installed but is not active on this replica; restart the backend to load it.", null);
-        }
-
-        return await CreateInstanceAsync(actorUserId, version, describeFailure: null, cancellationToken);
+        return await CreateInstanceAsync(
+            actorUserId, version, describeFailure: ex => DescribeInstalledTypeCreateFailure(ex, version), cancellationToken);
     }
 
     private string? DescribeInstalledTypeCreateFailure(Exception exception, string version)

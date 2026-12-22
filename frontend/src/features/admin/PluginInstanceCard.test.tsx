@@ -21,8 +21,6 @@ const instance: PluginInstanceResponse = buildPluginInstance({
   createdAtUtc: '2026-07-01T00:00:00Z',
   config: {},
   signatureStatus: 0,
-  updateAvailable: false,
-  requiresRestart: false,
   artifactRejectedReason: null,
   instanceActions: [],
   views: [],
@@ -103,20 +101,17 @@ describe('PluginInstanceCard', () => {
     expect(screen.queryByText(/unknown/i)).not.toBeInTheDocument()
   })
 
-  it('badges a too-old backend instead of asking for a restart', () => {
+  it('badges a too-old backend', () => {
     const blocked = buildPluginInstance({
       ...instance,
-      requiresRestart: true,
-      restartReason: 'Native plugin updated but could not be hot-reloaded without a service restart.',
       hostUpgradeReason: 'Manifest requires backend >= 2.39.0; running host is 2.37.1.',
     })
     renderWithProviders(<PluginInstanceCard instance={blocked} pluginType={pluginType} canManage {...handlers} />)
 
     expect(screen.getByTestId('host-upgrade-badge')).toBeInTheDocument()
-    expect(screen.queryByTestId('requires-restart-badge')).not.toBeInTheDocument()
   })
 
-  it('shows the Rejected chip with the reason and no restart chip', async () => {
+  it('shows the Rejected chip with the reason', async () => {
     const rejected = buildPluginInstance({
       ...instance,
       artifactRejectedReason: 'echo_mismatch',
@@ -124,7 +119,6 @@ describe('PluginInstanceCard', () => {
     renderWithProviders(<PluginInstanceCard instance={rejected} pluginType={pluginType} canManage {...handlers} />)
 
     expect(screen.getByTestId('artifact-rejected-badge')).toBeInTheDocument()
-    expect(screen.queryByTestId('requires-restart-badge')).not.toBeInTheDocument()
 
     await userEvent.hover(screen.getByTestId('artifact-rejected-badge'))
 
@@ -143,31 +137,6 @@ describe('PluginInstanceCard', () => {
 
     expect(screen.getByTestId('host-upgrade-badge')).toBeInTheDocument()
     expect(screen.queryByTestId('artifact-rejected-badge')).not.toBeInTheDocument()
-  })
-
-  it('shows Rejected instead of Requires restart when both are set', () => {
-    const rejected = buildPluginInstance({
-      ...instance,
-      requiresRestart: true,
-      restartReason: 'Native plugin updated, but its type could not be registered without a service restart.',
-      artifactRejectedReason: 'echo_mismatch',
-    })
-    renderWithProviders(<PluginInstanceCard instance={rejected} pluginType={pluginType} canManage {...handlers} />)
-
-    expect(screen.getByTestId('artifact-rejected-badge')).toBeInTheDocument()
-    expect(screen.queryByTestId('requires-restart-badge')).not.toBeInTheDocument()
-  })
-
-  it('still badges a genuinely restart-fixable install', () => {
-    const stale = buildPluginInstance({
-      ...instance,
-      requiresRestart: true,
-      restartReason: 'Native plugin updated but could not be hot-reloaded without a service restart.',
-    })
-    renderWithProviders(<PluginInstanceCard instance={stale} pluginType={pluginType} canManage {...handlers} />)
-
-    expect(screen.getByTestId('requires-restart-badge')).toBeInTheDocument()
-    expect(screen.queryByTestId('host-upgrade-badge')).not.toBeInTheDocument()
   })
 
   it('keeps rare actions behind the overflow menu', async () => {

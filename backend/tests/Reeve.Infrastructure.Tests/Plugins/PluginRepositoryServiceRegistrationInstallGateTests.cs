@@ -22,7 +22,6 @@ using Reeve.Infrastructure.Repositories;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.PluginPackaging.Hosts;
 using Xunit;
-using Reeve.Infrastructure.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -37,11 +36,8 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     private readonly List<Reeve.Application.Auditing.AuditEntry> _audits = [];
     private readonly Reeve.Application.Repositories.IOciArtifactClient _oci =
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
-    private readonly IPluginSensitiveConfigMigrationRunner _sensitiveConfigMigration = Substitute.For<IPluginSensitiveConfigMigrationRunner>();
     private readonly Guid _actorId = Guid.NewGuid();
     private readonly Guid _repoId = Guid.NewGuid();
-    private readonly string _pluginsRoot =
-        Path.Combine(Path.GetTempPath(), "reeve-reg-gate-" + Guid.NewGuid().ToString("N"));
     private string _entrySha256 = "";
     private Reeve.Application.Versioning.IHostRuntimeVersion _hostRuntime =
         Reeve.Application.Versioning.HostRuntimeVersion.Current;
@@ -67,8 +63,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     public void Dispose()
     {
         _db.Dispose();
-        try { if (Directory.Exists(_pluginsRoot)) Directory.Delete(_pluginsRoot, recursive: true); }
-        catch (IOException) { }
     }
 
     [Fact]
@@ -235,7 +229,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
 
         caught.Should().BeNull();
         var releaseId = (await _db.PluginRepositoryReleases.SingleAsync()).Id;
-        var installedPath = Directory.GetFiles(_pluginsRoot, "DuplicateId.dll", SearchOption.AllDirectories).Should().ContainSingle().Subject;
         var release = $"{{\"Slug\":\"{OciHost}/reeve-plugin-duplicate-id\",\"Version\":\"{Version}\"";
         _audits.Should().AllSatisfy(entry =>
         {
@@ -247,7 +240,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             ("plugin.install.started", release + "}"),
             ("plugin.signature.verified", release + ",\"reason\":null}"),
             ("plugin.permissions.granted", release + ",\"PluginTypeId\":\"duplicate-id\",\"grantedCodes\":[],\"grantedDeviceTypes\":[],\"grantedHosts\":[]}"),
-            ("plugin.install.succeeded", release + ",\"PluginTypeId\":\"duplicate-id\",\"assemblyPath\":" + System.Text.Json.JsonSerializer.Serialize(installedPath) + "}"));
+            ("plugin.install.succeeded", release + ",\"PluginTypeId\":\"duplicate-id\"}"));
     }
 
     [Fact]
@@ -255,7 +248,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     {
         StageLayer("PluginWithDuplicateId", "DuplicateId.dll");
         SeedRelease("duplicate-id", "DuplicateId.dll", declared: Declared("PluginWithDuplicateId", null, "duplicate-id"));
-        var root = Path.GetFullPath(_pluginsRoot) + Path.DirectorySeparatorChar;
+        var root = Path.Combine(Path.GetFullPath(Path.GetTempPath()), "reeve-plugin-install-");
         var loaded = new System.Collections.Concurrent.ConcurrentBag<string>();
         void OnLoad(object? sender, AssemblyLoadEventArgs args)
         {
@@ -353,8 +346,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         thrown.Which.Reason.Should().Be(expectedReason,
             "the declaration of this artifact names nothing, so any other reason means the gate never reached it");
         (await _db.PluginInstallations.CountAsync()).Should().Be(0);
-        (Directory.Exists(_pluginsRoot) ? Directory.GetFiles(_pluginsRoot, "BareFactory.dll", SearchOption.AllDirectories) : [])
-            .Should().BeEmpty();
     }
 
     [Theory]
@@ -374,8 +365,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             caught.Should().BeOfType<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_manifest");
             (await _db.PluginInstallations.CountAsync()).Should().Be(0);
             (await _db.PluginGrants.CountAsync()).Should().Be(0);
-            (Directory.Exists(_pluginsRoot) ? Directory.GetFiles(_pluginsRoot, "ConfigSchema.dll", SearchOption.AllDirectories) : [])
-                .Should().BeEmpty();
         }
         else
         {
@@ -561,7 +550,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     {
         var pluginsOptions = Options.Create(new PluginsOptions
         {
-            PluginsDirectory = _pluginsRoot,
             RequireSignature = _requireSignature,
         });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
@@ -582,7 +570,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            Substitute.For<IClusterMutexProvider>(),
             pluginsOptions,
             new FixedClock(DateTimeOffset.UnixEpoch),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -590,8 +577,8 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             _oci,
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            _sensitiveConfigMigration,
-            Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -605,17 +592,15 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
-            typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(_db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: _hostRuntime,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());

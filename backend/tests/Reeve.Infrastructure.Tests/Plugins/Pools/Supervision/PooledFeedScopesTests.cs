@@ -2,7 +2,9 @@ using System.Collections.Frozen;
 using System.Collections.Immutable;
 using Reeve.Tests.Shared;
 using AwesomeAssertions;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -30,7 +32,7 @@ public sealed class PooledFeedScopesTests
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [Read], [], [], true),
             new PluginPartsDescriptor([], [], []));
-        var factory = PooledFactories.FactoriesOver(new PooledBindings(), TimeProvider.System).Create(Type, "1.0.0", "/plugins/Plugin.dll", declaration);
+        var factory = PooledFactories.FactoriesOver(new PooledBindings(), TimeProvider.System).Create(Type, "1.0.0", new PluginBuildRef.InDirectory("/plugins/Plugin.dll"), declaration);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
@@ -106,7 +108,7 @@ public sealed class PooledFeedScopesTests
     private void Arrange(Guid? installedFrom, params (Guid Repository, string[] Codes, string[] DeviceTypes)[] rows)
     {
         var entries = installedFrom is { } repository
-            ? new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, repository, "1.0.0", null, null) }
+            ? new Dictionary<string, PluginTypeEntry> { [PluginTypeState.Fold(Type)] = new(Type, repository, "1.0.0", null, SignatureStatus.Verified) }
             : [];
         var grants = rows.Length == 0
             ? FrozenDictionary<string, PluginGrantTypeState>.Empty

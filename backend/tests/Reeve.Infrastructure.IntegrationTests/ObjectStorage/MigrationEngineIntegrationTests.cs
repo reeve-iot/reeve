@@ -247,6 +247,89 @@ public sealed class MigrationEngineIntegrationTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_that_a_later_one_replaced_ends_without_a_trace_and_the_later_one_finishes(bool replacedRunFails)
+    {
+        var testName = $"{nameof(A_run_that_a_later_one_replaced_ends_without_a_trace_and_the_later_one_finishes)}_{replacedRunFails}";
+        using var db = await TestDbContextFactory.CreateAsync(testName);
+        const int count = ObjectStorageMigrationEngine.ProgressInterval + 50;
+        var source = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
+        for (var i = 0; i < count; i++)
+        {
+            source[("plugin", $"object-{i}")] = [1];
+        }
+
+        var target = new System.Collections.Concurrent.ConcurrentDictionary<(string Ns, string Key), byte[]>();
+        var firstCopies = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondCopies = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstReads = 0;
+        Dictionary<string, IObjectStorageBackend> Backends(Func<Task> beforeCopy) => new()
+        {
+            ["old"] = new MapObjectStorageBackend(source)
+            {
+                BeforeRead = (ns, _, _) => ns == "plugin" ? beforeCopy() : Task.CompletedTask,
+            },
+            ["new"] = new MapObjectStorageBackend(target),
+        };
+        ObjectStorageProviderDefinition[] providers = [Bucket("old", "http://minio-a:9000"), Bucket("new", "http://minio-b:9000")];
+        var caps = new DefaultObjectStorageBackendCapProvider(new[] { "db", "old", "new" });
+        var id = Guid.NewGuid();
+        db.ObjectStorageMigrations.Add(new ObjectStorageMigrationEntity
+        {
+            Id = id, SourceBackend = "old", TargetBackend = "new", StartedUtc = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        var (firstServices, _, first, _, _) = BuildHarness(db, caps, providers, Backends(async () =>
+        {
+            firstReads++;
+            firstCopies.TrySetResult();
+            await secondCopies.Task;
+            if (replacedRunFails)
+            {
+                throw new IOException("the replaced run lost its network");
+            }
+        }));
+        var (secondServices, _, second, _, _) = BuildHarness(db, caps, providers, Backends(async () =>
+        {
+            secondCopies.TrySetResult();
+            await firstEnded.Task;
+        }));
+        await using (firstServices)
+        await using (secondServices)
+        {
+            var bound = TimeSpan.FromSeconds(30);
+            var firstRun = first.RunAsync(id, CancellationToken.None);
+            await firstCopies.Task.WaitAsync(bound);
+            var secondRun = second.RunAsync(id, CancellationToken.None);
+            await firstRun.WaitAsync(bound);
+
+            using (var between = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false))
+            {
+                var open = await between.ObjectStorageMigrations.AsNoTracking().SingleAsync();
+                open.Status.Should().Be(ObjectStorageMigrationStatus.Copying, "the later run goes on");
+                open.CopiedObjects.Should().Be(0, "the replaced run records no progress");
+                open.Error.Should().BeNull();
+            }
+
+            firstReads.Should().Be(replacedRunFails ? 1 : ObjectStorageMigrationEngine.ProgressInterval);
+            (await ActiveBackendAsync(testName)).Should().NotBe("new");
+
+            firstEnded.SetResult();
+            await secondRun.WaitAsync(bound);
+        }
+
+        using var verify = await TestDbContextFactory.CreateAsync(testName, ensureFresh: false);
+        var final = await verify.ObjectStorageMigrations.AsNoTracking().SingleAsync();
+        final.Status.Should().Be(ObjectStorageMigrationStatus.Done);
+        final.CopiedObjects.Should().Be(count);
+        target.Keys.Should().BeEquivalentTo(source.Keys);
+        (await ActiveBackendAsync(testName)).Should().Be("new");
+    }
+
     private static ObjectStorageProviderDefinition Bucket(string name, string endpoint) => new()
     {
         Name = name, Kind = ObjectStorageProviderKind.S3, Bucket = "shared", Prefix = "p", Endpoint = endpoint,

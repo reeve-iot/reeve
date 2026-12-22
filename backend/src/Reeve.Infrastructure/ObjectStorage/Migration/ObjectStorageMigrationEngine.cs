@@ -28,9 +28,17 @@ internal sealed partial class ObjectStorageMigrationEngine(
 
     public async Task RunAsync(Guid switchId, CancellationToken stop)
     {
+        var run = new SwitchRun(switchId, Guid.NewGuid());
+        if (!await ClaimAsync(run, stop).ConfigureAwait(false))
+        {
+            LogEnded(logger, switchId);
+            await follower.AnnounceAsync().ConfigureAwait(false);
+            return;
+        }
+
         try
         {
-            await RunCoreAsync(switchId, stop).ConfigureAwait(false);
+            await RunCoreAsync(run, stop).ConfigureAwait(false);
         }
         catch (SwitchEndedException)
         {
@@ -44,15 +52,15 @@ internal sealed partial class ObjectStorageMigrationEngine(
         catch (Exception exception)
         {
             LogFailed(logger, exception, switchId);
-            await MarkFailedAsync(switchId, exception.Message).ConfigureAwait(false);
+            await MarkFailedAsync(run, exception.Message).ConfigureAwait(false);
         }
 
         await follower.AnnounceAsync().ConfigureAwait(false);
     }
 
-    private async Task RunCoreAsync(Guid switchId, CancellationToken stop)
+    private async Task RunCoreAsync(SwitchRun run, CancellationToken stop)
     {
-        await ClaimAsync(switchId, stop).ConfigureAwait(false);
+        var switchId = run.SwitchId;
         await states.ReloadAsync(stop).ConfigureAwait(false);
 
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -74,9 +82,9 @@ internal sealed partial class ObjectStorageMigrationEngine(
             ?? throw new InvalidOperationException($"Target backend '{row.TargetBackend}' is not registered.");
 
         await RefuseSharedStorageAsync(row.SourceBackend, source, row.TargetBackend, target, stop).ConfigureAwait(false);
-        await CopyAsync(switchId, source, target, cap, stop).ConfigureAwait(false);
+        await CopyAsync(run, source, target, cap, stop).ConfigureAwait(false);
         await CompareAsync(switchId, source, target, stop).ConfigureAwait(false);
-        await CutOverAsync(switchId, row.TargetBackend, stop).ConfigureAwait(false);
+        await CutOverAsync(run, row.TargetBackend, stop).ConfigureAwait(false);
         LogDone(logger, switchId, row.TargetBackend);
     }
 
@@ -181,7 +189,7 @@ internal sealed partial class ObjectStorageMigrationEngine(
     }
 
     private async Task CopyAsync(
-        Guid switchId, IObjectStorageBackend source, IObjectStorageBackend target, long cap, CancellationToken stop)
+        SwitchRun run, IObjectStorageBackend source, IObjectStorageBackend target, long cap, CancellationToken stop)
     {
         var objects = await ListAsync(source, stop).ConfigureAwait(false);
         foreach (var ((ns, key), (size, _)) in objects)
@@ -194,7 +202,7 @@ internal sealed partial class ObjectStorageMigrationEngine(
         }
 
         long copied = 0;
-        await SaveProgressAsync(switchId, copied, objects.Count, stop).ConfigureAwait(false);
+        await SaveProgressAsync(run, copied, objects.Count, stop).ConfigureAwait(false);
         foreach (var ((ns, key), (size, sensitive)) in objects)
         {
             stop.ThrowIfCancellationRequested();
@@ -209,7 +217,7 @@ internal sealed partial class ObjectStorageMigrationEngine(
             copied++;
             if (copied % ProgressInterval == 0 || copied == objects.Count)
             {
-                await SaveProgressAsync(switchId, copied, objects.Count, stop).ConfigureAwait(false);
+                await SaveProgressAsync(run, copied, objects.Count, stop).ConfigureAwait(false);
             }
         }
     }
@@ -242,7 +250,7 @@ internal sealed partial class ObjectStorageMigrationEngine(
         LogCompared(logger, switchId, expected.Count, surplus.Count);
     }
 
-    private async Task CutOverAsync(Guid switchId, string target, CancellationToken stop)
+    private async Task CutOverAsync(SwitchRun run, string target, CancellationToken stop)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -251,7 +259,7 @@ internal sealed partial class ObjectStorageMigrationEngine(
 
         var completed = time.GetUtcNow();
         var advanced = await db.ObjectStorageMigrations
-            .Where(m => m.Id == switchId && m.Status == ObjectStorageMigrationStatus.Copying)
+            .Where(m => m.Id == run.SwitchId && m.RunId == run.RunId && m.Status == ObjectStorageMigrationStatus.Copying)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Done)
                 .SetProperty(m => m.CompletedUtc, (DateTimeOffset?)completed)
@@ -271,11 +279,11 @@ internal sealed partial class ObjectStorageMigrationEngine(
         await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
-    private async Task SaveProgressAsync(Guid switchId, long copied, long total, CancellationToken stop)
+    private async Task SaveProgressAsync(SwitchRun run, long copied, long total, CancellationToken stop)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var saved = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ObjectStorageMigrations
-            .Where(m => m.Id == switchId && m.Status == ObjectStorageMigrationStatus.Copying)
+            .Where(m => m.Id == run.SwitchId && m.RunId == run.RunId && m.Status == ObjectStorageMigrationStatus.Copying)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(m => m.TotalObjects, (long?)total)
                 .SetProperty(m => m.CopiedObjects, copied), stop)
@@ -286,23 +294,24 @@ internal sealed partial class ObjectStorageMigrationEngine(
         }
     }
 
-    private async Task ClaimAsync(Guid switchId, CancellationToken stop)
+    private async Task<bool> ClaimAsync(SwitchRun run, CancellationToken stop)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        var claimed = await OpenSwitch(scope, switchId)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, ObjectStorageMigrationStatus.Copying), stop)
-            .ConfigureAwait(false);
-        if (claimed == 0)
-        {
-            throw new SwitchEndedException();
-        }
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ObjectStorageMigrations
+            .Where(m => m.Id == run.SwitchId
+                && (m.Status == ObjectStorageMigrationStatus.Pending || m.Status == ObjectStorageMigrationStatus.Copying))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Copying)
+                .SetProperty(m => m.RunId, (Guid?)run.RunId), stop)
+            .ConfigureAwait(false) > 0;
     }
 
-    private async Task MarkFailedAsync(Guid switchId, string error)
+    private async Task MarkFailedAsync(SwitchRun run, string error)
     {
         var completed = time.GetUtcNow();
         await using var scope = scopeFactory.CreateAsyncScope();
-        await OpenSwitch(scope, switchId)
+        await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ObjectStorageMigrations
+            .Where(m => m.Id == run.SwitchId && m.RunId == run.RunId && m.Status == ObjectStorageMigrationStatus.Copying)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Failed)
                 .SetProperty(m => m.Error, error)
@@ -310,10 +319,7 @@ internal sealed partial class ObjectStorageMigrationEngine(
             .ConfigureAwait(false);
     }
 
-    private static IQueryable<ObjectStorageMigrationEntity> OpenSwitch(AsyncServiceScope scope, Guid switchId) =>
-        scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ObjectStorageMigrations
-            .Where(m => m.Id == switchId
-                && (m.Status == ObjectStorageMigrationStatus.Pending || m.Status == ObjectStorageMigrationStatus.Copying));
+    private readonly record struct SwitchRun(Guid SwitchId, Guid RunId);
 
     private static async Task<Dictionary<(string Namespace, string Key), (long Size, bool Sensitive)>> ListAsync(
         IObjectStorageBackend backend, CancellationToken ct)

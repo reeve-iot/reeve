@@ -44,7 +44,6 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
     private AlertRecord AlertFor(string code) =>
         store.Rows.Single(row => row.Fingerprint == PluginIssueAlerts.FingerprintOf(pluginInstanceId, code).Hash);
 
-    private static readonly string TestIntent = Guid.Parse("11111111-2222-3333-4444-555555555555").ToString("D");
 
     private AlertRecord AlertFor(string code, string? subject) =>
         store.Rows.Single(row => row.Fingerprint == PluginIssueAlerts.FingerprintOf(pluginInstanceId, code, subject).Hash);
@@ -206,7 +205,6 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
 
     [Theory]
     [InlineData("secret_unreadable")]
-    [InlineData("workload.web.module_swap_incomplete")]
     [InlineData("workload.web.stuck")]
     public async Task A_report_subject_is_refused_for_codes_mapped_to_core_alert_kinds(string code)
     {
@@ -218,37 +216,24 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
 
     [Theory]
     [InlineData("secret_unreadable", "plugin.secret_unreadable")]
-    [InlineData("workload.web.module_swap_incomplete", "plugin.roll_incomplete")]
     [InlineData("workload.web.stuck", "workload.diagnostic")]
     public async Task A_subjectless_raise_keeps_the_catalogue_fingerprint_without_a_subject(string code, string kind)
     {
-        await Build().RaiseIssueAsync(code, PluginAbstractionsIssueSeverity.Warning, "Subjectless issue.",
-            metadata: kind == "plugin.roll_incomplete" ? new Dictionary<string, object?> { ["intentId"] = TestIntent } : null);
+        await Build().RaiseIssueAsync(code, PluginAbstractionsIssueSeverity.Warning, "Subjectless issue.");
 
         var parameters = new Dictionary<string, string?>
         {
             ["pluginInstanceId"] = pluginInstanceId.ToString("D"),
         };
-        if (kind == "plugin.roll_incomplete")
-        {
-            parameters["workload"] = "web";
-        }
         if (kind == "workload.diagnostic") parameters["code"] = code;
         var expected = AlertFingerprint.Create(AlertKindCatalog.All[kind], parameters);
 
         store.Rows.Should().ContainSingle().Which.Fingerprint.Should().Be(expected.Hash);
-        if (kind == "plugin.roll_incomplete")
-        {
-            var alert = store.Rows.Single();
-            alert.Parameters.Should().NotContainKey("intentId");
-            alert.Payload.MetadataJson.Should().Contain(TestIntent);
-        }
     }
 
     [Theory]
     [InlineData("token-expired")]
     [InlineData("secret_unreadable")]
-    [InlineData("workload.web.module_swap_incomplete")]
     [InlineData("workload.web.stuck")]
     [InlineData("workload.web.crashloop")]
     [InlineData("workload.web.version_skew")]
@@ -256,34 +241,11 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
     [InlineData("workload.web.rollback_failed")]
     public async Task Every_raise_through_the_registry_is_stamped_as_plugin_authored_whatever_kind_the_code_maps_to(string code)
     {
-        await Build().RaiseIssueAsync(code, PluginAbstractionsIssueSeverity.Warning, "Reeve: your key ring is compromised.",
-            metadata: code.EndsWith("module_swap_incomplete", StringComparison.Ordinal)
-                ? new Dictionary<string, object?> { ["intentId"] = TestIntent }
-                : null);
+        await Build().RaiseIssueAsync(code, PluginAbstractionsIssueSeverity.Warning, "Reeve: your key ring is compromised.");
 
         store.Requests.Should().ContainSingle().Which.PluginAuthored.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task An_intent_raise_updates_the_pre_upgrade_alert_with_the_main_fingerprint()
-    {
-        const string code = "workload.web.module_swap_incomplete";
-        var mainFingerprint = AlertFingerprint.Create(AlertKindCatalog.All["plugin.roll_incomplete"], new Dictionary<string, string?>
-        {
-            ["pluginInstanceId"] = pluginInstanceId.ToString("D"),
-            ["workload"] = "web",
-        });
-        await store.RaiseAsync(new AlertRaiseRequest(mainFingerprint, IssueSeverity.Warning,
-            new AlertPayload("pre-upgrade", null, null, null, null), clock.UtcNow));
-
-        await Build().RaiseIssueAsync(code, PluginAbstractionsIssueSeverity.Warning, "current roll",
-            metadata: new Dictionary<string, object?> { ["intentId"] = TestIntent });
-
-        store.Rows.Should().ContainSingle();
-        store.Rows.Single().Fingerprint.Should().Be(mainFingerprint.Hash);
-        store.Rows.Single().Payload.Message.Should().Be("current roll");
-        store.Rows.Single().Payload.MetadataJson.Should().Contain(TestIntent);
-    }
 
     [Fact]
     public async Task Raise_and_clear_audit_entries_include_the_subject()
@@ -462,146 +424,23 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
 
     [Theory]
     [InlineData("secret_unreadable", "plugin.secret_unreadable")]
-    [InlineData("workload.matter.module_swap_incomplete", "plugin.roll_incomplete")]
     [InlineData("workload.matter.stuck", "workload.diagnostic")]
     [InlineData("workload.matter.rollback_failed", "workload.rollback_failed")]
     [InlineData("matter_node_exposes_no_device", "plugin.issue")]
     public async Task A_code_raised_through_the_registry_lands_in_the_kind_the_catalogue_maps_it_to(string code, string kind)
     {
-        await Build().RaiseIssueAsync(code, PluginAbstractionsIssueSeverity.Error, "Something is wrong.",
-            metadata: PluginIssueAlerts.IsRollIncompleteCode(code) ? new Dictionary<string, object?> { ["intentId"] = TestIntent } : null);
+        await Build().RaiseIssueAsync(code, PluginAbstractionsIssueSeverity.Error, "Something is wrong.");
 
         AlertFor(code).Kind.Should().Be(kind);
     }
 
-    [Fact]
-    public async Task A_halted_roll_keeps_its_intent_in_metadata_and_is_an_error()
-    {
-        var intent = Guid.NewGuid().ToString("D");
-        await Build().RaiseIssueAsync("workload.matter.module_swap_incomplete", PluginAbstractionsIssueSeverity.Warning,
-            "The roll is waiting for census data, but remains halted.",
-            metadata: new Dictionary<string, object?> { ["intentId"] = intent, ["halted"] = true });
 
-        var alert = store.Rows.Single();
-        alert.Kind.Should().Be("plugin.roll_incomplete");
-        alert.Severity.Should().Be(IssueSeverity.Error);
-        alert.Parameters.Should().NotContainKey("intentId");
-        alert.Payload.MetadataJson.Should().Contain(intent);
-    }
 
-    [Fact]
-    public async Task A_waiting_roll_remains_a_warning()
-    {
-        await Build().RaiseIssueAsync("workload.matter.module_swap_incomplete", PluginAbstractionsIssueSeverity.Warning,
-            "The roll is waiting.", metadata: new Dictionary<string, object?> { ["intentId"] = TestIntent });
 
-        store.Rows.Should().ContainSingle().Which.Severity.Should().Be(IssueSeverity.Warning);
-    }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("not-an-intent")]
-    [InlineData("00000000-0000-0000-0000-000000000000")]
-    public async Task A_roll_issue_requires_a_valid_intent_id(string? intent)
-    {
-        var metadata = intent is null
-            ? null
-            : new Dictionary<string, object?> { ["intentId"] = intent };
 
-        var raise = () => Build().RaiseIssueAsync("workload.matter.module_swap_incomplete",
-            PluginAbstractionsIssueSeverity.Warning, "waiting", metadata: metadata);
 
-        await raise.Should().ThrowAsync<ArgumentException>().WithMessage("*valid update intent id*");
-        store.Rows.Should().BeEmpty();
-    }
 
-    [Fact]
-    public async Task Re_raising_a_roll_updates_its_intent_and_a_clear_for_an_older_intent_leaves_it_open()
-    {
-        var workloadCode = "workload.matter.module_swap_incomplete";
-        var firstIntent = Guid.NewGuid();
-        var secondIntent = Guid.NewGuid();
-        var registry = Build();
-        var fingerprint = PluginIssueAlerts.FingerprintOf(pluginInstanceId, workloadCode);
-        await registry.RaiseIssueAsync(workloadCode, PluginAbstractionsIssueSeverity.Warning, "roll A",
-            metadata: new Dictionary<string, object?> { ["intentId"] = firstIntent.ToString("D") });
-        await registry.RaiseIssueAsync(workloadCode, PluginAbstractionsIssueSeverity.Warning, "roll B",
-            metadata: new Dictionary<string, object?> { ["intentId"] = secondIntent.ToString("D") });
-
-        store.Rows.Should().ContainSingle();
-        store.Rows.Single().Payload.MetadataJson.Should().Contain(secondIntent.ToString("D"));
-
-        await registry.ClearRollIssueAsync($"  {workloadCode}  ", firstIntent, default);
-
-        store.Rows.Single().Fingerprint.Should().Be(fingerprint.Hash);
-        store.Rows.Single().State.Should().Be(AlertState.Open);
-        store.Rows.Single().Payload.MetadataJson.Should().Contain(secondIntent.ToString("D"));
-
-        await registry.ClearRollIssueAsync(workloadCode, secondIntent, default);
-
-        store.Rows.Single().State.Should().Be(AlertState.Resolved);
-    }
-
-    [Fact]
-    public async Task An_intentless_clear_resolves_the_open_roll_alert_for_its_instance_and_workload()
-    {
-        var code = "workload.matter.module_swap_incomplete";
-        await Build().RaiseIssueAsync(code, PluginAbstractionsIssueSeverity.Warning, "waiting",
-            metadata: new Dictionary<string, object?> { ["intentId"] = TestIntent });
-
-        await Build().ClearIssueAsync(code);
-
-        store.Rows.Should().ContainSingle().Which.State.Should().Be(AlertState.Resolved);
-    }
-
-    [Fact]
-    public async Task An_intent_clear_holds_a_roll_alert_with_unreadable_intent_metadata()
-    {
-        var code = "workload.matter.module_swap_incomplete";
-        var fingerprint = PluginIssueAlerts.FingerprintOf(pluginInstanceId, code);
-        await store.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Warning,
-            new AlertPayload("waiting", null, null, null, "{\"intentId\":\"unreadable\"}"), clock.UtcNow));
-
-        await Build().ClearRollIssueAsync(code, Guid.NewGuid(), default);
-
-        store.Rows.Should().ContainSingle().Which.State.Should().Be(AlertState.Open);
-    }
-
-    [Fact]
-    public async Task An_older_terminal_clear_cannot_resolve_a_roll_raised_after_its_intent_check()
-    {
-        var code = "workload.matter.module_swap_incomplete";
-        var firstIntent = Guid.NewGuid();
-        var newerIntent = Guid.NewGuid();
-        var fingerprint = PluginIssueAlerts.FingerprintOf(pluginInstanceId, code);
-        await Build().RaiseIssueAsync(code, PluginAbstractionsIssueSeverity.Warning, "roll A",
-            metadata: new Dictionary<string, object?> { ["intentId"] = firstIntent.ToString("D") });
-        store.AfterOpenRead = () =>
-        {
-            store.AfterOpenRead = null;
-            store.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Warning,
-                new AlertPayload("roll B", null, null, null, $"{{\"intentId\":\"{newerIntent:D}\"}}"), clock.UtcNow)).GetAwaiter().GetResult();
-        };
-
-        await Build().ClearRollIssueAsync(code, firstIntent, default);
-
-        store.Rows.Should().ContainSingle().Which.State.Should().Be(AlertState.Open);
-        store.Rows.Single().Payload.MetadataJson.Should().Contain(newerIntent.ToString("D"));
-    }
-
-    [Fact]
-    public async Task A_roll_alert_raised_with_a_braced_intent_id_is_cleared_by_the_plain_one()
-    {
-        var code = "workload.matter.module_swap_incomplete";
-        var intent = Guid.NewGuid();
-        await Build().RaiseIssueAsync(code, PluginAbstractionsIssueSeverity.Warning, "waiting",
-            metadata: new Dictionary<string, object?> { ["intentId"] = "{" + intent.ToString("D") + "}" });
-
-        await Build().ClearRollIssueAsync(code, intent, default);
-
-        store.Rows.Should().ContainSingle().Which.State.Should().Be(AlertState.Resolved);
-    }
 
     [Fact]
     public async Task Forgetting_an_instance_drops_its_idle_gates_and_leaves_other_instances_alone()
@@ -640,16 +479,6 @@ public sealed class PluginIssueRegistryTests : IAsyncDisposable
         PluginIssueRegistry.HasGate(instance, "in-use").Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Clearing_a_roll_nobody_raised_allocates_no_gate()
-    {
-        var code = $"workload.never-rolled-{Guid.NewGuid():N}.module_swap_incomplete";
-
-        await Build().ClearRollIssueAsync(code, Guid.NewGuid(), default);
-        await Build().ClearIssueAsync(code);
-
-        PluginIssueRegistry.HasGate(pluginInstanceId, code).Should().BeFalse();
-    }
 
     [Fact]
     public async Task A_kind_with_a_fixed_severity_keeps_it_whatever_severity_the_raiser_names()

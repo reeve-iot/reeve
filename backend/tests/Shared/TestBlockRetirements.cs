@@ -18,14 +18,13 @@ internal static class TestBlockRetirements
         PluginRuntimeRecords records,
         ILiveRunsUsingBlocks liveRuns,
         TimeProvider? time = null,
-        NativeBootLedger? ledger = null,
-        PluginTypeActivationGate? gate = null,
+        PluginTypeApplyGate? gate = null,
         TimeSpan? actionTimeBudget = null)
     {
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         return new NativeBlockRetirements(
-            registry, ledger ?? new NativeBootLedger(), records, gate ?? new PluginTypeActivationGate(), liveRuns,
+            registry, records, gate ?? new PluginTypeApplyGate(), liveRuns,
             time ?? TimeProvider.System, lifetime, NullLogger<NativeBlockRetirements>.Instance, actionTimeBudget);
     }
 

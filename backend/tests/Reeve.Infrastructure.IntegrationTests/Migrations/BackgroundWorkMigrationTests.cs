@@ -11,7 +11,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 [Collection("InfrastructureIntegration")]
 public sealed class BackgroundWorkMigrationTests
 {
-    private const string BeforeMigration = "20261222162953_DropWorkloadCommands";
+    private const string BeforeMigration = "20261222184521_AddPluginCacheEntries";
 
     [Fact]
     public async Task A_storage_switch_left_open_in_a_removed_status_ends_as_failed_and_the_others_stay()

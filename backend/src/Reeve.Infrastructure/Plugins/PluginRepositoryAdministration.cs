@@ -24,7 +24,7 @@ internal sealed partial class PluginRepositoryAdministration(
     IActivePluginUpdates activeUpdates,
     IFeatureConfig<IndexesConfig> indexesConfig,
     IDeploymentCapabilities capabilities,
-    InstalledSignatureRevalidation signatureRevalidation,
+    IInstalledSignatureRevalidator? signatureRevalidation,
     IRepositorySyncs repositorySyncs)
 {
     [GeneratedRegex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")]
@@ -189,7 +189,10 @@ internal sealed partial class PluginRepositoryAdministration(
         repo.SetSigningKey(request.PublicKeyMlDsa65, request.SignedByIdentifier);
         await db.SaveChangesAsync(cancellationToken);
 
-        var revalidated = await signatureRevalidation.RevalidateInstalledSignaturesAsync(repo, cancellationToken);
+        var trusted = await trustedKeysSource.ReadAsync(cancellationToken);
+        var revalidated = signatureRevalidation is null
+            ? default
+            : await signatureRevalidation.RevalidateAsync(repo, trusted, cancellationToken);
 
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "plugin.repository.signing_key_updated", PluginRepositoryService.PluginRepositoryEntityType, repo.Id, new
@@ -197,11 +200,11 @@ internal sealed partial class PluginRepositoryAdministration(
                 repo.Slug,
                 hasKey = !string.IsNullOrWhiteSpace(repo.PublicKeyMlDsa65),
                 signedByIdentifier = repo.SignedByIdentifier,
-                revalidatedInstances = revalidated,
+                revalidatedInstances = revalidated.Changed,
             }),
             cancellationToken);
 
-        return MapRepoToDto(repo, await trustedKeysSource.ReadAsync(cancellationToken));
+        return MapRepoToDto(repo, trusted);
     }
 
     private static void ValidateSlug(string slug)

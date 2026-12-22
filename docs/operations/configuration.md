@@ -198,7 +198,7 @@ whose clock is far off reads a fresh key as expired.
 | `BootstrapAdmin:DisplayName` | `Bootstrap Administrator` | Its display name |
 | `BootstrapAdmin:Email` | `admin@localhost` | Its e-mail address |
 | `Hosting:StartupTimeoutSeconds` | `300` | How long the host's start may take before the process exits with code 75 and the restart policy (Compose `unless-stopped`, the Kubernetes startup probe) starts it again. It bounds the Redis start-up wait and the cluster library's join and first full load, which retry without limit while nothing listens. Migrations run before the host starts and are not counted. Raise it with the chart's `startupProbe` when a large installation's first load takes longer. Overrides the host's own `startupTimeoutSeconds` key. 30-3600 |
-| `Hosting:ShutdownTimeoutSeconds` | `45` | One budget for the whole stop: hosted services stop one after another under it, the backend cluster's silo last with up to 30 s. A request that runs longer than the budget, such as a very large upload, is cut off. A service that honours the cancellation token is cut off at the budget. One that does not can run past this number, and only the orchestrator's kill deadline bounds it. Keep the kill deadline at least 10 s above it. The chart pairs it with `terminationGracePeriodSeconds` from `backend.shutdown` and refuses a pair closer than that. Compose sets 204 with `stop_grace_period: 214s`. 5-600 |
+| `Hosting:ShutdownTimeoutSeconds` | `45` | One budget for the whole stop: hosted services stop one after another under it, the backend cluster's silo last with up to 30 s. A request that runs longer than the budget, such as a very large upload, is cut off. A service that honours the cancellation token is cut off at the budget. One that does not can run past this number, and only the orchestrator's kill deadline bounds it. Keep the kill deadline at least 10 s above it. The chart sets `terminationGracePeriodSeconds` to 60, which includes a 5 s preStop sleep, and Compose sets `stop_grace_period: 55s`. 5-600 |
 | `ThreadPool:MinWorkerThreads` | `16` | Worker threads the .NET pool starts without delay (1-1024). The runtime sizes its floor from the CPU limit, one on a one-CPU pod, and every blocking Redis condition check holds a thread until its reply. A higher floor the runtime already chose is kept. Read before the host is built |
 
 The backend checks the signing keys for presence and a minimum length of 32 characters, and the initial
@@ -232,8 +232,7 @@ stop. A fault after the start exits with 75 as well.
 | The cluster library's join and first full load | `Hosting:StartupTimeoutSeconds` only; it retries without limit |
 | The silo of the backend cluster becoming active | `Hosting:StartupTimeoutSeconds` |
 
-Restoring installed plugin artifacts comes after the start, each download under its own timeout. A plugin instance starts
-in its pool, which gives each start 30 s.
+A plugin instance starts in its pool, which gives each start 30 s.
 
 The last three waits run inside the host's start, so `Hosting:StartupTimeoutSeconds` has to hold them together;
 start-up refuses a `Redis:StartupWaitSeconds` not at least 10 s below it. It counts from the host's start, but the
@@ -292,7 +291,7 @@ because a host started with another content root has no `appsettings.json`.
 | `Cluster:ReconcileTimeout` | `00:00:15` | One reconciler attempt, a full load included. `ApplyStallLimit` is twice this, and `AckTimeout` grows with both |
 | `Cluster:ProxyReadTimeout` | `00:02:00` | The shortest read timeout of any proxy in front of a replica. Declaring more than the real one lets a committed write be cut off with no `202 write_unconfirmed` |
 | `Cluster:ActionTimeBudget` | `00:00:55` | The longest a writing handler is declared to take; nothing enforces it. `ReadIndexTimeout` + this + `AckTimeout` must stay below `ProxyReadTimeout`, or the host refuses to start. A plugin call passed to its connection-lease holder waits at most this minus 2 s for its answer, so the host refuses to start below 3 s. A plugin uninstall waits at most this, or 30 s when that is shorter, for the live runs that use the plugin's blocks |
-| `Cluster:LeaseTtl`, `SafetyMargin`, `StopBudget`, `RenewTimeout`, `RenewInterval` | the library's | Leave at the library's defaults. The termination grace period and `Hosting:ShutdownTimeoutSeconds` must cover `StopBudget` + `ProxyReadTimeout` + 2 x `RenewTimeout` plus the member-request drain, 5/16 of `Hosting:ShutdownTimeoutSeconds` |
+| `Cluster:LeaseTtl`, `SafetyMargin`, `StopBudget`, `RenewTimeout`, `RenewInterval` | the library's | Leave at the library's defaults |
 | `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes the status sections of the cluster library |
 | `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that an acknowledged write may be lost on a failover. Readiness is never affected; `false` silences the warning |
 | `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. |
@@ -622,14 +621,9 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:CacheMaxEntries` | `10000` | Entries each in-memory cache of a plugin may hold: one cache per plugin instance and, for a plugin that runs in a pool, one per open scope of a type, each with the full limit. A pooled plugin receives the value with its grant. An entry past the limit is not stored and the cache compacts in the background; the plugin sees a miss, never an error. Refused at start-up below 1 |
 | `Plugins:MaxReleasesPerRepo` | `50` | Releases kept per repository from one sync |
 | `Plugins:MaxAssetSizeBytes` | `52428800` | Artifact size cap, enforced while streaming |
-| `Plugins:PluginsDirectory` | `plugins` | The bundled plugin directory inside the image, relative to the application |
-| `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and in the chart | Install root. Installs go here when it is set, otherwise to the bundled directory; types load from the bundled directory first, then this one. Per-repository directories are made private to the backend user where the file system supports it. A type whose directories sit here with no installation record is refused at boot and its directories deleted; this does not apply when the install root is the image's own directory |
+| `Plugins:PluginsDirectory` | empty | Directory of development builds. Each plugin directory below it with a `reeve-plugin.json` is offered without an installation record and wins over the installed plugin of the same type. Leave it empty outside development |
 | `Plugins:GitHubToken` | unset | Token for the GitHub API, lifting the anonymous limit of 60 requests an hour. A GitHub plugin repository's own credential is used in its place for that repository. Any [secret source](#secret-settings-and-their-sources); never logged or stored |
-| `Plugins:TypeCatchUpTimeout` | `00:00:20` | How long a request for an installed type this replica has not loaded yet waits for it to load before answering a retryable 503. It covers fetching the artifact, and must stay under the ingress read timeout. A config-flow submit may spend it on top of the step's own timeout. A replica that keeps answering 503 for a type needs a restart |
-| `Plugins:TypeCatchUpRetryDelay`, `Plugins:TypeCatchUpRetryMaxDelay` | `00:00:15`, `00:05:00` | Backoff of a plugin-type or instance generation whose work failed: the wait doubles from the first value up to the second, until a pass finds nothing left to fix |
 | `Plugins:RuntimePublishWindow` | `00:00:00.250` | How long the runtime coalesces instance state changes before publishing them |
-| `Plugins:InstallLockWaitSeconds` | `120` | How long an operator install waits for the cluster-wide identity lock before refusing. An unattended auto-update never waits |
-| `Plugins:RetentionLockWaitSeconds` | `120` | How long artifact retention waits for writers; when it cannot get the lock it deletes nothing |
 | `Plugins:AutoUpdateMaxAttempts` | `3` | Rollouts an auto-update stages for one candidate, a rolled-back one included, before parking it for the operator. Values below one read as one |
 | `Plugins:Diagnostics:CollectTimeoutSeconds` | `3` | Bound on a plugin's own diagnostics contribution; a plugin that runs past it contributes `{ "_error": "timeout" }` |
 | `Plugins:Egress:LanOnlyThroughOwnerAddresses` | `false` | Off, a plugin reaches a private LAN address (RFC 1918, `fc00::/7`) through any host it is granted. On, a LAN address is reached only through a grant of `"*"`, an address the owner typed into an instance's configuration, or a `PrivateHost` or `IpAddress` entry of the egress allowlist. A fixed manifest name that resolves to the LAN is refused. Loopback, link-local, cloud metadata, carrier-grade NAT, multicast and unspecified addresses are closed to plugins either way. Not a chart value: set `Plugins__Egress__LanOnlyThroughOwnerAddresses` through `backend.extraEnv`. See [network egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan) |
@@ -647,16 +641,10 @@ embedded inside a free-text value is not caught.
 
 ### What the plugin host does on its own
 
-- **Artifact retention.** Once an update completes on the whole fleet, the stored artifacts of superseded
-  releases are deleted, once per update, because the store is shared. A digest named by any installation record,
-  a kept version or another release stays, because a restarting replica downloads the version its record names.
-- **Boot re-pull.** On a replica whose local plugin storage is empty, every repository-installed artifact that
-  has an installation record is pulled again before the on-disk scan. The step never aborts the start: an
-  unreachable source is retried later. A record that points at a deleted repository is refused for good; a
-  repository added again gets a new id and does not adopt the old record.
-- **Store reconciliation.** One replica stores missing artifacts in the
-  background, not at boot, so readiness does not wait for downloads. An offline source is a normal condition of
-  an old install.
+- **Artifact retention.** Once an update has committed, the stored artifacts of older versions are deleted, except the
+  version it replaced and the one before that ([version retention](../reference/plugin-installs.md#version-retention)).
+- **Missing artifacts.** A replica that needs a plugin's files and finds no usable copy in object storage downloads the
+  recorded release again and puts the copy back. A source that does not answer never stops a boot.
 
 ### Plugin pools
 
@@ -775,7 +763,7 @@ fails the step instead of holding it, and a failure returns a reason and never c
 
 ## Workloads
 
-The settings of the workload gateway, the orchestrator and the plugin roll are on the
+The settings of the workload gateway and the orchestrator are on the
 [workloads configuration](workloads-configuration.md) page.
 
 ## Discovery
@@ -863,8 +851,6 @@ alert catalogue.
 | `DeviceIngest:RealtimeProcessQueueByteBudget` | 64 MiB | Bytes queued in the whole process by realtime pushes, separate from the state budget so a slow backplane can only evict pushes |
 | `DeviceIngest:QueueItemOverheadBytes` | `1024` | Bytes counted for each queued item on top of its payload |
 | `TelemetryIngest:SourceTimeWindow` | `00:02:00` | Above zero, at most a day. A reading is stored under the device's own timestamp only when that lies this close to the moment it was received, in either direction, and is no further than this behind the series' latest stored reading. Otherwise it is stored under the receive time. The same window bounds how current device state is ordered and how far ahead of receipt a device time can keep state fresh. A wider window keeps more readings at their true time but lets a skewed bridge clock move rows into another billing period |
-| `TelemetryIngest:CopyDedupWindow` | `00:00:03` | Above zero, at most a minute. Applies at every replica count. How long an untimed reading claim is kept, so another replica hearing the same message does not store it again. A repeat in the holder's own stream stays eligible to store |
-| `TelemetryIngest:CopyClaimCommitWindow` | `00:00:30` | Above the dedup window, at most an hour. How long a claim is held while its batch commits; after the commit it expires at `CopyDedupWindow` from the reading time. A process killed mid-batch holds its claim this long |
 | `Audit:RetentionDays` | `365` | 1-3650. Enforced by the daily step `audit-retention`, which also runs after every start |
 | `Alerts:Retention` | `30.00:00:00` | How long an alert whose condition has ended is kept after it was last seen; between `1.00:00:00` and `3650.00:00:00`, and a value outside that range stops start-up. An alert whose condition is still active is never purged, and silences and snoozes outlive the alert row |
 | `DeviceModel:EventRetention` | `30.00:00:00` | Retention for model events and finished jobs; between `1.00:00:00` and `3650.00:00:00` |
@@ -1062,8 +1048,8 @@ its default.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `MaxViewersPerCamera` | `3` | Concurrent live viewers per camera. A distributed slot limiter on PostgreSQL: slots expire 30 seconds after the last renewal, and a live viewer renews every 10 seconds. The limiter admits rather than refuses when the database is unavailable |
-| `MaxEventMediaPerCamera` | `4` | Concurrent event media (clips) per camera. A budget of its own, never the viewer one: a clip is exempt from the API concurrency limiter, so this budget is what bounds it. Same limiter and same behaviour when the database is down |
+| `MaxViewersPerCamera` | `3` | Concurrent live viewers per camera on one replica. Each replica counts its own viewers, so three replicas together admit three times this number |
+| `MaxEventMediaPerCamera` | `4` | Concurrent event media (clips) per camera. A budget of its own, never the viewer one: a clip is exempt from the API concurrency limiter, so this budget is what bounds it. Counted per replica as well |
 | `SnapshotTimeoutSeconds` | `5` | End-to-end snapshot deadline. A snapshot takes no viewer slot |
 | `EventClipTimeoutSeconds` | `60` | Deadline of an event clip, body included |
 | `StreamHeadTimeoutSeconds` | `15` | How long a camera socket waits for a usable stream header, so a workload that answers headers and then goes quiet cannot hold a viewer slot |
@@ -1108,6 +1094,7 @@ default may be left out.
 | `BACKEND_PORT` | `8080` | the backend publish and the bridge's default URLs | Port the backend is published on, on loopback only; the multi-replica overlay publishes its peers on `BACKEND2_PORT` and `BACKEND3_PORT` (`8081`, `8082`) |
 | `TLS_TRUSTED_CA_CERTIFICATES` | empty | `Tls__TrustedCaCertificates` | One-line PEM with each line break written `\n`; see [TLS trust](#tls-trust) |
 | `AUTHENTICATION__OIDC__CALLBACKBASEURL` | `http://localhost:5173` | the same setting | External application URL for federated login |
+| `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` | `false` | `Authentication:Oidc:AdministratorPasswordSignIn` | Lets administrators sign in with their password while the identity provider is down ([nobody can sign in](troubleshooting.md#nobody-can-sign-in-because-the-identity-provider-is-down)) |
 | `AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA`, `AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA` | `false` | the same settings | Insecure metadata (http) is for development only; private metadata lets the back-channel reach an identity provider on the LAN or loopback |
 | `AUTHENTICATION__WEBAUTHN__RPID` | `localhost` | `Authentication__WebAuthn__RpId` | The host name users open, for example `reeve.example.com`; passkeys fail their check on any other name |
 | `AUTHENTICATION__WEBAUTHN__ORIGIN` | `http://localhost:5173` | `Authentication__WebAuthn__AllowedOrigins__0` | The address users open, for example `https://reeve.example.com` |
@@ -1181,10 +1168,10 @@ Moving these values to a secret store is in [secrets](secrets.md).
 |---|---|
 | `timescaledb` | `timescale/timescaledb:2.32.1-pg18`. `PGDATA=/var/lib/postgresql/data/pgdata`, because PostgreSQL 18 refuses the volume root as its data directory. `max_connections=100` (raise it together with both pools) and `shared_buffers=128MB`. Memory limit 512 MiB, stop grace 1 minute |
 | `redis` | `redis:8.12.0-alpine`. RDB snapshots (`save 900 1`, `save 300 10`) and an append-only file synced every second; `maxmemory 256mb` with `noeviction`, which the backend requires |
-| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, `Plugins__CustomPluginsDirectory=/var/lib/reeve/plugins` on the `reeve-plugins` volume, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 214s`, which is `Hosting__ShutdownTimeoutSeconds` (204) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
+| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 55s`, which is `Hosting__ShutdownTimeoutSeconds` (45) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
 | `frontend` | Built from `frontend/`; nginx serves the application and proxies `/api` and `/hubs` to the backend (camera sockets live under `/api`). Health check `/healthz`, memory limit 64 MiB |
 
-Volumes: `postgres-data`, `redis-data` and `reeve-plugins`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
+Volumes: `postgres-data` and `redis-data`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
 Docker workloads overlay declares.
 
 **The Docker socket is root on the host.** The base backend has no socket and no docker group, and Automatic then
@@ -1245,12 +1232,9 @@ never serves them.
 
 ### The backend image
 
-The backend image runs `dotnet Reeve.Api.dll` as the unprivileged `app` user and exposes port 8080. `/app/plugins` is
-owned by that user, so installing into the bundled directory does not fail with Permission denied. The build takes
-`VERSION` and `FILE_VERSION` arguments and compiles ReadyToRun for the target platform. Mount persistent storage at
-`Plugins:CustomPluginsDirectory` (`/var/lib/reeve/plugins` in Compose; the chart
-mounts an empty directory there). Every value of the Helm chart is
-in [Helm chart values](#helm-chart-values).
+The backend image runs `dotnet Reeve.Api.dll` as the unprivileged `app` user and exposes port 8080. It holds no plugin and
+writes files only below `/tmp`, so its root filesystem can be read-only. The build takes `VERSION` and `FILE_VERSION`
+arguments and compiles ReadyToRun for the target platform. Every value of the Helm chart is in [Helm chart values](#helm-chart-values).
 
 ## Helm chart values
 
@@ -1287,7 +1271,7 @@ list item.
 | `securityContext.runAsNonRoot` | `true` | Container-level non-root guard. |
 | `securityContext.runAsUser` | `65532` | Container UID. |
 | `securityContext.allowPrivilegeEscalation` | `false` | Forbids privilege escalation. |
-| `securityContext.readOnlyRootFilesystem` | `true` | Read-only root. The chart mounts `emptyDir` volumes at the writable paths: `/tmp` and the plugin directory `/var/lib/reeve/plugins` on the backend; `/tmp` (the PID file) and `/var/cache/nginx` (which also holds the server config the frontend image renders at start) on the frontend. |
+| `securityContext.readOnlyRootFilesystem` | `true` | Read-only root. The chart mounts `emptyDir` volumes at the writable paths: `/tmp` on the backend; `/tmp` (the PID file) and `/var/cache/nginx` (which also holds the server config the frontend image renders at start) on the frontend. |
 | `securityContext.seccompProfile.type` | `RuntimeDefault` | Seccomp profile. |
 | `securityContext.capabilities.drop` | `[ALL]` | Drops every Linux capability. |
 | `nodeSelector` | `{}` | Node selector for backend and frontend pods. |
@@ -1374,7 +1358,7 @@ render. An external Redis must be 8.4 or newer.
 |---|---|---|
 | `redis.builtin.enabled` | `false` | Renders a single-replica Redis StatefulSet (AOF and RDB persistence) behind a `redis` Service. It requires no password unless `redis.builtin.passwordSource` is set. |
 | `redis.builtin.image` | `redis:8.12.0-alpine` | Built-in Redis image. |
-| `redis.builtin.maxmemory` | `256mb` | Redis `maxmemory`. `k`/`m`/`g` are powers of 1000, `kb`/`mb`/`gb` powers of 1024, case-insensitive; a bare number is bytes. A value Redis would reject, or one above 1 TiB, fails the render. |
+| `redis.builtin.maxmemory` | `256mb` | Redis `maxmemory`. `k`/`m`/`g` are powers of 1000, `kb`/`mb`/`gb` powers of 1024, case-insensitive; a bare number is bytes. The chart hands a size with a unit to Redis as written, and Redis does not start with one it cannot read. |
 | `redis.builtin.resources.requests.{cpu,memory}` | `100m`, `256Mi` | Built-in Redis requests. |
 | `redis.builtin.resources.limits.{cpu,memory}` | `500m`, `512Mi` | Built-in Redis limits. |
 | `redis.builtin.persistence.{size,storageClassName}` | `2Gi`, `""` | Built-in Redis volume. |
@@ -1471,22 +1455,16 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | `backend.extraVolumeMounts` | `[]` | Their mounts. Each must be read-only and must be in the same container that receives the `*_FILE` variable. |
 | `backend.environment` | `Production` | `ASPNETCORE_ENVIRONMENT` of the backend pods. Leave it unless a test image asks for another. `E2E` runs only on the end-to-end image: a production image does not carry the test assembly and refuses to start under it. Any value other than `Production` sends no `Strict-Transport-Security` header and keeps a diagnostics log buffer in memory, and `Development` also serves Swagger. |
 | `backend.strategy` | `Recreate` | The update strategy of the backend Deployment. `Recreate` stops every backend pod before the new ones start, so two builds never run side by side. `RollingUpdate` starts one extra pod and takes none away (`maxSurge: 1`, `maxUnavailable: 0`); use it only for a release without a migration. Any other value fails the render. See [updates of the backend](helm-values.md#updates-of-the-backend). |
-| `backend.shutdown.timeoutSeconds` | `199` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves, the stop of the backend cluster's silo, up to 30 s). Size it against the plugins you run. |
-| `backend.shutdown.gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops do not observe the shutdown token, which is what the room between the two is for. |
+| `backend.shutdown.timeoutSeconds` | `45` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves, the stop of the backend cluster's silo, up to 30 s). Size it against the plugins you run. |
+| `backend.shutdown.gracePeriodSeconds` | `60` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops do not observe the shutdown token, which is what the room between the two is for. |
 | `backend.shutdown.preStopSleepSeconds` | `5` | A native `preStop` sleep (0-60, the chart's bound; 0 renders none) before the backend gets SIGTERM. The native sleep action needs Kubernetes 1.30, the chart's minimum. The endpoint removal and the signal start together and the gateway learns of the removal later, so without it new requests reach a pod that has stopped accepting. The kubelet counts it inside the grace period. |
 | `backend.silo.port` | `11111` | The port of the backend cluster's silo (`BackendCluster__SiloPort`, with `BackendCluster__AdvertisedAddress` set to the pod address). It is the container port `silo`, reached pod to pod and not on the backend Service. It must not be 8080 or `backend.poolEgressProxy.port`, and `backend.extraEnv` may not set a `BackendCluster__*` variable |
 | `backend.poolEgressProxy.port` | `1080` | The port of the proxy a pool reaches the network through (`Plugins__Pools__EgressProxy__Port`). Every backend pod listens on it on every address and advertises its own pod address; the backend Service does not carry it. It must not be 8080. |
 | `pools` | unset | Refused: the chart runs no plugin pool. Reeve deploys each pool through the Kubernetes workload provider from the Pools tab; any `pools` value, an empty list included, and `defaultPool` fail the render. See [Plugin pools](helm-values.md#plugin-pools). |
 
-Both shutdown values are set instead of the platform's 30 s on each side, where a save beginning at the host's
-deadline would land on the kill. The render requires the grace period less the preStop sleep to exceed the timeout
-by at least 10 s, and both to cover the cluster library's drain, which starts after the member-request drain (5/16
-of the timeout, rounded up): `cluster.stopBudgetSeconds + cluster.proxyReadTimeoutSeconds + 2 x
-cluster.renewTimeoutSeconds` (131 s with the defaults) plus that share (63 s), 194 s in all. The chart's timeout is
-5 s below the 204 s of Compose, the room the sleep takes, so the 214 s kill deadline the web
-application's retry window is sized for stays. A pod that finishes stopping exits at once, so a
-long grace period costs a rollout nothing. A `Hosting__ShutdownTimeoutSeconds` in `backend.extraEnv` is not
-checked against the grace period.
+The render requires the grace period to be longer than the timeout and the preStop sleep together. A pod that finishes
+stopping exits at once, so a longer grace period costs a rollout nothing. A `Hosting__ShutdownTimeoutSeconds` in
+`backend.extraEnv` is not checked against the grace period.
 
 ### Cluster, scaling and upgrades
 
@@ -1516,8 +1494,7 @@ one.
 
 ### Plugins and workloads (`workloads`)
 
-Installed plugins live in an empty directory of each backend pod, `/var/lib/reeve/plugins`, which the backend fills at its
-start; the chart has no value for it ([plugin files](helm-values.md#plugin-files)).
+Installed plugins live in object storage, so the chart has no volume or value for them ([plugin files](helm-values.md#plugin-files)).
 
 | Key | Default | Effect |
 |---|---|---|
@@ -1652,11 +1629,10 @@ when:
 - `backend.extraEnv` sets `SecretProviders__*`, `REEVE_SECRET_REF_TIMEOUT_SECONDS` or `Database__StartupWaitSeconds`;
 - the startup budgets do not fit (see [Probes, start-up and shutdown](#probes-start-up-and-shutdown)), or
   `startupProbe` is off while startup secret references exist;
-- the shutdown pair leaves less than 10 s between them or does not cover the cluster drain;
+- `backend.shutdown.gracePeriodSeconds` is not longer than the timeout and the preStop sleep together;
 - `cluster.proxyReadTimeoutSeconds` exceeds 120, a cluster timing is outside 1-3600, or an ingress
   `proxy-read-timeout` annotation is below `cluster.proxyReadTimeoutSeconds`;
-- neither or both Redis modes are enabled, `redis.builtin.maxmemory` is not a Redis size or exceeds 1 TiB,
-  or `redis.external` has both `password` and `existingSecret`;
+- neither or both Redis modes are enabled, or `redis.external` has both `password` and `existingSecret`;
 - `backend.strategy` is neither `Recreate` nor `RollingUpdate`;
 - a value that the chart no longer has is set, whatever it holds: `persistence.plugins`, `databaseMigration`,
   `cluster.fullStopUpgrade` or `cluster.rollingUpdate`. The error names the value and what to do instead;

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Runtime.Versioning;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -96,6 +95,7 @@ public sealed partial class PluginRepositoriesApiTests
     [Fact]
     public async Task An_update_keeps_the_pool_after_the_default_moved_and_naming_another_pool_is_refused()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, version, dllBytes, _) = await SeedRepoWithReleaseAsync(useCorrectSha256: true);
         ConfigureGitHubResponderForAssetDownload(dllBytes);
@@ -110,69 +110,8 @@ public sealed partial class PluginRepositoriesApiTests
         await AssertRefusedAsync(differs, HttpStatusCode.Conflict, "install_pool_differs");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    [UnsupportedOSPlatform("windows")]
-    public async Task An_install_or_an_update_into_a_plugin_folder_that_cannot_be_written_is_refused_naming_the_folder_and_the_setting(bool update)
-    {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "a read-only directory is how this test makes the folder unwritable, and it is POSIX modes");
-        Assert.SkipWhen(Environment.IsPrivilegedProcess, "a privileged process writes into a read-only directory");
-
-        await SeedAdministratorAsync();
-        var (repoId, version, dllBytes, _) = await SeedRepoWithReleaseAsync(useCorrectSha256: true);
-        ConfigureGitHubResponderForAssetDownload(dllBytes);
-        if (update)
-        {
-            (await InstallAsync(repoId, version, poolId: null)).StatusCode.Should().Be(HttpStatusCode.Created);
-        }
-
-        var folder = Directory.CreateTempSubdirectory("reeve-unwritable-plugins-").FullName;
-        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        try
-        {
-            using var host = factory.WithWebHostBuilder(builder => builder.UseSetting("Plugins:CustomPluginsDirectory", folder));
-            using var hostClient = host.CreateClient();
-            await factory.AwaitAppliedAsync(host.Services);
-
-            var response = await InstallAsync(repoId, version, poolId: null, over: hostClient);
-
-            response.StatusCode.Should().Be(HttpStatusCode.Conflict);
-            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
-            problem.GetProperty("errorCode").GetString().Should().Be("plugin_directory_not_writable");
-            problem.GetProperty("detail").GetString().Should()
-                .Contain($"'{folder}'")
-                .And.Contain("Plugins__CustomPluginsDirectory");
-            (await InstallationExistsAsync(fixturePluginTypeId)).Should().Be(update);
-            (await InstallFailedAuditNamesAsync("plugin_directory_not_writable")).Should().BeTrue();
-        }
-        finally
-        {
-            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            Directory.Delete(folder, recursive: true);
-        }
-    }
-
-    private async Task<bool> InstallationExistsAsync(string pluginTypeId)
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await db.PluginInstallations.AsNoTracking().AnyAsync(installation => installation.PluginTypeId == pluginTypeId);
-    }
-
-    private async Task<bool> InstallFailedAuditNamesAsync(string reason)
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var failures = await db.AuditEntries.AsNoTracking()
-            .Where(entry => entry.EventType == "plugin.install.failed")
-            .Select(entry => entry.MetadataJson)
-            .ToListAsync();
-        return failures.Any(metadata => metadata is not null && metadata.Contains(reason, StringComparison.Ordinal));
-    }
-
-    private Task<HttpResponseMessage> InstallAsync(Guid repoId, string version, string? poolId, HttpClient? over = null) =>
-        (over ?? client).PostAsJsonAsync(
+    private Task<HttpResponseMessage> InstallAsync(Guid repoId, string version, string? poolId) =>
+        client.PostAsJsonAsync(
             $"/api/plugins/repositories/{repoId}/install",
             new InstallPluginFromRepositoryRequest(version, "Placed Instance", IsEnabled: false, AcknowledgedAnomalies: Unsigned, PoolId: poolId));
 

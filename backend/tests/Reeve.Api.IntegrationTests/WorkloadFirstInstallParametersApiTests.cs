@@ -58,6 +58,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
         TestAuthHandler.UserId = defaultUserId;
         TestAuthHandler.ExcludedPermissions.Remove(Reeve.Domain.Permissions.PermissionCodes.SecretsBind);
         factory.GitHubHttpResponder = null;
+        factory.PoolsAcceptEveryBuild = false;
         foreach (var derived in derivedFactories) derived.Dispose();
         return ValueTask.CompletedTask;
     }
@@ -169,13 +170,6 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
             .Should().BeEquivalentTo(beforeConfig);
         (await afterDb.PluginInstallations.AsNoTracking().SingleAsync(row => row.PluginTypeId == pluginTypeId))
             .InstalledVersion.Should().Be("1.0.0");
-        var options = afterScope.ServiceProvider.GetRequiredService<IOptions<PluginsOptions>>().Value;
-        var candidateVersionDirectory = Path.Combine(
-            PluginRepositoryService.ResolveInstallRoot(options), repoId.ToString("D"), "1.1.0");
-        File.Exists(Path.Combine(candidateVersionDirectory, "reeve-plugin.json")).Should().BeFalse(
-            "the denied update must not write the candidate manifest before the secret-binding gate");
-        Directory.Exists(candidateVersionDirectory).Should().BeFalse(
-            "the denied update must not create the candidate version directory");
     }
 
     private async Task<Guid> CreateUserWithInstallPermissionsButNoSecretsBindAsync(string userName)
@@ -235,6 +229,7 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
     [Fact]
     public async Task Installing_onto_an_existing_instance_audits_the_password_reference_bind_in_plugin_shape()
     {
+        factory.PoolsAcceptEveryBuild = true;
         var repoId = await SeedRepositoryAsync("octocat/repository-existing-instance-secret");
         var secretHost = WithSecretProvider();
         var client = secretHost.CreateClient();

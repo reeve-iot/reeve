@@ -35,7 +35,7 @@ public sealed class StagedUpdateGrantTests
             .Returns(state is { } s ? new PluginUpdateOutcome(s, "1.0.0", "2.0.0", null) : null);
 
     private Task<StagedUpdateGrantSettled> SettleAsync(PluginGrant grant, DateTimeOffset? now = null) =>
-        StagedUpdateGrant.SettleAsync(grant, updates, consent, now ?? SoonAfter, CancellationToken.None);
+        StagedUpdateGrant.SettleAsync(grant, updates, consent, now ?? SoonAfter, StagedUpdateGrant.UnobservedRolloutLimit, CancellationToken.None);
 
     [Theory]
     [InlineData(PluginUpdateOutcomeState.RolledBack)]

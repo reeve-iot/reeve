@@ -207,7 +207,7 @@ Each produces a system that looks healthy and is wrong, with no error to follow:
 | [baby-monitor.md](baby-monitor.md) | the baby monitor: alarms, sessions, delivery |
 | [automation.md](automation.md) | workflows, triggers, runs, helpers, scenes, utility metering, blueprints |
 | [data.md](data.md) | persistence, time series, retention, object storage, alerts and system status |
-| [cluster.md](cluster.md) | active-active replicas: ownership, background work, the hint bus, fencing, start and stop, the plugin roll |
+| [cluster.md](cluster.md) | active-active replicas: ownership, background work, the hint bus, fencing, start and stop |
 | [applied-snapshots.md](applied-snapshots.md) | declared configuration stored as immutable versions, served by a reconciler, with secrets protected per field |
 | [clients.md](clients.md) | the web application and the Android companion |
 | [security/](security/authentication.md) | [authentication](security/authentication.md), [authorization](security/authorization.md), [network egress](security/network-egress.md), [plugin trust](security/plugin-trust.md), [secrets and audit](security/secrets-and-audit.md), [known limitations](security/known-limitations.md) |

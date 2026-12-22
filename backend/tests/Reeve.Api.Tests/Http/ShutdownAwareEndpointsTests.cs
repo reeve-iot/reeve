@@ -136,14 +136,9 @@ public sealed class ShutdownAwareEndpointsTests
         await head.Writer.WriteAsync(FmpFourHead());
         var content = new StreamContent(head.Reader.AsStream(leaveOpen: true));
         content.Headers.ContentType = new("video/mp4");
-        var released = false;
         var result = new CameraSocketStreamResult(
             new CameraUpstreamResponse(new HttpResponseMessage(HttpStatusCode.OK) { Content = content }),
             new CameraMediaOptions(),
-            new CameraViewerSlot(
-                () => Task.FromResult(CameraSlotRenewalResult.Renewed),
-                () => { released = true; return Task.CompletedTask; },
-                TimeSpan.FromMinutes(5), TimeProvider.System),
             NullLogger.Instance);
         var http = AcceptingWebSocketFeature.Context(pair.Server, host.Services());
         var running = result.ExecuteResultAsync(new ActionContext(http, new RouteData(), new ActionDescriptor()));
@@ -154,7 +149,6 @@ public sealed class ShutdownAwareEndpointsTests
         var close = await pair.AwaitServerCloseAsync(Bound);
         await running.WaitAsync(Bound);
         close.Status.Should().Be(WebSocketCloseStatus.EndpointUnavailable);
-        released.Should().BeTrue("the viewer slot goes back with the stream");
     }
 
     [Fact]
@@ -168,15 +162,10 @@ public sealed class ShutdownAwareEndpointsTests
                 Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CameraWebRtcSessionOptions>(),
                 Arg.Any<ICameraSignalSink>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(CameraWebRtcOpening.Open(session)));
-        var released = false;
         var result = new CameraWebRtcSocketResult(
             new CameraMediaRoute(Instance, "cam-1", DeviceType.Camera),
             new CameraWebRtcSessionOptions(),
             opener,
-            new CameraViewerSlot(
-                () => Task.FromResult(CameraSlotRenewalResult.Renewed),
-                () => { released = true; return Task.CompletedTask; },
-                TimeSpan.FromMinutes(5), TimeProvider.System),
             NullLogger.Instance,
             EmptyViewerIceServers(),
             Guid.NewGuid(),
@@ -190,7 +179,6 @@ public sealed class ShutdownAwareEndpointsTests
         var close = await pair.AwaitServerCloseAsync(Bound);
         await running.WaitAsync(Bound);
         close.Status.Should().Be(WebSocketCloseStatus.EndpointUnavailable);
-        released.Should().BeTrue("the viewer slot goes back with the negotiation");
     }
 
     private static CameraUpstreamResponse Upstream(Stream body, string contentType = "video/mp4")
@@ -199,11 +187,6 @@ public sealed class ShutdownAwareEndpointsTests
         content.Headers.ContentType = new(contentType);
         return new CameraUpstreamResponse(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
     }
-
-    private static CameraViewerSlot Slot(Action onRelease) => new(
-        () => Task.FromResult(CameraSlotRenewalResult.Renewed),
-        () => { onRelease(); return Task.CompletedTask; },
-        TimeSpan.FromMinutes(5), TimeProvider.System);
 
     private static IViewerIceServers EmptyViewerIceServers()
     {
@@ -222,9 +205,8 @@ public sealed class ShutdownAwareEndpointsTests
         var host = new StoppingHost();
         var body = new Pipe();
         await body.Writer.WriteAsync(new byte[] { 1, 2, 3 });
-        var released = false;
         var result = new CameraStreamResult(
-            Upstream(body.Reader.AsStream(leaveOpen: true)), CameraMediaKind.Video, Slot(() => released = true), endsOnShutdown: true);
+            Upstream(body.Reader.AsStream(leaveOpen: true)), CameraMediaKind.Video, endsOnShutdown: true);
         var http = new DefaultHttpContext { RequestServices = host.Services() };
         var written = new FirstWriteSignalStream();
         http.Response.Body = written;
@@ -234,7 +216,6 @@ public sealed class ShutdownAwareEndpointsTests
         host.StopApplication();
 
         await running.WaitAsync(Bound);
-        released.Should().BeTrue("the viewer slot goes back with the stream");
     }
 
     [Fact]
@@ -317,7 +298,6 @@ public sealed class ShutdownAwareEndpointsTests
             new CameraMediaRoute(Instance, "cam-1", DeviceType.Camera),
             new CameraWebRtcSessionOptions(),
             opener,
-            Slot(() => { }),
             NullLogger.Instance,
             EmptyViewerIceServers(),
             Guid.NewGuid(),
@@ -356,8 +336,7 @@ public sealed class ShutdownAwareEndpointsTests
         origins.ResolveAsync(Instance, "cam-1", Arg.Any<CancellationToken>())
             .Returns(new CameraMediaOrigin(new Uri("http://camera-workload:1985"), "/media/snapshot", "/media/stream.mp4"));
         var slots = Substitute.For<ICameraViewerSlotGate>();
-        slots.RenewInterval.Returns(TimeSpan.FromMinutes(5));
-        slots.TryAcquireAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true);
+        slots.TryAcquire(device, Arg.Any<int>(), CameraSlotBudget.LiveViewer).Returns(Substitute.For<IDisposable>());
         var controller = new CameraMediaController(
             access,
             origins,

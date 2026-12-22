@@ -101,6 +101,7 @@ import {
   pluginMarketplaceDetailSchema,
   pluginMarketplaceSearchResponseSchema,
   pluginNavEntryResponseSchema,
+  pluginOperationSchema,
   pluginPermissionsResponseSchema,
   type PluginPoolDeployRequest,
   type PluginPoolUpdateRequest,
@@ -109,7 +110,6 @@ import {
   pluginPoolTypeResponseSchema,
   pluginReloadPreviewResponseSchema,
   pluginReloadResponseSchema,
-  pluginReplicaOutcomesResponseSchema,
   pluginRepositoryReleaseSchema,
   pluginRepositorySchema,
   pluginTypeResponseSchema,
@@ -392,8 +392,6 @@ import {
   workloadUpdateIntentDetailResponseSchema,
   workloadUpdateParkedResponseSchema,
   workloadUpdateAbandonResponseSchema,
-  pluginRollActionResponseSchema,
-  pluginRollResponseSchema,
   type SetWorkloadVolumeSizeRequest,
   type SetWorkloadResourcesRequest,
   workloadInstanceCommandResponseSchema,
@@ -1903,12 +1901,8 @@ export const apiClient = {
         },
         pluginUninstallResponseSchema.or(z.undefined()),
       ),
-    replicaOutcomes: (pluginTypeId: string, signal?: AbortSignal) =>
-      apiRequest(
-        { method: 'GET', url: `/api/plugins/types/${encodeURIComponent(pluginTypeId)}/replica-outcomes` },
-        pluginReplicaOutcomesResponseSchema,
-        signal,
-      ),
+    getOperations: (signal?: AbortSignal) =>
+      apiRequest({ method: 'GET', url: '/api/plugins/operations' }, z.array(pluginOperationSchema), signal),
     setEnabled: (instanceId: string, payload: SetPluginInstanceEnabledRequest) =>
       apiRequest(
         {
@@ -4042,22 +4036,6 @@ export const apiClient = {
           { method: 'POST', url: `/api/workloads/updates/${intentId}/abandon` },
           workloadUpdateAbandonResponseSchema,
           signal,
-        ),
-      roll: (intentId: string, signal?: AbortSignal) =>
-        apiRequest(
-          { method: 'GET', url: `/api/workloads/updates/${encodeURIComponent(intentId)}/roll` },
-          pluginRollResponseSchema,
-          signal,
-        ),
-      retryRoll: (intentId: string, haltId: string) =>
-        apiRequest(
-          { method: 'POST', url: `/api/workloads/updates/${encodeURIComponent(intentId)}/roll/retry`, data: { haltId } },
-          pluginRollActionResponseSchema,
-        ),
-      giveUpRoll: (intentId: string) =>
-        apiRequest(
-          { method: 'POST', url: `/api/workloads/updates/${encodeURIComponent(intentId)}/roll/give-up` },
-          pluginRollActionResponseSchema,
         ),
     },
   },

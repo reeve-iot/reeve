@@ -8,13 +8,9 @@ namespace Reeve.Infrastructure.Plugins;
 
 public interface IPluginInstanceLifecycleWriter
 {
-    Task<bool> MarkDeletionAsync(Guid instanceId, string holder, CancellationToken ct);
+    Task<bool> BeginDeletingAsync(Guid instanceId, DateTimeOffset now, CancellationToken ct);
 
-    Task<bool> ClearDeletionMarkAsync(Guid instanceId, string holder, string? priorMark, CancellationToken ct);
-
-    Task<bool> BeginDeletingAsync(Guid instanceId, string holder, DateTimeOffset now, CancellationToken ct);
-
-    Task<bool> RecordDeletionCauseAsync(Guid instanceId, string cause, string holder, DateTimeOffset now, CancellationToken ct);
+    Task<bool> RecordDeletionCauseAsync(Guid instanceId, string cause, DateTimeOffset now, CancellationToken ct);
 
     Task EnableAsync(Guid instanceId, DateTimeOffset now, CancellationToken ct);
 
@@ -23,29 +19,7 @@ public interface IPluginInstanceLifecycleWriter
 
 public sealed class PluginInstanceLifecycleWriter(ReeveDbContext dbContext, Reeve.Cluster.IChangeLog changeLog) : IPluginInstanceLifecycleWriter
 {
-    public async Task<bool> MarkDeletionAsync(Guid instanceId, string holder, CancellationToken ct)
-    {
-        await using var scope = await OpenAsync(ct);
-        var written = await dbContext.PluginInstances.Where(row => row.Id == instanceId).AppendedToChangeLog()
-            .ExecuteUpdateAsync(row => row.SetProperty(entity => entity.DeletionHolder, holder), ct) > 0;
-        if (written && scope.Owns)
-            await changeLog.AppendAsync(scope.Transaction, [ChangeOf(instanceId)], ct);
-        await scope.CommitAsync(written, ct);
-        return written;
-    }
-
-    public async Task<bool> ClearDeletionMarkAsync(Guid instanceId, string holder, string? priorMark, CancellationToken ct)
-    {
-        await using var scope = await OpenAsync(ct);
-        var written = await dbContext.PluginInstances.Where(row => row.Id == instanceId && row.DeletionHolder == holder && row.DeletingSinceUtc == null).AppendedToChangeLog()
-            .ExecuteUpdateAsync(row => row.SetProperty(entity => entity.DeletionHolder, priorMark), ct) > 0;
-        if (written && scope.Owns)
-            await changeLog.AppendAsync(scope.Transaction, [ChangeOf(instanceId)], ct);
-        await scope.CommitAsync(written, ct);
-        return written;
-    }
-
-    public async Task<bool> BeginDeletingAsync(Guid instanceId, string holder, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> BeginDeletingAsync(Guid instanceId, DateTimeOffset now, CancellationToken ct)
     {
         await using var scope = await OpenAsync(ct);
         var written = await dbContext.PluginInstances.Where(row => row.Id == instanceId).AppendedToChangeLog()
@@ -53,7 +27,6 @@ public sealed class PluginInstanceLifecycleWriter(ReeveDbContext dbContext, Reev
                 .SetProperty(entity => entity.IsEnabled, false)
                 .SetProperty(entity => entity.DeletingSinceUtc, entity => entity.DeletingSinceUtc ?? now)
                 .SetProperty(entity => entity.DeletionCause, (string?)null)
-                .SetProperty(entity => entity.DeletionHolder, holder)
                 .SetProperty(entity => entity.UpdatedAtUtc, now), ct) > 0;
         if (written && scope.Owns)
             await changeLog.AppendAsync(scope.Transaction, [ChangeOf(instanceId)], ct);
@@ -61,13 +34,12 @@ public sealed class PluginInstanceLifecycleWriter(ReeveDbContext dbContext, Reev
         return written;
     }
 
-    public async Task<bool> RecordDeletionCauseAsync(Guid instanceId, string cause, string holder, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> RecordDeletionCauseAsync(Guid instanceId, string cause, DateTimeOffset now, CancellationToken ct)
     {
         await using var scope = await OpenAsync(ct);
         var written = await dbContext.PluginInstances.Where(row => row.Id == instanceId).AppendedToChangeLog()
             .ExecuteUpdateAsync(row => row
                 .SetProperty(entity => entity.DeletionCause, cause)
-                .SetProperty(entity => entity.DeletionHolder, entity => entity.DeletionHolder == holder ? null : entity.DeletionHolder)
                 .SetProperty(entity => entity.UpdatedAtUtc, now), ct) > 0;
         if (written && scope.Owns)
             await changeLog.AppendAsync(scope.Transaction, [ChangeOf(instanceId)], ct);

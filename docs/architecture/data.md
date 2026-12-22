@@ -17,10 +17,13 @@ backend is the same database.
 - **A database backup is a complete backup while object storage stays on the database; losing Redis costs a
   restart and no data.** Anything that must survive a Redis flush lives in a table. With a filesystem or S3
   object-storage provider active, its directory or bucket belongs to the backup too.
+- **The cache of plugins is the one table that may lose its rows.** `integration.plugin_cache_entries` is unlogged, so it
+  is empty after a database crash or a failover to the standby. It is not on the standby either and is read from the
+  primary only. A write removes expired entries at most once a minute per replica, and more often only while a full batch
+  shows that more of them are left.
 - PostgreSQL 18 is the minimum. The schema relies on features of that release, such as the builtin
   `pg_c_utf8` collation behind case-insensitive room names and `old.*` in an upsert's `RETURNING`.
-- Redis 8.4 is the minimum, and the backend refuses to start against an older server. The telemetry
-  last-value store uses the native compare-and-set commands of that release (`SET … IFEQ`, `DELEX … IFEQ`);
+- Redis 8.4 is the minimum, and the backend refuses to start against an older server.
   Redis runs no server-side code ([rule](constraints.md#redis-runs-no-server-side-code)). The Redis startup
   validator performs the version check.
 - Npgsql auto-prepare is off. The backend sets no `Max Auto Prepare`, so Npgsql keeps its default of
@@ -149,12 +152,11 @@ Telemetry is stored change-only and is idempotent by its row key.
   value. Each ingest batch inserts its rows in one statement,
   `INSERT … ON CONFLICT ("RecordedAtUtc", "Id") DO NOTHING`, which the extension accepts because the conflict
   target is the time-keyed primary key. Nothing extra is indexed per insert.
-- Change-only storage across replicas. On several replicas, change-only storage compares with the
-  cluster's last stored value per series in Redis, and a reading without a usable source time is stored by the
-  replica that first claims it for three seconds; the claim is keyed on the value and the value before it in
-  that replica's stream, so a series returning to an earlier value is not taken for a copy. **De-duplication
-  fails open**: with Redis unavailable every claim is granted, so an outage degrades to a row per replica,
-  counted, never to a lost or delayed reading.
+- Change-only storage across replicas. A reading is compared with the last value the receiving replica stored
+  for the series, held in memory (`TelemetryLastValues`). The state upsert returns the source's `state_version`,
+  which grows by one with every write of any replica; a version that does not follow the last one this replica saw
+  means another replica wrote in between, and the values of that source are dropped, so the next reading is
+  stored. A drop or a restart costs one extra row per series. The values move after the batch commits.
 - Which replica ingests. Zigbee2MQTT and Home Assistant discovery each ingest on one lease-holding
   replica, and ESPHome on the connection owner. Zigbee2MQTT times a reading by `last_seen` when the
   bridge sends it; the others time readings at receipt.

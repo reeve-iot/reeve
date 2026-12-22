@@ -28,8 +28,8 @@ public static class ClusterCaptureMapping
         map.Entity<UserPresenceDevice>(AccessCaptureGroup).Key(e => e.UserId.ToString()).AllColumns();
 
         map.Entity<PluginInstallation>("plugin_type").Key(e => e.PluginTypeId.ToLowerInvariant())
-            .Columns(e => e.RepositoryId, e => e.PluginTypeId, e => e.InstalledVersion, e => e.ArtifactSha256, e => e.ArtifactManifestJson);
-        map.Entity<PluginUninstallTombstone>("plugin_type").Key(e => e.TypeId.ToLowerInvariant()).AllColumns();
+            .Columns(e => e.RepositoryId, e => e.PluginTypeId, e => e.InstalledVersion, e => e.ArtifactSha256, e => e.ArtifactManifestJson,
+                e => e.SignatureStatus);
         map.Entity<PluginInstance>("plugin_instance").Key(e => e.Id.ToString()).Columns(e => e.PluginTypeId, e => e.IsEnabled);
         map.Entity<PluginGrant>("plugin_grant").Key(e => e.PluginTypeId.ToLowerInvariant()).Columns(
             e => e.RepositoryId, e => e.PluginTypeId, e => e.GrantedCodesCsv, e => e.GrantedDeviceTypesCsv, e => e.GrantedHostsCsv,

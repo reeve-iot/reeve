@@ -32,8 +32,6 @@ public sealed class InfrastructureDeviceEventSinkTriggerMatchingTests
     private readonly List<AutomationFire> _fires = [];
     private readonly FailingCommit _commits = new();
 
-    public InfrastructureDeviceEventSinkTriggerMatchingTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -123,7 +121,7 @@ public sealed class InfrastructureDeviceEventSinkTriggerMatchingTests
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }
 

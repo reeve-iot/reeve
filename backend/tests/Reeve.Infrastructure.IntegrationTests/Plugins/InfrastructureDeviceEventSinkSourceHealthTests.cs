@@ -19,8 +19,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkSourceHealthTests
 {
-    public InfrastructureDeviceEventSinkSourceHealthTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     [Fact]
     public async Task RepeatedOnlineUpdates_RecordSourceHealth_OnlyOnce_ThenAgainOnOfflineFlip()
     {
@@ -303,7 +301,7 @@ public sealed class InfrastructureDeviceEventSinkSourceHealthTests
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddScoped<IPluginDeviceRuntimeService>(sp =>
             new CountingRuntimeService(sp.GetRequiredService<PluginDeviceRuntimeService>(), healthCalls));
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
     }
 

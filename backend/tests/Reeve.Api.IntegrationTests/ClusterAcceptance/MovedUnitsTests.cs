@@ -16,8 +16,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
     [
         WorkflowJournalReconcileOwnedUnit.Key,
         ConfigFlowReconciliationJob.Key,
-        PluginGrantRestoreJob.Key,
-        TrustedKeysRevalidationJob.Key,
     ];
 
     [Fact]

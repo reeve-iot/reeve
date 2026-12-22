@@ -106,15 +106,15 @@ reach past its grants by reflection or its own socket. A plugin escaping its gra
 
 The backend never loads the assembly of a plugin into its own process. It builds a native plugin's factory, discovery
 matchers, workflow blocks and alert subscribers from the `declared` section of the plugin's
-`reeve-plugin.json`: at boot, at a hot install, when an instance starts and when a flow opens a scope. The install gate
+`reeve-plugin.json`: when it reads the installation records, when an instance starts and when a flow opens a scope. The install gate
 judges the section and reads no code. The pool reads the assembly, and it does so to check the claim, not to supply it:
 a type is described on each pool process before its first use, and the backend refuses the type when the description
 differs from the section. The assembly is hashed once per file, length and write time, never read whole to open a scope
 or start an instance. A manifest without a section, or with one the backend refuses, makes its type unavailable and its
 instances fault with the refusal's text, which for a missing declaration says to update the plugin. The code that reads
-the assembly does not step in for it: no code path falls back to loading the plugin, and a plugin directory without a
-manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement, the
-update gates, the pruner and the restore of a replica's files) read it whatever its declaration says; the points that
+the assembly does not step in for it: no code path falls back to loading the plugin, and a development build without a
+manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement and the
+update gates) read it whatever its declaration says; the points that
 admit code refuse. A plugin instance runs in a pool and nowhere else.
 
 ### A facade built from a grant is re-checked against the grant row
@@ -746,7 +746,7 @@ erase the table at the next tick. A retention sweep repeats its expiry predicate
 renewed after the candidate scan is kept. A destructive delete-and-swap is gated on an explicit changed signal,
 never on a row count, and an unresolvable upstream leaves the live data untouched.
 
-A gate in front of a user-visible or safety-relevant effect (viewer slots, state freshness) admits on any answer it cannot act on and logs once. A step that
+A gate in front of a user-visible or safety-relevant effect (state freshness) admits on any answer it cannot act on and logs once. A step that
 deletes or rewrites durable data (the blueprint catalogue swap, the object-storage switch, the media-plane
 sweep, device-model rewrites) refuses on anything unconfirmed. Duplicates are preferred to silence, and inaction
 to loss.
@@ -780,7 +780,13 @@ image) and is never set explicitly, because changing it makes every ciphertext u
 
 A device ingest view outlives a batch, so every commit that changes one is pushed to the ingest-view cache when
 the batch is flushed, not when the context is disposed, because the start migrates and seeds before it connects to Redis.
-Change-only telemetry is judged against the cluster's last values, never one replica's memory.
+
+### Change-only telemetry forgets a source another replica wrote
+
+Change-only telemetry is judged against the values the receiving replica remembers. Every state write passes its
+`state_version` to `TelemetryLastValues.Observe`, which drops the values of the source when the version does not
+follow the last one seen. A path that raises the version without observing it costs one extra row; a path that
+stores telemetry without raising it would leave another replica skipping a changed value.
 
 ## Host composition
 
@@ -804,8 +810,7 @@ The host registers one `TimeProvider`, the workflow clock, and code that schedul
 
 ### Hosted services stop in reverse registration order
 
-A plugin-roll turn in flight releases its row while the cluster bus is still up, and requests the replica took
-finish before the cluster library publishes its `draining` row for peers to adopt. A hosted service that must
+Requests the replica took finish before the cluster library publishes its `draining` row for peers to adopt. A hosted service that must
 finish before peers adopt the replica's work registers after the library's (`ClusterHostRegistration`).
 
 ### A grain decides nothing about a run's or a budget's state
@@ -941,10 +946,9 @@ A tenure is a unit kind's ownership with its fencing token, or a held mutex. A h
 How each kind of holder learns of the loss:
 
 - A unit with an external effect calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
-- The applied snapshot executor, the plugin grant restore and the trusted keys revalidation use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect, reconcile or revalidation repeats.
+- The applied snapshot executor uses fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect or reconcile repeats.
 - Idempotent units rely on the stop token.
 - Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
-- Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
 - The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
 - A pooled plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
@@ -968,11 +972,11 @@ An endpoint that holds a request open until its client leaves (a WebSocket, a li
 
 Every ownership and liveness decision goes through PostgreSQL, judged on the database's clock. A unit kind's owner is its row in `reeve_cluster.owned` with a fencing token, and a held mutex is its row in `reeve_cluster.slot`. A new at-most-once or concurrency-limit decision uses one of the cluster library's primitives, and each use states its store and what it does when the store does not answer.
 
-Held slots on PostgreSQL are the workflow run slots, the camera viewer and event-media slots (they admit when the database does not answer), the OIDC refresh lease (it refuses then). A replica that is not serving takes no slot.
+Held slots on PostgreSQL are the workflow run slots (they admit when the database does not answer) and the OIDC refresh lease (it refuses then). A replica that is not serving takes no slot.
 
 Some short-lived state lives only in Redis and expires by itself. A plugin flow's state, owner and end are Redis state: a step write and the end it causes commit in one transaction conditioned on the stored owner, and `SET … NX` claims on `configflow:tombstone:{flowId}` and `configflow:hookinvoked:{flowId}` decide which end wins and who calls the plugin.
 
-The app always runs as a cluster, with one replica or many: the Matter bridge's state messages and the plugin roll's census run at every replica count, and no setting declares a single replica. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
+The app always runs as a cluster, with one replica or many: the Matter bridge's state messages run at every replica count, and no setting declares a single replica. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
 Rate limits are not a cluster primitive. The named policies and the failed-login gate count in Redis on every replica count and fail closed. The workload handshake limiter is per replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget or run lock unfilled refuses to start.
 
@@ -1020,13 +1024,13 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 
 A request that writes configuration is answered after every serving replica has applied the generation holding the write. Controllers get the acknowledgement filter from the library, and a minimal-API group that writes configuration carries `AcknowledgeWrites()`. The stated exception is a write a pooled plugin makes through a host call (`host.device-event`, `host.devices.metadata` and `host.peers.invoke`, which can reach both): it runs in the dispatch of the host call at the binding's home replica, not in the request, so no acknowledgement covers it. That holds for a call of an instance and for a call of a type scope alike, and other replicas see the write once they apply its generation: at once when the library's wake-up over Redis reaches them, otherwise at their next poll. Do not wait for a component a generation converges (an instance start) inside a request or a reconciler, because a reconciler that waits for a slow component stalls the applier and fences the replica. The library refuses to start unless `ReadIndexTimeout` + `ActionTimeBudget` + `AckTimeout` < `ProxyReadTimeout`.
 
-### Plugin type registry writes happen on the current entry, under the type's gate
+### The plugin registry follows the installation records
 
-A registry write made by the type catch-up happens only while the loaded configuration still holds the entry it was prepared for, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. A plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
+`PluginTypeView` alone registers and withdraws installed plugin types, and only from the installation records it has just read. It reads them from PostgreSQL, never from the configuration of the generation, so a change message can be lost without harm. A refresh loads no plugin code, downloads nothing and calls no pool. Refreshes, the removal of retired blocks and the withdrawal of a refused type's parts take `PluginTypeApplyGate`; nothing under it waits for a configuration load or for live runs.
 
-### The plugin roll
+### The commit of a plugin version
 
-`stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Change its `Up`, never these. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
+`stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Its `Up` commits the version on the grant and the installation, may run again after it succeeded, and waits for no replica. A commit that fails throws, so the library asks the stage again. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
 
 ### Redis is mandatory on every deployment
 
@@ -1072,9 +1076,9 @@ Every hub client opens its WebSocket without a negotiate call, so any replica ca
 
 A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a committed write is cut off with no `202 write_unconfirmed`. The termination grace period exceeds `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s), and `Hosting:ShutdownTimeoutSeconds` (default 45, range 5 to 600) is set to at least that where the drain has to finish in full, as the chart and Compose do. The chart's render guards check these, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
 
-#### Each replica owns its plugin install root
+#### A replica keeps no plugin files
 
-The directory `Plugins:CustomPluginsDirectory` names belongs to one replica, and no other process reads or writes it. A deployment gives each replica its own volume (a per-pod PVC or an `emptyDir`). The host does not coordinate disk writes between replicas. Object storage is shared and keeps cluster locks.
+What every replica needs of an installed plugin is in the database and in object storage. A replica unpacks a build into a private directory below the system's temporary directory, and may lose it at any time. No other process reads or writes that directory, and nothing decides what is installed by looking at a disk.
 
 ## Upgrades
 

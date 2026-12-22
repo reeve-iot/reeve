@@ -12,7 +12,6 @@ using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -47,7 +46,6 @@ public sealed class PluginEgressWiringTests
         var ssrfOptions = Options.Create(new SsrfGuardOptions { ConnectTimeout = TimeSpan.FromSeconds(1) });
         var wiring = ActivatorUtilities.CreateInstance<DefaultSubFacadeWiring>(provider,
             provider.GetRequiredService<IServiceScopeFactory>(),
-            Substitute.For<IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new PluginDeviceOwnershipIndex(),
@@ -104,7 +102,6 @@ public sealed class PluginEgressWiringTests
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         var wiring = ActivatorUtilities.CreateInstance<DefaultSubFacadeWiring>(provider,
             provider.GetRequiredService<IServiceScopeFactory>(),
-            Substitute.For<IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new PluginDeviceOwnershipIndex(),

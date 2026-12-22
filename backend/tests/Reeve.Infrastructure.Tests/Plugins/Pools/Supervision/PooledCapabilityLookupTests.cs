@@ -44,8 +44,8 @@ public sealed class PooledCapabilityLookupTests
         registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
             {
-                [Type] = factories.Create(Type, "1.0.0", "/plugins/Plugin.dll", PooledFactories.MinimalDeclaration),
-                [OtherType] = factories.Create(OtherType, "1.0.0", "/plugins/Other.dll", PooledFactories.MinimalDeclaration),
+                [Type] = factories.Create(Type, "1.0.0", new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory("/plugins/Plugin.dll"), PooledFactories.MinimalDeclaration),
+                [OtherType] = factories.Create(OtherType, "1.0.0", new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory("/plugins/Other.dll"), PooledFactories.MinimalDeclaration),
             },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0", [OtherType] = "1.0.0" });

@@ -25,15 +25,11 @@ public sealed class WorkloadGatewayOptions
     [Range(1, 300)]
     public int CommandTimeoutSeconds { get; set; } = 30;
 
-    [Range(1, 3_600)]
-    public int InstallFenceMaxHoldSeconds { get; set; } = 120;
-
     public TimeSpan HelloTimeout => TimeSpan.FromSeconds(HelloTimeoutSeconds);
     public TimeSpan ServerPingInterval => TimeSpan.FromSeconds(ServerPingSeconds);
     public TimeSpan HandshakeRateLimitWindow => TimeSpan.FromSeconds(HandshakeRateLimitWindowSeconds);
     public TimeSpan ReauthWindow => TimeSpan.FromSeconds(ReauthWindowSeconds);
     public TimeSpan CommandTimeout => TimeSpan.FromSeconds(CommandTimeoutSeconds);
-    public TimeSpan InstallFenceMaxHold => TimeSpan.FromSeconds(InstallFenceMaxHoldSeconds);
 
     [Range(1, 8_760)]
     public int RecentHandshakeFailureWindowHours { get; set; } = 24;

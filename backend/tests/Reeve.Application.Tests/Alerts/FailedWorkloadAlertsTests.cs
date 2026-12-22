@@ -319,9 +319,6 @@ public sealed class FailedWorkloadAlertsTests
         public Task<bool> ClearAsync(string fingerprint, DateTimeOffset now, DateTimeOffset? unlessSeenAfter = null,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<bool> ClearRollAsync(string fingerprint, Guid intentId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
         public Task<bool> AcknowledgeAsync(string fingerprint, Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 

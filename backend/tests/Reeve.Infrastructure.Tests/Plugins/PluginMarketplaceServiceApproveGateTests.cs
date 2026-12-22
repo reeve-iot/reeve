@@ -287,7 +287,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         GrantCodes(PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove);
         DiffReturns(NonEscalatingDiff());
         repoService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
-            .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, "/p", WorkloadUpdateIntentId: Guid.NewGuid()));
+            .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, WorkloadUpdateIntentId: Guid.NewGuid()));
 
         await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
@@ -308,7 +308,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         sub.EndAttempt();
         sub.ExhaustAttempts(3);
         repoService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
-            .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, "/p", WorkloadUpdateIntentId: Guid.NewGuid()));
+            .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, WorkloadUpdateIntentId: Guid.NewGuid()));
 
         await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
@@ -323,7 +323,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         SeedParked(hasDeployment: false);
         GrantCodes(PermissionCodes.IntegrationsManage);
         repoService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
-            .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, "/p"));
+            .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion));
 
         await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
@@ -343,7 +343,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         InstallPluginFromRepositoryRequest? captured = null;
         repoService
             .InstallAsync(actorId, repoId, Arg.Do<InstallPluginFromRepositoryRequest>(r => captured = r), cancellationToken: Arg.Any<CancellationToken>())
-            .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, "/plugins/a.dll"));
+            .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion));
 
         await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 
@@ -372,7 +372,7 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         DiffReturns(EscalatingDiff());
         repoService
             .InstallAsync(actorId, repoId, Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
-            .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion, "/plugins/a.dll"));
+            .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, ParkedVersion));
 
         var dto = await Service().ApproveAutoUpdateAsync(actorId, PluginTypeId, ParkedVersion, cancellationToken: default);
 

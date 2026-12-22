@@ -27,7 +27,6 @@ using Reeve.Workloads.Abstractions.Update;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.EntityFrameworkCore;
 using Reeve.Workloads.Testing;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.BackendCluster;
 using NSubstitute.ExceptionExtensions;
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -51,7 +50,6 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
     private readonly Guid actorId = Guid.NewGuid();
     private readonly Guid repoId = Guid.NewGuid();
     private readonly Guid instanceId = Guid.NewGuid();
-    private IBackendSilos silos = new FixedBackendSilos(1);
 
     public PluginRepositoryServiceAutoUpdateRollingTests()
     {
@@ -72,7 +70,8 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
       "declared": {{PluginFixtureEntry.DeclaredSection}},
       "minSdkVersion": "1.0.0",
       "sha256": "{{Sha256}}",
-      "permissions": ["devices.read"]
+      "permissions": ["devices.read", "http.outbound"],
+      "hosts": [{{(version == CandidateVersion ? "\"api.example.com\", \"cloud.example.com\"" : "\"api.example.com\"")}}]
     }
     """;
 
@@ -146,21 +145,6 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
         await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
     }
 
-    [Fact]
-    public async Task A_backend_cluster_that_cannot_be_read_waits_without_judging_the_candidate_or_reporting_a_stall()
-    {
-        var unreadable = Substitute.For<IBackendSilos>();
-        unreadable.CountActiveAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("not counted"));
-        silos = unreadable;
-        SeedRollingUpdate(phaseAge: TimeSpan.FromHours(3));
-
-        var sub = await RunSweepAsync();
-
-        logger.Warnings.Should().ContainSingle().Which.Should().Contain("skips its stall check");
-        sub.PendingApprovalVersion.Should().BeNull();
-        await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
-        await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
-    }
 
     [Fact]
     public async Task An_update_that_has_stalled_is_reported_on_every_pass()
@@ -257,7 +241,6 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
             Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            Substitute.For<IClusterMutexProvider>(),
             pluginsOptions,
             new FixedClock(Now),
             new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
@@ -265,8 +248,8 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
             oci,
             Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -279,19 +262,17 @@ public sealed class PluginRepositoryServiceAutoUpdateRollingTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             activeUpdates: new ActivePluginUpdates(
-                workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)), silos),
+                workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads))),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());

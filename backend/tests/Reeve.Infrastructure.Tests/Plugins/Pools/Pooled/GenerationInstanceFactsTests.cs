@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Tests.Shared;
@@ -19,7 +20,7 @@ public sealed class GenerationInstanceFactsTests
 
     public GenerationInstanceFactsTests() => facts = new GenerationInstanceFacts(view, Substitute.For<IServiceScopeFactory>());
 
-    private static PluginTypeEntry Entry => new(TypeId, Guid.Empty, "1.0.0", "sha", null);
+    private static PluginTypeEntry Entry => new(TypeId, Guid.Empty, "1.0.0", "sha", SignatureStatus.Verified);
 
     private PluginConfig PublishAll() => view.Publish(
         PluginInstanceState.Build([(instance, TypeId, true, 3)], null),

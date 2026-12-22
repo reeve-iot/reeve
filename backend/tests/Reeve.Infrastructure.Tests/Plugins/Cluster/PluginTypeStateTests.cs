@@ -7,72 +7,20 @@ namespace Reeve.Infrastructure.Tests.Plugins.Cluster;
 
 public sealed class PluginTypeStateTests
 {
-    private static readonly Guid Repo = Guid.NewGuid();
-    private static readonly IReadOnlyList<(string TypeId, DateTimeOffset UninstalledUtc)> NoUninstalls = [];
-
-    private static PluginInstallation Install(string typeId, string version, Guid? repo = null, DateTimeOffset? at = null)
-    {
-        var installation = new PluginInstallation(repo ?? Repo, typeId, version, Guid.Empty, at ?? DateTimeOffset.UnixEpoch);
-        installation.SetArtifactSnapshot(new string('a', 64), null);
-        return installation;
-    }
+    private static PluginInstallation Install(string typeId, string version, DateTimeOffset at) =>
+        new(Guid.NewGuid(), typeId, version, Guid.Empty, at);
 
     [Fact]
-    public void An_installation_becomes_an_entry_keyed_by_its_type_id()
+    public void The_most_recent_installation_of_a_type_is_its_entry_whatever_the_case_of_the_id()
     {
-        var state = PluginTypeState.Build([Install("acme.driver", " 1.2.0 ")], NoUninstalls, null);
+        var older = Install("acme.driver", "1.0.0", DateTimeOffset.UnixEpoch);
+        var newer = Install("acme.driver", "2.0.0", DateTimeOffset.UnixEpoch.AddDays(1));
 
-        var entry = state.Types["acme.driver"];
-        entry.TypeId.Should().Be("acme.driver");
-        entry.InstalledVersion.Should().Be("1.2.0");
-        entry.RepositoryId.Should().Be(Repo);
-        entry.IsInstalled.Should().BeTrue();
-    }
+        var state = PluginTypeState.Build([older, newer]);
 
-    [Fact]
-    public void An_unchanged_entry_keeps_the_previous_object_and_a_changed_one_gets_a_new_object()
-    {
-        var first = PluginTypeState.Build([Install("acme.a", "1.0.0"), Install("acme.b", "1.0.0")], NoUninstalls, null);
-
-        var second = PluginTypeState.Build([Install("acme.a", "1.0.0"), Install("acme.b", "2.0.0")], NoUninstalls, first);
-
-        second.Types["acme.a"].Should().BeSameAs(first.Types["acme.a"]);
-        second.Types["acme.b"].Should().NotBeSameAs(first.Types["acme.b"]);
-        second.Types["acme.b"].InstalledVersion.Should().Be("2.0.0");
-    }
-
-    [Fact]
-    public void A_tombstone_becomes_an_uninstalled_entry()
-    {
-        var at = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
-
-        var state = PluginTypeState.Build([], [("acme.gone", at)], null);
-
-        var entry = state.Types["acme.gone"];
-        entry.IsInstalled.Should().BeFalse();
-        entry.UninstalledUtc.Should().Be(at);
-        entry.InstalledVersion.Should().BeNull();
-        entry.RepositoryId.Should().BeNull();
-    }
-
-    [Fact]
-    public void An_unchanged_tombstone_keeps_the_previous_object()
-    {
-        var at = DateTimeOffset.UnixEpoch;
-        var first = PluginTypeState.Build([], [("acme.gone", at)], null);
-
-        var second = PluginTypeState.Build([], [("acme.gone", at)], first);
-
-        second.Types["acme.gone"].Should().BeSameAs(first.Types["acme.gone"]);
-    }
-
-    [Fact]
-    public void A_removed_installation_leaves_no_entry()
-    {
-        var first = PluginTypeState.Build([Install("acme.a", "1.0.0")], NoUninstalls, null);
-
-        var second = PluginTypeState.Build([], NoUninstalls, first);
-
-        second.Types.Should().BeEmpty();
+        var entry = state.Find("ACME.Driver")!;
+        entry.InstalledVersion.Should().Be("2.0.0");
+        entry.RepositoryId.Should().Be(newer.RepositoryId);
+        state.Find("acme.other").Should().BeNull();
     }
 }

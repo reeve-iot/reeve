@@ -14,7 +14,6 @@ is in [workloads](../architecture/workloads.md). The rest of the configuration i
 | `Workloads:OrphanSweep:Enabled` | `true` | The background step `workload-orphans`, which removes workloads that no plugin instance and no application owns |
 | `Workloads:OrphanSweep:Interval` | `00:05:00` | How often it runs. Must be longer than zero, or the start is refused |
 | `Workloads:OrphanSweep:MaxOrphansPerPass` | `5` | Most workloads it removes in one pass. When more have no owner, it removes none |
-| `Workloads:PluginRoll:*` | | See [the plugin roll](#the-plugin-roll) |
 | `Workloads:ProductImages:Components:<component>:Ref`, `Tag`, `Digest` | `matter-bridge`: `Ref` `ghcr.io/reeve-iot/reeve-matter-bridge`; `plugin-pool`: `Ref` `ghcr.io/reeve-iot/reeve-plugin-pool`; `media-plane`: `Ref` `ghcr.io/reeve-iot/reeve-media-plane`; for each `Tag` the running Reeve version | The image an application's `image.component` runs. A `plugin-pool` override should name the backend's own build: a pool of another build is served, calls between the builds may fail, and an alert names the pool after 10 minutes. `Ref` carries no tag, so a registry mirror applies to it. With `Digest` the render pins by digest; a tag alone renders as it is. A component with no entry fails closed at render |
 | `Workloads:Reconciler:*`, `Workloads:Repairs:*` | | See [reconciler and repair thresholds](#reconciler-and-repair-thresholds) |
 
@@ -32,7 +31,6 @@ Node-local workload state lives under `/var/lib/reeve/workloads/{pluginTypeId}/{
 | `HandshakeRateLimitWindowSeconds` | `60` | 1-3600 | The window |
 | `ReauthWindowSeconds` | `300` | 30-86400 | A session this close to its token's expiry is sent one reauth frame |
 | `CommandTimeoutSeconds` | `30` | 1-300 | How long a command sent from another replica waits for its response before it times out. It is also the answer budget of a plugin call passed to the replica that holds the plugin's connection lease, capped at `Cluster:ActionTimeBudget` minus 2 s |
-| `InstallFenceMaxHoldSeconds` | `120` | 1-3600 | Part of the lease arithmetic of [the plugin roll](#the-plugin-roll). Keep it the same on every replica, and change it only while no update is at its plugin roll |
 | `RecentHandshakeFailureWindowHours` | `24` | 1-8760 | How long a failed handshake counts as recent on System status and in the gateway-status endpoint. Older failures are not counted or listed |
 
 ### Sidecar environment
@@ -291,30 +289,3 @@ The workload libraries read these keys. Each is a number of seconds, and the env
 | `Workloads:Reconciler:DeployStalledAfterSeconds` | `600` | A workload that is still not ready this long after its deploy started is reported `Degraded` with the engine's reason. |
 | `Workloads:Repairs:StuckWarningAfterSeconds` | `900` | A workload left `Degraded`, `Failed` or `Unknown` this long raises the `workload.<id>.stuck` repair, as a Warning, and as an Error for `Failed`. |
 | `Workloads:Repairs:CrashLoopWindowSeconds` | `900` | A restart count that has not risen for this long clears the `crashloop` repair. |
-
-## The plugin roll
-
-`Workloads:PluginRoll` paces and bounds the turns in which an update reloads the fleet one replica at a time. See
-[how it works](running-multiple-replicas.md#a-plugin-update-reloads-one-replica-at-a-time) and
-[when it halts](upgrading.md#a-plugin-update-that-halts). All values are checked at start. These stop the start: a turn
-that could not outlive its lease and a drain that would use up the shutdown budget.
-
-| Setting | Default | Effect |
-|---|---|---|
-| `TurnBudgetSeconds` | `300` | Longest a turn may renew its claim. A turn still running after it halts the walk. Must be greater than `TurnLeaseSeconds` |
-| `TurnLeaseSeconds` | `30` | The claim's lease, on the database clock, renewed every third of it |
-| `NudgeRetrySeconds` | `30` | How often a replica that has not started its turn is sent it again, and how often the fleet is asked for fresh reports before the roll finishes |
-| `ReplicaLivenessSeconds` | `30` | How often the roll drops the reports of replicas that left its census, and how long such reports are kept |
-| `TurnDrainSeconds` | `10` | How long a stopping replica waits for its turns in flight to release their rows. At most half of `Hosting:ShutdownTimeoutSeconds` |
-
-The time values are positive whole seconds.
-
-**The fleet is the active silos of the backend cluster.** The roll counts them on every call, so no setting says how many
-replicas take part, and the chart supports no autoscaling.
-
-- If the silos cannot be counted, the roll waits with "the backend cluster is not readable" and never finishes on a count it could not read.
-- The roll waits for the fleet only for a replica whose silo is active but which the census does not count, such as a fenced one, or a crashed one until Orleans declares it dead. A replica that stopped gracefully leaves the silos and the census, so the roll does not wait for it. There is no overall timeout: the roll stays at "waiting for the fleet" until enough members return, or Give up ends it.
-- The target follows the active silos, so it grows when a replica joins.
-- With one replica, a turn may fence the only replica serving.
-
-The fence bound also reads `Workloads:Gateway:InstallFenceMaxHoldSeconds` (120 s). Keep it the same on every replica.

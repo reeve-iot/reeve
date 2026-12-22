@@ -8,7 +8,7 @@ import { queryKeys } from '../../lib/queryKeys'
 import { renderApp, warmUpRoute } from '../../test/render'
 import { buildPluginInstance } from '../../test/fixtures'
 import { server } from '../../test/server'
-import type { PluginInstanceResponse, PluginTypeResponse } from '../../contracts/generated/plugins'
+import type { PluginInstanceResponse, PluginOperation, PluginTypeResponse } from '../../contracts/generated/plugins'
 
 const pluginTypeFixture: PluginTypeResponse = {
   pluginTypeId: 'zigbee2mqtt',
@@ -309,7 +309,7 @@ describe('PluginsPage', () => {
     expect(screen.getAllByText('Not assigned to a pool')).toHaveLength(1)
   })
 
-  it('shows no plugins discovered state in types tab', async () => {
+  it('shows that no plugin is installed in types tab', async () => {
     vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
     vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([])
 
@@ -318,7 +318,7 @@ describe('PluginsPage', () => {
     const tab = await screen.findByRole('tab', { name: /available plugins/i })
     await userEvent.click(tab)
 
-    expect(await screen.findByText(/no plugins discovered/i)).toBeInTheDocument()
+    expect(await screen.findByText(/no plugins installed/i)).toBeInTheDocument()
   })
 
   it('shows delete confirmation when delete button is clicked', async () => {
@@ -369,18 +369,6 @@ describe('PluginsPage', () => {
     expect(await screen.findByText('Connection timeout')).toBeInTheDocument()
   })
 
-  it('renders the "Requires restart" badge when the instance requiresRestart is true', async () => {
-    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
-    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([
-      { ...pluginInstanceFixture, requiresRestart: true, restartReason: 'unsupported ABI 0.5.0', artifactRejectedReason: null },
-    ])
-
-    await renderApp({ path: '/app/admin/plugins' })
-
-    await screen.findByText('My Zigbee Bridge')
-    expect(screen.getByTestId('requires-restart-badge')).toBeInTheDocument()
-  })
-
   it('attributes the health status to the replica that reported it', async () => {
     vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
     vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([
@@ -409,16 +397,33 @@ describe('PluginsPage', () => {
     expect(screen.getByTestId('health-status-chip')).toHaveTextContent(/^Healthy$/)
   })
 
-  it('does NOT render the "Requires restart" badge when requiresRestart is false', async () => {
-    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
-    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([
-      { ...pluginInstanceFixture, requiresRestart: false, artifactRejectedReason: null },
+  it('shows the operation of each plugin on its instance and on its type', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture, secondPluginType])
+    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([pluginInstanceFixture, secondPluginInstance])
+    const operation: PluginOperation = {
+      id: 'abababab-abab-4bab-8bab-abababababab', pluginTypeId: pluginTypeFixture.pluginTypeId, kind: 'Update', phase: 'UpdatingContainers',
+      fromVersion: '1.0.0', toVersion: '2.3.0', reasonCode: null, reason: null, startedUtc: '2026-05-01T10:00:00Z',
+      changedUtc: '2026-05-01T10:00:00Z', finishedUtc: null, workloadUpdateIntentId: null,
+    }
+    vi.spyOn(apiClient.plugins, 'getOperations').mockResolvedValue([
+      operation,
+      {
+        ...operation, id: 'acacacac-acac-4cac-8cac-acacacacacac', pluginTypeId: secondPluginType.pluginTypeId, phase: 'Failed',
+        reason: 'The plugin pool does not answer.', finishedUtc: '2026-05-01T10:01:00Z',
+      },
     ])
 
     await renderApp({ path: '/app/admin/plugins' })
 
-    await screen.findByText('My Zigbee Bridge')
-    expect(screen.queryByTestId('requires-restart-badge')).not.toBeInTheDocument()
+    const updating = within(await screen.findByRole('group', { name: 'Plugin instance My Zigbee Bridge' }))
+    expect(await updating.findByRole('link', { name: 'View the update' })).toHaveAttribute('href', `/app/admin/plugins/${pluginInstanceFixture.id}/deployment`)
+    expect(within(screen.getByRole('group', { name: 'Plugin instance Discovery Host' })).getByRole('status'))
+      .toHaveTextContent('Installing 2.3.0 failed: The plugin pool does not answer.')
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Available plugins' }))
+
+    expect(within(screen.getByRole('group', { name: `Plugin type ${pluginTypeFixture.displayName}` })).getByRole('status'))
+      .toHaveTextContent('Updating the containers')
   })
 })
 

@@ -159,8 +159,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
             this.owner = owner;
             var factory = new PooledPluginFactories(
                     InertTypeVerification.Instance,
-                    new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
-                    InertFileLists.Instance,
+                    TestPluginBuilds.Over(InertFileLists.Instance),
                     new FixedPoolAssignments(),
                     new PoolFailures(),
                     new PooledBindings(),
@@ -171,7 +170,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                     new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions())),
                     new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
                     new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true))
-                .Create(pluginTypeId, "1.0.0", owner.assemblyPath, Declaration);
+                .Create(pluginTypeId, "1.0.0", new Reeve.Infrastructure.Plugins.Builds.PluginBuildRef.InDirectory(owner.assemblyPath), Declaration);
             registry = new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [pluginTypeId] = factory },
                 new DiscoveryMatcherIndex([]));

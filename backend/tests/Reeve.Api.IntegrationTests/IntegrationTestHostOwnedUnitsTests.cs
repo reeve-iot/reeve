@@ -38,10 +38,6 @@ public sealed class IntegrationTestHostOwnedUnitsTests
         factory.Services.GetServices<MaintenanceStepDefinition>().Should().NotContain(step => step.Step == typeof(WorkloadOrphansStep));
 
     [Fact]
-    public void No_host_this_suite_builds_runs_the_plugin_artifact_store_repair() =>
-        AdvertisedKinds().Should().NotContain(PluginArtifactStoreOwnedUnit.Key);
-
-    [Fact]
     public void The_hosts_this_suite_builds_still_register_the_other_idempotent_units() =>
         AdvertisedKinds().Should().Contain(WorkflowJournalReconcileOwnedUnit.Key);
 

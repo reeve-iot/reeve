@@ -19,11 +19,6 @@ public static class PluginInstallationWriter
             return null;
         }
 
-        var tombstones = await db.PluginUninstallTombstones
-            .Where(tombstone => tombstone.TypeId == pluginTypeId)
-            .ToListAsync(cancellationToken);
-        db.PluginUninstallTombstones.RemoveRange(tombstones);
-
         var forRepository = await db.PluginInstallations
             .Where(i => i.RepositoryId == repositoryId)
             .ToListAsync(cancellationToken);

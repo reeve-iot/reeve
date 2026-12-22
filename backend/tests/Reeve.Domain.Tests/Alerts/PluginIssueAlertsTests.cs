@@ -9,7 +9,6 @@ public sealed class PluginIssueAlertsTests
 
     [Theory]
     [InlineData("secret_unreadable", "plugin.secret_unreadable")]
-    [InlineData("workload.web.module_swap_incomplete", "plugin.roll_incomplete")]
     [InlineData("workload.web.stuck", "workload.diagnostic")]
     [InlineData("workload.web.crashloop", "workload.diagnostic")]
     [InlineData("workload.web.version_skew", "workload.diagnostic")]
@@ -22,19 +21,10 @@ public sealed class PluginIssueAlertsTests
 
     [Theory]
     [InlineData("workload..stuck")]
-    [InlineData("workload. .module_swap_incomplete")]
+    [InlineData("workload. .stuck")]
     public void A_workload_code_naming_no_workload_is_a_plain_plugin_issue(string code) =>
         PluginIssueAlerts.FingerprintOf(Instance, code).Canonical.Should().StartWith("plugin.issue|");
 
-    [Fact]
-    public void A_roll_alert_is_keyed_by_workload_so_two_workloads_of_one_instance_do_not_share_one()
-    {
-        var web = PluginIssueAlerts.FingerprintOf(Instance, "workload.web.module_swap_incomplete");
-        var worker = PluginIssueAlerts.FingerprintOf(Instance, "workload.worker.module_swap_incomplete");
-
-        web.Hash.Should().NotBe(worker.Hash);
-        web.Hash.Should().Be("c59203dc8b3bbfc758396c4ac3aa3c1fab7129a3cdf90e0d58affc05281fdf2e");
-    }
 
     [Fact]
     public void A_diagnostic_alert_is_keyed_by_the_full_code()
@@ -52,7 +42,6 @@ public sealed class PluginIssueAlertsTests
 
     [Theory]
     [InlineData("secret_unreadable")]
-    [InlineData("workload.web.module_swap_incomplete")]
     [InlineData("workload.web.stuck")]
     public void Core_mapped_codes_reject_subjects(string code)
     {

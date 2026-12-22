@@ -3,10 +3,11 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
-using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Operations;
 
 namespace Reeve.Api.IntegrationTests;
 
@@ -108,25 +109,24 @@ public sealed class PluginUninstallTypeApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Reinstall_writer_clears_the_uninstall_tombstone_with_its_installation_write()
+    public async Task Uninstalling_a_type_whose_install_is_running_returns_409_with_the_reason()
     {
         var adminId = await SeedAdministratorAsync();
         await SeedInstallationAsync("acme-agent", adminId);
+        var operations = factory.Services.GetRequiredService<IPluginOperations>();
+        var install = await operations.BeginAsync(
+            new PluginOperationStart(PluginOperationKind.Install, "acme-agent", null, null, "2.0.0", adminId), CancellationToken.None);
 
-        var uninstall = await client.DeleteAsync("/api/plugins/types/acme-agent");
-        uninstall.StatusCode.Should().Be(HttpStatusCode.NoContent, await uninstall.Content.ReadAsStringAsync());
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            (await db.PluginUninstallTombstones.AsNoTracking().CountAsync(t => t.TypeId == "acme-agent"))
-                .Should().Be(1, "the durable uninstall leaves positive evidence for replicas");
+        var refused = await client.DeleteAsync("/api/plugins/types/acme-agent");
 
-            await PluginInstallationWriter.UpsertAsync(
-                db, Guid.NewGuid(), "acme-agent", "2.0.0", adminId, factory.Clock.UtcNow, CancellationToken.None);
-            await db.SaveChangesAsync();
-            (await db.PluginUninstallTombstones.AsNoTracking().CountAsync(t => t.TypeId == "acme-agent"))
-                .Should().Be(0, "a new installation record and tombstone removal share this save");
-        }
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var body = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("reason").GetString().Should().Be("install_in_progress");
+        (await CountInstallationsAsync("acme-agent")).Should().Be(1);
+
+        await operations.DoneAsync(install.Id, CancellationToken.None);
+        (await client.DeleteAsync("/api/plugins/types/acme-agent")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await CountInstallationsAsync("acme-agent")).Should().Be(0);
     }
 
     [Fact]
