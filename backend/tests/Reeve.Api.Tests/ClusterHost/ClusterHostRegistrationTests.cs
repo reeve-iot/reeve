@@ -289,7 +289,7 @@ public sealed class ClusterHostRegistrationTests
         var finished = await Task.WhenAny(resolution, Task.Delay(TimeSpan.FromSeconds(10)));
 
         finished.Should().BeSameAs(resolution, "a circular dependency never finishes resolving");
-        (await resolution).Should().OnlyHaveUniqueItems().And.BeEquivalentTo(Enum.GetValues<ConfigGroup>().Except([ConfigGroup.Workloads]));
+        (await resolution).Should().OnlyHaveUniqueItems().And.BeEquivalentTo(Enum.GetValues<ConfigGroup>());
         slots.Should().BeOfType<DeadlockRetryingClusterSlots>("every mutex acquire goes through the deadlock retry");
         cooldown.Should().BeOfType<Reeve.Infrastructure.Automations.Triggers.ClusterCooldownGate>("the host registers the Redis claims it is built on");
         fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveWorkflowFireDedup>();

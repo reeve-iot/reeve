@@ -15,8 +15,6 @@ public sealed partial class DeclaredWorkloadSettingsWriter(
     IManagedWorkloadSettings managed,
     DeclaredWorkloadSettingsReader declarations,
     ManagedWorkloadJudgement judgement,
-    IWorkloadSettingsRefresh refresh,
-    IWorkloadOrchestratorSettingsChanges changes,
     IOpenAlertReader openAlerts,
     TimeProvider time,
     ILogger<DeclaredWorkloadSettingsWriter> logger)
@@ -105,7 +103,6 @@ public sealed partial class DeclaredWorkloadSettingsWriter(
             var proposed = part.Propose(stored);
             if (part.Same(WorkloadSettingsRows.From(stored), WorkloadSettingsRows.From(proposed))) return (false, null);
 
-            await refresh.RefreshAsync(cancellationToken).ConfigureAwait(false);
             if (ManagedWorkloadJudgement.RefusalOf(await part.JudgeAsync(cancellationToken).ConfigureAwait(false)) is { } refusal) return (false, refusal);
 
             await store.SaveAsync(proposed, part.Rows, cancellationToken).ConfigureAwait(false);
@@ -114,7 +111,6 @@ public sealed partial class DeclaredWorkloadSettingsWriter(
 
         consentOwed = true;
         LogApplied(logger, part.Feature);
-        await WorkloadSettingsChangePublisher.PublishAsync(refresh, changes, logger).ConfigureAwait(false);
         return (true, null);
     }
 

@@ -41,8 +41,6 @@ public sealed class TestController : ControllerBase
     private readonly Reeve.Infrastructure.Plugins.DeviceIngestViewCache _ingestViews;
     private readonly IConfigChanges _configChanges;
     private readonly IPluginInstanceOutageDrain _outageDrain;
-    private readonly Reeve.Infrastructure.Workloads.HostSettings.IWorkloadSettingsRefresh _workloadSettingsRefresh;
-    private readonly Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsChanges _workloadSettingsChanges;
 
     public TestController(
         E2ETestClock clock,
@@ -55,12 +53,8 @@ public sealed class TestController : ControllerBase
         WorkloadsDbContext workloads,
         Reeve.Infrastructure.Plugins.DeviceIngestViewCache ingestViews,
         IConfigChanges configChanges,
-        IPluginInstanceOutageDrain outageDrain,
-        Reeve.Infrastructure.Workloads.HostSettings.IWorkloadSettingsRefresh workloadSettingsRefresh,
-        Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsChanges workloadSettingsChanges)
+        IPluginInstanceOutageDrain outageDrain)
     {
-        _workloadSettingsRefresh = workloadSettingsRefresh;
-        _workloadSettingsChanges = workloadSettingsChanges;
         _clock = clock;
         _dbContext = dbContext;
         _initializer = initializer;
@@ -212,12 +206,6 @@ public sealed class TestController : ControllerBase
         await ClearAuthenticationSessionsAsync();
         await _initializer.InitializeAsync(cancellationToken);
         await ResetDeviceStateAsync(cancellationToken);
-        if (!preserveSubstrate)
-        {
-            await _workloadSettingsRefresh.RefreshAsync(cancellationToken);
-            await _workloadSettingsChanges.ChangedAsync(cancellationToken);
-        }
-
         return Ok();
     }
 

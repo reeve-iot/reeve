@@ -1,4 +1,5 @@
 using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Contracts.Workloads;
 using Reeve.Workloads.Abstractions.Contracts;
 
@@ -6,7 +7,7 @@ namespace Reeve.Infrastructure.Workloads.HostSettings;
 
 public sealed class WorkloadSettingsFeatureConfig<TConfig>(
     string feature,
-    DatabaseWorkloadSettingsSource source,
+    IConfigView<WorkloadSettingsSnapshot> view,
     bool managed,
     Func<WorkloadOrchestratorSettings, TConfig> project) : IFeatureConfig<TConfig>
     where TConfig : class
@@ -16,7 +17,7 @@ public sealed class WorkloadSettingsFeatureConfig<TConfig>(
     public bool IsManaged => managed;
 
     public TConfig? TryGet() =>
-        source.Loaded is { } snapshot ? project(GatewayUrlsInDocument.With(snapshot.Library, snapshot.Gateway)) : null;
+        view.TryGet() is { } snapshot ? project(GatewayUrlsInDocument.With(snapshot.Library, snapshot.Gateway)) : null;
 
     public void EnsureWritable()
     {

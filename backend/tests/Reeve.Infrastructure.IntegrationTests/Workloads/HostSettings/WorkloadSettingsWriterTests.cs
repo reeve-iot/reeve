@@ -92,7 +92,7 @@ public sealed class WorkloadSettingsWriterTests
         var harness = new HostSettingsHarness(db);
         await harness.Store.SaveAsync(GatewayUrlsInDocument.With(Installation(provider: "kubernetes"), Urls));
         harness.UseRealJudge(instances);
-        await harness.Source.RefreshAsync();
+        await harness.Settings.ReloadAsync(CancellationToken.None);
         return harness;
     }
 

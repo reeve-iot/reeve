@@ -17,6 +17,10 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
+using NSubstitute;
+using Reeve.Infrastructure.Workloads.HostSettings;
+using Reeve.Infrastructure.Workloads.Managed;
+using Reeve.Workloads.Abstractions;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Configuration.Live;
@@ -59,6 +63,10 @@ public sealed partial class WatchedTablesTests
             .Build());
         services.AddSingleton(new RuntimeSettingsEncryptor(TestDbContextFactory.DataProtectionProvider));
         services.AddSingleton(new OidcSettingsResolver(TestDbContextFactory.DataProtectionProvider, NullLogger.Instance, new KnownSecretRegistry()));
+        services.AddSingleton(TestDbContextFactory.DataProtectionProvider);
+        services.AddSingleton<IManagedWorkloadSettings>(new ManagedWorkloadSettings(ProvidersManaged: false, OrchestratorManaged: false));
+        services.AddSingleton(Substitute.For<IWorkloadOrchestratorSettingsRules>());
+        services.AddSingleton<WorkloadSecretProtection>();
         services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connectionString), optionsLifetime: ServiceLifetime.Singleton);
         services.AddWorkflows(workflows => workflows.ConfigureDbContext(options => options.UseNpgsql(connectionString))).AddPostgreSqlSchema();
         return services.AddConfigurationCore().AddConfigurationGroups().BuildServiceProvider();

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Singletons;
@@ -20,9 +21,8 @@ public static class ManagedWorkloadServiceCollectionExtensions
         var orchestratorManaged = services.AddDeclaredFeature(configuration, FeatureKeys.WorkloadOrchestrator, WorkloadOrchestratorDescriptor.SectionName);
 
         services.AddSingleton<DatabaseWorkloadSettingsSource>();
-        services.AddSingleton<IWorkloadSettingsRefresh>(sp => sp.GetRequiredService<DatabaseWorkloadSettingsSource>());
         services.AddSingleton<IManagedWorkloadSettings>(new ManagedWorkloadSettings(providersManaged, orchestratorManaged));
-        services.AddSingleton<IWorkloadGatewaySettingsReader>(sp => new WorkloadGatewaySettingsReader(sp.GetRequiredService<DatabaseWorkloadSettingsSource>()));
+        services.AddSingleton<IWorkloadGatewaySettingsReader, WorkloadGatewaySettingsReader>();
 
         services.AddSingleton<ManagedWorkloadJudgement>();
         services.AddSingleton<DeclaredWorkloadSettingsReader>();
@@ -31,10 +31,10 @@ public static class ManagedWorkloadServiceCollectionExtensions
         services.AddHomeSingleton<IDeclaredWorkloadSettingsGrain>();
 
         services.AddSingleton<IFeatureConfig<WorkloadProvidersConfig>>(sp => new WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>(
-            FeatureKeys.WorkloadProviders, sp.GetRequiredService<DatabaseWorkloadSettingsSource>(), providersManaged,
+            FeatureKeys.WorkloadProviders, sp.GetRequiredService<IConfigView<WorkloadSettingsSnapshot>>(), providersManaged,
             WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>.Providers));
         services.AddSingleton<IFeatureConfig<WorkloadOrchestratorConfig>>(sp => new WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>(
-            FeatureKeys.WorkloadOrchestrator, sp.GetRequiredService<DatabaseWorkloadSettingsSource>(), orchestratorManaged,
+            FeatureKeys.WorkloadOrchestrator, sp.GetRequiredService<IConfigView<WorkloadSettingsSnapshot>>(), orchestratorManaged,
             WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>.Orchestrator));
 
         if (providersManaged && !string.IsNullOrWhiteSpace(configuration[$"{WorkloadStorageClassSeedOptions.SectionName}:{nameof(WorkloadStorageClassSeedOptions.DefaultStorageClassName)}"]))

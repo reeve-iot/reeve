@@ -1,10 +1,9 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
-using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Infrastructure.Workloads.HostSettings;
+using Reeve.Tests.Shared;
 using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Kubernetes;
 using Xunit;
@@ -14,28 +13,22 @@ namespace Reeve.Infrastructure.Tests.Workloads.HostSettings;
 
 public sealed class WorkloadSettingsFeatureConfigTests
 {
-    private readonly IWorkloadSettingsStore store = Substitute.For<IWorkloadSettingsStore>();
-    private readonly DatabaseWorkloadSettingsSource source;
+    private readonly FakeConfigView<WorkloadSettingsSnapshot> settings = new();
     private readonly IFeatureConfig<WorkloadProvidersConfig> providers;
     private readonly IFeatureConfig<WorkloadOrchestratorConfig> orchestrator;
 
     public WorkloadSettingsFeatureConfigTests()
     {
-        var services = new ServiceCollection();
-        services.AddScoped(_ => store);
-        source = new DatabaseWorkloadSettingsSource(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
         providers = new WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>(
-            FeatureKeys.WorkloadProviders, source, false, WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>.Providers);
+            FeatureKeys.WorkloadProviders, settings, false, WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>.Providers);
         orchestrator = new WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>(
-            FeatureKeys.WorkloadOrchestrator, source, false, WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>.Orchestrator);
+            FeatureKeys.WorkloadOrchestrator, settings, false, WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>.Orchestrator);
     }
 
     [Fact]
-    public async Task Both_features_read_the_database_rows_and_are_never_managed()
+    public void Both_features_read_the_database_rows_and_are_never_managed()
     {
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(
-            GatewayUrlsInDocument.With(Installation(), new GatewaySettingsRow("ws://docker", null, null, null)));
-        await source.GetAsync();
+        settings.Publish(new WorkloadSettingsSnapshot(Installation(), new GatewaySettingsRow("ws://docker", null, null, null)));
 
         var entries = providers.TryGet()!.Providers;
         var selection = orchestrator.TryGet()!;
@@ -58,10 +51,9 @@ public sealed class WorkloadSettingsFeatureConfigTests
     }
 
     [Fact]
-    public async Task Settings_never_saved_answer_the_defaults()
+    public void Settings_never_saved_answer_the_defaults()
     {
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns((Reeve.Workloads.Abstractions.Contracts.WorkloadOrchestratorSettings?)null);
-        await source.GetAsync();
+        settings.Publish(new WorkloadSettingsSnapshot(WorkloadSettingsDefaults.Initial(), GatewaySettingsRow.Empty));
 
         providers.TryGet()!.Providers.Should().BeEmpty();
         orchestrator.TryGet().Should().BeEquivalentTo(new WorkloadOrchestratorConfig());
@@ -71,7 +63,7 @@ public sealed class WorkloadSettingsFeatureConfigTests
     public void A_declared_feature_refuses_the_panel_by_name()
     {
         var declared = new WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>(
-            FeatureKeys.WorkloadProviders, source, true, WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>.Providers);
+            FeatureKeys.WorkloadProviders, settings, true, WorkloadSettingsFeatureConfig<WorkloadProvidersConfig>.Providers);
 
         var act = declared.EnsureWritable;
 
@@ -79,11 +71,8 @@ public sealed class WorkloadSettingsFeatureConfigTests
     }
 
     [Fact]
-    public async Task A_feature_that_is_not_declared_is_writable()
+    public void A_feature_that_is_not_declared_is_writable()
     {
-        store.LoadAsync(Arg.Any<CancellationToken>()).Returns(Installation());
-        await source.RefreshAsync();
-
         var act = () => { providers.EnsureWritable(); orchestrator.EnsureWritable(); };
 
         act.Should().NotThrow();

@@ -729,10 +729,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 scope.ServiceProvider
                     .GetRequiredService<Reeve.Workloads.Core.WorkloadOrchestratorSettingsCache>()
                     .Invalidate();
-                await scope.ServiceProvider
-                    .GetRequiredService<Reeve.Infrastructure.Workloads.HostSettings.IWorkloadSettingsRefresh>().RefreshAsync();
-                await scope.ServiceProvider
-                    .GetRequiredService<Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsChanges>().ChangedAsync();
                 ((Reeve.Infrastructure.BabyMonitor.BabyMonitorCameraIndex)scope.ServiceProvider
                     .GetRequiredService<Reeve.Infrastructure.BabyMonitor.IBabyMonitorCameraIndex>()).Invalidate();
 
