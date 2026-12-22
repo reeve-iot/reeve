@@ -162,6 +162,20 @@ Upgrading:
   ingest address, and takes it over only when that replica drains, stops or restarts at another address
   ([replicas share one path](docs/architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
 
+## [1.6.0-alpha.6] - 2026-12-22
+
+An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
+1.6.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.6.0-alpha.6/CHANGELOG.md#unreleased)
+  lists.
+- New since 1.6.0-alpha.5: a plugin pool on Kubernetes can run several replicas. Instances move to another replica when
+  one stops, start again there when one dies, and an alert names a pool that runs fewer replicas than configured. The
+  pool process has a new manifest, so update every pool after the upgrade
+  ([upgrading](docs/operations/upgrading.md#plugin-pools-have-a-replica-count-and-a-health-port)).
+- Fixed since 1.6.0-alpha.5: a plugin install into a folder that cannot be written answered a bare 500 or a 403. It is
+  now refused with the folder and the setting to change.
+
 ## [1.6.0-alpha.5] - 2026-12-21
 
 An early prerelease of 1.6.0, for testing. It is not meant for production: what it introduces can still change before
