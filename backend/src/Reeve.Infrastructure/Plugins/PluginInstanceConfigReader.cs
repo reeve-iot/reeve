@@ -92,8 +92,8 @@ internal sealed class PluginInstanceConfigReader(PluginInstanceManager owner, Gu
     private async Task RecordSecretWaitAsync(
         IServiceScope secretResolver, string failingReference, SecretProviderException ex, CancellationToken cancellationToken)
     {
-        var failure = owner.SecretWaits.RecordFailure(instanceId, failingReference, ex.Kind, owner.Clock.UtcNow);
-        var reason = failure.State.Reason;
+        var failure = owner.SecretWaits.RecordFailure(instanceId, failingReference, ex.Kind);
+        var reason = failure.Wait.Reason;
         owner.FaultedPlugins[instanceId] = new StandingFault(pluginTypeId, reason);
         if (failure.ReasonChanged)
         {

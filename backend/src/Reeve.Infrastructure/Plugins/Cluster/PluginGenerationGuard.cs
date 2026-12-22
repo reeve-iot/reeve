@@ -1,6 +1,5 @@
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Generations;
-using StoredGrant = (System.Collections.Generic.IReadOnlyCollection<string> Codes, System.Collections.Generic.IReadOnlyCollection<string> DeviceTypes, System.Collections.Generic.IReadOnlyCollection<string> Hosts);
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
@@ -11,18 +10,9 @@ public interface IPluginGenerationGuard
     bool TryRegister(Guid instanceId, IGeneration? builtOn, Func<bool> publish);
 
     bool TryArm(string pluginTypeId, IGeneration? builtOn, Func<bool> publish);
-
-    IPluginDispatchView OpenDispatch();
 }
 
-public interface IPluginDispatchView : IDisposable
-{
-    bool Admits(Guid instanceId, string pluginTypeId, long? runningConfigRevision);
-
-    bool GrantIsCurrent<TState>(Guid repositoryId, string pluginTypeId, TState held, Func<TState, StoredGrant?, bool> matches);
-}
-
-internal sealed class PluginGenerationGuard(IClusterGenerations generations, IClusterScopeAccessor scopes) : IPluginGenerationGuard
+internal sealed class PluginGenerationGuard(IClusterGenerations generations) : IPluginGenerationGuard
 {
     private const string InstanceAggregate = "plugin_instance";
     private const string GrantAggregate = "plugin_grant";
@@ -74,44 +64,8 @@ internal sealed class PluginGenerationGuard(IClusterGenerations generations, ICl
         }
     }
 
-    public IPluginDispatchView OpenDispatch()
-    {
-        IClusterScopeHandle? begun = null;
-        try
-        {
-            if (scopes.Current is null)
-                begun = scopes.BeginBackground();
-            return new View(generations.TryPin(), begun);
-        }
-        catch
-        {
-            begun?.Dispose();
-            throw;
-        }
-    }
-
     private static bool GrantMoved(IGeneration builtOn, IGeneration current, string pluginTypeId) =>
         !ReferenceEquals(
             builtOn.Get<PluginGrantState>(GrantAggregate).KeyState(pluginTypeId),
             current.Get<PluginGrantState>(GrantAggregate).KeyState(pluginTypeId));
-
-    internal static bool SameType(string left, string right) =>
-        string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    private sealed class View(IGeneration? pin, IClusterScopeHandle? begun) : IPluginDispatchView
-    {
-        public bool Admits(Guid instanceId, string pluginTypeId, long? runningConfigRevision)
-        {
-            if (pin is null)
-                return false;
-            if (!pin.Get<PluginInstanceState>(InstanceAggregate).Rows.TryGetValue(instanceId, out var row) || !row.IsEnabled)
-                return false;
-            return runningConfigRevision is { } running && running >= row.ConfigRevision && SameType(row.PluginTypeId, pluginTypeId);
-        }
-
-        public bool GrantIsCurrent<TState>(Guid repositoryId, string pluginTypeId, TState held, Func<TState, StoredGrant?, bool> matches) =>
-            pin is null || matches(held, pin.Get<PluginGrantState>(GrantAggregate).Lookup(repositoryId, pluginTypeId));
-
-        public void Dispose() => begun?.Dispose();
-    }
 }
