@@ -32,6 +32,11 @@ Fixed:
 
 Upgrading:
 
+- **An execution timeout or a retry policy on a workflow that another workflow calls is refused.** Set the
+  timeout and the retry on the call node instead. A save that sets them on a called workflow, or a publish that adds a
+  call to a workflow that has them, is refused with `subworkflow-callee-run-policy`. Workflows already in this state
+  save, publish and run as before, and their save shows the finding
+  ([called workflows](docs/reference/automation-and-workflows.md#a-called-workflow-has-no-run-policy-of-its-own)).
 - **A `WaitForTrigger` or `WaitTemplate` with a timeout of zero or less no longer compiles.** Such a workflow, which used
   to fail when the node ran, is refused at publish and at start with `wait-bound-required`. A run already parked on a
   version that holds such a node ends at its next wake with `pinned_version_uncompilable`, whichever wait it is in. Write a

@@ -986,6 +986,96 @@ describe('the save answer', () => {
     expect(screen.queryByTestId('workflow-save-outcome-publish')).not.toBeInTheDocument()
   })
 
+  it.each(['Published', 'Unchanged', 'DraftCompiles'] as const)(
+    'a %s answer that carries findings lists them and keeps saying what the save did',
+    async (saved) => {
+      const user = setupUser()
+      const onSave = vi.fn().mockResolvedValue(answer(saved, [cycleDiagnostic]))
+      renderEditor(onSave)
+
+      await user.click(await screen.findByTestId('workflow-editor-save-button'))
+
+      expect(await screen.findByTestId('workflow-save-outcome')).toHaveAttribute('data-outcome', saved)
+      expect(within(await screen.findByTestId('workflow-compile-markers')).getByText(cycleDiagnostic.message)).toBeInTheDocument()
+    },
+  )
+
+  const policyDiagnostic: CompilationDiagnosticResponse = {
+    ...cycleDiagnostic, ruleId: 'subworkflow-callee-run-policy', message: 'The called workflow has a timeout.', nodeId: 'b',
+  }
+  const deviceDiagnostic: CompilationDiagnosticResponse = {
+    ...cycleDiagnostic, ruleId: 'device-type-mismatch', message: 'The device is of another type.', nodeId: 'c',
+  }
+
+  it('an Unchanged answer without findings drops the policy finding a save left', async () => {
+    const user = setupUser()
+    const onSave = vi.fn()
+      .mockResolvedValueOnce(answer('DraftCompiles', [policyDiagnostic]))
+      .mockResolvedValueOnce(answer('Unchanged'))
+    renderEditor(onSave)
+
+    await user.click(await screen.findByTestId('workflow-editor-save-draft-button'))
+    await screen.findByText(policyDiagnostic.message)
+    await user.click(screen.getByTestId('workflow-editor-save-button'))
+
+    await waitFor(() => expect(screen.getByTestId('workflow-save-outcome')).toHaveAttribute('data-outcome', 'Unchanged'))
+    expect(screen.queryByText(policyDiagnostic.message)).not.toBeInTheDocument()
+  })
+
+  it('a DraftUnchanged answer keeps the device finding beside the policy finding it carries', async () => {
+    const user = setupUser()
+    const onSave = vi.fn()
+      .mockResolvedValueOnce(answer('DraftDoesNotCompile', [deviceDiagnostic]))
+      .mockResolvedValueOnce(answer('DraftUnchanged', [policyDiagnostic]))
+    renderEditor(onSave)
+
+    await user.click(await screen.findByTestId('workflow-editor-save-draft-button'))
+    await screen.findByText(deviceDiagnostic.message)
+    await user.click(screen.getByTestId('workflow-editor-save-draft-button'))
+
+    await screen.findByText(policyDiagnostic.message)
+    expect(screen.getByText(deviceDiagnostic.message)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['stored the version as a draft', 'bbbbbbbb-0000-4000-8000-000000000009', true],
+    ['stored nothing', null, false],
+  ] as const)('a refused rollback that %s says so', async (_case, draftVersionId, stored) => {
+    const user = setupUser()
+    const detail = 'The workflow does not compile: 1 problem(s).'
+    vi.spyOn(api.workflows, 'rollback').mockRejectedValue(new ApiError(detail, 400, undefined, {
+      title: 'Bad Request', status: 400, detail, diagnostics: [policyDiagnostic],
+    }))
+    vi.spyOn(api.workflows, 'get').mockResolvedValue(makeWorkflow({ draftVersionId }))
+    queryClient.setQueryData(queryKeys.workflow(WORKFLOW_ID), makeWorkflow())
+    queryClient.setQueryData(queryKeys.workflowVersions(WORKFLOW_ID), [])
+    renderEditor(vi.fn())
+
+    await user.click(await screen.findByTestId('drawer-rollback-to-1'))
+    await user.click(await screen.findByRole('button', { name: 'Rollback' }))
+
+    const refusal = await screen.findByTestId('workflow-save-refusal')
+    expect(refusal).toHaveTextContent(detail)
+    expect(refusal.textContent?.includes('A copy of version 1 was stored as a draft and is not published.')).toBe(stored)
+    expect(queryClient.getQueryState(queryKeys.workflow(WORKFLOW_ID))?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(queryKeys.workflowVersions(WORKFLOW_ID))?.isInvalidated).toBe(true)
+  })
+
+  it('a published answer without findings clears the markers a failed save left', async () => {
+    const user = setupUser()
+    const onSave = vi.fn()
+      .mockResolvedValueOnce(answer('DraftDoesNotCompile', [cycleDiagnostic]))
+      .mockResolvedValueOnce(answer('Published'))
+    renderEditor(onSave)
+
+    await user.click(await screen.findByTestId('workflow-editor-save-button'))
+    await screen.findByTestId('workflow-compile-markers')
+    await user.click(screen.getByTestId('workflow-editor-save-button'))
+
+    await waitFor(() => expect(screen.getByTestId('workflow-save-outcome')).toHaveAttribute('data-outcome', 'Published'))
+    expect(screen.queryByText(cycleDiagnostic.message)).not.toBeInTheDocument()
+  })
+
   it('a compiling draft clears the markers a failed one left and offers Publish', async () => {
     const user = setupUser()
     const onSave = vi.fn()

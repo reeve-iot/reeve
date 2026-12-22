@@ -2,6 +2,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Automations;
 using Reeve.Infrastructure.Configuration;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Machine;
@@ -37,6 +38,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
 {
     private readonly IMachineRunStore store;
     private readonly ILogger<WorkflowRunObserver> observerLogger;
+    private readonly IWorkflowExecutionNotifier notifier;
     private readonly IServiceScopeFactory scopes;
     private readonly IMachineProgramSource programs;
     private readonly WorkflowRunScripting scripting;
@@ -56,8 +58,10 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         WorkflowRunEligibility eligibility,
         IMachineProgramSource programs,
         WorkflowRunScripting scripting,
-        IWorkflowRunMetrics metrics)
+        IWorkflowRunMetrics metrics,
+        IWorkflowExecutionNotifier notifier)
     {
+        this.notifier = notifier;
         this.store = store;
         this.scopes = scopes;
         this.programs = programs;
@@ -78,7 +82,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
     public IWorkflowRunKernel Open(Guid executionId, IMachineWakeScheduler schedule, TimeSpan retryInterval)
     {
         var execution = new WorkflowRunExecutionCount(metrics);
-        var observer = new WorkflowRunObserver(imageWarningBytes, execution, metrics, observerLogger);
+        var observer = new WorkflowRunObserver(imageWarningBytes, execution, metrics, notifier, observerLogger);
         var leaves = new WorkflowRunLeafHost(runner, scopes, scripting, execution);
         var kernel = new MachineRunKernel(
             executionId,

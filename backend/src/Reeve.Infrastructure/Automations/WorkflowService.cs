@@ -1,6 +1,8 @@
+#pragma warning disable RWMACHINE001
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -26,6 +28,7 @@ using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Machine;
 using Editor = ReeveWorkflow.Editor;
 using IWorkflowService = Reeve.Application.Automations.IWorkflowService;
 
@@ -136,6 +139,7 @@ public sealed class WorkflowService(
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(workflowId, cancellationToken).ConfigureAwait(false);
         var hosts = Seams.ReeveWorkflowEditorTransaction.JoinsAnother(db, workflowDb);
         var revisionBefore = request.AutoPublish ? 0 : await ReadRevisionAsync(workflowId, cancellationToken).ConfigureAwait(false);
+        var calledPolicy = await JudgeCalledRunPolicyAsync(userId, workflowId, request, cancellationToken).ConfigureAwait(false);
 
         var result = await TranslateAsync(() => editor.UpdateAsync(userId, workflowId, new Editor.UpdateWorkflowRequest(
             request.Name, request.Description, request.DefinitionJson,
@@ -173,9 +177,74 @@ public sealed class WorkflowService(
             ? await DisableAutomationsBrokenByAsync(workflowId, previousInputs, result.Workflow, cancellationToken).ConfigureAwait(false)
             : null;
 
+        var callerFindings = await ReadCalleePolicyFindingsAsync(workflowId, request.DefinitionJson, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<CompilationDiagnostic> shown =
+            [.. result.Diagnostics, .. calledPolicy, .. callerFindings.Where(finding => !result.Diagnostics.Any(held => SameSite(held, finding)))];
         return new UpdateWorkflowResponse(result.Workflow, cascade, outcome, result.VersionId, result.VersionNumber,
-            CompilationDiagnosticResponses.From(result.Diagnostics));
+            CompilationDiagnosticResponses.From(shown));
     }
+
+    private async Task<IReadOnlyList<CompilationDiagnostic>> JudgeCalledRunPolicyAsync(
+        Guid userId, Guid workflowId, UpdateWorkflowRequest request, CancellationToken cancellationToken)
+    {
+        var timeout = TimeoutOf(request.ExecutionTimeoutSeconds);
+        var attempts = AttemptsOf(request.RetryPolicyJson);
+        if (timeout is null && attempts is null)
+            return [];
+
+        var others = await (from workflow in workflowDb.Workflows.AsNoTracking()
+                join version in workflowDb.WorkflowVersions.AsNoTracking() on workflow.Id equals version.WorkflowId
+                where workflow.Id != workflowId && workflow.CreatedByUserId == userId
+                    && (workflow.CurrentVersionId == version.Id || workflow.DraftVersionId == version.Id)
+                    && EF.Functions.ILike(PostgresJsonFunctions.ToText(version.DefinitionJson), $"%{WorkflowGraphHelpers.SubWorkflowBlockTypeId}%")
+                select new { workflow.Name, version.DefinitionJson })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var callers = others
+            .Where(other => SubWorkflowReferences.Read(other.DefinitionJson).Contains(workflowId))
+            .Select(other => $"'{other.Name}'")
+            .Distinct()
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (callers.Count == 0)
+            return [];
+
+        var present = await workflowDb.Workflows.AsNoTracking()
+            .Where(workflow => workflow.Id == workflowId)
+            .Select(workflow => new { workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson })
+            .SingleAsync(cancellationToken).ConfigureAwait(false);
+        var message = $"This workflow is called by {string.Join(", ", callers)}, and a called workflow may not have an execution timeout or a "
+            + "retry policy of more than one attempt. Remove the setting here, or set 'timeoutSeconds', 'retryCount' and "
+            + "'retryEnabled' on the call node of each calling workflow instead.";
+        var introduced = (timeout is not null && timeout != TimeoutOf(present.ExecutionTimeoutSeconds))
+            || (attempts is not null && attempts != AttemptsOf(present.RetryPolicyJson));
+        return introduced
+            ? throw new WorkflowSaveRefusedException(message, MachineLinkRules.CalleeRunPolicy)
+            : [new CompilationDiagnostic(MachineLinkRules.CalleeRunPolicy, message)];
+    }
+
+    private static int? TimeoutOf(int? executionTimeoutSeconds) => executionTimeoutSeconds > 0 ? executionTimeoutSeconds : null;
+
+    private int? AttemptsOf(string? retryPolicyJson) =>
+        WorkflowRunAttempt.AttemptsAllowed(
+            WorkflowRunAttempt.ParseRetryPolicy(retryPolicyJson, WorkflowGraphHelpers.JsonOptions, NullLogger.Instance)) is > 1 and var attempts
+            ? attempts
+            : null;
+
+    private async Task<IReadOnlyList<CompilationDiagnostic>> ReadCalleePolicyFindingsAsync(
+        Guid workflowId, string definitionJson, CancellationToken cancellationToken)
+    {
+        var definition = JsonSerializer.Deserialize<WorkflowDefinition>(definitionJson, WorkflowGraphHelpers.JsonOptions)!;
+        var refusals = await CalledRunPolicies.FindAsync(workflowDb, workflowId, definition, cancellationToken).ConfigureAwait(false);
+        return [.. refusals.Select(refusal => new CompilationDiagnostic(
+            refusal.Code, refusal.Message, refusal.Site.NodeId, CanvasPath: CanvasPathOf(refusal.Site)))];
+    }
+
+    private static IReadOnlyList<CanvasPathSegment> CanvasPathOf(MachineNodePath site) =>
+        [.. site.Segments.Zip(site.Segments.Skip(1), (parent, child) => new CanvasPathSegment(parent.NodeId, child.Branch!))];
+
+    private static bool SameSite(CompilationDiagnostic held, CompilationDiagnostic finding) =>
+        held.RuleId == finding.RuleId && held.NodeId == finding.NodeId
+        && (held.CanvasPath ?? []).SequenceEqual(finding.CanvasPath ?? []);
 
     private static CreateWorkflowResponse Created(Editor.WorkflowEditResult result)
     {
@@ -573,6 +642,12 @@ public sealed class WorkflowService(
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(workflowId, cancellationToken).ConfigureAwait(false);
 
         var result = await TranslateAsync(() => editor.RollbackAsync(userId, workflowId, versionNumber, cancellationToken)).ConfigureAwait(false);
+        if (!result.VersionPublished)
+        {
+            await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, cancellationToken).ConfigureAwait(false);
+            throw new WorkflowDoesNotCompileException(result.Diagnostics);
+        }
+
         await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, workflowId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.rolledback", WorkflowVersionEntityType, result.VersionId!.Value, new { Id = result.Workflow.Id, From = previousVersionNumber, To = versionNumber, NewVersion = result.VersionNumber }), cancellationToken).ConfigureAwait(false);

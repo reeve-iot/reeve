@@ -1,8 +1,10 @@
+#pragma warning disable RWMACHINE001
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Persistence;
@@ -58,6 +60,7 @@ internal static class HelperTypeChangeCheck
             .ConfigureAwait(false);
 
         var runs = await UnfinishedRunsAsync(db, unreadable, cancellationToken).ConfigureAwait(false);
+        await AddMachineRunsAsync(services.GetRequiredService<IMachineRunStore>(), db, runs, cancellationToken).ConfigureAwait(false);
         var suspensions = await ParkedSuspensionsAsync(db, unreadable, cancellationToken).ConfigureAwait(false);
         var known = compiled.Select(c => c.VersionId).ToHashSet();
         var more = await CompileAsync(
@@ -203,6 +206,14 @@ internal static class HelperTypeChangeCheck
         }
 
         return counts;
+    }
+
+    private static async Task AddMachineRunsAsync(
+        IMachineRunStore machineRuns, WorkflowDbContext db, Dictionary<Guid, int> counts, CancellationToken cancellationToken)
+    {
+        var workflowIds = await db.Workflows.AsNoTracking().Select(w => w.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var pin in await machineRuns.FindPinnedAsync(null, workflowIds, cancellationToken).ConfigureAwait(false))
+            counts[pin.VersionId] = counts.GetValueOrDefault(pin.VersionId) + 1;
     }
 
     private static async Task<Dictionary<Guid, int>> ParkedSuspensionsAsync(

@@ -1,3 +1,4 @@
+#pragma warning disable RWMACHINE001
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -108,7 +109,7 @@ public sealed class WorkflowExecutionsControllerFilterTests
     }
 
     private WorkflowExecutionsController Controller(ILiveRunsUsingBlocks liveRuns, IPluginBlockTypeIds blocks) =>
-        new(_store, new Reeve.Infrastructure.Workflows.WorkflowRunCanceller(_store, Substitute.For<IWorkflowSuspensionService>(), runResumer: null!, Substitute.For<IWorkflowExecutionNotifier>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Workflows.WorkflowRunCanceller>.Instance), blocks, liveRuns)
+        new(_store, new Reeve.Infrastructure.Workflows.WorkflowRunCanceller(_store, Substitute.For<IWorkflowSuspensionService>(), runResumer: null!, Substitute.For<IWorkflowExecutionNotifier>(), Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>(), Substitute.For<Reeve.Infrastructure.BackendCluster.IBackendCluster>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Workflows.WorkflowRunCanceller>.Instance), blocks, liveRuns)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

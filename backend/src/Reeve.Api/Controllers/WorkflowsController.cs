@@ -31,7 +31,7 @@ public sealed class WorkflowsController(
     IAuditWriter auditWriter,
     WorkflowBlockRegistry blockRegistry,
     WorkflowCompilationService compiler,
-    Reeve.Application.Workflows.IWorkflowExecutionStateStore stateStore,
+    Reeve.Infrastructure.Workflows.WorkflowActiveRuns activeRuns,
     Reeve.Infrastructure.Workflows.WorkflowRunCanceller canceller) : ReeveControllerBase
 {
     private const string WorkflowNotFoundMessage = "Workflow not found";
@@ -219,9 +219,7 @@ public sealed class WorkflowsController(
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
 
-        var rows = await stateStore.ListAsync(
-            id, [.. Reeve.Infrastructure.Workflows.WorkflowRunCanceller.LiveStatuses],
-            pageSize: ActiveRunsListed + 1, cancellationToken: cancellationToken);
+        var rows = await activeRuns.ListNewestAsync(id, ActiveRunsListed + 1, cancellationToken);
         return Ok(new WorkflowActiveRunsResponse(
             [.. rows.Take(ActiveRunsListed).Select(WorkflowExecutionsController.MapToSummary)],
             rows.Count > ActiveRunsListed));
