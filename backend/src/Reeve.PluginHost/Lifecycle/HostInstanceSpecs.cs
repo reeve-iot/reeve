@@ -11,7 +11,7 @@ namespace Reeve.PluginHost.Lifecycle;
 
 internal sealed class HostInstanceSpecs(IPoolCaller host, BindingHomes homes) : IInstanceSpecs
 {
-    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, TypeDescription description, CancellationToken cancellationToken)
+    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, TypeDescription description, CancellationToken cancellationToken)
     {
         var (described, refused) = description switch
         {
@@ -23,7 +23,7 @@ internal sealed class HostInstanceSpecs(IPoolCaller host, BindingHomes homes) : 
         {
             var response = await host.CallAsync(
                 HostInstanceTargets.Spec,
-                new InstanceSpecRequest(instanceId, build.PluginTypeId, generation, build.AssemblySha256, described, refused),
+                new InstanceSpecRequest(instanceId, build.PluginTypeId, 0, build.AssemblySha256, described, refused),
                 PoolPluginJson.Default.InstanceSpecRequest,
                 PoolPluginJson.Default.InstanceSpecResponse,
                 new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Urgent),

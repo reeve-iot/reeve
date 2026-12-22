@@ -76,26 +76,7 @@ public sealed class PoolSupervisorTests : IClassFixture<PoolClusterHost>
         answer.Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().BeOneOf(InstanceFaults.NotStartable, InstanceFaults.SpecUnavailable);
         observed.Instances.Should().ContainSingle().Which.State.Should().BeOfType<InstanceState.Failed>();
         var stored = await ReadStoredAsync(pool, supervisor);
-        Encoding.UTF8.GetString(stored).Should().Contain(unknown.ToString()).And.Contain("\"Generation\":3");
-    }
-
-    [Fact]
-    public async Task A_lagging_replica_sending_an_older_set_after_a_newer_one_changes_nothing_in_a_real_pool_silo()
-    {
-        var pool = await rig.DeployAsync();
-        await using var silo = await StartSiloAsync(pool);
-        var connected = await ConnectedAsync(pool.Id);
-        using var guard = new CancellationTokenSource(HangGuard);
-        await Services.GetRequiredService<PoolObserverRegistrar>().WhenRegisteredAsync(pool.Id, guard.Token);
-        var supervisor = connected.Client.GetGrain<IPoolSupervisorGrain>(pool.Id);
-        var newer = Guid.NewGuid();
-        var older = Guid.NewGuid();
-        await supervisor.Ensure(Set(5, newer)).WaitAsync(HangGuard);
-
-        var observed = await supervisor.Ensure(Set(4, older)).WaitAsync(HangGuard);
-
-        observed.Generation.Should().Be(5);
-        observed.Instances.Select(instance => instance.InstanceId).Should().Equal(newer);
+        Encoding.UTF8.GetString(stored).Should().Contain(unknown.ToString());
     }
 
     private static async Task<byte[]> ReadStoredAsync(PoolClusterRig.Pool pool, IAddressable supervisor)

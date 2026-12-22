@@ -173,6 +173,7 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
         var publish = () => first.PublishAsync(DeviceA, 1);
         await publish.Should().NotThrowAsync();
         await handler.WhenArrived(1);
+        await supervisor.Ensure(Set(1, instance)).WaitAsync(Guard);
         (await OperateAsync(new InstanceOperation.Start())).Should().BeOfType<OperatorAnswer.Accepted>();
         await ObserveAsync();
         await second.PublishAsync(DeviceA, 2);
