@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Generations;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 
@@ -12,7 +13,7 @@ internal sealed class MatterBridgeConfigReconcileLoop(
     private readonly SemaphoreSlim configWake = new(0, 1);
     private Task? reconcileLoop;
 
-    internal void Start() => reconcileLoop = RunAsync(reconcileStop.Token);
+    internal void Start() => reconcileLoop = UnflowedStart.Run(() => RunAsync(reconcileStop.Token));
 
     internal void Wake()
     {
@@ -45,6 +46,7 @@ internal sealed class MatterBridgeConfigReconcileLoop(
         using var timer = new PeriodicTimer(interval, timeProvider);
         Task<bool>? tick = null;
         Task? wake = null;
+        await pass(true, ct).ConfigureAwait(false);
         while (!ct.IsCancellationRequested)
         {
             tick ??= timer.WaitForNextTickAsync(ct).AsTask();

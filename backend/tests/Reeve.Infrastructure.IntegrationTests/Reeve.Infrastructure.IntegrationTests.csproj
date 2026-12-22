@@ -101,7 +101,6 @@
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\TestPoolRows.cs" Link="Shared\Pools\TestPoolRows.cs" />
     <Compile Include="..\Shared\Pools\FixedPooledCopyRule.cs" Link="Shared\Pools\FixedPooledCopyRule.cs" />
     <Compile Include="..\Shared\NoRemotePlugins.cs" Link="Shared\NoRemotePlugins.cs" />
-    <Compile Include="..\Shared\InertMatterBridgeRelays.cs" Link="Shared\InertMatterBridgeRelays.cs" />
     <Compile Include="..\Shared\FixedBackendSilos.cs" Link="Shared\FixedBackendSilos.cs" />
     <Compile Include="..\Shared\Pools\NoPoolClients.cs" Link="Shared\Pools\NoPoolClients.cs" />
     <Compile Include="..\Shared\Pools\RecordingPoolClusterErasure.cs" Link="Shared\Pools\RecordingPoolClusterErasure.cs" />

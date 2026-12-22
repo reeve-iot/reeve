@@ -84,8 +84,6 @@ public interface IClusterBus
 {
     Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default);
 
-    Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default);
-
     IDisposable Subscribe<T>(
         string channel,
         Func<T, CancellationToken, Task> handler,

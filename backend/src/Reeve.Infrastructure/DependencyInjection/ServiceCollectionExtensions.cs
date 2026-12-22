@@ -19,7 +19,6 @@ public static partial class ServiceCollectionExtensions
         RegisterRedis(services, configuration);
         RegisterSessions(services);
         RegisterRateLimits(services, configuration);
-        RegisterMatterRelays(services);
         RegisterReplicaRequests(services, configuration);
         RegisterTriggerRuns(services, configuration);
         RegisterWorkloadHostBoot(services);

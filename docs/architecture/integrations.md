@@ -251,6 +251,9 @@ controller commission once per ecosystem and then drive over the LAN. Cloud voic
 product. How the bridge works is in [Matter bridge](../reference/matter-bridge.md); running it is in
 [the operator guide](../operations/matter-bridge.md).
 
+Its backend half, the bridge link, runs on the replica that holds the bridge's session. The other replicas publish the
+state changes and button presses they see to it, and ask it to run a pairing action.
+
 ## Other protocol traps
 
 - **Unicast discovery to a device's own address crosses subnet boundaries; broadcast discovery does

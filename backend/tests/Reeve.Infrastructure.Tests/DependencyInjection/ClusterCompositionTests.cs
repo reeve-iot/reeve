@@ -8,6 +8,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Integrations.MatterBridge;
@@ -19,7 +20,7 @@ namespace Reeve.Infrastructure.Tests.DependencyInjection;
 public sealed class ClusterCompositionTests
 {
     [Fact]
-    public async Task Matter_bridge_always_composes_the_cluster_relays_and_the_live_state_forwarder()
+    public async Task Matter_bridge_composes_its_publisher_and_answers_link_requests()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -39,16 +40,16 @@ public sealed class ClusterCompositionTests
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        services.AddSingleton(Substitute.For<IMatterBridgeIntegrationHost>());
         await using var provider = services.BuildServiceProvider();
 
-        var relay = provider.GetRequiredService<IMatterBridgeLiveStateRelay>();
-        var pressRelay = provider.GetRequiredService<IMatterBridgeButtonPressRelay>();
-        var forwarderRegistered = services.Any(descriptor =>
+        services.Should().ContainSingle(descriptor =>
             descriptor.ServiceType == typeof(IHostedService)
-            && descriptor.ImplementationType == typeof(MatterBridgeLiveStateForwarder));
-        relay.Should().BeOfType<MatterBridgeLiveStateRelay>();
-        pressRelay.Should().BeOfType<MatterBridgeButtonPressRelay>();
-        forwarderRegistered.Should().BeTrue();
+            && descriptor.ImplementationType == typeof(MatterBridgeRemotePublisher));
+        (await provider.GetRequiredService<IReplicaRequests>().AskAsync<MatterBridgeLinkRequest, MatterBridgeLinkAnswer>(
+                "test-replica", new MatterBridgeLinkRequest(MatterBridgeLinkVerb.Rebuild), TimeSpan.FromSeconds(30), CancellationToken.None))
+            .Should().Be(new ReplicaAnswer<MatterBridgeLinkAnswer>.Answered(
+                new MatterBridgeLinkAnswer(MatterBridgeLinkResult.Confirmed)));
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

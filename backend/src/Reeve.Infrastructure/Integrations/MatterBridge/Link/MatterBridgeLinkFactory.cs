@@ -4,9 +4,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.PluginAbstractions;
@@ -17,9 +14,9 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 
 internal sealed class MatterBridgeLinkFactory(
     MatterBridgeLinkFactory.Feeds feeds,
-    MatterBridgeLinkFactory.Relays relays,
+    MatterBridgeLinkFactory.Channels channels,
     MatterBridgeLinkFactory.Services services,
-    MatterBridgeLinkFactory.Cluster cluster,
+    MatterBridgeConfigViews views,
     Func<CancellationToken, Task> reconcileExposure,
     TimeProvider timeProvider,
     ILogger logger)
@@ -42,10 +39,9 @@ internal sealed class MatterBridgeLinkFactory(
         InfrastructureDeviceEventFeed DeviceEvents,
         IPluginDeviceOwnershipIndex OwnershipIndex);
 
-    internal sealed record Relays(
+    internal sealed record Channels(
         IMatterBridgeSessionChannel SessionChannel,
-        IMatterBridgeLiveStateRelay LiveState,
-        IMatterBridgeButtonPressRelay ButtonPress,
+        IClusterBus Bus,
         IMatterBridgeLiveStateReader LiveStateReader);
 
     internal sealed record Services(
@@ -57,12 +53,7 @@ internal sealed class MatterBridgeLinkFactory(
         DomainMetrics Metrics,
         ISystemAlertBus? SystemAlertBus);
 
-    internal sealed record Cluster(
-        IMatterBridgeLinkGate LinkGate,
-        IClusterGenerations Generations,
-        IClusterScopeAccessor Scopes);
-
-    internal async Task<RunningLink> BuildLinkAsync(MatterBridgeLinkConfig config, CancellationToken ct)
+    internal async Task<RunningLink> BuildLinkAsync(MatterBridgeConfig config, CancellationToken ct)
     {
         var options = config.Options;
         var instanceId = MatterBridgeWellKnownIds.MatterBridge;
@@ -104,12 +95,10 @@ internal sealed class MatterBridgeLinkFactory(
                     SystemUserId: systemUserId,
                     Logger: services.LoggerFactory.CreateLogger($"MatterBridge.{instanceId:N}"),
                     DeviceEvents: eventSink,
-                    IssueRegistry: issueRegistry,
-                    BuiltOn: config.Pin),
+                    IssueRegistry: issueRegistry),
                 ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
-            var linkGate = cluster.LinkGate;
             var running = new RunningLink(
                 options,
                 hostServices,
@@ -118,16 +107,12 @@ internal sealed class MatterBridgeLinkFactory(
                 eventSink,
                 feeds.DeviceEvents,
                 feeds.TypedDeviceState,
-                relays.LiveState,
-                relays.ButtonPress,
-                relays.LiveStateReader,
-                cluster.Generations,
-                cluster.Scopes,
-                linkGate.EnsureOwner,
-                () => linkGate.IsOwner,
+                channels.Bus,
+                channels.LiveStateReader,
+                views,
                 services.Metrics,
                 reconcileExposure,
-                relays.SessionChannel,
+                channels.SessionChannel,
                 services.LoggerFactory.CreateLogger<RunningLink>())
             {
                 TimeProvider = timeProvider,

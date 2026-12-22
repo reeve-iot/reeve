@@ -5,8 +5,6 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge;
 
 public interface IMatterBridgeIntegrationHost : IHostedService
 {
-    Task ReloadAsync(CancellationToken ct);
-
     Task ResyncExposureAsync(CancellationToken ct);
 
     bool LinkRunning { get; }
