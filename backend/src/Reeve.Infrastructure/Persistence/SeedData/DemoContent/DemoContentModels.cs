@@ -30,7 +30,7 @@ public sealed record DemoSeedResult(DemoSeedOutcome Outcome, int DeviceCount, st
 {
     public static DemoSeedResult Seeded(int deviceCount) => new(DemoSeedOutcome.Seeded, deviceCount);
     public static DemoSeedResult SimulatorUnavailable(string detail) => new(DemoSeedOutcome.SimulatorUnavailable, 0, detail);
-    public static DemoSeedResult PluginNotRunning(string? detail = null) => new(DemoSeedOutcome.PluginNotRunning, 0, detail);
+    public static DemoSeedResult PluginNotRunning(string detail) => new(DemoSeedOutcome.PluginNotRunning, 0, detail);
     public static DemoSeedResult NoDevicesSynced() => new(DemoSeedOutcome.NoDevicesSynced, 0);
     public static DemoSeedResult PluginInstallFailed(string detail) => new(DemoSeedOutcome.PluginInstallFailed, 0, detail);
     public static DemoSeedResult PreflightFailed(string detail) => new(DemoSeedOutcome.PreflightFailed, 0, detail);
@@ -39,7 +39,6 @@ public sealed record DemoSeedResult(DemoSeedOutcome Outcome, int DeviceCount, st
     public string Describe() => Detail ?? Outcome switch
     {
         DemoSeedOutcome.Seeded => $"Demo content is ready ({DeviceCount} devices).",
-        DemoSeedOutcome.PluginNotRunning => "The virtual-devices plugin instance is not running, so its devices could not be synced.",
         DemoSeedOutcome.NoDevicesSynced => "The simulator answered, but no virtual devices arrived within the wait.",
         _ => $"Demo content could not be set up ({Outcome}).",
     };

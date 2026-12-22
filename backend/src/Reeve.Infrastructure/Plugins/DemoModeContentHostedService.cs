@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Cluster;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
@@ -15,7 +14,6 @@ namespace Reeve.Infrastructure.Plugins;
 public sealed partial class DemoModeContentHostedService(
     IServiceScopeFactory scopeFactory,
     IBackendCluster cluster,
-    IReplicaPhase replicaPhase,
     TimeProvider time,
     IOptions<DemoModeOptions> demoModeOptions,
     ILogger<DemoModeContentHostedService> logger) : BackgroundService
@@ -31,12 +29,6 @@ public sealed partial class DemoModeContentHostedService(
 
         try
         {
-            var seen = replicaPhase.Current;
-            while (seen != ReplicaPhase.Serving)
-            {
-                seen = await replicaPhase.WaitForChangeAsync(seen, stoppingToken);
-            }
-
             while (!await TryStartAsync(stoppingToken))
             {
                 await Task.Delay(RetryDelay, time, stoppingToken);

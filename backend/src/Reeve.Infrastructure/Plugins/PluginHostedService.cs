@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Reeve.Cluster;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -8,7 +7,6 @@ internal sealed partial class PluginHostedService(
     IPluginInstanceManager pluginInstanceManager,
     IPluginInstanceRowStore instanceRows,
     PluginStartupState startupState,
-    IReplicaPhase replicaPhase,
     ILogger<PluginHostedService> logger) : IHostedService
 {
     private readonly CancellationTokenSource _stopping = new();
@@ -16,21 +14,14 @@ internal sealed partial class PluginHostedService(
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        _bootCheck = Task.Run(() => CheckInstancesOnceServingAsync(_stopping.Token), CancellationToken.None);
+        _bootCheck = Task.Run(() => CheckInstancesAsync(_stopping.Token), CancellationToken.None);
         return Task.CompletedTask;
     }
 
-    private async Task CheckInstancesOnceServingAsync(CancellationToken stopping)
+    private async Task CheckInstancesAsync(CancellationToken stopping)
     {
         try
         {
-            if (replicaPhase.Current != ReplicaPhase.Serving)
-                logger.LogInformation("The enabled plugin instances are checked once this replica serves.");
-
-            var seen = replicaPhase.Current;
-            while (seen != ReplicaPhase.Serving)
-                seen = await replicaPhase.WaitForChangeAsync(seen, stopping).ConfigureAwait(false);
-
             var enabledInstances = await instanceRows.LoadEnabledAsync(stopping).ConfigureAwait(false);
 
             LogCheckingEnabledPluginInstances(logger, enabledInstances.Count);

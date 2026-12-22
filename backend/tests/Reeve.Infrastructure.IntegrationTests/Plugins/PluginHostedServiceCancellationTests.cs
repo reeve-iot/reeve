@@ -107,7 +107,7 @@ public sealed class PluginHostedServiceCancellationTests
 
         var logger = new RecordingLogger<PluginHostedService>();
         var service = new PluginHostedService(
-            instanceManager, new TablePluginInstanceRowStore(scopes), startup, new ServingReplicaPhase(), logger);
+            instanceManager, new TablePluginInstanceRowStore(scopes), startup, logger);
 
         await service.StartAsync(CancellationToken.None);
         return new Hosted(service, logger, startup);

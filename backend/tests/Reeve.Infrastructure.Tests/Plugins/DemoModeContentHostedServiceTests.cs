@@ -7,7 +7,6 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Orleans;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
@@ -15,7 +14,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData.DemoContent;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.DemoContent;
-using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -25,7 +23,6 @@ public sealed class DemoModeContentHostedServiceTests : IDisposable
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
 
     private readonly FakeTimeProvider time = new();
-    private readonly FakePhase phase = new(ReplicaPhase.Serving);
     private readonly IDemoContentGrain grain = Substitute.For<IDemoContentGrain>();
     private readonly ServiceProvider services;
 
@@ -117,21 +114,6 @@ public sealed class DemoModeContentHostedServiceTests : IDisposable
         service.ExecuteTask!.Status.Should().Be(TaskStatus.RanToCompletion);
     }
 
-    [Fact]
-    public async Task A_replica_asks_for_the_run_only_once_it_serves()
-    {
-        phase.Set(ReplicaPhase.Starting);
-        var service = Service();
-        await service.StartAsync(CancellationToken.None);
-        await Spin.UntilAsync(() => phase.Waiting > 0);
-        grain.ReceivedCalls().Should().BeEmpty();
-
-        phase.Set(ReplicaPhase.Serving);
-
-        await service.ExecuteTask!.WaitAsync(Bound);
-        await grain.ReceivedWithAnyArgs(1).StartAsync(default!);
-    }
-
     private static async Task RunToEndAsync(DemoModeContentHostedService service)
     {
         await service.StartAsync(CancellationToken.None);
@@ -147,7 +129,6 @@ public sealed class DemoModeContentHostedServiceTests : IDisposable
         return new DemoModeContentHostedService(
             services.GetRequiredService<IServiceScopeFactory>(),
             cluster,
-            phase,
             time,
             Options.Create(new DemoModeOptions { Enabled = enabled }),
             NullLogger<DemoModeContentHostedService>.Instance);
