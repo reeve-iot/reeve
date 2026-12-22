@@ -75,7 +75,7 @@ public sealed class User
     {
         if (IsBuiltInAdministrator && status != UserStatus.Active && status != Status)
         {
-            throw new BuiltInAdministratorProtectedException(Id, "The built-in administrator cannot be disabled. It is the administrator that can always sign in with a password when the identity provider is down.");
+            throw new BuiltInAdministratorProtectedException(Id, "The built-in administrator cannot be disabled. It is the administrator with a password that the deployment can admit when the identity provider is down.");
         }
 
         Status = status;
@@ -93,7 +93,7 @@ public sealed class User
     {
         if (IsBuiltInAdministrator && !roleIds.Contains(Role.AdministratorId))
         {
-            throw new BuiltInAdministratorProtectedException(Id, "The built-in administrator cannot lose the Administrator role. It is the administrator that can always sign in with a password when the identity provider is down.");
+            throw new BuiltInAdministratorProtectedException(Id, "The built-in administrator cannot lose the Administrator role. It is the administrator with a password that the deployment can admit when the identity provider is down.");
         }
 
         userRoles.RemoveAll(entity => !roleIds.Contains(entity.RoleId));

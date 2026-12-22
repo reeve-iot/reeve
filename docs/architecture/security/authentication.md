@@ -612,7 +612,8 @@ password: `Authentication:Oidc:AdministratorPasswordSignIn` (default off, read w
 
 When nobody can sign in because the provider is down:
 
-1. Set `Authentication__Oidc__AdministratorPasswordSignIn=true` on every replica and restart.
+1. Set `Authentication__Oidc__AdministratorPasswordSignIn=true` in the environment of every backend container (under
+   Compose in `environment` of the backend service, in the Helm chart in `backend.extraEnv`) and restart them.
 2. Sign in with an administrator's password. The login page shows the password form next to the providers.
 3. Repair the provider, or its settings.
 4. Remove the setting and restart.

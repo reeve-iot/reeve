@@ -16,6 +16,6 @@ internal sealed partial class AdministratorPasswordSignInWarning(ILogger<Adminis
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Authentication:Oidc:AdministratorPasswordSignIn is on: an administrator can sign in with a password although local login is disabled. Remove the setting once the identity provider works again.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Authentication:Oidc:AdministratorPasswordSignIn is on: an administrator can sign in with a password even while local login is disabled. Remove the setting once the identity provider works again.")]
     private static partial void LogAdministratorPasswordSignInIsOn(ILogger logger);
 }
