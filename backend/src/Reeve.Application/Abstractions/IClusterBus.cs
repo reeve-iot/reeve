@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -68,11 +67,6 @@ public static class ClusterChannels
         TrustedKeysRevalidationRequested,
     };
 }
-
-public sealed record ClusterEnvelope<T>(
-    [property: JsonPropertyName("schemaVersion")] int SchemaVersion,
-    [property: JsonPropertyName("originReplicaId")] string OriginReplicaId,
-    [property: JsonPropertyName("payload")] T Payload);
 
 public sealed record ClusterSignal;
 public sealed record SecretRefreshCandidateMessage(IReadOnlyList<string> References, string OriginReplicaId);

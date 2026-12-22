@@ -57,7 +57,6 @@ public sealed class WorkloadApplicationServiceTests
     private readonly IWorkloadUpdateInitiator updates = Substitute.For<IWorkloadUpdateInitiator, IWorkloadUpdateCohortInitiator>();
     private readonly IActiveWorkloadIntentProvider activeIntents = Substitute.For<IActiveWorkloadIntentProvider>();
     private readonly IWorkloadUpdateIntentRepository intents = Substitute.For<IWorkloadUpdateIntentRepository>();
-    private readonly IHostBuildConsensus hostBuilds = Substitute.For<IHostBuildConsensus>();
     private readonly IAttachmentPinBuilder pins = Substitute.For<IAttachmentPinBuilder>();
 
     public WorkloadApplicationServiceTests()
@@ -72,7 +71,6 @@ public sealed class WorkloadApplicationServiceTests
             .Returns(Array.Empty<WorkloadInstance>());
         lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
             .Returns(WorkloadMaterializeResult.Materialized);
-        hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).Returns((HostBuildSplit?)null);
         pins.PinsAsync(Arg.Any<IReadOnlyDictionary<string, IReadOnlyList<string>>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, WorkloadAttachmentPin>() as IReadOnlyDictionary<string, WorkloadAttachmentPin>);
         var type = catalog.Find(TypeId)!;
@@ -850,20 +848,6 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task An_update_is_refused_while_replicas_run_different_builds()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(An_update_is_refused_while_replicas_run_different_builds));
-        var application = await SeedRunningAsync(db, RunningVersion);
-        hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).Returns(new HostBuildSplit("Replicas run 9.9.8 and 9.9.9."));
-
-        var update = () => Service(db).UpdateAsync(ActorId, application.Id, UpdateRequest(Fingerprint), CancellationToken.None);
-
-        (await update.Should().ThrowAsync<ApplicationRefusedException>())
-            .Which.Code.Should().Be(ApplicationRefusedException.Held);
-        await updates.DidNotReceive().InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task An_application_whose_manifest_this_build_ships_unchanged_has_nothing_to_update()
     {
         await using var db = TestDbContextFactory.Create(nameof(An_application_whose_manifest_this_build_ships_unchanged_has_nothing_to_update));
@@ -1237,18 +1221,6 @@ public sealed class WorkloadApplicationServiceTests
         ConsentPreviews(ok: true);
 
         (await Service(db).PreviewPluginPoolsUpdateAsync(CancellationToken.None))!.Automatic.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task The_pools_update_preview_is_held_while_replicas_run_different_builds()
-    {
-        await using var db = TestDbContextFactory.Create(nameof(The_pools_update_preview_is_held_while_replicas_run_different_builds));
-        await SeedPoolAsync(db, "garage", RunningVersion);
-        hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).Returns(new HostBuildSplit("Replicas run 9.9.8 and 9.9.9."));
-
-        var previewing = () => Service(db).PreviewPluginPoolsUpdateAsync(CancellationToken.None);
-
-        (await previewing.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Held);
     }
 
     [Fact]
@@ -1723,7 +1695,6 @@ public sealed class WorkloadApplicationServiceTests
             pins,
             enforcer,
             mutexes,
-            hostBuilds,
             authorization ?? Substitute.For<IAuthorizationService>(),
             capabilities,
             Substitute.For<IAuditWriter>(),

@@ -12,7 +12,7 @@ using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
@@ -524,10 +524,10 @@ public sealed class WorkloadSessionRegistryTests
                 return;
             }
 
-            var message = JsonSerializer.SerializeToUtf8Bytes(payload, RedisClusterBus.JsonOptions);
+            var message = JsonSerializer.SerializeToUtf8Bytes(payload, ClusterBus.JsonOptions);
             foreach (var other in cluster.OthersThan(replicaId))
             {
-                await other.Bus.Local.DeliverAsync(channel, JsonSerializer.Deserialize<T>(message, RedisClusterBus.JsonOptions));
+                await other.Bus.Local.DeliverAsync(channel, JsonSerializer.Deserialize<T>(message, ClusterBus.JsonOptions));
             }
         }
 

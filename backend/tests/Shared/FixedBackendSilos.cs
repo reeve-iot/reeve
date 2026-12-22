@@ -14,7 +14,6 @@ internal static class FixedBackendSilosRegistration
     public static IServiceCollection WithFixedBackendSilos(this IServiceCollection services, int count = 1)
     {
         services.TryAddSingleton<IBackendSilos>(new FixedBackendSilos(count));
-        services.TryAddSingleton<IReplicaRequests>(new FakeReplicaRequests());
         return services;
     }
 }

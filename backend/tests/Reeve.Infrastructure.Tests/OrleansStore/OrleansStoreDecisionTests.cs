@@ -6,15 +6,14 @@ namespace Reeve.Infrastructure.Tests.OrleansStore;
 
 public sealed class OrleansStoreDecisionTests
 {
-    private static readonly StoreVersion Expected = new("10.4.2+store.1");
+    private static readonly StoreVersion Expected = new("sha256:a+1");
 
     public static TheoryData<string> OtherVersions() =>
     [
-        "10.4.2+store.0",
-        "10.4.2+store.2",
-        "10.4.1+store.1",
-        "10.5.0+store.1",
-        "10.4.2",
+        "sha256:a+0",
+        "sha256:a+2",
+        "sha256:b+1",
+        "10.4.2+store.1",
         string.Empty,
     ];
 
@@ -31,7 +30,7 @@ public sealed class OrleansStoreDecisionTests
     [InlineData(true)]
     public void A_store_at_the_expected_version_is_kept_whoever_else_is_running(bool otherMembersLive)
     {
-        OrleansStoreDecision.Decide(new StoreVersion("10.4.2+store.1"), Expected, otherMembersLive)
+        OrleansStoreDecision.Decide(new StoreVersion("sha256:a+1"), Expected, otherMembersLive)
             .Should().Be(new OrleansStoreAction.Keep());
     }
 

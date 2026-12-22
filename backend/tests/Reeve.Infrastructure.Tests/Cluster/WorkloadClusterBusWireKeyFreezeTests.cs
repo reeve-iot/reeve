@@ -1,15 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Telemetry;
 using Reeve.Application.Workloads;
-using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.Workloads.Abstractions;
@@ -44,12 +40,11 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
             new ModuleSwapAck("replica-A", "zwave", "2.6.0", At)
             {
                 State = "loadedAt",
-                SafeMode = "off",
                 Occurrences = [],
                 Incarnation = Guid.Empty,
                 Sequence = 1,
             },
-            ["replicaId", "pluginTypeId", "loadedVersion", "atUtc", "isAnnounceNudge", "state", "safeMode", "occurrences", "incarnation", "sequence", "blocks", "alertSubscribers", "retirement"]
+            ["replicaId", "pluginTypeId", "loadedVersion", "atUtc", "isAnnounceNudge", "state", "occurrences", "incarnation", "sequence", "blocks", "alertSubscribers", "retirement"]
         },
         {
             ClusterChannels.PluginInstall,
@@ -66,15 +61,9 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
     {
         channel.Should().BeOneOf(ClusterChannels.All.ToArray());
 
-        var json = SerializeThroughTheBus(payload);
+        using var document = JsonSerializer.SerializeToDocument(payload, payload.GetType(), ClusterBus.JsonOptions);
 
-        using var document = JsonDocument.Parse(json);
-        var envelope = document.RootElement;
-
-        envelope.EnumerateObject().Select(p => p.Name)
-            .Should().BeEquivalentTo(["schemaVersion", "originReplicaId", "payload"]);
-
-        envelope.GetProperty("payload").EnumerateObject().Select(p => p.Name)
+        document.RootElement.EnumerateObject().Select(p => p.Name)
             .Should().BeEquivalentTo(frozenPayloadKeys);
     }
 
@@ -90,41 +79,5 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
             .ToArray();
 
         workloadChannels.Should().BeSubsetOf(covered);
-    }
-
-    private static string SerializeThroughTheBus(object payload)
-    {
-        var identity = Substitute.For<IReplicaIdentity>();
-        identity.ReplicaId.Returns("replica-under-test");
-        using var meterFactory = new TestMeterFactory();
-        using var metrics = new DomainMetrics(meterFactory);
-        var bus = new RedisClusterBus(Substitute.For<StackExchange.Redis.IConnectionMultiplexer>(), identity, metrics, NullLogger<RedisClusterBus>.Instance);
-
-        var method = typeof(RedisClusterBus)
-            .GetMethod(nameof(RedisClusterBus.SerializeEnvelope), System.Reflection.BindingFlags.Instance
-                | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!
-            .MakeGenericMethod(payload.GetType());
-
-        return (string)method.Invoke(bus, [payload])!;
-    }
-
-    private sealed class TestMeterFactory : IMeterFactory
-    {
-        private readonly List<Meter> _meters = [];
-
-        public Meter Create(MeterOptions options)
-        {
-            var meter = new Meter(options.Name, options.Version);
-            _meters.Add(meter);
-            return meter;
-        }
-
-        public void Dispose()
-        {
-            foreach (var meter in _meters)
-            {
-                meter.Dispose();
-            }
-        }
     }
 }

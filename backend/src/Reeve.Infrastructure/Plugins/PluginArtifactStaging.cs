@@ -245,13 +245,13 @@ internal sealed class PluginArtifactStaging(
         var manifest = attempt.Manifest;
         var parts = declared.Parts;
 
-        if (declared.Factory is null && parts.Blocks.Count == 0 && parts.Triggers.Count == 0 && parts.AlertSubscribers.Count == 0)
+        if (declared.Factory is null && parts.Blocks.Count == 0 && parts.AlertSubscribers.Count == 0)
         {
             throw await DeclarationRefusalAsync(
                 attempt,
                 Catalogue.NativePluginRefusals.NothingDeclared,
                 Catalogue.NativePluginRefusals.NothingDeclaredProblem(manifest.PluginTypeId),
-                "no plugin type, block, trigger or alert subscriber",
+                "no plugin type, block or alert subscriber",
                 cancellationToken);
         }
 
