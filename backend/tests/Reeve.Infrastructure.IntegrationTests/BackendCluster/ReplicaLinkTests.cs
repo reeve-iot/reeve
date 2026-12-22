@@ -19,23 +19,17 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
 
     private BackendTestCluster cluster = null!;
 
-    public async ValueTask InitializeAsync()
-    {
-        cluster = await BackendTestCluster.StartAsync(3, new SiloSetup(
-            (services, name) =>
-            {
-                services.AddClusterBus();
-                services.AddSingleton(new Host(name));
-                services.AddSingleton<Stuck>();
-                services.AddReplicaRequestHandler<WhoAreYouHandler, WhoAreYou, string>();
-                services.AddReplicaRequestHandler<FindHandler, Find, string?>();
-                services.AddReplicaRequestHandler<BreakHandler, Break, string>();
-                services.AddReplicaRequestHandler<NeverHandler, Never, string>();
-            },
-            BackendSilo.GrainAssemblies));
-        await Spin.UntilAsync(
-            () => cluster.Silos.All(silo => silo.Replicas.Active.Count == 3), Generous, "the replicas did not see each other");
-    }
+    public async ValueTask InitializeAsync() =>
+        cluster = await BackendTestCluster.StartAsync(3, services =>
+        {
+            services.AddClusterBus();
+            services.AddSingleton(provider => new Host(provider.GetRequiredService<BackendSiloName>().Format()));
+            services.AddSingleton<Stuck>();
+            services.AddReplicaRequestHandler<WhoAreYouHandler, WhoAreYou, string>();
+            services.AddReplicaRequestHandler<FindHandler, Find, string?>();
+            services.AddReplicaRequestHandler<BreakHandler, Break, string>();
+            services.AddReplicaRequestHandler<NeverHandler, Never, string>();
+        });
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
@@ -134,7 +128,7 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
             });
         await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 1, Generous, "the subscriber did not reconcile at first");
 
-        await cluster.StopGracefullyAsync(cluster.Silos[2]);
+        await cluster.StopAsync(cluster.Silos[2]);
         await Spin.UntilAsync(() => cluster.Silos[0].Replicas.Active.Count == 2, Generous, "the stopped replica was still listed");
         await cluster.AddSiloAsync();
         await Spin.UntilAsync(() => Volatile.Read(ref reconciled) >= 2, Generous, "the subscriber did not reconcile for the new replica");
@@ -146,7 +140,7 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
     public async Task Messages_still_reach_the_replicas_that_live_when_another_one_was_killed()
     {
         var inbox = new Inbox(Bus(cluster.Silos[1]));
-        await cluster.StopUngracefullyAsync(cluster.Silos[2]);
+        await cluster.KillAsync(cluster.Silos[2]);
 
         await Bus(cluster.Silos[0]).PublishAsync(Channel, "after the crash");
         await inbox.HoldsAsync(1);
@@ -175,7 +169,7 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
     public async Task A_replica_that_stopped_and_one_that_never_was_are_gone()
     {
         var stopped = ReplicaId(2);
-        await cluster.StopGracefullyAsync(cluster.Silos[2]);
+        await cluster.StopAsync(cluster.Silos[2]);
         await Spin.UntilAsync(() => cluster.Silos[0].Replicas.Active.Count == 2, Generous, "the stopped replica was still listed");
 
         (await AskAsync<WhoAreYou, string>(stopped, new WhoAreYou())).Should().Be(new ReplicaAnswer<string>.Gone());
@@ -189,7 +183,7 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
         var answer = AskAsync<Never, string>(asked.Replicas.Self.ReplicaId, new Never());
         await asked.Main.GetRequiredService<Stuck>().Entered.Task.WaitAsync(Generous);
 
-        await cluster.StopUngracefullyAsync(asked);
+        await cluster.KillAsync(asked);
 
         (await answer).Should().Be(new ReplicaAnswer<string>.Gone());
     }

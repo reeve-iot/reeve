@@ -60,7 +60,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
-    private readonly IConfigView<PluginTypeState> stateView = Substitute.For<IConfigView<PluginTypeState>>();
+    private readonly FakePluginConfigView stateView = new();
     private readonly IPooledTypeVerification verification = Substitute.For<IPooledTypeVerification>();
     private readonly FakeTimeProvider time = new(Now);
     private readonly Reeve.Cluster.ClusterOptions deleteOptions = new();
@@ -103,7 +103,7 @@ public sealed class PluginPoolServiceTests : IDisposable
             return true;
         });
         clock.UtcNow.Returns(Now);
-        stateView.TryGet().Returns((PluginTypeState?)null);
+        stateView.Unload();
         verification.EnsureAsync(default!, default!, default).ReturnsForAnyArgs(Task.CompletedTask);
         var pooled = PooledFactories
             .FactoriesOver(new PooledBindings(), TimeProvider.System, verification: verification)
@@ -156,7 +156,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     public async Task A_type_that_is_not_installed_is_not_found()
     {
         PublishPool("edge");
-        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>
         {
             [TypeId] = new(TypeId, null, null, null, Now),
         }.ToFrozenDictionary()));
@@ -171,7 +171,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     public async Task A_type_that_is_installed_and_not_registered_is_refused_as_not_offered_and_writes_no_row()
     {
         PublishPool("edge");
-        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>
         {
             ["acme-absent"] = new("acme-absent", null, "2.0.0", null, null),
         }.ToFrozenDictionary()));
@@ -1590,7 +1590,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         const string PartsOnly = "acme-parts";
         registry.MarkInstanceless(PartsOnly, "1.0.0");
         partsPlacement.Declaring(PartsOnly, "1.0.0");
-        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>
         {
             [PartsOnly] = new(PartsOnly, null, "2.0.0", null, null),
         }.ToFrozenDictionary()));
@@ -1636,7 +1636,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
         db.PluginInstances.Add(new PluginInstance(Guid.NewGuid(), TypeId, "Hall", true, Now));
         await db.SaveChangesAsync();
-        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>
         {
             [TypeId] = new(TypeId, null, null, null, Now),
         }.ToFrozenDictionary()));
@@ -1914,7 +1914,7 @@ public sealed class PluginPoolServiceTests : IDisposable
             versions: new Dictionary<string, string?> { [TypeId] = "1.0.0" });
 
     private void InstalledAt(string version) =>
-        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        stateView.Publish(types: new PluginTypeState(new Dictionary<string, PluginTypeEntry>
         {
             [TypeId] = new(TypeId, null, version, null, null),
         }.ToFrozenDictionary()));

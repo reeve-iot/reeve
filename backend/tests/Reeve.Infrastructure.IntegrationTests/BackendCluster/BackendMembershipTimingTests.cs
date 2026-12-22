@@ -12,7 +12,7 @@ public sealed class BackendMembershipTimingTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan RejoinLimit = TimeSpan.FromSeconds(60);
 
-    private static readonly SiloSetup Production = new((_, _) => { }, BackendSilo.GrainAssemblies, ProductionMembership: true);
+    private static readonly SiloSetup Production = new() { GrainAssemblies = BackendSilo.GrainAssemblies, ProductionMembership = true };
 
     [Fact]
     public async Task A_replica_that_returns_at_a_new_address_after_a_crash_becomes_active_within_a_minute()

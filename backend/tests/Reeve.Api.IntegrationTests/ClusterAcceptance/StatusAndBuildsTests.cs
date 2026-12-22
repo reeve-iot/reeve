@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Reeve.Api.IntegrationTests.Bootstrap;
 using Reeve.Api.IntegrationTests.ClusterHost;
@@ -250,7 +251,8 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         environment["Cluster__StabilisationWindow"] = Interval(fleet.StabilisationWindow);
         environment["Cluster__ReconcileTimeout"] = Interval(fleet.ReconcileTimeout!.Value);
         environment["Cluster__RejoinBackoff"] = Interval(fleet.RejoinBackoff);
-        var child = ChildHost.Start(environment, ["--roll-from-for-testing", "0.0.0"]);
+        var contentRootOfTheFleet = factory.Services.GetRequiredService<IHostEnvironment>().ContentRootPath;
+        var child = ChildHost.Start(environment, ["--roll-from-for-testing", "0.0.0"], contentRootOfTheFleet);
         Exception? failure = null;
         try
         {

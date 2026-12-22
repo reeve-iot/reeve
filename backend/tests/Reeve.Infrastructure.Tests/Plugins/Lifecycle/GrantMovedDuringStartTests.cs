@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Tests.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
@@ -25,16 +24,14 @@ public sealed class GrantMovedDuringStartTests : PluginInstanceManagerExitTestBa
 
     private readonly string _database = "grant_moved_" + Guid.NewGuid().ToString("N");
     private readonly ScriptedRowStore _rows = new();
-    private readonly FakeGenerationStore _generations = new();
+    private readonly FakePluginConfigView _generations = new();
     private readonly List<BuiltPlugin> _built = [];
 
     protected override IPluginInstanceRowStore CreateInstanceRowStore(IServiceScopeFactory scopeFactory) => _rows;
 
     protected override IPluginGenerationGuard CreateGenerationGuard()
     {
-        var scopes = Substitute.For<IClusterScopeAccessor>();
-        scopes.Current.Returns((IClusterScope?)null);
-        return new PluginGenerationGuard(_generations, scopes);
+        return new PluginGenerationGuard(_generations);
     }
 
     protected override IServiceScopeFactory ScopeFactory(IServiceCollection services)
@@ -52,14 +49,14 @@ public sealed class GrantMovedDuringStartTests : PluginInstanceManagerExitTestBa
     private PluginGrantState PublishGrants(PluginGrantState? previous, params PluginGrant[] grants)
     {
         var state = PluginGrantState.Build(grants, previous);
-        _generations.Publish(("plugin_grant", state));
+        _generations.Publish(grants: state);
         return state;
     }
 
     private void PublishRow(Guid id) =>
         _generations.Publish(
-            ("plugin_instance", PluginInstanceState.Build([(id, TypeId, true, 1L)], null)),
-            ("plugin_grant", PluginGrantState.Build([], null)));
+            instances: PluginInstanceState.Build([(id, TypeId, true, 1L)], null),
+            grants: PluginGrantState.Build([], null));
 
     private async Task<(PluginInstanceManager Manager, Guid Id, TaskCompletionSource Release, Task<CallResult> Start)> StartHeldAsync()
     {
@@ -80,7 +77,7 @@ public sealed class GrantMovedDuringStartTests : PluginInstanceManagerExitTestBa
     public async Task A_start_in_flight_while_its_types_grant_is_revoked_does_not_publish_on_the_old_grant()
     {
         var (manager, id, release, start) = await StartHeldAsync();
-        PublishGrants(_generations.Current!.Get<PluginGrantState>("plugin_grant"), Grant(TypeId));
+        PublishGrants(_generations.TryGet()!.Grants, Grant(TypeId));
 
         release.SetResult();
         var result = await start.WaitAsync(ScriptedRowStore.Guard);
@@ -96,7 +93,7 @@ public sealed class GrantMovedDuringStartTests : PluginInstanceManagerExitTestBa
     public async Task A_start_in_flight_while_another_types_grant_changes_still_publishes()
     {
         var (manager, id, release, start) = await StartHeldAsync();
-        PublishGrants(_generations.Current!.Get<PluginGrantState>("plugin_grant"),
+        PublishGrants(_generations.TryGet()!.Grants,
             Grant(TypeId, PluginPermissions.DevicesRead), Grant(OtherType, PluginPermissions.HttpOutbound));
 
         release.SetResult();
