@@ -158,7 +158,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         services.AddScoped<IDeviceModelRevalidator, DeviceModelRevalidator>();
         await using var provider = services.BuildServiceProvider();
         var worker = new DeviceModelJobWorker(provider.GetRequiredService<IServiceScopeFactory>(), new DeviceModelJobSignal(),
-            Options.Create(new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), new ServingReplicaPhase());
+            Options.Create(new DeviceModelOptions()), NullLogger<DeviceModelJobWorker>.Instance);
         for (var turn = 0; turn < 20 && await worker.RunOneAsync(CancellationToken.None); turn++) { }
     }
 
