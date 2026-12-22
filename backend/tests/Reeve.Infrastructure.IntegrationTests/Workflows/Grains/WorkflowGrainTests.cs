@@ -196,6 +196,8 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         world.Metrics.Received(1).RecordSupersession(workflowId, "Restart", "skipped");
         AuditOf(WorkflowAuditEventKinds.RunSkipped).Should().ContainSingle()
             .Which.Reason.Should().Be(refused.Reason);
+        world.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Information
+            && entry.Message.Contains($"{second} not started: mode=Restart outcome=skipped reason={refused.Reason}", StringComparison.Ordinal));
         await world.FinishAsync(first);
         await grain.PlaceReleased();
         await world.Signals.NextRunAsync(third);
