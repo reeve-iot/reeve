@@ -104,6 +104,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 
     public AuditBook Audits { get; } = new();
 
+    public RunMeter Meter { get; } = new();
+
     public static async Task<WorkflowRunWorld> StartAsync(
         int silos, IReadOnlyList<(string Id, string BlockTypeId)> nodes, WorkflowRunWorldSettings? settings = null)
     {
@@ -405,6 +407,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddSingleton<IHelperResolver>(NullHelperResolver.Instance);
         services.AddOptions<WorkflowOptions>();
         services.AddWorkflowGrains();
+        services.AddSingleton(Meter.For(name));
         services.AddWorkflowRunGrain();
         if (!settings.StoredPrograms)
         {

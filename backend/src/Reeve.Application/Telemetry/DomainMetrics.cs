@@ -184,7 +184,14 @@ public sealed class DomainMetrics : IDisposable
 
     public void RecordWorkflowExecutionCompleted(string status, double durationSeconds, string? triggerType = null)
     {
-        activeWorkflows.Add(-1);
+        RecordWorkflowExecutionStopped();
+        RecordWorkflowExecutionEnded(status, durationSeconds, triggerType);
+    }
+
+    public void RecordWorkflowExecutionStopped() => activeWorkflows.Add(-1);
+
+    public void RecordWorkflowExecutionEnded(string status, double durationSeconds, string? triggerType = null)
+    {
         if (triggerType is not null)
         {
             var tags = new KeyValuePair<string, object?>[]

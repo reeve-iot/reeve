@@ -293,6 +293,36 @@ internal sealed class PrivilegedProbeBlock(string silo, LeafBoard board) : IWork
     }
 }
 
+internal sealed class RunMeter
+{
+    private readonly ConcurrentDictionary<string, int> executing = new();
+    private readonly ConcurrentDictionary<string, int> raised = new();
+    private readonly ConcurrentQueue<(string Silo, string Status, double Seconds)> finished = new();
+
+    public int Executing => executing.Values.Sum();
+
+    public IReadOnlyList<(string Silo, string Status, double Seconds)> Finished => [.. finished];
+
+    public int ExecutingOn(string silo) => executing.GetValueOrDefault(silo);
+
+    public int RaisedOn(string silo) => raised.GetValueOrDefault(silo);
+
+    public IWorkflowRunMetrics For(string silo) => new Silo(this, silo);
+
+    private sealed class Silo(RunMeter meter, string name) : IWorkflowRunMetrics
+    {
+        public void RunStartedExecuting()
+        {
+            meter.executing.AddOrUpdate(name, 1, (_, count) => count + 1);
+            meter.raised.AddOrUpdate(name, 1, (_, count) => count + 1);
+        }
+
+        public void RunStoppedExecuting() => meter.executing.AddOrUpdate(name, -1, (_, count) => count - 1);
+
+        public void RunFinished(string status, double durationSeconds) => meter.finished.Enqueue((name, status, durationSeconds));
+    }
+}
+
 internal sealed class PermissionBook : IWorkflowAuthorization
 {
     private readonly ConcurrentDictionary<Guid, bool> revoked = new();

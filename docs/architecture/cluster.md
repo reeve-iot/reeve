@@ -188,12 +188,11 @@ start site calls it: runs are not started through it.
   between admission and `Admit`.
 - Fire de-duplication keys and refusals (kept five minutes, so that a second `Admit` answers the same) live in memory.
   A new activation has neither: a fire repeated across a deactivation or the loss of the silo is admitted again.
-- After the kernel's commit, started, refused, queued and restart-pending runs are counted in the metrics. A refusal
+- After the kernel's commit, started, refused, queued and restart-pending runs are counted in the supersession metric. A refusal
   also goes to the log and to the audit sink, and so does a start that stood aside for a newer one, which is remembered
   like a refusal. A run that started after waiting in the queue or for a restart goes to the audit sink.
 - A reconcile that fails after the commit loses these records, never the run itself, because running runs are told to
-  run at every reconcile. A start lost this way is missing from the count of started runs and from the gauge of active
-  ones. A remembered refusal is lost with them, so a repeated `Admit` answers that the run is missing. A failing sink,
+  run at every reconcile. A remembered refusal is lost with them, so a repeated `Admit` answers that the run is missing. A failing sink,
   meter or read is logged and does not change the decision.
 - `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
   It never delays or fails the start.
@@ -249,6 +248,11 @@ parked on a trigger with no timeout has none, so it waits for the next call. A d
 activation is not kept: its caller gets the error. Once the block has been missing for
 `Workflow:Engine:RefusedReplayGiveUpAfterSeconds`, counted on each replica for each version from the first failed
 activation, the next activation ends the run `machine_block_not_registered`.
+
+**Metrics.** An activation counts its run in `reeve_active_workflows` from the first block it runs or the first commit
+that leaves the run running, until a commit parks or finishes it or the activation closes. The commit that finishes a run
+counts it once in `reeve_workflow_executions_total` and `reeve_workflow_execution_duration_seconds`
+([instruments](../operations/observability.md#instruments)).
 
 ### A stopping replica leaves the others' grains alone
 

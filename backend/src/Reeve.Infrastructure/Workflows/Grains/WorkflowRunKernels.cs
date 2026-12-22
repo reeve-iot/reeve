@@ -43,6 +43,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
     private readonly IServiceScopeFactory scopes;
     private readonly IMachineProgramSource programs;
     private readonly WorkflowRunScripting scripting;
+    private readonly IWorkflowRunMetrics metrics;
     private readonly MachineLeafRunner runner;
     private readonly TimeSpan giveUp;
     private readonly WorkflowRunEligibility eligibility;
@@ -61,12 +62,14 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         IServiceScopeFactory scopes,
         WorkflowRunEligibility eligibility,
         IMachineProgramSource programs,
-        WorkflowRunScripting scripting)
+        WorkflowRunScripting scripting,
+        IWorkflowRunMetrics metrics)
     {
         this.store = store;
         this.scopes = scopes;
         this.programs = programs;
         this.scripting = scripting;
+        this.metrics = metrics;
         this.eligibility = eligibility;
         Clock = clock;
         observerLogger = loggers.CreateLogger<WorkflowRunObserver>();
@@ -88,18 +91,20 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
 
     public IWorkflowRunKernel Open(Guid executionId, IMachineWakeScheduler schedule, TimeSpan retryInterval)
     {
-        var observer = new WorkflowRunObserver(imageWarningBytes, observerLogger);
-        var leaves = new WorkflowRunLeafHost(runner, scopes, scripting);
+        var execution = new WorkflowRunExecutionCount(metrics);
+        var observer = new WorkflowRunObserver(imageWarningBytes, execution, metrics, observerLogger);
+        var leaves = new WorkflowRunLeafHost(runner, scopes, scripting, execution);
         var kernel = new MachineRunKernel(
             executionId,
             new MachineRunKernelServices(
                 store, runner, leaves, schedule, eligibility, programs, observer,
                 new MachineKernelOptions { RetryInterval = retryInterval, BlockUnavailableGiveUp = giveUp }));
-        return new WorkflowRunKernel(kernel, observer, leaves);
+        return new WorkflowRunKernel(kernel, observer, leaves, execution);
     }
 }
 
-internal sealed class WorkflowRunKernel(MachineRunKernel kernel, WorkflowRunObserver observer, WorkflowRunLeafHost leaves) : IWorkflowRunKernel
+internal sealed class WorkflowRunKernel(
+    MachineRunKernel kernel, WorkflowRunObserver observer, WorkflowRunLeafHost leaves, WorkflowRunExecutionCount execution) : IWorkflowRunKernel
 {
     public Guid? WorkflowId => observer.WorkflowId;
 
@@ -116,6 +121,7 @@ internal sealed class WorkflowRunKernel(MachineRunKernel kernel, WorkflowRunObse
     public ValueTask DisposeAsync()
     {
         kernel.Dispose();
+        execution.Close();
         return leaves.DisposeAsync();
     }
 }

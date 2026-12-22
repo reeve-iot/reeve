@@ -21,6 +21,7 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
         services.AddSingleton<WorkflowRunEligibility>();
         services.AddSingleton<WorkflowRunScripting>();
         services.AddSingleton<WorkflowLinkRoots>();
+        services.TryAddSingleton<IWorkflowRunMetrics, WorkflowRunMetrics>();
         services.AddSingleton<IMachineProgramSource>(provider => new WorkflowRunProgramSource(
             provider.GetRequiredService<WorkflowLinkRoots>(),
             provider.GetRequiredService<WorkflowRunScripting>(),
