@@ -94,6 +94,11 @@ internal sealed partial class WorkflowAdmissionRecorder(
                 + "Increase MaxConcurrentRuns/MaxQueuedRuns or change OverflowBehavior to Drop or Log."),
             _ => throw new InvalidOperationException($"Unknown run refusal {refused.Refusal}."),
         };
+        if (refused.Refusal != MachineRunRefusal.Errored)
+        {
+            LogRunNotStarted(logger, workflowId, refused.Row.ExecutionId, mode, outcome, refused.Reason);
+        }
+
         if (refused.Refusal == MachineRunRefusal.Dropped && settings.OverflowBehavior == WorkflowOverflowBehavior.Log)
         {
             LogDroppedOnOverflow(logger, workflowId, mode, refused.Reason);
@@ -144,6 +149,9 @@ internal sealed partial class WorkflowAdmissionRecorder(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId} could not be read: what was decided about its runs is not audited; the decision itself stands.")]
     private static partial void LogSettingsUnread(ILogger logger, Exception exception, Guid workflowId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workflow {WorkflowId} run {ExecutionId} not started: mode={Mode} outcome={Outcome} reason={Reason}")]
+    private static partial void LogRunNotStarted(ILogger logger, Guid workflowId, Guid executionId, string mode, string outcome, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId} dropped a trigger in {Mode} mode (overflow=Log, reason={Reason}).")]
     private static partial void LogDroppedOnOverflow(ILogger logger, Guid workflowId, string mode, string reason);

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Machine.Kernel;
 
@@ -19,8 +20,12 @@ internal sealed partial class WorkflowGrain(
 {
     private const string Backstop = "backstop";
 
+    [SingleNodeState("Lives in the workflow's one activation. A deactivation loses the keys, and a fire repeated across it is admitted again, which is accepted.")]
     private readonly FireClaims claims = new(clock.Time);
+
+    [SingleNodeState("Lives in the workflow's one activation. It only lets a repeated Admit give the same answer; without it the answer is Missing.")]
     private readonly RememberedRefusals refusals = new(clock.Time);
+
     private bool armed;
     private bool openedSinceTick;
 

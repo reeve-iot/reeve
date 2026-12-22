@@ -83,7 +83,7 @@ and nothing outside the process dials in.
 
 The cluster store holds the membership table (Orleans' ADO.NET clustering) and the reminder table (Orleans' ADO.NET
 reminder service). No grain storage provider is configured: the durable state of a run lives in the workflow library's
-tables, and a grain holds only what it can rebuild from them.
+tables, and a grain holds of a run or a budget only what it can rebuild from them.
 
 ### Address, port and certificates
 
@@ -166,7 +166,8 @@ feature that adds a grain adds its assembly to the list.
 
 A grain decides nothing about the state of a run or of a budget. Every transition is a call into the workflow library's
 kernel or run store; a grain decides only when and where to call. The tables the library owns stay the single truth, so a
-grain that is lost with its silo loses nothing, and the next activation reads the state again.
+grain that is lost with its silo loses nothing of a run or a budget, and the next activation reads the state again. What a
+grain keeps besides, such as the fire keys and the remembered refusals of [the workflow grain](#the-workflow-grain), is lost with it.
 
 A change of a grain interface or of the Orleans package changes what two builds can say to each other, so it is a full stop
 ([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)). Every grain interface, method and
@@ -188,7 +189,8 @@ start site calls it: runs are not started through it.
 - Fire de-duplication keys and refusals (kept five minutes, so that a second `Admit` answers the same) live in memory.
   A new activation has neither: a fire repeated across a deactivation or the loss of the silo is admitted again.
 - After the kernel's commit, refused, queued and restart-pending runs are counted in the supersession metric, and a
-  refusal also goes to the audit sink. A reconcile that fails after a commit loses both for what it decided. A failing
+  refusal also goes to the log and to the audit sink. A reconcile that fails after a commit loses these for what it decided,
+  and the remembered refusal with them, so a repeated `Admit` answers that the run is missing. A failing
   sink, meter or read is logged and changes nothing.
 - `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
   It never delays or fails the start. It is added to a silo with `AddWorkflowBootSweep`, which the backend silo does not

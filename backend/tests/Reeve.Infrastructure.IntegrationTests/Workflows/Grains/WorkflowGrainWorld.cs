@@ -35,12 +35,14 @@ internal sealed class RecordingAuditSink : IWorkflowAuditSink
 {
     private readonly ConcurrentQueue<WorkflowAuditEvent> events = new();
 
+    public bool Fails { get; set; }
+
     public IReadOnlyList<WorkflowAuditEvent> Events => [.. events];
 
     public Task WriteAsync(WorkflowAuditEvent auditEvent, CancellationToken cancellationToken = default)
     {
         events.Enqueue(auditEvent);
-        return Task.CompletedTask;
+        return Fails ? Task.FromException(new InvalidOperationException("The audit sink failed.")) : Task.CompletedTask;
     }
 }
 

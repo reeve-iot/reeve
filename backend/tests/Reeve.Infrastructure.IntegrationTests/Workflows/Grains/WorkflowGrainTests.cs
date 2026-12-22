@@ -60,6 +60,22 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_refusal_whose_audit_fails_is_still_answered()
+    {
+        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Single);
+        await StartAsync(workflowId);
+        var second = await world.AdmitAsync(workflowId);
+        world.Audit.Fails = true;
+
+        var answer = await world.Workflow(workflowId).Admit(second);
+
+        answer.Should().Be(new WorkflowStartAnswer.Refused("skipped", "single_mode_already_running"));
+        AuditOf(WorkflowAuditEventKinds.RunSkipped).Should().ContainSingle();
+        world.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Information
+            && entry.Message.Contains($"{second} not started: mode=Single outcome=skipped reason=single_mode_already_running", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_single_start_beside_a_sleeping_run_is_skipped_for_the_sleep()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Single);
@@ -337,6 +353,7 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         await world.Signals.NextRunAsync(run);
         await world.Signals.NextRunAsync(otherRun);
         (await world.RowAsync(stuck))!.State.Should().Be(MachineRunState.Admitted);
+        (await world.ReminderCountAsync()).Should().Be(3, "the backstop is armed before the kernel is asked, also for the workflow it fails on");
     }
 
     [Fact]
@@ -384,9 +401,9 @@ public sealed class WorkflowGrainBackstopTests
     {
         await using var world = await WorkflowGrainWorld.StartAsync(TimeSpan.FromSeconds(1));
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel);
-        await world.Workflow(workflowId).Open(null);
-
         var run = await world.AdmitAsync(workflowId);
+
+        await world.Workflow(workflowId).Open(null);
 
         await world.Signals.NextRunAsync(run);
     }
