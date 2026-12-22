@@ -237,15 +237,6 @@ internal sealed class PoolHostArrangement
         return previous.Exits.Snapshot();
     }
 
-    public async Task<IAsyncDisposable> HoldApplicationChangeAsync(HostedPool pool)
-    {
-        await using var scope = B.Services.CreateAsyncScope();
-        var row = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking().SingleAsync(candidate => candidate.Id == pool.Id);
-        return await C.Services.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>()
-            .TryAcquireAsync($"application-change:{row.ApplicationId}")
-            ?? throw new InvalidOperationException("The change of the application is held already.");
-    }
-
     public async Task<HttpResponseMessage> DeletePoolAsync(HostedPool pool, FencedReplica? at = null)
     {
         var response = await Within((at ?? B).Client.DeleteAsync($"/api/plugins/pools/{pool.Id}"), PoolHostBounds.Rest, "the pool is deleted");

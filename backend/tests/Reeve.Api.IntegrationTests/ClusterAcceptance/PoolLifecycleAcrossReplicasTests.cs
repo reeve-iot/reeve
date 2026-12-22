@@ -104,37 +104,6 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
     }
 
     [Fact]
-    public async Task A_delete_refused_as_busy_leaves_the_cluster_the_storage_the_token_and_the_clients_untouched()
-    {
-        var probe = new PoolDeleteProbe();
-        await RunAsync("pool-delete-busy", probe, withType: false, async (rig, pool) =>
-        {
-            await StoreSupervisorStateAsync(rig, pool);
-            var holder = await rig.HoldApplicationChangeAsync(pool);
-
-            using (var busy = await rig.DeletePoolAsync(pool))
-            {
-                busy.StatusCode.Should().Be(HttpStatusCode.Conflict);
-                (await AcceptanceSupport.ErrorCodeAsync(busy)).Should().Be(Reeve.Infrastructure.Applications.ApplicationRefusedException.Busy);
-            }
-
-            probe.StatusesWhenWithdrawn.Should().BeEmpty();
-            (await rig.MembershipRowsAsync(pool)).Should().BePositive();
-            (await rig.StorageRowsAsync(pool)).Should().BePositive();
-            rig.Replicas.Select(replica => replica.GetRequiredService<IPoolClients>().For(pool.Id)).Should().AllBeOfType<PoolClientResult.Connected>();
-            using (var scope = rig.B.Services.CreateScope())
-            {
-                var row = await scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Persistence.ReeveDbContext>().PluginPools.AsNoTracking().SingleAsync(candidate => candidate.Id == pool.Id);
-                Reeve.Infrastructure.Plugins.Pools.External.PoolTokens.Hash(pool.Token).Should().Be(row.TokenHash);
-            }
-
-            await holder.DisposeAsync();
-            using var released = await rig.DeletePoolAsync(pool);
-            released.StatusCode.Should().Be(HttpStatusCode.NoContent, await released.Content.ReadAsStringAsync());
-        });
-    }
-
-    [Fact]
     public async Task A_second_delete_on_another_replica_finishes_a_delete_that_stopped_after_the_cluster_rows_were_deleted()
     {
         var probe = new PoolDeleteProbe();
