@@ -12,7 +12,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions.Configuration;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Tests.Plugins.ConfigFlow;
 
@@ -23,6 +22,58 @@ public sealed partial class ConfigFlowOrchestratorTests
     private static PluginInstanceResponse CreatedInstance(string typeId) =>
         new(Guid.NewGuid(), typeId, "End hook", "End hook Instance", true, "Healthy", null, null, DateTimeOffset.UtcNow,
             new Dictionary<string, string>());
+
+    [Fact]
+    public async Task A_flow_started_on_one_replica_is_finished_on_another()
+    {
+        var factory = new TwoStepPluginFactory();
+        var store = new ConfigFlowDialogs();
+        var management = Substitute.For<IPluginManagementService>();
+        management.CreateInstanceAsync(Arg.Any<Guid>(), Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),
+            Arg.Any<IReadOnlyCollection<string>?>()).Returns(CreatedInstance(factory.PluginTypeId));
+        var first = BuildOrchestrator(store, BuildRegistry(factory), management);
+        var second = BuildOrchestrator(store, BuildRegistry(factory), management);
+        var (flowId, _) = await first.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
+
+        var next = await second.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?> { ["name"] = "n" }, CancellationToken.None);
+        var done = await first.SubmitAsync(TestUserId, flowId, "step2", new Dictionary<string, object?>(), CancellationToken.None);
+
+        next.Should().BeOfType<ConfigFlowSubmitResult.NextStep>().Which.Step.Id.Should().Be("step2");
+        done.Should().BeOfType<ConfigFlowSubmitResult.Done>();
+    }
+
+    [Fact]
+    public async Task A_step_finished_twice_on_two_replicas_creates_one_instance_and_refuses_the_second_as_busy_and_then_as_gone()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new EndHookConfigFactory
+        {
+            Submit = async _ =>
+            {
+                entered.SetResult();
+                await release.Task;
+                return new ConfigFlowResult.Finish(new Dictionary<string, object?>());
+            },
+        };
+        var store = new ConfigFlowDialogs();
+        var management = Substitute.For<IPluginManagementService>();
+        management.CreateInstanceAsync(Arg.Any<Guid>(), Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),
+            Arg.Any<IReadOnlyCollection<string>?>()).Returns(CreatedInstance(factory.PluginTypeId));
+        var first = BuildOrchestrator(store, BuildRegistry(factory), management);
+        var second = BuildOrchestrator(store, BuildRegistry(factory), management);
+        var (flowId, _) = await first.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
+        var running = first.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
+        await entered.Task.WaitAsync(Patience);
+        var again = () => second.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
+
+        await again.Should().ThrowAsync<ConfigFlowBusyException>();
+        release.SetResult();
+        (await running.WaitAsync(Patience)).Should().BeOfType<ConfigFlowSubmitResult.Done>();
+        await again.Should().ThrowAsync<ConfigFlowNotFoundException>();
+
+        await management.ReceivedWithAnyArgs(1).CreateInstanceAsync(default, default!, default, default);
+    }
 
     [Fact]
     public async Task An_abort_during_the_instance_create_of_a_finished_config_flow_does_not_tell_the_plugin_it_was_aborted()
@@ -39,8 +90,7 @@ public sealed partial class ConfigFlowOrchestratorTests
                 await release.Task;
                 return CreatedInstance(factory.PluginTypeId);
             });
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), management,
-            redis: new FlowEndClaims().Multiplexer);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), management);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         var submit = orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
         await entered.Task.WaitAsync(Patience);
@@ -52,71 +102,6 @@ public sealed partial class ConfigFlowOrchestratorTests
         (await submit.WaitAsync(Patience)).Should().BeOfType<ConfigFlowSubmitResult.Done>();
         await Settled(orchestrator);
         factory.Ends.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_finish_whose_instance_create_outlasts_the_deadline_is_never_reported_as_expired()
-    {
-        var factory = new EndHookConfigFactory();
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var management = Substitute.For<IPluginManagementService>();
-        management.CreateInstanceAsync(Arg.Any<Guid>(), Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),
-                Arg.Any<IReadOnlyCollection<string>?>())
-            .Returns(async _ =>
-            {
-                entered.SetResult();
-                await release.Task;
-                return CreatedInstance(factory.PluginTypeId);
-            });
-        var store = new InMemoryConfigFlowStore();
-        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), management, redis: new FlowEndClaims().Multiplexer);
-        var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        var submit = orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
-        await entered.Task.WaitAsync(Patience);
-
-        store.Deadlines[flowId] = DateTimeOffset.UtcNow.AddDays(-1);
-        var swept = await orchestrator.EndExpiredAsync(flowId, DateTimeOffset.UtcNow, CancellationToken.None);
-        release.SetResult();
-
-        swept.Should().BeNull("the Finish decided this flow's end before the sweep looked");
-        (await submit.WaitAsync(Patience)).Should().BeOfType<ConfigFlowSubmitResult.Done>();
-        await Settled(orchestrator);
-        factory.Ends.Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Two_sweeps_of_the_same_flow_tell_the_plugin_once_whichever_claims_first(bool secondReplicaFirst)
-    {
-        var plugin = new EndHookActionPlugin();
-        var factory = new ActionFlowFactory();
-        var instanceId = Guid.NewGuid();
-        var manager = Substitute.For<IPluginInstanceManager>();
-        manager.GetPlugin(instanceId).Returns(plugin);
-        manager.GetPluginTypeId(instanceId).Returns(factory.PluginTypeId);
-        var claims = new FlowEndClaims();
-        var firstStore = new InMemoryConfigFlowStore();
-        var secondStore = new InMemoryConfigFlowStore();
-        var first = BuildOrchestrator(firstStore, BuildRegistry(factory), pluginInstanceManager: manager, redis: claims.Multiplexer);
-        var second = BuildOrchestrator(secondStore, BuildRegistry(factory), pluginInstanceManager: manager, redis: claims.Multiplexer);
-        var (flowId, _) = await first.StartActionFlowAsync(TestUserId, instanceId, "commission", CancellationToken.None);
-        await secondStore.CreateAsync(firstStore.Peek(flowId), CancellationToken.None);
-        firstStore.Deadlines[flowId] = secondStore.Deadlines[flowId] = DateTimeOffset.UtcNow.AddDays(-1);
-        var now = DateTimeOffset.UtcNow;
-
-        var (earlier, later) = secondReplicaFirst ? (second, first) : (first, second);
-        var won = await earlier.EndExpiredAsync(flowId, now, CancellationToken.None);
-        var lost = await later.EndExpiredAsync(flowId, now, CancellationToken.None);
-
-        won.Should().NotBeNull();
-        lost.Should().BeNull();
-        firstStore.HasFlow(flowId).Should().BeFalse();
-        secondStore.HasFlow(flowId).Should().BeFalse("the sweeper that lost removes the state its claim holder did not");
-        await Settled(first);
-        await Settled(second);
-        plugin.Ends.Should().Equal(new EndCall(flowId, ConfigFlowEndReason.Expired));
     }
 
     [Theory]
@@ -163,8 +148,7 @@ public sealed partial class ConfigFlowOrchestratorTests
             },
         };
         var management = Substitute.For<IPluginManagementService>();
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), management,
-            redis: new FlowEndClaims().Multiplexer);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), management);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         var submit = orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
         await entered.Task.WaitAsync(Patience);
@@ -183,7 +167,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     public async Task A_config_flow_step_that_throws_tells_the_factory_with_the_failed_reason()
     {
         var factory = new EndHookConfigFactory { Submit = _ => throw new InvalidOperationException("boom") };
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), redis: new FlowEndClaims().Multiplexer);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory));
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
 
         var result = await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
@@ -204,8 +188,7 @@ public sealed partial class ConfigFlowOrchestratorTests
                 return new ConfigFlowResult.Error("unreachable");
             },
         };
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), submitTimeoutMs: 100,
-            redis: new FlowEndClaims().Multiplexer);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), submitTimeoutMs: 100);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
 
         var result = await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
@@ -276,8 +259,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var instanceManager = Substitute.For<IPluginInstanceManager>();
         instanceManager.GetPlugin(instanceId).Returns(plugin);
         instanceManager.GetPluginTypeId(instanceId).Returns(factory.PluginTypeId);
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), pluginInstanceManager: instanceManager,
-            redis: new FlowEndClaims().Multiplexer, lifetime: lifetime);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), pluginInstanceManager: instanceManager, lifetime: lifetime);
         var (flowId, _) = await orchestrator.StartActionFlowAsync(TestUserId, instanceId, "commission", CancellationToken.None);
 
         await orchestrator.AbortAsync(TestUserId, flowId, CancellationToken.None);
@@ -348,8 +330,8 @@ public sealed partial class ConfigFlowOrchestratorTests
     {
         var auditWriter = Substitute.For<IAuditWriter>();
         var factory = new EndHookConfigFactory();
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory),
-            auditWriter: auditWriter, redis: new FlowEndClaims().Multiplexer);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory),
+            auditWriter: auditWriter);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
 
         await orchestrator.AbortAsync(TestUserId, flowId, CancellationToken.None);
@@ -360,89 +342,25 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     [Fact]
-    public async Task The_end_claim_and_the_call_claim_live_as_long_as_the_options_say_and_each_is_taken_once_per_flow()
-    {
-        var plugin = new EndHookActionPlugin();
-        var claims = new FlowEndClaims();
-        var factory = new ActionFlowFactory();
-        var instanceId = Guid.NewGuid();
-        var instanceManager = Substitute.For<IPluginInstanceManager>();
-        instanceManager.GetPlugin(instanceId).Returns(plugin);
-        instanceManager.GetPluginTypeId(instanceId).Returns(factory.PluginTypeId);
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), pluginInstanceManager: instanceManager,
-            redis: claims.Multiplexer);
-        var (flowId, _) = await orchestrator.StartActionFlowAsync(TestUserId, instanceId, "commission", CancellationToken.None);
-
-        await orchestrator.AbortAsync(TestUserId, flowId, CancellationToken.None);
-        await Settled(orchestrator);
-
-        claims.Sets.Should().Contain(set => set.Key == ConfigFlowOrchestrator.TombstoneKey(flowId))
-            .And.Contain(set => set.Key == ConfigFlowEndHookRunner.HookInvokedKey(flowId));
-        claims.Sets.Should().NotBeEmpty().And.OnlyContain(set => set.Ttl == new ConfigFlowOptions().EndClaimTtl());
-    }
-
-    [Theory]
-    [InlineData(1800, 3600)]
-    [InlineData(86400, 60)]
-    [InlineData(60, 86400)]
-    public void An_end_claim_outlives_the_flows_own_state(int ttlSeconds, int backstopSeconds)
-    {
-        var options = new ConfigFlowOptions { TtlSeconds = ttlSeconds, ExpiryBackstopSeconds = backstopSeconds };
-
-        options.EndClaimTtl().Should().BeGreaterThan(options.StateLifetime(TimeSpan.FromSeconds(ttlSeconds)),
-            "a claim taken while the state exists must not lapse before the state does, or a sweep would read it as no end");
-    }
-
-    [Fact]
-    public async Task A_flow_whose_end_was_claimed_but_whose_delete_failed_takes_no_further_step_or_abort()
-    {
-        var submits = 0;
-        var plugin = new EndHookActionPlugin
-        {
-            Submit = (_, _) =>
-            {
-                Interlocked.Increment(ref submits);
-                return Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Poll("a-step1", 1000));
-            },
-        };
-        var harness = await StartHookedActionFlowAsync(plugin);
-        harness.Store.FailNextDelete = true;
-        await harness.Orchestrator.AbortAsync(TestUserId, harness.FlowId, CancellationToken.None);
-        harness.Store.HasFlow(harness.FlowId).Should().BeTrue("the delete failed, so the state is still there");
-
-        var submit = () => SubmitFirstStepAsync(harness);
-        var abortAgain = () => harness.Orchestrator.AbortAsync(TestUserId, harness.FlowId, CancellationToken.None);
-
-        await submit.Should().ThrowAsync<ConfigFlowNotFoundException>();
-        await abortAgain.Should().ThrowAsync<ConfigFlowNotFoundException>();
-        submits.Should().Be(0, "a flow whose end the plugin was told of runs no more steps");
-        await Settled(harness.Orchestrator);
-        plugin.Ends.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task A_delivery_that_starts_while_the_host_is_stopping_leaves_the_call_claim_free()
+    public async Task An_abort_while_the_host_is_stopping_runs_no_hook()
     {
         using var stopping = new CancellationTokenSource();
         stopping.Cancel();
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(stopping.Token);
         var plugin = new EndHookActionPlugin();
-        var claims = new FlowEndClaims();
         var factory = new ActionFlowFactory();
         var instanceId = Guid.NewGuid();
         var instanceManager = Substitute.For<IPluginInstanceManager>();
         instanceManager.GetPlugin(instanceId).Returns(plugin);
         instanceManager.GetPluginTypeId(instanceId).Returns(factory.PluginTypeId);
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), pluginInstanceManager: instanceManager,
-            redis: claims.Multiplexer, lifetime: lifetime);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), pluginInstanceManager: instanceManager, lifetime: lifetime);
         var (flowId, _) = await orchestrator.StartActionFlowAsync(TestUserId, instanceId, "commission", CancellationToken.None);
 
         await orchestrator.AbortAsync(TestUserId, flowId, CancellationToken.None);
         await Settled(orchestrator);
 
-        plugin.Ends.Should().BeEmpty("a stopping host runs no hook");
-        claims.Keys.Should().NotContain(ConfigFlowEndHookRunner.HookInvokedKey(flowId), "another replica may still tell the plugin");
+        plugin.Ends.Should().BeEmpty();
     }
 
     [Fact]
@@ -460,8 +378,7 @@ public sealed partial class ConfigFlowOrchestratorTests
                 throw new InvalidOperationException("boom");
             },
         };
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), auditWriter: auditWriter,
-            redis: new FlowEndClaims().Multiplexer);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), auditWriter: auditWriter);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         var submit = orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
         await entered.Task.WaitAsync(Patience);
@@ -491,8 +408,7 @@ public sealed partial class ConfigFlowOrchestratorTests
                 return new ConfigFlowResult.Error("unreachable");
             },
         };
-        orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), auditWriter: auditWriter,
-            redis: new FlowEndClaims().Multiplexer, submitTimeoutMs: 200);
+        orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), auditWriter: auditWriter, submitTimeoutMs: 200);
         (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
 
         await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None).WaitAsync(Patience);
@@ -520,7 +436,7 @@ public sealed partial class ConfigFlowOrchestratorTests
                 await release.Task;
             },
         };
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), dataProtection: dataProtection, oneTimeTokens: popup.Tokens);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), dataProtection: dataProtection, oneTimeTokens: popup.Tokens);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
         var protector = dataProtection.CreateProtector(PluginOAuthClientTokenStore.DataProtectorPurpose);

@@ -31,7 +31,6 @@ public sealed partial class ConfigFlowOrchestratorTests
         if (answer == OAuthStepAnswer.RetryThenNextStep)
             (await harness.SubmitAsync("oauth-step")).Should().BeOfType<ConfigFlowSubmitResult.NextStep>(
                 "the tokens of the first submit are still the flow's");
-        harness.Store.RoundTrip(harness.FlowId);
         var done = await harness.SubmitAsync("pick");
 
         done.Should().BeOfType<ConfigFlowSubmitResult.Done>();
@@ -67,7 +66,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         (await harness.SubmitAsync("oauth-step")).Should().BeOfType<ConfigFlowSubmitResult.NextStep>();
         var again = await harness.SubmitAsync("oauth-step");
 
-        (await harness.Store.GetAsync(harness.FlowId, CancellationToken.None))!.OAuthTokens.Should().BeNull();
+        harness.Store.Peek(harness.FlowId).OAuthTokens.Should().BeNull();
         again.Should().BeOfType<ConfigFlowSubmitResult.Poll>("the new sign-in has not been completed yet");
     }
 
@@ -76,7 +75,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     {
         var harness = await OAuthCarryHarness.StartAsync(OAuthStepAnswer.NextStep);
         await harness.SubmitAsync("oauth-step");
-        var atPick = await harness.Store.GetAsync(harness.FlowId, CancellationToken.None);
+        var atPick = harness.Store.Peek(harness.FlowId);
         atPick!.OAuthTokens.Should().NotBeNull();
 
         var backAtOAuthStep = ConfigFlowOrchestrator.EnforceStepNavigation(atPick, "oauth-step");
@@ -98,7 +97,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var result = await harness.SubmitAsync("oauth-step");
 
         result.Should().BeOfType<ConfigFlowSubmitResult.Poll>();
-        (await harness.Store.GetAsync(harness.FlowId, CancellationToken.None)).Should().NotBeNull("the flow keeps waiting for the sign-in");
+        harness.Store.HasFlow(harness.FlowId).Should().BeTrue("the flow keeps waiting for the sign-in");
     }
 
     [Fact]
@@ -110,7 +109,7 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         result.Should().BeOfType<ConfigFlowSubmitResult.Error>();
         harness.Factory.OAuthSeenOnPick.Should().BeNull();
-        (await harness.Store.GetAsync(harness.FlowId, CancellationToken.None)).Should().BeNull();
+        harness.Store.HasFlow(harness.FlowId).Should().BeFalse();
     }
 
     [Fact]
@@ -121,7 +120,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var result = await harness.SubmitAsync("oauth-step", new Dictionary<string, object?> { ["password"] = "enc:not-a-ciphertext" });
 
         result.Should().BeOfType<ConfigFlowSubmitResult.Error>();
-        (await harness.Store.GetAsync(harness.FlowId, CancellationToken.None)).Should().BeNull();
+        harness.Store.HasFlow(harness.FlowId).Should().BeFalse();
     }
 
     [Fact]
@@ -156,7 +155,7 @@ public sealed partial class ConfigFlowOrchestratorTests
 
     private sealed class OAuthCarryHarness
     {
-        public required InMemoryConfigFlowStore Store { get; init; }
+        public required ConfigFlowDialogs Store { get; init; }
         public required ConfigFlowOrchestrator Orchestrator { get; init; }
         public required OAuthThenPickPluginFactory Factory { get; init; }
         public required ReeveDbContext Database { get; init; }
@@ -205,7 +204,7 @@ public sealed partial class ConfigFlowOrchestratorTests
             var issueRegistries = Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>();
             issueRegistries.Create(instanceId).Returns(issueRegistry);
             var audit = Substitute.For<IAuditWriter>();
-            var store = new InMemoryConfigFlowStore();
+            var store = new ConfigFlowDialogs();
             var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), management, auditWriter: audit,
                 dataProtection: dataProtection, database: database, issueRegistries: issueRegistries, logs: logs, oneTimeTokens: popup.Tokens);
             var (flowId, _) = optionsFlowOfFlaggedInstance

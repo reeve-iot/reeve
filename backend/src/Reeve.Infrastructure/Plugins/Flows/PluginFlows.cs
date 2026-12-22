@@ -12,8 +12,6 @@ internal sealed class PluginFlows(
     PluginRegistry registry,
     IPluginInstanceManager instances) : IPluginFlows
 {
-    public bool IsPooled(string pluginTypeId) => PooledFactoryOf(pluginTypeId) is not null;
-
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         string pluginTypeId, IPluginFactory factory, Guid subjectId, CancellationToken cancellationToken) =>
         PooledFactoryOf(pluginTypeId) is { } type

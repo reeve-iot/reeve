@@ -86,8 +86,7 @@ In this repository, a project that sets `IsAotCompatible` adds `$(ReeveAotAnalyz
 Those projects serialize through source-generated contexts in a `Serialization/` folder. Each context carries the
 options its JSON was written with before: `Reeve.Application` keeps one context for the canonical wire options
 (camelCase names, case-insensitive reads, numbers accepted from strings), one that writes the exposure annotation's
-enum in camel case, one that writes the config-flow end envelope's enum by name and one with default options for
-the rest. A new stored shape gets a named `internal` record in the context's project, with `[JsonPropertyName]` on
+enum in camel case and one with default options for the rest. A new stored shape gets a named `internal` record in the context's project, with `[JsonPropertyName]` on
 every member whose name differs from its C# name. A test beside it pins the JSON as a literal, so a change of options
 shows up as a failing test before it reaches a database or a replica running the previous release.
 

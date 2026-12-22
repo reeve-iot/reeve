@@ -21,7 +21,6 @@ using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
-using StackExchange.Redis;
 using System.Net.Http;
 using System.Text.Json;
 
@@ -45,7 +44,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var disposedDatabase = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         disposedDatabase.Dispose();
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(pluginFactory),
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(pluginFactory),
             database: disposedDatabase, hostServicesFactory: factory);
         var method = typeof(ConfigFlowOrchestrator).GetMethod("CreateHostServicesAsync",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
@@ -67,15 +66,12 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     private static ConfigFlowOrchestrator BuildOrchestrator(
-        IConfigFlowStore store,
+        ConfigFlowDialogs store,
         PluginRegistry registry,
         IPluginManagementService? managementService = null,
         int submitTimeoutMs = 30_000,
-        int maxConcurrent = 5,
         IAuditWriter? auditWriter = null,
         IPluginInstanceManager? pluginInstanceManager = null,
-        Reeve.Application.Abstractions.IReplicaRequestRelay? replicaRelay = null,
-        IConnectionMultiplexer? redis = null,
         IDataProtectionProvider? dataProtection = null,
         IInstalledPluginTypeResolver? typeResolver = null,
         ReeveDbContext? database = null,
@@ -87,7 +83,6 @@ public sealed partial class ConfigFlowOrchestratorTests
         Reeve.Application.Abstractions.IKnownSecretRegistry? knownSecrets = null,
         int endHookTimeoutMs = 5_000,
         Microsoft.Extensions.Hosting.IHostApplicationLifetime? lifetime = null,
-        int reconciliationIntervalSeconds = 60,
         TimeProvider? time = null,
         TimeProvider? submitClock = null,
         Reeve.Infrastructure.Plugins.OAuth.IPluginOAuthEgress? oauthEgress = null,
@@ -101,10 +96,8 @@ public sealed partial class ConfigFlowOrchestratorTests
         var options = Options.Create(new ConfigFlowOptions
         {
             TtlSeconds = 1800,
-            MaxConcurrentPerUser = maxConcurrent,
             SubmitTimeoutMs = submitTimeoutMs,
             EndHookTimeoutMs = endHookTimeoutMs,
-            ReconciliationIntervalSeconds = reconciliationIntervalSeconds,
         });
         var loggerFactory = logs ?? LoggerFactory.Create(_ => { });
         var orchestratorLogger = loggerFactory.CreateLogger<ConfigFlowOrchestrator>();
@@ -115,12 +108,6 @@ public sealed partial class ConfigFlowOrchestratorTests
         var sp = services.BuildServiceProvider();
         var dp = dataProtection ?? sp.GetRequiredService<IDataProtectionProvider>();
         var cache = sp.GetRequiredService<IMemoryCache>();
-
-        redis ??= new FlowEndClaims().Multiplexer;
-        if (store is InMemoryConfigFlowStore inMemory)
-        {
-            inMemory.Claims = redis;
-        }
 
         var httpFactory = Substitute.For<IHttpClientFactory>();
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
@@ -154,24 +141,13 @@ public sealed partial class ConfigFlowOrchestratorTests
         scopeFactory.CreateScope().ServiceProvider.GetService(typeof(ReeveDbContext)).Returns(dbContext);
         scopeFactory.CreateScope().ServiceProvider.GetService(typeof(IAuditWriter)).Returns(auditWriter);
 
-        var relay = replicaRelay ?? Substitute.For<Reeve.Application.Abstractions.IReplicaRequestRelay>();
-        if (relay.Local is null)
-        {
-            relay.Local.Returns(new Reeve.Application.Abstractions.ReplicaProcess("test-replica", Guid.NewGuid()));
-        }
-
-        if (relay.SendOverhead == TimeSpan.Zero)
-        {
-            relay.SendOverhead.Returns(RelaySendOverhead);
-        }
-
         var resolver = typeResolver ?? new RegistryTypeResolver(registry);
         var flows = pluginFlows ?? new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager);
-        var runner = new ConfigFlowEndHookRunner(
-            redis, relay, flows, resolver, lifetime ?? Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
-            options, time ?? TimeProvider.System, loggerFactory.CreateLogger<ConfigFlowEndHookRunner>());
+        var endHook = new ConfigFlowEndHook(
+            flows, resolver, lifetime ?? Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
+            options, time ?? TimeProvider.System, loggerFactory.CreateLogger<ConfigFlowEndHook>());
         var built = new ConfigFlowOrchestrator(
-            store,
+            store.Cluster,
             registry,
             resolver,
             dp,
@@ -181,7 +157,6 @@ public sealed partial class ConfigFlowOrchestratorTests
             orchestratorLogger,
             hostServicesFactory ?? Substitute.For<IPluginHostServicesFactory>(),
             Substitute.For<IPluginSystemUserResolver>(),
-            redis,
             loggerFactory,
             oauthHandler,
             oauthTokenStore,
@@ -191,26 +166,23 @@ public sealed partial class ConfigFlowOrchestratorTests
             integrationSettings,
             dbContext,
             instanceManager,
-            relay,
             knownSecrets ?? new KnownSecretRegistry(),
             secretResolver ?? Substitute.For<Reeve.Application.Secrets.ISecretResolver>(),
             authorization ?? Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(),
-            runner,
+            endHook,
             capabilities ?? Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             flows,
             submitClock);
-        Runners.Add(built, runner);
+        EndHooks.Add(built, endHook);
         return built;
     }
 
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ConfigFlowOrchestrator, ConfigFlowEndHookRunner> Runners = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ConfigFlowOrchestrator, ConfigFlowEndHook> EndHooks = new();
 
-    private static Task Settled(ConfigFlowOrchestrator orchestrator) => RunnerOf(orchestrator).WhenIdleAsync().WaitAsync(Patience);
+    private static Task Settled(ConfigFlowOrchestrator orchestrator) => EndHookOf(orchestrator).WhenIdleAsync().WaitAsync(Patience);
 
-    private static readonly TimeSpan RelaySendOverhead = TimeSpan.FromSeconds(10);
-
-    private static ConfigFlowEndHookRunner RunnerOf(ConfigFlowOrchestrator orchestrator) =>
-        Runners.TryGetValue(orchestrator, out var runner) ? runner : throw new InvalidOperationException("Not built by BuildOrchestrator.");
+    private static ConfigFlowEndHook EndHookOf(ConfigFlowOrchestrator orchestrator) =>
+        EndHooks.TryGetValue(orchestrator, out var endHook) ? endHook : throw new InvalidOperationException("Not built by BuildOrchestrator.");
 
     private static PluginRegistry BuildRegistry(IPluginFactory factory)
     {
@@ -502,187 +474,10 @@ public sealed partial class ConfigFlowOrchestratorTests
         }
     }
 
-    private sealed class InMemoryConfigFlowStore : IConfigFlowStore
-    {
-        private readonly Dictionary<string, ConfigFlowState> _flows = new();
-        private readonly Dictionary<Guid, HashSet<string>> _slots = new();
-        private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
-        public void RoundTrip(string flowId)
-        {
-            var json = JsonSerializer.Serialize(_flows[flowId], JsonOptions);
-            _flows[flowId] = JsonSerializer.Deserialize<ConfigFlowState>(json, JsonOptions)!;
-        }
-
-        public bool FailNextSave { get; set; }
-
-        public bool CountLooksEmpty { get; set; }
-
-        public Action<string>? BeforeUpdate { get; set; }
-
-        public bool FailNextDelete { get; set; }
-
-        public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
-
-        public Dictionary<string, DateTimeOffset> Deadlines { get; } = new();
-
-        public Task<IReadOnlyList<string>> GetFlowsPastDeadlineAsync(DateTimeOffset now, int limit, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<string>>(Deadlines.Where(d => d.Value <= now).OrderBy(d => d.Value).Take(limit).Select(d => d.Key).ToList());
-
-        public Task<DateTimeOffset?> GetDeadlineAsync(string flowId, CancellationToken ct)
-            => Task.FromResult<DateTimeOffset?>(Deadlines.TryGetValue(flowId, out var at) ? at : null);
-
-        public Task RemoveDeadlineAsync(string flowId, CancellationToken ct)
-        {
-            Deadlines.Remove(flowId);
-            return Task.CompletedTask;
-        }
-
-        public Task<ConfigFlowState?> GetAsync(string flowId, CancellationToken ct)
-            => Task.FromResult(_flows.TryGetValue(flowId, out var s) ? s : null);
-
-        public Task CreateAsync(ConfigFlowState state, CancellationToken ct)
-        {
-            ThrowIfNextSaveFails();
-            if (!_flows.TryAdd(state.FlowId, state))
-            {
-                throw new InvalidOperationException($"A config flow '{state.FlowId}' is already stored.");
-            }
-
-            Deadlines[state.FlowId] = Now() + TimeSpan.FromSeconds(1800);
-            return Task.CompletedTask;
-        }
-
-        public Task SaveStepAsync(ConfigFlowState state, Reeve.Application.Abstractions.ReplicaProcess owner, CancellationToken ct)
-        {
-            ThrowIfNextSaveFails();
-            BeforeUpdate?.Invoke(state.FlowId);
-            if (!_flows.TryGetValue(state.FlowId, out var stored))
-            {
-                throw new ConfigFlowNotFoundException(state.FlowId);
-            }
-
-            if (stored.Owner != owner)
-            {
-                throw new Reeve.Application.Abstractions.FlowOwnerLostException(state.FlowId);
-            }
-
-            _flows[state.FlowId] = state with { Owner = owner };
-            Deadlines[state.FlowId] = Now() + TimeSpan.FromSeconds(1800);
-            return Task.CompletedTask;
-        }
-
-        public IConnectionMultiplexer? Claims { get; set; }
-
-        public Task<bool> ClaimEndAsOwnerAsync(
-            string flowId, Reeve.Application.Abstractions.ReplicaProcess owner, string endClaimKey, string endClaimValue, TimeSpan endClaimTtl, CancellationToken ct)
-        {
-            if (!_flows.TryGetValue(flowId, out var stored))
-            {
-                return Task.FromResult(false);
-            }
-
-            if (stored.Owner != owner)
-            {
-                throw new Reeve.Application.Abstractions.FlowOwnerLostException(flowId);
-            }
-
-            return Claims!.GetDatabase().StringSetAsync(endClaimKey, endClaimValue, endClaimTtl, false, When.NotExists, CommandFlags.None);
-        }
-
-        private void ThrowIfNextSaveFails()
-        {
-            if (FailNextSave)
-            {
-                FailNextSave = false;
-                throw new InvalidOperationException("save failed");
-            }
-        }
-
-        public Task<Reeve.Application.Abstractions.FlowOwnerChange> ChangeOwnerAsync(
-            string flowId, Reeve.Application.Abstractions.ReplicaProcess? from, Reeve.Application.Abstractions.ReplicaProcess to, CancellationToken ct)
-        {
-            if (!_flows.TryGetValue(flowId, out var state))
-                return Task.FromResult(Reeve.Application.Abstractions.FlowOwnerChange.Gone);
-            if (state.Owner != to && state.Owner != from)
-                return Task.FromResult(Reeve.Application.Abstractions.FlowOwnerChange.OwnedByAnother);
-            _flows[flowId] = state with { Owner = to };
-            return Task.FromResult(Reeve.Application.Abstractions.FlowOwnerChange.Changed);
-        }
-
-        public Task DeleteAsync(string flowId, CancellationToken ct)
-        {
-            if (FailNextDelete)
-            {
-                FailNextDelete = false;
-                throw new InvalidOperationException("delete failed");
-            }
-
-            _flows.Remove(flowId);
-            Deadlines.Remove(flowId);
-            return Task.CompletedTask;
-        }
-
-        public Task<bool> TryReserveUserFlowSlotAsync(Guid userId, string flowId, int cap, CancellationToken ct)
-        {
-            if (!_slots.TryGetValue(userId, out var held))
-            {
-                held = new HashSet<string>(StringComparer.Ordinal);
-                _slots[userId] = held;
-            }
-
-            if (held.Contains(flowId))
-            {
-                return Task.FromResult(true);
-            }
-
-            if (held.Count >= cap)
-            {
-                return Task.FromResult(false);
-            }
-
-            held.Add(flowId);
-            return Task.FromResult(true);
-        }
-
-        public Task ReleaseUserFlowSlotAsync(Guid userId, string flowId, CancellationToken ct)
-        {
-            if (_slots.TryGetValue(userId, out var held))
-            {
-                held.Remove(flowId);
-            }
-
-            return Task.CompletedTask;
-        }
-
-        public Task<long> GetUserFlowCountAsync(Guid userId, CancellationToken ct)
-        {
-            var count = _slots.TryGetValue(userId, out var held) ? held.Count : 0;
-            return Task.FromResult(CountLooksEmpty ? 0L : count);
-        }
-
-        public long CountFor(Guid userId) => _slots.TryGetValue(userId, out var held) ? held.Count : 0;
-
-        public Task<int> ReconcileUserFlowSlotsAsync(Guid userId, IReadOnlyCollection<string> activeFlowIds, CancellationToken ct)
-            => Task.FromResult(0);
-
-        public Task<IReadOnlyList<string>> GetActiveFlowIdsForUserAsync(Guid userId, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<string>>(_flows.Values
-                .Where(f => f.UserId == userId)
-                .Select(f => f.FlowId)
-                .ToList());
-
-        public bool HasFlow(string flowId) => _flows.ContainsKey(flowId);
-
-        public ConfigFlowState Peek(string flowId) => _flows[flowId];
-
-        public void Replace(ConfigFlowState state) => _flows[state.FlowId] = state;
-    }
-
     [Fact]
     public async Task Start_returns_flow_id_and_first_step()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -706,7 +501,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Happy_path_start_submit_submit_finish_creates_instance()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
 
@@ -744,7 +539,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     public async Task Sensitive_answer_from_step_one_survives_state_round_trip_for_step_two_finish()
     {
         const string secret = "flow-secret";
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new SensitiveCarryPluginFactory();
         var instanceId = Guid.NewGuid();
         var management = Substitute.For<IPluginManagementService>();
@@ -759,7 +554,6 @@ public sealed partial class ConfigFlowOrchestratorTests
         var next = await orchestrator.SubmitAsync(TestUserId, flowId, "step1",
             new Dictionary<string, object?> { ["secret"] = secret }, CancellationToken.None);
         next.Should().BeOfType<ConfigFlowSubmitResult.NextStep>();
-        store.RoundTrip(flowId);
 
         var finish = await orchestrator.SubmitAsync(TestUserId, flowId, "step2",
             new Dictionary<string, object?>(), CancellationToken.None);
@@ -773,7 +567,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Options_flow_finish_hands_the_management_service_the_sensitive_names_its_steps_declared()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new SensitiveCarryPluginFactory();
         var instanceId = Guid.NewGuid();
         var management = Substitute.For<IPluginManagementService>();
@@ -801,7 +595,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Submit_returns_Retry_when_plugin_returns_Retry()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new RetryThenSucceedPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -820,7 +614,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Submit_Retry_then_succeeds_on_second_call()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new RetryThenSucceedPluginFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -846,7 +640,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Submit_returns_Error_and_invalidates_flow_when_plugin_returns_Error()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ErrorPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -865,7 +659,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Submit_after_Error_throws_ConfigFlowNotFoundException()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ErrorPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -884,7 +678,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Abort_invalidates_flow_and_subsequent_submit_throws_404()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -902,27 +696,9 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     [Fact]
-    public async Task Abort_frees_the_flow_slot()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), maxConcurrent: 1);
-
-        var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        store.CountFor(TestUserId).Should().Be(1);
-
-        await orchestrator.AbortAsync(TestUserId, flowId, CancellationToken.None);
-
-        store.CountFor(TestUserId).Should().Be(0, "an aborted flow holds no slot");
-
-        var (next, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        store.HasFlow(next).Should().BeTrue("the freed slot admits the next start at a cap of one");
-    }
-
-    [Fact]
     public async Task Submit_with_unknown_flow_id_throws_ConfigFlowNotFoundException()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -936,7 +712,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Submit_by_wrong_user_throws_ConfigFlowAccessDeniedException()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -951,46 +727,13 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     [Fact]
-    public async Task A_start_that_passed_the_early_check_is_still_refused_at_the_cap()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), maxConcurrent: 2);
-        await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        store.CountLooksEmpty = true;
-
-        var act = async () => await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-
-        await act.Should().ThrowAsync<ConfigFlowCapExceededException>(
-            "the early read can be stale under a race; the reservation taken with the save is what holds the cap");
-        store.CountFor(TestUserId).Should().Be(2);
-    }
-
-    [Fact]
-    public async Task A_start_whose_save_fails_gives_its_flow_slot_back()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), maxConcurrent: 1);
-        store.FailNextSave = true;
-
-        var failed = async () => await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        await failed.Should().ThrowAsync<InvalidOperationException>();
-
-        store.CountFor(TestUserId).Should().Be(0, "no flow was saved, so no slot may stay taken");
-        var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        store.HasFlow(flowId).Should().BeTrue("the only slot must be free again for the next start");
-    }
-
-    [Fact]
     public async Task A_step_applied_to_a_flow_aborted_meanwhile_answers_not_found()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var orchestrator = BuildOrchestrator(store, BuildRegistry(factory));
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        store.BeforeUpdate = id => store.DeleteAsync(id, default);
+        store.Cluster.BeforeSave = id => orchestrator.AbortAsync(TestUserId, id, CancellationToken.None);
 
         var act = async () => await orchestrator.SubmitAsync(TestUserId, flowId, "step1",
             new Dictionary<string, object?> { ["name"] = "n" }, CancellationToken.None);
@@ -1000,25 +743,9 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     [Fact]
-    public async Task Start_throws_ConfigFlowCapExceededException_when_user_exceeds_limit()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var registry = BuildRegistry(factory);
-        var orchestrator = BuildOrchestrator(store, registry, maxConcurrent: 2);
-
-        await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-
-        var act = async () => await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-
-        await act.Should().ThrowAsync<ConfigFlowCapExceededException>();
-    }
-
-    [Fact]
     public async Task Submit_on_hanging_plugin_returns_Error_after_timeout()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new HangingPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry, submitTimeoutMs: 100);
@@ -1037,7 +764,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Submit_on_non_cooperative_hanging_plugin_hard_timeouts_and_audits()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new NonCooperativeHangingPluginFactory();
         var registry = BuildRegistry(factory);
         var auditWriter = Substitute.For<IAuditWriter>();
@@ -1074,7 +801,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Submit_on_crashing_plugin_returns_generic_Error_without_leak()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ThrowingPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -1096,7 +823,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task EncryptAnswers_prefixes_sensitive_fields_with_enc_prefix()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
 
@@ -1113,7 +840,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task DecryptAnswers_decrypts_sensitive_values_transparently()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -1129,7 +856,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public void DecryptAnswers_fails_when_a_secret_is_unreadable()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var registry = BuildRegistry(new TwoStepPluginFactory());
         var writer = BuildOrchestrator(store, registry, dataProtection: new EphemeralDataProtectionProvider());
         var reader = BuildOrchestrator(store, registry, dataProtection: new EphemeralDataProtectionProvider());
@@ -1144,7 +871,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task EncryptAnswers_encrypts_JsonElement_of_string_kind()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -1172,7 +899,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task DecryptAnswers_round_trips_JsonElement_of_string_kind_back_to_string()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -1196,7 +923,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     public async Task EncryptAnswers_encrypts_non_string_JsonElement_kinds_with_j_marker(
         string rawJson, System.Text.Json.JsonValueKind expectedKind)
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -1226,7 +953,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     public async Task DecryptAnswers_reparses_non_string_JsonElement_kinds_back_to_JsonElement(
         string rawJson, System.Text.Json.JsonValueKind expectedKind)
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -1246,7 +973,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task DecryptAnswers_decrypts_encrypted_string_surfaced_as_JsonElement_after_redis_roundtrip()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -1268,7 +995,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task EncryptAnswers_leaves_null_JsonElement_as_null()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -1285,7 +1012,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task EncryptAnswers_leaves_empty_string_JsonElement_unencrypted()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -1457,7 +1184,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task StartActionFlow_returns_action_flow_start_step_and_persists_action_state()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ActionFlowFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -1475,7 +1202,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         firstStep.Id.Should().Be("a-step1");
         store.HasFlow(flowId).Should().BeTrue();
 
-        var state = await store.GetAsync(flowId, CancellationToken.None);
+        var state = store.Peek(flowId);
         state!.IsActionFlow.Should().BeTrue();
         state.ActionFlowInstanceId.Should().Be(instanceId);
         state.ActionId.Should().Be("commission");
@@ -1485,7 +1212,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task StartActionFlow_throws_when_instance_not_live()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ActionFlowFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -1502,7 +1229,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task StartActionFlow_throws_when_plugin_not_action_provider()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new PlainFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -1521,7 +1248,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task StartActionFlow_throws_when_action_id_unknown()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ActionFlowFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -1540,7 +1267,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task ActionFlow_submit_dispatches_to_live_plugin_and_finishes_in_place_without_creating_instance()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ActionFlowFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -1633,7 +1360,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task ActionFlow_Finish_with_null_instance_id_returns_Error_and_never_creates_instance()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ActionFlowFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -1652,7 +1379,7 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         var (flowId, _) = await orchestrator.StartActionFlowAsync(TestUserId, instanceId, "commission", CancellationToken.None);
 
-        var state = await store.GetAsync(flowId, CancellationToken.None);
+        var state = store.Peek(flowId);
         store.Replace(state! with { ActionFlowInstanceId = null });
 
         var result = await orchestrator.SubmitAsync(TestUserId, flowId, "a-step1",
@@ -1675,7 +1402,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task ActionFlow_submit_after_plugin_disappears_returns_Error_cleans_up_and_audits_crash()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ActionFlowFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -1716,7 +1443,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task StartActionFlow_throws_for_missing_instance_via_management_service()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ActionFlowFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -1734,7 +1461,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task StartActionFlow_rejects_oauth2_start_step()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ActionFlowFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -1777,7 +1504,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var factory = new CredentialsThenOAuth2PluginFactory("clientSecret");
         var popup = PopupCallback();
         var authorization = Substitute.For<Reeve.Application.Authorization.IAuthorizationService>();
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), oneTimeTokens: popup.Tokens,
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), oneTimeTokens: popup.Tokens,
             secretResolver: ResolverReturningLiteral(), authorization: authorization);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         var answers = HttpAnswers($$"""{"clientId":"cid","clientSecret":"{{SecretReference}}"}""");
@@ -1797,12 +1524,11 @@ public sealed partial class ConfigFlowOrchestratorTests
     {
         var factory = new CredentialsThenOAuth2PluginFactory("clientSecret", viaInfoStep: true);
         var popup = PopupCallback();
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), oneTimeTokens: popup.Tokens, secretResolver: ResolverReturningLiteral());
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         await orchestrator.SubmitAsync(TestUserId, flowId, "credentials",
             HttpAnswers($$"""{"clientId":"cid","clientSecret":"{{SecretReference}}"}"""), CancellationToken.None);
-        store.RoundTrip(flowId);
 
         var result = await orchestrator.SubmitAsync(TestUserId, flowId, "confirm",
             new Dictionary<string, object?>(), CancellationToken.None);
@@ -1825,7 +1551,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         resolver.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<Reeve.Application.Secrets.SecretValue>(
                 new Reeve.Application.Secrets.SecretProviderException(kind, "Path 'spotify/client' at 'vault:spotify/client' was refused.")));
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), secretResolver: resolver);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), secretResolver: resolver);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
 
         var act = async () => await orchestrator.SubmitAsync(TestUserId, flowId, "credentials",
@@ -1841,7 +1567,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     {
         var factory = new CredentialsThenOAuth2PluginFactory("clientId");
         var resolver = ResolverReturningLiteral();
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), secretResolver: resolver);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), secretResolver: resolver);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
 
         var act = async () => await orchestrator.SubmitAsync(TestUserId, flowId, "credentials",
@@ -1859,7 +1585,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var authorization = Substitute.For<Reeve.Application.Authorization.IAuthorizationService>();
         authorization.EnsurePermissionAsync(TestUserId, Reeve.Domain.Permissions.PermissionCodes.SecretsBind, Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new UnauthorizedAccessException()));
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory),
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory),
             secretResolver: resolver, authorization: authorization);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
 
@@ -1876,7 +1602,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [InlineData("", true)]
     public async Task An_oauth2_step_is_refused_when_the_plugin_does_not_request_the_token_endpoint_host(string requested, bool refused)
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new OAuth2BackNavPluginFactory(requested.Length == 0 ? [] : [requested]);
         var orchestrator = BuildOrchestrator(store, BuildRegistry(factory),
             oauthEgress: Reeve.Infrastructure.Tests.Plugins.OAuth.PluginOAuthEgressTests.Egress(_ => []));
@@ -1896,7 +1622,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Back_nav_out_of_oauth2_step_restores_mode_and_next_submit_is_not_poll()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new OAuth2BackNavPluginFactory();
         var registry = BuildRegistry(factory);
         var orchestrator = BuildOrchestrator(store, registry);
@@ -1911,7 +1637,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         ((ConfigFlowSubmitResult.NextStep)forward).Step.Id.Should().Be("oauth-step");
         ((ConfigFlowSubmitResult.NextStep)forward).Step.Mode.Should().Be(ConfigFlowStepMode.OAuth2);
 
-        var midState = await store.GetAsync(flowId, CancellationToken.None);
+        var midState = store.Peek(flowId);
         midState!.CurrentStepId.Should().Be("oauth-step");
         midState.CurrentStepMode.Should().Be(ConfigFlowStepMode.OAuth2.ToString());
         factory.Step1SubmitCount.Should().Be(1);
@@ -1928,67 +1654,9 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     [Fact]
-    public async Task Every_kind_of_flow_is_owned_by_the_process_that_started_it()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var configFactory = new TwoStepPluginFactory();
-        var actionFactory = new ActionFlowFactory();
-        var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
-            {
-                [configFactory.PluginTypeId] = configFactory,
-                [actionFactory.PluginTypeId] = actionFactory,
-            },
-            new DiscoveryMatcherIndex([]));
-        var optionsInstanceId = Guid.NewGuid();
-        var actionInstanceId = Guid.NewGuid();
-        var mgmtService = Substitute.For<IPluginManagementService>();
-        mgmtService.GetInstanceAsync(TestUserId, optionsInstanceId, Arg.Any<CancellationToken>())
-            .Returns(new PluginInstanceResponse(optionsInstanceId, configFactory.PluginTypeId, configFactory.DisplayName,
-                "Existing", true, "Healthy", null, null, DateTimeOffset.UtcNow, new Dictionary<string, string>()));
-        var instanceManager = Substitute.For<IPluginInstanceManager>();
-        instanceManager.GetPlugin(actionInstanceId).Returns(new ActionFlowPlugin());
-        instanceManager.GetPluginTypeId(actionInstanceId).Returns(actionFactory.PluginTypeId);
-        var here = new Reeve.Application.Abstractions.ReplicaProcess("here", Guid.NewGuid());
-        var relay = Substitute.For<Reeve.Application.Abstractions.IReplicaRequestRelay>();
-        relay.Local.Returns(here);
-        var orchestrator = BuildOrchestrator(store, registry, mgmtService, pluginInstanceManager: instanceManager, replicaRelay: relay);
-
-        var (configFlow, _) = await orchestrator.StartAsync(TestUserId, configFactory.PluginTypeId, CancellationToken.None);
-        var (optionsFlow, _) = await orchestrator.StartOptionsFlowAsync(TestUserId, optionsInstanceId, CancellationToken.None);
-        var (actionFlow, _) = await orchestrator.StartActionFlowAsync(TestUserId, actionInstanceId, "commission", CancellationToken.None);
-
-        foreach (var flowId in new[] { configFlow, optionsFlow, actionFlow })
-        {
-            (await orchestrator.GetPlacementAsync(TestUserId, flowId, CancellationToken.None)).Owner.Should().Be(here,
-                "every submit of the flow must reach the process that holds the plugin's work for it");
-        }
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_flow_is_placed_to_roam_exactly_when_its_type_runs_in_a_pool(bool pooled)
-    {
-        var store = new InMemoryConfigFlowStore();
-        var configFactory = new TwoStepPluginFactory();
-        var registry = BuildRegistry(configFactory);
-        var flows = Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>();
-        flows.IsPooled(configFactory.PluginTypeId).Returns(pooled);
-        flows.ConfigStartAsync(configFactory.PluginTypeId, Arg.Any<IPluginFactory>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Reeve.Infrastructure.Plugins.Flows.FlowAnswer<ConfigFlowStep>.Found(ConfigFlowStep.InfoMessage("first", "First")));
-        var orchestrator = BuildOrchestrator(store, registry, pluginFlows: flows);
-        var (flowId, _) = await orchestrator.StartAsync(TestUserId, configFactory.PluginTypeId, CancellationToken.None);
-
-        var placement = await orchestrator.GetPlacementAsync(TestUserId, flowId, CancellationToken.None);
-
-        placement.Roaming.Should().Be(pooled);
-    }
-
-    [Fact]
     public async Task Options_flow_redacts_a_live_schema_secret_missing_from_the_archive_field_list()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new SensitiveOptionsFactory();
         var registry = BuildRegistry(factory);
         var instanceId = Guid.NewGuid();
@@ -2010,11 +1678,11 @@ public sealed partial class ConfigFlowOrchestratorTests
         var orchestrator = BuildOrchestrator(store, registry, management, database: db, instanceSettings: settings);
 
         var (flowId, _) = await orchestrator.StartOptionsFlowAsync(TestUserId, instanceId, CancellationToken.None);
-        var state = await store.GetAsync(flowId, CancellationToken.None);
+        var state = store.Peek(flowId);
         var priorAnswers = (Dictionary<string, object?>)state!.StepAnswers[
             OptionsFlow.PriorAnswersKey];
 
-        priorAnswers["Password"].Should().Be(OptionsFlow.RedactedValue);
+        priorAnswers["Password"]!.ToString().Should().Be(OptionsFlow.RedactedValue);
     }
 
     [Fact]
@@ -2048,77 +1716,11 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     [Fact]
-    public async Task A_placement_is_refused_to_another_user_as_a_submit_is()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory));
-        var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-
-        var act = () => orchestrator.GetPlacementAsync(Guid.NewGuid(), flowId, CancellationToken.None);
-
-        await act.Should().ThrowAsync<ConfigFlowAccessDeniedException>();
-    }
-
-    [Fact]
-    public async Task A_flow_adopted_from_its_stopped_owner_runs_its_submits_on_the_adopter()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var gone = new Reeve.Application.Abstractions.ReplicaProcess("gone", Guid.NewGuid());
-        var (flowId, _) = await BuildOrchestrator(store, BuildRegistry(factory), replicaRelay: RelayAt(gone))
-            .StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        var here = new Reeve.Application.Abstractions.ReplicaProcess("here", Guid.NewGuid());
-        var adopter = BuildOrchestrator(store, BuildRegistry(factory), replicaRelay: RelayAt(here));
-
-        (await adopter.TryAdoptAsync(flowId, gone, CancellationToken.None)).Should().BeTrue();
-
-        (await adopter.GetPlacementAsync(TestUserId, flowId, CancellationToken.None)).Owner.Should().Be(here);
-    }
-
-    [Fact]
-    public async Task A_flow_gone_before_it_is_adopted_runs_here_to_answer_that_it_expired()
-    {
-        var adopter = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(new TwoStepPluginFactory()),
-            replicaRelay: RelayAt(new Reeve.Application.Abstractions.ReplicaProcess("here", Guid.NewGuid())));
-
-        (await adopter.TryAdoptAsync("no-such-flow", null, CancellationToken.None)).Should().BeTrue(
-            "the submit that follows answers 410 here rather than asking the caller to retry forever");
-    }
-
-    [Fact]
-    public async Task A_flow_another_process_adopted_first_is_not_taken_from_it()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var gone = new Reeve.Application.Abstractions.ReplicaProcess("gone", Guid.NewGuid());
-        var first = new Reeve.Application.Abstractions.ReplicaProcess("first", Guid.NewGuid());
-        var (flowId, _) = await BuildOrchestrator(store, BuildRegistry(factory), replicaRelay: RelayAt(gone))
-            .StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        (await BuildOrchestrator(store, BuildRegistry(factory), replicaRelay: RelayAt(first))
-            .TryAdoptAsync(flowId, gone, CancellationToken.None)).Should().BeTrue();
-        var late = BuildOrchestrator(store, BuildRegistry(factory),
-            replicaRelay: RelayAt(new Reeve.Application.Abstractions.ReplicaProcess("late", Guid.NewGuid())));
-
-        (await late.TryAdoptAsync(flowId, gone, CancellationToken.None)).Should().BeFalse(
-            "the flow's owner is no longer the one this process found gone");
-
-        (await late.GetPlacementAsync(TestUserId, flowId, CancellationToken.None)).Owner.Should().Be(first);
-    }
-
-    private static Reeve.Application.Abstractions.IReplicaRequestRelay RelayAt(Reeve.Application.Abstractions.ReplicaProcess process)
-    {
-        var relay = Substitute.For<Reeve.Application.Abstractions.IReplicaRequestRelay>();
-        relay.Local.Returns(process);
-        return relay;
-    }
-
-    [Fact]
     public async Task A_submit_its_caller_abandons_keeps_the_flow_for_the_next_submit()
     {
         foreach (IConfigFlowFactory factory in new IConfigFlowFactory[] { new HangingPluginFactory(), new NonCooperativeHangingPluginFactory(), new ThrowsOnCancelPluginFactory() })
         {
-            var store = new InMemoryConfigFlowStore();
+            var store = new ConfigFlowDialogs();
             var clock = new TimerCountingTimeProvider();
             var orchestrator = BuildOrchestrator(store, BuildRegistry((IPluginFactory)factory), submitClock: clock);
             var (flowId, _) = await orchestrator.StartAsync(TestUserId, ((IPluginFactory)factory).PluginTypeId, CancellationToken.None);
@@ -2137,7 +1739,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task An_action_flow_submit_its_caller_abandons_keeps_the_flow_for_the_next_submit()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ActionFlowFactory();
         var instanceId = Guid.NewGuid();
         var instanceManager = Substitute.For<IPluginInstanceManager>();
@@ -2162,7 +1764,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var dataProtection = new ServiceCollection().AddDataProtection().Services.BuildServiceProvider()
             .GetRequiredService<IDataProtectionProvider>();
         var factory = new HangingOAuth2PluginFactory();
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), dataProtection: dataProtection, oneTimeTokens: popup.Tokens);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
@@ -2171,7 +1773,7 @@ public sealed partial class ConfigFlowOrchestratorTests
             new PendingOAuthTokens(protector.Protect("access"), null, DateTimeOffset.UtcNow.AddHours(1), "read"), CancellationToken.None);
         using var callerGone = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
         factory.Hang = !savingFailsInsteadOfCallerGivingUp;
-        store.FailNextSave = savingFailsInsteadOfCallerGivingUp;
+        store.Cluster.NextSaveFailure = savingFailsInsteadOfCallerGivingUp ? new InvalidOperationException("save failed") : null;
 
         var incomplete = () => orchestrator.SubmitAsync(TestUserId, flowId, "oauth-step", new Dictionary<string, object?>(), callerGone.Token);
         await incomplete.Should().ThrowAsync<Exception>();
@@ -2297,7 +1899,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Starting_a_flow_for_an_installed_type_with_no_flow_factory_is_a_client_error()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var resolver = new LaggingTypeResolver(registry) { State = TypeHere.NotInstalled };
@@ -2313,7 +1915,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [InlineData(TypeHere.NotRunnableHere)]
     public async Task A_submit_where_the_type_is_not_loaded_keeps_the_flow_and_runs_once_it_has_loaded(TypeHere notLoaded)
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var resolver = new LaggingTypeResolver(registry);
@@ -2340,7 +1942,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task A_submit_for_a_type_that_is_no_longer_installed_ends_the_flow()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var resolver = new LaggingTypeResolver(registry);
@@ -2358,7 +1960,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Starting_a_flow_where_its_type_is_still_loading_is_refused_as_not_loaded_yet()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var registry = BuildRegistry(factory);
         var resolver = new LaggingTypeResolver(registry) { State = TypeHere.StillLoading };
@@ -2374,117 +1976,6 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         await start.Should().ThrowAsync<PluginTypeNotLoadedException>("a 400 'not found' would be a false answer");
         await startOptions.Should().ThrowAsync<PluginTypeNotLoadedException>();
-    }
-
-    [Fact]
-    public async Task A_forwarded_submit_waits_for_the_owner_to_load_the_type_as_well_as_for_the_step()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var registry = BuildRegistry(factory);
-        var resolver = new LaggingTypeResolver(registry);
-        var orchestrator = BuildOrchestrator(store, registry, submitTimeoutMs: 30_000, typeResolver: resolver);
-        var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-
-        var placement = await orchestrator.GetPlacementAsync(TestUserId, flowId, CancellationToken.None);
-
-        var longestStep = TimeSpan.FromMilliseconds(new ConfigFlowOptions().PollingSubmitTimeoutMs);
-        placement.SubmitTimeout.Should().BeGreaterThanOrEqualTo(longestStep + resolver.CatchUpTimeout);
-    }
-
-    [Theory]
-    [InlineData(TypeHere.StillLoading)]
-    [InlineData(TypeHere.NotRunnableHere)]
-    public async Task A_replica_that_has_not_loaded_the_type_does_not_take_over_the_flow_and_does_once_it_has(TypeHere notLoaded)
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var registry = BuildRegistry(factory);
-        var gone = new Reeve.Application.Abstractions.ReplicaProcess("gone", Guid.NewGuid());
-        var (flowId, _) = await BuildOrchestrator(store, registry, replicaRelay: RelayAt(gone))
-            .StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-        var here = new Reeve.Application.Abstractions.ReplicaProcess("here", Guid.NewGuid());
-        var resolver = new LaggingTypeResolver(registry) { State = notLoaded };
-        var adopter = BuildOrchestrator(store, registry, replicaRelay: RelayAt(here), typeResolver: resolver);
-
-        var whileLoading = () => adopter.TryAdoptAsync(flowId, gone, CancellationToken.None);
-
-        await whileLoading.Should().ThrowAsync<PluginTypeNotLoadedException>();
-        (await adopter.GetPlacementAsync(TestUserId, flowId, CancellationToken.None)).Owner.Should().Be(gone,
-            "a replica that cannot run the flow must leave it for one that can");
-
-        resolver.State = TypeHere.Loaded;
-        (await adopter.TryAdoptAsync(flowId, gone, CancellationToken.None)).Should().BeTrue();
-        (await adopter.GetPlacementAsync(TestUserId, flowId, CancellationToken.None)).Owner.Should().Be(here);
-    }
-
-    private sealed class GatedTypeResolver(PluginRegistry registry) : IInstalledPluginTypeResolver
-    {
-        private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public TimeSpan CatchUpTimeout => TimeSpan.FromSeconds(20);
-
-        public Task Started => started.Task;
-
-        public void Release() => release.TrySetResult();
-
-        public async Task<IPluginFactory> ResolveAsync(string pluginTypeId, CancellationToken cancellationToken)
-        {
-            started.TrySetResult();
-            await release.Task;
-            return registry.Find(pluginTypeId)!;
-        }
-    }
-
-    [Fact]
-    public async Task A_replica_that_begins_to_stop_while_the_type_resolve_is_in_progress_does_not_adopt_the_flow()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new TwoStepPluginFactory();
-        var registry = BuildRegistry(factory);
-        var gone = new Reeve.Application.Abstractions.ReplicaProcess("gone", Guid.NewGuid());
-        var (flowId, _) = await BuildOrchestrator(store, registry, replicaRelay: RelayAt(gone))
-            .StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
-
-        var here = new Reeve.Application.Abstractions.ReplicaProcess("here", Guid.NewGuid());
-        var relay = RelayAt(here);
-        var stopping = false;
-        relay.IsStopping.Returns(_ => stopping);
-        var resolver = new GatedTypeResolver(registry);
-        var adopter = BuildOrchestrator(store, registry, replicaRelay: relay, typeResolver: resolver);
-
-        var adopt = adopter.TryAdoptAsync(flowId, gone, CancellationToken.None);
-        await resolver.Started;
-        stopping = true;
-        resolver.Release();
-
-        (await adopt).Should().BeFalse("a replica that began to stop while resolving the type must not pin the flow to itself");
-        (await adopter.GetPlacementAsync(TestUserId, flowId, CancellationToken.None)).Owner.Should().Be(gone,
-            "ownership must stay where it was until a replica that is not stopping adopts it");
-    }
-
-    [Fact]
-    public async Task An_action_flow_is_taken_over_without_waiting_for_a_type_it_never_resolves()
-    {
-        var store = new InMemoryConfigFlowStore();
-        var factory = new ActionFlowFactory();
-        var registry = BuildRegistry(factory);
-        var instanceId = Guid.NewGuid();
-        var instanceManager = Substitute.For<IPluginInstanceManager>();
-        instanceManager.GetPlugin(instanceId).Returns(new ActionFlowPlugin());
-        instanceManager.GetPluginTypeId(instanceId).Returns(factory.PluginTypeId);
-        var gone = new Reeve.Application.Abstractions.ReplicaProcess("gone", Guid.NewGuid());
-        var (flowId, _) = await BuildOrchestrator(store, registry, pluginInstanceManager: instanceManager, replicaRelay: RelayAt(gone))
-            .StartActionFlowAsync(TestUserId, instanceId, "commission", CancellationToken.None);
-        var resolver = new LaggingTypeResolver(registry) { State = TypeHere.StillLoading };
-        var adopter = BuildOrchestrator(store, registry, pluginInstanceManager: instanceManager,
-            replicaRelay: RelayAt(new Reeve.Application.Abstractions.ReplicaProcess("here", Guid.NewGuid())), typeResolver: resolver);
-        var longestStep = TimeSpan.FromMilliseconds(new ConfigFlowOptions().PollingSubmitTimeoutMs);
-
-        (await adopter.TryAdoptAsync(flowId, gone, CancellationToken.None)).Should().BeTrue();
-        (await adopter.GetPlacementAsync(TestUserId, flowId, CancellationToken.None)).SubmitTimeout
-            .Should().BeLessThan(longestStep + resolver.CatchUpTimeout, "an action flow's owner never waits for a type to load");
     }
 
     private static (IPluginHostServicesFactory Factory, IPluginHostServices Host) DisposableHostServices()
@@ -2510,7 +2001,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var (hostServicesFactory, contexts) = CapturingHostServices();
         var plugin = new ScriptedFactory((_, _) =>
             Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("step2", "Next"))));
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(plugin), hostServicesFactory: hostServicesFactory);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(plugin), hostServicesFactory: hostServicesFactory);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, plugin.PluginTypeId, CancellationToken.None);
 
         await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
@@ -2527,9 +2018,9 @@ public sealed partial class ConfigFlowOrchestratorTests
         var (hostServicesFactory, contexts) = CapturingHostServices();
         var plugin = new ScriptedActionPlugin(_ =>
             Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("a-step2", "Next"))));
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var (orchestrator, flowId) = await StartActionFlowWithAsync(plugin, hostServicesFactory, store: store);
-        var instanceId = (await store.GetAsync(flowId, CancellationToken.None))!.ActionFlowInstanceId;
+        var instanceId = store.Peek(flowId).ActionFlowInstanceId;
 
         await orchestrator.SubmitAsync(TestUserId, flowId, "a-step1", new Dictionary<string, object?>(), CancellationToken.None);
 
@@ -2544,9 +2035,9 @@ public sealed partial class ConfigFlowOrchestratorTests
         var (hostServicesFactory, contexts) = CapturingHostServices();
         var plugin = new ScriptedActionPlugin(_ =>
             Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("a-step2", "Next"))));
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var (orchestrator, flowId) = await StartActionFlowWithAsync(plugin, hostServicesFactory, store: store);
-        store.Replace((await store.GetAsync(flowId, CancellationToken.None))! with { ActionFlowInstanceId = null });
+        store.Replace(store.Peek(flowId) with { ActionFlowInstanceId = null });
 
         await orchestrator.SubmitAsync(TestUserId, flowId, "a-step1", new Dictionary<string, object?>(), CancellationToken.None);
 
@@ -2606,7 +2097,7 @@ public sealed partial class ConfigFlowOrchestratorTests
 
     private static async Task<(ConfigFlowOrchestrator Orchestrator, string FlowId)> StartActionFlowWithAsync(
         ScriptedActionPlugin plugin, IPluginHostServicesFactory hostServicesFactory, int submitTimeoutMs = 30_000,
-        InMemoryConfigFlowStore? store = null)
+        ConfigFlowDialogs? store = null)
     {
         var factory = new ActionFlowFactory();
         var instanceId = Guid.NewGuid();
@@ -2615,7 +2106,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         instanceManager.GetPluginTypeId(instanceId).Returns(factory.PluginTypeId);
         instanceManager.GetPluginTypeIdAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<string?>(factory.PluginTypeId));
-        var orchestrator = BuildOrchestrator(store ?? new InMemoryConfigFlowStore(), BuildRegistry(factory),
+        var orchestrator = BuildOrchestrator(store ?? new ConfigFlowDialogs(), BuildRegistry(factory),
             pluginInstanceManager: instanceManager, hostServicesFactory: hostServicesFactory, submitTimeoutMs: submitTimeoutMs);
         var (flowId, _) = await orchestrator.StartActionFlowAsync(TestUserId, instanceId, "commission", CancellationToken.None);
         return (orchestrator, flowId);
@@ -2631,7 +2122,7 @@ public sealed partial class ConfigFlowOrchestratorTests
             disposalsWhilePluginRan = Disposals(context.HostServices);
             return Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("step2", "Next")));
         });
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(plugin), hostServicesFactory: hostServicesFactory);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(plugin), hostServicesFactory: hostServicesFactory);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, plugin.PluginTypeId, CancellationToken.None);
 
         var result = await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
@@ -2646,7 +2137,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     {
         var (hostServicesFactory, host) = DisposableHostServices();
         var plugin = new ScriptedFactory((_, _) => throw new InvalidOperationException("boom"));
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(plugin), hostServicesFactory: hostServicesFactory);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(plugin), hostServicesFactory: hostServicesFactory);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, plugin.PluginTypeId, CancellationToken.None);
 
         var result = await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
@@ -2661,7 +2152,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var (hostServicesFactory, host) = DisposableHostServices();
         var plugin = new TaskCompletionSource<ConfigFlowResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var factory = new ScriptedFactory((_, _) => plugin.Task);
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory),
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory),
             submitTimeoutMs: 100, hostServicesFactory: hostServicesFactory);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
 
@@ -2680,7 +2171,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var (hostServicesFactory, host) = DisposableHostServices();
         var pluginTask = new TaskCompletionSource<ConfigFlowResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var factory = new ScriptedFactory((_, _) => pluginTask.Task);
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), hostServicesFactory: hostServicesFactory);
+        var orchestrator = BuildOrchestrator(new ConfigFlowDialogs(), BuildRegistry(factory), hostServicesFactory: hostServicesFactory);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         using var caller = new CancellationTokenSource();
 
@@ -2814,7 +2305,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     }
 
     private sealed record ClientValueHarness(
-        ConfigFlowOrchestrator Orchestrator, InMemoryConfigFlowStore Store, string FlowId, ConfigFlowStep FirstStep,
+        ConfigFlowOrchestrator Orchestrator, ConfigFlowDialogs Store, string FlowId, ConfigFlowStep FirstStep,
         CapturingLoggerProvider Logs, IAuditWriter Audit, KnownSecretRegistry Secrets);
 
     private static async Task<ClientValueHarness> StartClientValueFlowAsync(ClientValueActionPlugin plugin)
@@ -2829,7 +2320,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         var logs = new CapturingLoggerProvider();
         var audit = Substitute.For<IAuditWriter>();
         var secrets = new KnownSecretRegistry();
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), pluginInstanceManager: instanceManager,
             auditWriter: audit, logs: LoggerFactory.Create(b => b.AddProvider(logs)), knownSecrets: secrets);
         var (flowId, first) = await orchestrator.StartActionFlowAsync(TestUserId, instanceId, "phone", CancellationToken.None);
@@ -2864,7 +2355,6 @@ public sealed partial class ConfigFlowOrchestratorTests
         JsonSerializer.Serialize(stored, new JsonSerializerOptions(JsonSerializerDefaults.Web))
             .Should().NotContain(ClientValueSecret);
 
-        h.Store.RoundTrip(h.FlowId);
         await h.Orchestrator.SubmitAsync(TestUserId, h.FlowId, "a-done", new Dictionary<string, object?>(), CancellationToken.None);
         plugin.PriorValueSeenOnFinish!["value"].Should().Be(ClientValueSecret,
             "a later step's prior answers are decrypted for the plugin");
@@ -3036,7 +2526,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task A_client_value_answer_in_a_config_flow_is_stored_encrypted_and_refused_when_misshaped()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ClientValueConfigFactory();
         var orchestrator = BuildOrchestrator(store, BuildRegistry(factory));
         var (flowId, step) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
@@ -3056,7 +2546,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task A_client_value_answer_that_arrives_as_json_reaches_a_config_flow_as_a_plain_string()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ClientValueConfigFactory();
         var orchestrator = BuildOrchestrator(store, BuildRegistry(factory));
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
@@ -3071,7 +2561,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task A_config_flow_finish_carrying_the_client_value_field_marks_it_sensitive_for_the_instance()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new ClientValueConfigFactory();
         var management = Substitute.For<IPluginManagementService>();
         management.CreateInstanceAsync(TestUserId, Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),
@@ -3098,7 +2588,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task Starting_a_flow_is_refused_while_plugin_install_is_switched_off()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new TwoStepPluginFactory();
         var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), capabilities: PluginInstallOff);
 
@@ -3106,13 +2596,13 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         (await act.Should().ThrowAsync<Reeve.Application.Configuration.CapabilitySwitchedOffException>())
             .Which.Capability.Should().Be("plugin-install");
-        store.Deadlines.Should().BeEmpty();
+        store.OpenFlows.Should().Be(0);
     }
 
     [Fact]
     public async Task A_finish_that_the_switch_refuses_surfaces_the_refusal_and_ends_the_flow()
     {
-        var store = new InMemoryConfigFlowStore();
+        var store = new ConfigFlowDialogs();
         var factory = new SensitiveCarryPluginFactory();
         var management = Substitute.For<IPluginManagementService>();
         management.CreateInstanceAsync(TestUserId, Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),

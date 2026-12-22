@@ -194,7 +194,7 @@ redis:
       size: 2Gi
 ```
 
-The built-in Redis accepts unauthenticated connections unless you give it a password. It holds flow state and device observations, and
+The built-in Redis accepts unauthenticated connections unless you give it a password. It holds device observations and requests between replicas, and
 plugin workloads run in the release namespace by default, so set a password, and add a
 [network policy](deployment.md#network-policy) of your own that admits only the backend pods:
 

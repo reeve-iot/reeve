@@ -655,13 +655,12 @@ gets a retry before the plugin runs. Repair flows refuse such a step.
 
 When an operator aborts a flow, or a step times out or throws, or the flow reaches its deadline, the host calls
 the plugin's optional end hook at most once with the reason. A plugin's own Finish or Error is never followed by a
-hook. A slow or throwing hook neither fails nor delays the abort. A flow is ended at the first sweep after its
-deadline, and a submit before that continues it.
+hook. A slow or throwing hook neither fails nor delays the abort. A submit before the deadline continues the flow and
+moves the deadline.
 
-A flow submit runs on the process that started the flow. If that process is gone, the replica that receives the
-next submit takes the flow over. A submit to an owner that does not release within 5 s answers 503
-`FLOW_OWNER_BUSY`. A flow whose plugin type is installed but still loading answers 503 and changes nothing. The
-web application and the Android app retry these answers for 249 s.
+Any replica runs a flow's next step, one at a time: a second submit while a step runs answers 409. A flow ends when
+the replica that holds it stops, and the next submit answers 410. A flow whose plugin type is installed but still
+loading answers 503 and changes nothing. The web application and the Android app retry that answer for 249 s.
 
 ### A hub's Thread network
 

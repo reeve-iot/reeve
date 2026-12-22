@@ -390,8 +390,8 @@ Sign-in sessions are rows in PostgreSQL. See [authentication](../architecture/se
 | `RateLimiting:Concurrency:QueueLimit` | `200` | Requests that may wait at saturation, so that the clients reconnecting after a restart are not refused. The next one answers 429 with `Retry-After: 1`; 0 refuses at once |
 
 Manual plugin repository sync is limited to ten calls per hour per user, and manual discovery scans to five.
-Sign-in challenges, step-up tokens and OIDC hand-offs live in PostgreSQL and repair flows in Redis at every replica
-count; there is no per-store switch.
+Sign-in challenges, step-up tokens and OIDC hand-offs live in PostgreSQL at every replica count; there is no per-store
+switch.
 
 Redis **8.4 or newer** is required, built-in or external: the backend uses `EXPIRE ... NX`, `GETDEL`,
 `SET ... NX ... GET` and the native compare-and-set `SET ... IFEQ` and `DELEX ... IFEQ`, and refuses to start
@@ -763,14 +763,10 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 
 | Setting | Default | Effect |
 |---|---|---|
-| `ConfigFlow:TtlSeconds` | `1800` | Lifetime of an open configuration flow. Flow state lives in Redis; a Redis that is down fails flows quickly instead of holding requests. Range 60-86400. |
-| `ConfigFlow:ExpiryBackstopSeconds` | `3600` | Extra time flow state is kept after its deadline. Range 60-86400. |
-| `ConfigFlow:MaxConcurrentPerUser` | `5` | Open flows per user. Range 1-100. |
+| `ConfigFlow:TtlSeconds` | `1800` | Lifetime of an open configuration, options or action flow after its last step. Flow state lives in the memory of one replica and ends with it. Range 60-86400. |
 | `ConfigFlow:SubmitTimeoutMs` | `30000` | How long a step's submit may take; a plugin that runs past it is cancelled and the flow fails. Range 1000-300000. |
 | `ConfigFlow:PollingSubmitTimeoutMs` | `180000` | The same for a polling step, such as a commissioning, which is long-running by nature. Range 1000-600000. |
 | `ConfigFlow:EndHookTimeoutMs` | `5000` | Bound on the plugin's end-of-flow hook. Range 100-60000. |
-| `ConfigFlow:ReconciliationIntervalSeconds` | `60` | How often abandoned flows are reconciled. Range 10-3600. |
-| `ConfigFlow:SweepBatchSize` | `200` | Overdue flows the reconciliation sweep ends per pass. Range 1-10000. |
 | `Plugins:OAuth:PublicBaseUrl` | unset | The external URL OAuth-based flows build their redirect address from. Behind a proxy it must be the external URL. Set up an OAuth plugin from the web app opened on this same origin: the callback page announces completion only to its own origin |
 | `Plugins:OAuth:StateTtlSeconds` | `900` | Lifetime of an OAuth hand-off, which is stored encrypted in PostgreSQL |
 | `Plugins:OAuth:RefreshAheadSeconds` | `300` | How long before expiry a plugin's OAuth token is refreshed |
@@ -1409,7 +1405,7 @@ others wait up to 2 minutes for it ([database migration](helm-values.md#database
 
 ### Redis (`redis`)
 
-A Redis endpoint is required at every replica count (cache, flow state, cluster coordination):
+A Redis endpoint is required at every replica count (cache, short-lived state, cluster coordination):
 the backend does not boot without one. Enable exactly one of `builtin` and `external`; neither or both fails the
 render. An external Redis must be 8.4 or newer.
 
@@ -1437,7 +1433,7 @@ Redis that restarts during an upgrade, the backend itself retries `PING` for `Re
 default), which the chart's `abortConnect=false` on the connection string makes possible. The chart has no Redis
 TLS setting.
 
-The built-in Redis holds flow state and device observations, and plugin workloads run in the release namespace by default. To keep
+The built-in Redis holds device observations and requests between replicas, and plugin workloads run in the release namespace by default. To keep
 them away from it, set `redis.builtin.passwordSource` and add a network policy of your own that admits only the backend
 pods; the chart ships none (see [Network policy](deployment.md#network-policy), which has an example). Host-network pods
 are not governed by a pod selector, and most CNIs admit traffic from a node to its own pods, so a host-network workload on
@@ -1570,7 +1566,7 @@ start; the chart has no value for it ([plugin files](helm-values.md#plugin-files
 | `workloads.defaultStorageClassName` | `""` | `Workloads__DefaultStorageClassName`: a StorageClass for workload volumes on a cluster with no default class (otherwise such volumes stay `Pending`). Written into the workload settings once, only while they have never been saved; from the first save the settings page owns it and this value has no effect. |
 | `workloads.observationReplication.enabled` | `null` | Adapter observations replicated through Redis so any replica can serve them (`Workloads__ObservationReplication__*`). `null` leaves it on; `false` turns it off on every replica. See [observation replication](running-multiple-replicas.md#observation-replication). |
 | `workloads.observationReplication.perStreamBudgetBytes` | `8388608` (8 MiB) | Most history one adapter stream keeps (1024 to 17179869184). Raising it keeps a longer history for late readers at up to that much Redis memory per instance, still capped by the total. |
-| `workloads.observationReplication.totalBudgetBytes` | `null` | All streams together, in bytes. `null` derives it: `totalBudgetPercentOfMaxmemory` of Redis maxmemory, less one reply per replica, capped at 64 MiB. A number replaces the derivation; raising it takes that memory from the cache and flow state. |
+| `workloads.observationReplication.totalBudgetBytes` | `null` | All streams together, in bytes. `null` derives it: `totalBudgetPercentOfMaxmemory` of Redis maxmemory, less one reply per replica, capped at 64 MiB. A number replaces the derivation; raising it takes that memory from the cache and everything else kept there. |
 | `workloads.observationReplication.totalBudgetPercentOfMaxmemory` | `20` | Share of Redis maxmemory the derived total may use (1-100). With `maxmemory-policy noeviction`, a higher share means writes are refused sooner. |
 | `workloads.observationReplication.handoverGraceMilliseconds` | `5000` | How long a new owner waits for the previous owner's session to close before opening its own and reporting the rest as a gap (1-300000). |
 | `workloads.observationReplication.pollIntervalMilliseconds` | `250` | Polling interval of a non-owning replica (50-10000), also Adaptive's busy interval. Raising it cuts Redis round trips. |

@@ -7,8 +7,6 @@ namespace Reeve.Infrastructure.Plugins.Flows;
 
 internal sealed class InProcessPluginFlows(PluginRegistry pluginRegistry, IPluginInstanceManager pluginInstanceManager) : IPluginFlows
 {
-    public bool IsPooled(string pluginTypeId) => false;
-
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         string pluginTypeId, IPluginFactory factory, Guid subjectId, CancellationToken cancellationToken)
     {

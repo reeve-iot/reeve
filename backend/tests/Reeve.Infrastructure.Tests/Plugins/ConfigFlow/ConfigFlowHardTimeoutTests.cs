@@ -19,7 +19,6 @@ using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
-using StackExchange.Redis;
 using System.Collections.Concurrent;
 using System.Net.Http;
 
@@ -55,12 +54,11 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
     }
 
     private static ConfigFlowOrchestrator BuildOrchestrator(
-        IConfigFlowStore store,
+        ConfigFlowDialogs store,
         PluginRegistry registry,
         out CapturingLoggerProvider capturingProvider,
         IPluginManagementService? managementService = null,
         int submitTimeoutMs = 30_000,
-        int maxConcurrent = 5,
         IAuditWriter? auditWriter = null,
         TimeProvider? time = null)
     {
@@ -69,7 +67,6 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
         var options = Options.Create(new ConfigFlowOptions
         {
             TtlSeconds = 1800,
-            MaxConcurrentPerUser = maxConcurrent,
             SubmitTimeoutMs = submitTimeoutMs,
         });
 
@@ -89,11 +86,6 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
         var dp = sp.GetRequiredService<IDataProtectionProvider>();
         var cache = sp.GetRequiredService<IMemoryCache>();
 
-        var redis = Substitute.For<IConnectionMultiplexer>();
-        var claimsDb = Substitute.For<IDatabase>();
-        claimsDb.StringSetAsync(Arg.Any<RedisKey>(), Arg.Any<RedisValue>(), Arg.Any<TimeSpan?>(), Arg.Any<bool>(),
-            Arg.Any<When>(), Arg.Any<CommandFlags>()).Returns(true);
-        redis.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(claimsDb);
         var httpFactory = Substitute.For<IHttpClientFactory>();
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         var instanceManager = Substitute.For<IPluginInstanceManager>();
@@ -120,8 +112,9 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
             .Options;
         var dbContext = new ReeveDbContext(dbOpts);
 
+        var flows = new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager);
         return new ConfigFlowOrchestrator(
-            store,
+            store.Cluster,
             registry,
             new RegistryTypeResolver(registry),
             dp,
@@ -131,7 +124,6 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
             orchestratorLogger,
             Substitute.For<IPluginHostServicesFactory>(),
             Substitute.For<IPluginSystemUserResolver>(),
-            redis,
             loggerFactory,
             oauthHandler,
             oauthTokenStore,
@@ -141,13 +133,14 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
             integrationSettings,
             dbContext,
             instanceManager,
-            Substitute.For<Reeve.Application.Abstractions.IReplicaRequestRelay>(),
             new KnownSecretRegistry(),
             Substitute.For<Reeve.Application.Secrets.ISecretResolver>(),
             Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(),
-            Substitute.For<IConfigFlowEndNotifier>(),
+            new ConfigFlowEndHook(flows, new RegistryTypeResolver(registry),
+                Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(), options, time ?? TimeProvider.System,
+                loggerFactory.CreateLogger<ConfigFlowEndHook>()),
             Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
-            new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager),
+            flows,
             time);
     }
 
@@ -307,93 +300,10 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
         }
     }
 
-    private sealed class InMemoryStore : IConfigFlowStore
-    {
-        private readonly Dictionary<string, ConfigFlowState> _flows = new();
-        private readonly Dictionary<Guid, HashSet<string>> _slots = new();
-
-        public Task<ConfigFlowState?> GetAsync(string flowId, CancellationToken ct)
-            => Task.FromResult(_flows.TryGetValue(flowId, out var s) ? s : null);
-
-        public Task CreateAsync(ConfigFlowState state, CancellationToken ct)
-        {
-            if (!_flows.TryAdd(state.FlowId, state))
-            {
-                throw new InvalidOperationException($"A config flow '{state.FlowId}' is already stored.");
-            }
-
-            return Task.CompletedTask;
-        }
-        private Task SaveAsync(ConfigFlowState state, CancellationToken ct)
-        {
-            if (!_flows.TryGetValue(state.FlowId, out var stored))
-            {
-                throw new ConfigFlowNotFoundException(state.FlowId);
-            }
-
-            _flows[state.FlowId] = state with { Owner = stored.Owner };
-            return Task.CompletedTask;
-        }
-        public Task SaveStepAsync(ConfigFlowState state, Reeve.Application.Abstractions.ReplicaProcess owner, CancellationToken ct) => SaveAsync(state, ct);
-        public Task<bool> ClaimEndAsOwnerAsync(
-            string flowId, Reeve.Application.Abstractions.ReplicaProcess owner, string endClaimKey, string endClaimValue, TimeSpan endClaimTtl, CancellationToken ct)
-            => Task.FromResult(true);
-        public Task<Reeve.Application.Abstractions.FlowOwnerChange> ChangeOwnerAsync(
-            string flowId, Reeve.Application.Abstractions.ReplicaProcess? from, Reeve.Application.Abstractions.ReplicaProcess to, CancellationToken ct)
-            => throw new NotSupportedException("These tests never adopt a flow.");
-        public Task<IReadOnlyList<string>> GetFlowsPastDeadlineAsync(DateTimeOffset now, int limit, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<string>>([]);
-
-        public Task<DateTimeOffset?> GetDeadlineAsync(string flowId, CancellationToken ct) => Task.FromResult<DateTimeOffset?>(null);
-
-        public Task RemoveDeadlineAsync(string flowId, CancellationToken ct) => Task.CompletedTask;
-
-        public Task DeleteAsync(string flowId, CancellationToken ct) { _flows.Remove(flowId); return Task.CompletedTask; }
-
-        public Task<bool> TryReserveUserFlowSlotAsync(Guid userId, string flowId, int cap, CancellationToken ct)
-        {
-            if (!_slots.TryGetValue(userId, out var held))
-            {
-                held = new HashSet<string>(StringComparer.Ordinal);
-                _slots[userId] = held;
-            }
-
-            if (held.Contains(flowId))
-            {
-                return Task.FromResult(true);
-            }
-
-            if (held.Count >= cap)
-            {
-                return Task.FromResult(false);
-            }
-
-            held.Add(flowId);
-            return Task.FromResult(true);
-        }
-        public Task ReleaseUserFlowSlotAsync(Guid userId, string flowId, CancellationToken ct)
-        {
-            if (_slots.TryGetValue(userId, out var held))
-            {
-                held.Remove(flowId);
-            }
-
-            return Task.CompletedTask;
-        }
-        public Task<long> GetUserFlowCountAsync(Guid userId, CancellationToken ct)
-            => Task.FromResult(_slots.TryGetValue(userId, out var held) ? (long)held.Count : 0L);
-        public Task<int> ReconcileUserFlowSlotsAsync(Guid userId, IReadOnlyCollection<string> activeFlowIds, CancellationToken ct)
-            => Task.FromResult(0);
-        public Task<IReadOnlyList<string>> GetActiveFlowIdsForUserAsync(Guid userId, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<string>>(_flows.Values.Where(f => f.UserId == userId).Select(f => f.FlowId).ToList());
-
-        public bool HasFlow(string flowId) => _flows.ContainsKey(flowId);
-    }
-
     [Fact]
     public async Task Probe1_outer_ct_cancellation_is_not_misreported_as_timeout()
     {
-        var store = new InMemoryStore();
+        var store = new ConfigFlowDialogs();
         var factory = new NonCooperativeHangingFactory();
         var registry = BuildRegistry(factory);
         var auditWriter = Substitute.For<IAuditWriter>();
@@ -443,7 +353,7 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
     [Fact]
     public async Task Probe2_noncoop_plugin_that_eventually_faults_emits_warning_with_exception()
     {
-        var store = new InMemoryStore();
+        var store = new ConfigFlowDialogs();
         var thrown = new InvalidOperationException("kaboom-after-orchestrator-returned");
         var factory = new NonCooperativeEventuallyFaultsFactory(thrown);
         var registry = BuildRegistry(factory);
@@ -484,7 +394,7 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
     [Fact]
     public async Task Probe3_noncoop_plugin_that_eventually_completes_normally_emits_warning()
     {
-        var store = new InMemoryStore();
+        var store = new ConfigFlowDialogs();
         var factory = new NonCooperativeEventuallyFinishesFactory();
         var registry = BuildRegistry(factory);
         var auditWriter = Substitute.For<IAuditWriter>();
@@ -525,7 +435,7 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
     [Fact]
     public async Task Probe4_cooperative_hanging_plugin_takes_OCE_path_and_emits_timeout_audit()
     {
-        var store = new InMemoryStore();
+        var store = new ConfigFlowDialogs();
         var factory = new CooperativeHangingFactory();
         var registry = BuildRegistry(factory);
         var auditWriter = Substitute.For<IAuditWriter>();
@@ -566,7 +476,7 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
 
         for (int i = 0; i < runs; i++)
         {
-            var store = new InMemoryStore();
+            var store = new ConfigFlowDialogs();
             var factory = new NonCooperativeHangingFactory();
             var registry = BuildRegistry(factory);
             var auditWriter = Substitute.For<IAuditWriter>();
@@ -594,7 +504,7 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
     [Fact]
     public async Task Probe_fast_cooperative_plugin_returns_Done_not_timeout()
     {
-        var store = new InMemoryStore();
+        var store = new ConfigFlowDialogs();
         var factory = new AsyncCooperativeFactory();
         var registry = BuildRegistry(factory);
         var auditWriter = Substitute.For<IAuditWriter>();

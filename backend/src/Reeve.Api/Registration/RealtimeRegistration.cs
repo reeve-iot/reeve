@@ -15,8 +15,6 @@ internal static class RealtimeRegistration
         services.AddSignalR();
         services.AddSingleton(typeof(HubLifetimeManager<>), typeof(RelayHubLifetimeManager<>));
         services.AddHostedService<Reeve.Api.Workloads.WorkloadReauthSweepService>();
-        services.AddSingleton<Reeve.Api.Flows.FlowSubmitRouter>();
-        services.AddHostedService<Reeve.Api.Flows.FlowSubmitRelayHandlers>();
         services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();
         services.AddSingleton<Reeve.Api.Hubs.CredentialConnectionRegistry>();
         services.AddSingleton<Reeve.Api.Hubs.AdminConnectionRegistry>();

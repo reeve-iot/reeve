@@ -438,7 +438,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             LoginAddressBlockedException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
             TotpRateLimitedException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
             TotpLockedException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
-            ConfigFlowCapExceededException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
             CameraViewerLimitExceededException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
             CameraEventMediaLimitExceededException => (StatusCodes.Status429TooManyRequests, TooManyRequestsTitle),
 

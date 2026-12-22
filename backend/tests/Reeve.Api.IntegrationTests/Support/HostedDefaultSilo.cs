@@ -85,7 +85,7 @@ internal sealed class HostedDefaultSilo : IAsyncDisposable
         }
     }
 
-    internal static (int Silo, int Gateway) FreePortPair()
+    private static (int Silo, int Gateway) FreePortPair()
     {
         using var first = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
         using var second = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);

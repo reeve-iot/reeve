@@ -1,4 +1,3 @@
-using Reeve.Application.Abstractions;
 using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Application.Plugins.ConfigFlow;
@@ -14,13 +13,7 @@ public interface IConfigFlowOrchestrator
         IReadOnlyDictionary<string, object?> answers,
         CancellationToken ct);
 
-    Task<FlowPlacement> GetPlacementAsync(Guid userId, string flowId, CancellationToken ct);
-
-    Task<bool> TryAdoptAsync(string flowId, ReplicaProcess? from, CancellationToken ct);
-
     Task AbortAsync(Guid userId, string flowId, CancellationToken ct);
-
-    Task<ConfigFlowEndTarget?> EndExpiredAsync(string flowId, DateTimeOffset now, CancellationToken ct);
 
     Task<(string FlowId, ConfigFlowStep FirstStep)> StartOptionsFlowAsync(Guid userId, Guid instanceId, CancellationToken ct);
 
