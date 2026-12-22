@@ -377,11 +377,10 @@ that owns that kind. Running a fleet is described in [running multiple replicas]
 | `Redis:StartupWaitSeconds` | `90` | How long start-up keeps retrying a Redis that does not answer PING. 0-600, 0 tries once. A try comes about every 7 s, each with a warning. It covers a Redis that restarts or loads its data alongside the backend. Needs `abortConnect=false`. Not counted against `Bootstrap:MaxStartupSeconds`. Counted against `Hosting:StartupTimeoutSeconds`, and refused unless at least 10 s below it |
 | `Redis:SessionLifetimeDays` | `30` | Server-side session lifetime. Range 1-365. |
 | `Redis:SessionSlideIntervalMinutes` | `60` | How often, at most, one replica slides a session's lifetime and re-issues its cookie. Must be below both the session lifetime and the 30-day cookie lifetime, or the host refuses to start. An idle session expires between the lifetime minus this interval and the full lifetime; sign-out takes effect on the next request |
-| `RateLimiting:KeyPrefix` | `ratelimit` | Prefix of the Redis counter keys: `{KeyPrefix}:{policy}:{partition}`, for example `ratelimit:pat-create:{userId}`. Every named policy counts in Redis on every topology, so a limit holds across the whole cluster. A request authenticated by a personal access token counts in its own bucket, so a runaway script cannot lock its owner's browser session out |
 | `RateLimiting:Auth:PermitLimit`, `RateLimiting:Auth:WindowSeconds` | `10`, `60` | The `auth` policy on the sign-in endpoints and the plugin OAuth callback: requests per address per window |
 | `RateLimiting:BlueprintSync:PermitLimit`, `RateLimiting:BlueprintSync:WindowSeconds` | `1`, `60` | Manual blueprint repository syncs per window |
-| `RateLimiting:Concurrency:MaxConcurrentRequests` | `80` | Global back-pressure limiter: with this many API requests in flight, the next answers 429 with `Retry-After: 1` at once instead of queuing until the database pool times out. Size it around four times `Database:Pool:MaxSize`. The metrics endpoint, and the health endpoints when the request carries no credential, are exempt, so probes always answer. Long-lived connections do not count: SignalR hubs, the workload gateway, live camera streams and sockets, event clips and the Matter-bridge media stream |
-| `RateLimiting:Concurrency:QueueLimit` | `0` | Requests that may queue at saturation; 0 answers 429 immediately |
+| `RateLimiting:Concurrency:MaxConcurrentRequests` | `80` | Global back-pressure limiter: with this many API requests in flight, further ones wait in a queue instead of all competing for the database pool. Size it around four times `Database:Pool:MaxSize`. The metrics endpoint, and the health endpoints when the request carries no credential, are exempt, so probes always answer. Long-lived connections do not count: SignalR hubs, the workload gateway, live camera streams and sockets, event clips and the Matter-bridge media stream |
+| `RateLimiting:Concurrency:QueueLimit` | `200` | Requests that may wait at saturation, so that the clients reconnecting after a restart are not refused. The next one answers 429 with `Retry-After: 1`; 0 refuses at once |
 
 Manual plugin repository sync is limited to ten calls per hour per user, and manual discovery scans to five.
 Sign-in challenges, step-up tokens, OIDC hand-offs and repair flows live in Redis at every replica count; there is
@@ -532,9 +531,8 @@ Failed password sign-ins block the source address, never the account; wrong auth
 | `Auth:Lockout:MaxAttempts` | `5` | Failed sign-ins an address may make in one window, and wrong authenticator codes an account may get; the next is answered 429. Range 1-1000. |
 | `Auth:Lockout:DurationSeconds` | `900` | Length of the fixed window the first counted attempt of an address or account starts. Range 60-86400. |
 
-The address count lives in Redis under `{RateLimiting:KeyPrefix}:login-failures:{address}`, the per-account
-authenticator-code count under `{RateLimiting:KeyPrefix}:totp-failures:{userId}` (the user id as 32 hex digits,
-no hyphens). Deleting a key clears that block before its window ends. The counted address is the one
+Both counts live in the memory of each replica, so N replicas together allow up to N times as many tries, and a
+restart clears them. The counted address is the one
 [forwarded headers](#forwarded-headers-and-the-counted-client-address) resolve.
 
 Fixed and not configurable: a mid-login second-factor challenge that expires after five minutes and is destroyed
@@ -957,7 +955,7 @@ storage and cost far more per run than a log row.
 |---|---|---|
 | `Workflow:Engine:ReplicaId` | none, required unless `REPLICA_ID` is set | The replica id, also stamped on execution rows. `REPLICA_ID` wins when both are set. On Kubernetes, set it from the pod name, which must be 100 characters or fewer; a longer one stops the replica starting. Unset, with no `REPLICA_ID`, the host refuses to start |
 | `Workflow:Engine:ResumeIntervalSeconds` | `30` | How often every replica's recovery sweep scans for runs a dead replica left behind. The claim is a compare-and-swap, so a row two sweeps see is taken by one. 1-3600 |
-| `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | Age, counted from the run's start, past which recovery stops retrying a replay that admission refuses (for example because a peer holds a `Single` workflow's place). A younger refused run returns to the next scan, about every five minutes. An older one ends `Failed` with `not_admitted`. A run already older than this when its replica dies gets exactly one admission attempt. In safe mode a replay is never given up. 60-86400 |
+| `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | Age, counted from the run's start, past which recovery stops retrying a replay that admission refuses (for example because a peer holds a `Single` workflow's place). A younger refused run returns to the next scan, about every five minutes. An older one ends `Failed` with `not_admitted`. A run already older than this when its replica dies gets exactly one admission attempt. 60-86400 |
 | `Workflow:Engine:ResumeMaxBatch` | `50` | Rows claimed per sweep. 1-1000 |
 | `Workflow:Engine:CancellationPollSeconds` | `5` | How often a sleeping `WaitForDuration` wakes to notice it was cancelled and renew its row. 1-3600 |
 | `Workflow:Engine:FireDedupWindowSeconds` | `5` | How long one physical event's fire stays claimed across replicas, long enough for every replica's copy of the event to arrive. A longer window lets a peer's repeat go unrun for longer when the claiming replica missed it, and swallows an identical repeat of a plugin trigger's fire. 1-300 |
@@ -1407,7 +1405,7 @@ others wait up to 2 minutes for it ([database migration](helm-values.md#database
 
 ### Redis (`redis`)
 
-A Redis endpoint is required at every replica count (cache, sessions, rate-limit counters, SignalR backplane):
+A Redis endpoint is required at every replica count (cache, sessions, SignalR backplane):
 the backend does not boot without one. Enable exactly one of `builtin` and `external`; neither or both fails the
 render. An external Redis must be 8.4 or newer.
 

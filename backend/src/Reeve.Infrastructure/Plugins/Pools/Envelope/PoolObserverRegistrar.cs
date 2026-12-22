@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
-using Reeve.Infrastructure.Automations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
@@ -30,7 +29,6 @@ internal sealed partial class PoolObserverRegistrar(
     PoolHostObservers observers,
     IReplicaIdentity replica,
     ReplicaProcessIdentity process,
-    AutomationTriggerReloader triggerReloader,
     Func<(string Host, int Port)?> egressEndpoint,
     IReplicaPhase phase,
     TimeProvider clock,
@@ -187,7 +185,6 @@ internal sealed partial class PoolObserverRegistrar(
             await pool.Client.GetGrain<IHostRegistryGrain>(pool.PoolId).Register(registration).WaitAsync(bound.Token).ConfigureAwait(false);
             registeredOver[pool.PoolId] = over;
             registered.GetOrAdd(pool.PoolId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
-            triggerReloader.RequestSyncHere();
             return true;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)

@@ -121,7 +121,6 @@ public sealed class OidcStepUpStateTests
                 totpService: null!,
                 webAuthnService: null!,
                 backupCodeService: null!,
-                safeModeState: null!,
                 authorizationService: null!,
                 oidcHandoffStore: null!,
                 babyMonitorOptionsAccessor: Options.Create(new BabyMonitorOptions()),
