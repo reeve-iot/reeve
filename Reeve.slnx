@@ -46,7 +46,6 @@
     <Project Path="backend/tests/Fixtures/PluginWithRemovedNestedHostType/PluginWithRemovedNestedHostType.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithRemovedGenericHostType/PluginWithRemovedGenericHostType.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithRemovedHostType.Stub/PluginWithRemovedHostType.Stub.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithTrigger/PluginWithTrigger.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithLazyDependency/PluginWithLazyDependency.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithLazyDependencyUpdated/PluginWithLazyDependencyUpdated.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithConfigSchema/PluginWithConfigSchema.csproj" />

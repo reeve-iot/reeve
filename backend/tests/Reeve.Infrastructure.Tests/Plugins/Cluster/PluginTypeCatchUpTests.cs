@@ -5,7 +5,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster.Generations;
@@ -506,7 +505,7 @@ public sealed class PluginTypeCatchUpTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership,
+            _registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 

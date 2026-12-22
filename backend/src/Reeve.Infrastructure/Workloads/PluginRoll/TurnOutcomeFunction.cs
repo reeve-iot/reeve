@@ -38,12 +38,12 @@ public static class TurnOutcomeFunction
             return (TurnOutcome.Failed, $"the end state could not be read: {ex.Message}");
         }
 
-        var described = RollStates.Describe(end.State, end.Version, end.SafeMode)
+        var described = RollStates.Describe(end.State, end.Version)
             + (end.Blocks is { } blocks && string.Equals(blocks.Version, target, StringComparison.Ordinal) ? $"; {blocks.Describe()}" : "")
             + (end.AlertSubscribers is { } alertSubscribers && string.Equals(alertSubscribers.Version, target, StringComparison.Ordinal)
                 ? $"; {alertSubscribers.Describe()}"
                 : "");
-        return RollStates.Of(end.State, end.Version, end.SafeMode, target).IsLaggard
+        return RollStates.Of(end.State, end.Version, target).IsLaggard
             ? (TurnOutcome.Failed, $"activation succeeded but the replica reports {described}")
             : (TurnOutcome.Succeeded, $"activation succeeded; the replica reports {described}");
     }
