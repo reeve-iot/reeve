@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 
@@ -12,10 +11,9 @@ public interface IPluginGrantConvergence
     Task RunAsync(IGeneration generation, CancellationToken superseded);
 }
 
-internal sealed partial class PluginGrantConvergence(
+internal sealed class PluginGrantConvergence(
     PluginGrantReconciler grantReconciler,
     PluginRuntimeRecords runtimeRecords,
-    ISafeModeState safeMode,
     IOptions<PluginsOptions> options,
     TimeProvider timeProvider,
     ILogger<PluginGrantConvergence> logger,
@@ -25,12 +23,6 @@ internal sealed partial class PluginGrantConvergence(
 
     public async Task RunAsync(IGeneration generation, CancellationToken superseded)
     {
-        if (safeMode.IsActive)
-        {
-            LogPluginGrantConvergenceSafeMode(logger, generation.Head);
-            return;
-        }
-
         try
         {
             using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
@@ -60,7 +52,4 @@ internal sealed partial class PluginGrantConvergence(
             return true;
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin grant convergence: safe mode is active, so generation head {Head} is not applied.")]
-    private static partial void LogPluginGrantConvergenceSafeMode(ILogger logger, long head);
 }

@@ -184,7 +184,7 @@ public sealed class BabyMonitorViewModelTests
         h.Sessions.RaiseChanged();
 
         vm.Tiles.Single().Should().BeSameAs(tile);
-        tile.AlarmText.Should().Contain("quiet");
+        tile.AlarmText.Should().Contain("Not watching");
     }
 
     [Fact]
@@ -256,9 +256,9 @@ public sealed class BabyMonitorViewModelTests
     }
 
     [Theory]
-    [InlineData(LossKind.NoServer)]
-    [InlineData(LossKind.SignInRequired)]
-    public async Task A_server_or_sign_in_loss_turns_the_server_light_red_and_says_it_is_quiet(LossKind loss)
+    [InlineData(LossKind.NoServer, "lost")]
+    [InlineData(LossKind.SignInRequired, "sign in")]
+    public async Task A_server_or_sign_in_loss_turns_the_server_light_red_and_says_which_it_is(LossKind loss, string says)
     {
         var h = new Harness();
         var mine = h.Mine(1);
@@ -268,7 +268,7 @@ public sealed class BabyMonitorViewModelTests
         await vm.AppearingAsync();
 
         vm.ServerLight.Should().Be(ReadinessLight.Red);
-        vm.ServerText.Should().Contain("quiet");
+        vm.ServerText.Should().Contain(says);
         vm.EvaluatorLight.Should().Be(ReadinessLight.Green);
     }
 
@@ -831,7 +831,7 @@ public sealed class BabyMonitorViewModelTests
     {
         var h = new Harness();
         var mine = h.Mine(2);
-        h.Sessions.Snapshot = [Live(mine[0]), Live(mine[1], MonitorPhase.ConnectionLost, LossKind.CameraHealth)];
+        h.Sessions.Snapshot = [Live(mine[0]), Live(mine[1], MonitorPhase.ConnectionLost, LossKind.CameraOffline)];
         var vm = h.Build();
         await vm.AppearingAsync();
         vm.ReadinessLight = ReadinessLight.Green;

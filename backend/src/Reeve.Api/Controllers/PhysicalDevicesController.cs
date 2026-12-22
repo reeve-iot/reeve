@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Api.Http;
 using Reeve.Application.Devices;
 using Reeve.Application.Workloads;
 using Reeve.Contracts;
@@ -81,7 +82,7 @@ public sealed class PhysicalDevicesController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
-    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommand(Guid sourceId, [FromBody] CanonicalDeviceCommandRequest request, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken cancellationToken)
+    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommand(Guid sourceId, [FromBody] CanonicalDeviceCommandRequest request)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -90,7 +91,8 @@ public sealed class PhysicalDevicesController(
 
         try
         {
-            return DeviceCommandResult(await commandDispatcher.SendCanonicalCommandToSourceAsync(userId, sourceId, request, idempotencyKey, cancellationToken));
+            return await AcceptedAction.RunAsync(HttpContext, async limit =>
+                DeviceCommandResult(await commandDispatcher.SendCanonicalCommandToSourceAsync(userId, sourceId, request, limit)));
         }
         catch (TypedCommandsNotSupportedException exception)
         {
@@ -123,7 +125,7 @@ public sealed class PhysicalDevicesController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
-    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommandByValue(Guid sourceId, [FromBody] CanonicalCommandByValueRequest request, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken cancellationToken)
+    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommandByValue(Guid sourceId, [FromBody] CanonicalCommandByValueRequest request)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -132,7 +134,8 @@ public sealed class PhysicalDevicesController(
 
         try
         {
-            return DeviceCommandResult(await commandDispatcher.SendCanonicalCommandFromValuesToSourceAsync(userId, sourceId, request.Values, idempotencyKey, cancellationToken));
+            return await AcceptedAction.RunAsync(HttpContext, async limit =>
+                DeviceCommandResult(await commandDispatcher.SendCanonicalCommandFromValuesToSourceAsync(userId, sourceId, request.Values, limit)));
         }
         catch (TypedCommandsNotSupportedException exception)
         {
@@ -164,7 +167,7 @@ public sealed class PhysicalDevicesController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
-    public async Task<ActionResult<DeviceCommandResponse>> SetRawProperties(Guid sourceId, [FromBody] RawPropertyWriteRequest request, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken cancellationToken)
+    public async Task<ActionResult<DeviceCommandResponse>> SetRawProperties(Guid sourceId, [FromBody] RawPropertyWriteRequest request)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -173,7 +176,8 @@ public sealed class PhysicalDevicesController(
 
         try
         {
-            return DeviceCommandResult(await commandDispatcher.SetRawPropertiesOnSourceAsync(userId, sourceId, request.Properties, idempotencyKey, cancellationToken));
+            return await AcceptedAction.RunAsync(HttpContext, async limit =>
+                DeviceCommandResult(await commandDispatcher.SetRawPropertiesOnSourceAsync(userId, sourceId, request.Properties, limit)));
         }
         catch (InvalidDeviceCommandException exception)
         {
