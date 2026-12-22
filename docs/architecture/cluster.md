@@ -349,11 +349,11 @@ that moves between them ends the same way. Nothing recovers such a run: the oper
 **Scripting.** The owner of the run's workflow, and of each workflow it calls, needs the scripting permission for a
 privileged block of that workflow's version; a script block counts as privileged even while it is not registered. The
 permission is asked at every activation, once for each version after it compiled, and again before a parked run is woken
-by a trigger, by a recheck or when its timeout passes, because an activation can outlive a park. It is not asked again
-when a `WaitForDuration`, or a deadline that passes during one, ends in a living activation. A plugin's privileged block
-that is not registered when its run is woken counts as unprivileged, and it is not asked about again when it registers
-while the run waits for it. A denial ends the whole run `Failed` as `scripting_denied` and is written to the audit log
-with the run's id; a called workflow that is denied ends its caller too.
+by a trigger, by a recheck, when its timeout passes, or when a `WaitForDuration` ends, because an activation can outlive a
+park. The run's own deadline ends the run without asking. A plugin's privileged block that is not registered when its run
+is woken counts as unprivileged, and it is not asked about again when it registers while the run waits for it. A denial
+ends the whole run `Failed` as `scripting_denied` and is written to the audit log with the run's id; a called workflow
+that is denied ends its caller too.
 
 **A block that is not registered.** After a restart a plugin may not have registered its blocks yet. An activation that
 meets such a block fails and leaves the run as it is. A running run, and a run parked on a sleep or a recheck, is tried

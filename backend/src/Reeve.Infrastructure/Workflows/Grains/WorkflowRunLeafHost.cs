@@ -33,6 +33,9 @@ internal sealed class WorkflowRunLeafHost(MachineLeafRunner runner, IServiceScop
             return await runner.DeliverAsync(program, image, delivery, Services, cancellationToken).ConfigureAwait(false);
         });
 
+    public Task BeforeSleepEndsAsync(MachineProgram program, RunImage image, CancellationToken cancellationToken) =>
+        RefuseWakeAsync(image, cancellationToken);
+
     public ValueTask ReleaseAsync(CancellationToken cancellationToken) => CloseSegmentAsync();
 
     public ValueTask DisposeAsync() => CloseSegmentAsync();
