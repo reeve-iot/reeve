@@ -62,9 +62,34 @@ public sealed class InstanceHandOverThroughBackendTests
     }
 
     [Fact]
-    public async Task A_silo_announces_its_stop_although_a_move_has_not_finished_within_its_share_of_the_stop_budget()
+    public async Task The_supervisor_stays_on_the_leaving_silo_until_the_instance_has_arrived_on_the_remaining_silo()
     {
         await using var pool = await BackendPool.StartAsync(ShareForTheMoves);
+        await pool.StartSupervisorOnTheLeavingSiloAsync();
+        var id = Guid.NewGuid();
+        var grain = pool.Leaving.Grains.GetGrain<IPluginInstanceGrain>(id);
+        await Guarded.For(InstanceMoveSilos.PlacedAsync(pool.Leaving, () => grain.Start(Build, 7)), "the start on the leaving silo");
+        pool.Stop.Watch(id);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pool.Backend.AnswerTheNextReleaseAfter(() => answer.Task);
+
+        using var budget = new CancellationTokenSource(PoolSilo.StopBudget);
+        var stopping = pool.Leaving.StopUntilAsync(budget.Token);
+        await Guarded.For(pool.Backend.ReleaseReceived, "the release of the moving instance");
+        var whileTheInstanceLeaves = await pool.WhereTheSupervisorAnswersAsync();
+        answer.SetResult();
+        await Guarded.For(stopping, "the graceful stop of the leaving silo");
+
+        whileTheInstanceLeaves.Should().Be(pool.Leaving.Address, "the supervisor is asked to move only after the instance has arrived");
+        pool.Stop.ArrivedBeforeTheAnnouncement.Should().BeTrue();
+        (await pool.WhereTheSupervisorAnswersAsync()).Should().Be(pool.Staying.Address);
+    }
+
+    [Fact]
+    public async Task A_silo_announces_its_stop_although_a_move_has_not_finished_within_its_share_of_the_stop_budget_and_still_moves_its_supervisor()
+    {
+        await using var pool = await BackendPool.StartAsync(ShareForTheMoves);
+        await pool.StartSupervisorOnTheLeavingSiloAsync();
         var grain = pool.Leaving.Grains.GetGrain<IPluginInstanceGrain>(Guid.NewGuid());
         await Guarded.For(InstanceMoveSilos.PlacedAsync(pool.Leaving, () => grain.Start(Build, 7)), "the start on the leaving silo");
         var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -76,11 +101,13 @@ public sealed class InstanceHandOverThroughBackendTests
         await Guarded.For(pool.Clock.ShareStarted, "the start of the share for the moves");
         pool.Clock.EndShare();
         var status = await Guarded.For(pool.Staying.WhenNoLongerActiveAsync(pool.Leaving.Address), "the announcement of the stop");
+        var supervisor = await pool.WhereTheSupervisorAnswersAsync();
         await budget.CancelAsync();
         answer.SetResult();
         await Guarded.For(stopping, "the graceful stop of the leaving silo");
 
         status.Should().Be(SiloStatus.ShuttingDown);
+        supervisor.Should().Be(pool.Staying.Address);
     }
 
     private sealed class SignallingClock(TimeSpan share) : TimeProvider
@@ -230,6 +257,16 @@ public sealed class InstanceHandOverThroughBackendTests
                 instanceSiloParticipant: pool.Stop);
             await pool.ConnectBackendAsync();
             return pool;
+        }
+
+        public async Task StartSupervisorOnTheLeavingSiloAsync() =>
+            await Guarded.For(InstanceMoveSilos.PlacedAsync(Leaving, () => Leaving.Grains.GetGrain<IPoolSupervisorGrain>(PoolId).Observe()), "the start of the supervisor on the leaving silo");
+
+        public async Task<SiloAddress?> WhereTheSupervisorAnswersAsync()
+        {
+            var supervisor = Staying.Grains.GetGrain<IPoolSupervisorGrain>(PoolId);
+            await Guarded.For(supervisor.Observe(), "the answer of the supervisor");
+            return await Guarded.For(Staying.Grains.GetGrain<IManagementGrain>(0).GetActivationAddress(supervisor).AsTask(), "the lookup of the supervisor activation");
         }
 
         public async ValueTask DisposeAsync()

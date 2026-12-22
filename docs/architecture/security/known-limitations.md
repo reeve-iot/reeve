@@ -178,6 +178,9 @@ mechanism:
   that the silo's departure starts, or the next ensure of a backend replica, starts it again.
 - An instance that is still starting on a leaving replica when the last move ends is not moved; the same sweep or ensure
   starts it again.
+- A start call that a backend's ensure sends during the moves can still reach the leaving replica just after the instance
+  has left and break when that replica is gone. The supervisor then stops the instance and starts it again at once, with
+  its drain kept.
 - A host call that still runs in a type scope after the silo has announced its stop, from a running flow step or from
   plugin code while the scope is disposed, can lose its reply, and the stop then lasts until its 18 s run out.
 - A scale-down of several replicas at once can leave instances stopped until the departure of the replica they arrived
@@ -189,7 +192,7 @@ mechanism:
   differently, and then the pooled instance stays Refused ("does not match its manifest") after the upgrade, until its
   next configuration write or a restart.
 
-Mitigation: none for the first five; the supervisor's sweep on a silo's death, or the backend's ensure, starts the
+Mitigation: none for the first six; the supervisor's sweep on a silo's death, or the backend's ensure, starts the
 instances again. For the last, restart the instance. Do not reinstall the plugin.
 
 ### Workflow scripts run with full trust

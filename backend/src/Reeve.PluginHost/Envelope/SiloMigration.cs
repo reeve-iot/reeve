@@ -27,7 +27,18 @@ internal sealed partial class SiloMigration(
         using var share = new CancellationTokenSource(MoveShare, clock);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, share.Token);
         var asked = new HashSet<IGrainContext>();
-        while (!bound.IsCancellationRequested && Targets() is { Count: > 0 } targets && migrants.Snapshot().Where(asked.Add).ToList() is { Count: > 0 } next)
+        await MoveAsync(migrant => migrant.GrainInstance is not PoolSupervisorGrain, asked, bound.Token, cancellationToken).ConfigureAwait(false);
+        await MoveAsync(_ => true, asked, bound.Token, cancellationToken).ConfigureAwait(false);
+
+        if (share.IsCancellationRequested)
+        {
+            LogNotAllMoved(logger, asked.Count(migrant => !migrant.Deactivated.IsCompleted), MoveShare);
+        }
+    }
+
+    private async Task MoveAsync(Func<IGrainContext, bool> among, HashSet<IGrainContext> asked, CancellationToken bound, CancellationToken cancellationToken)
+    {
+        while (Targets() is { Count: > 0 } targets && migrants.Snapshot().Where(among).Where(asked.Add).ToList() is { Count: > 0 } next)
         {
             foreach (var migrant in next)
             {
@@ -36,13 +47,12 @@ internal sealed partial class SiloMigration(
             }
 
             await Task.WhenAll(next.Select(migrant => migrant.Deactivated))
-                .WaitAsync(bound.Token)
+                .WaitAsync(bound)
                 .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        }
-
-        if (share.IsCancellationRequested)
-        {
-            LogNotAllMoved(logger, asked.Count(migrant => !migrant.Deactivated.IsCompleted), MoveShare);
+            if (bound.IsCancellationRequested)
+            {
+                return;
+            }
         }
     }
 

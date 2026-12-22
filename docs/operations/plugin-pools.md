@@ -683,16 +683,17 @@ only. If fewer replicas are meant, lower the count on the Pools tab, and the ale
 
 A pool process that gets the stop signal stops its silo gracefully. The silo asks Orleans to migrate its running
 instances, its host registry and its supervisor to the other active replicas before it deactivates them, because Orleans
-by itself moves only activations with queued requests. It asks for all the moves at once and waits for them while it is
-still an active member of the pool: a moving instance releases its spec through a backend replica, and the reply to a
-silo that has announced its stop can be lost on the way through another silo. A grain that Orleans selects no other
-replica for is deactivated there. A pool with one replica has nothing to move to. For the moved
-instances: a plugin instance that was running stops on the leaving replica, its drain state is saved, and it starts
-again on a surviving replica with the same build and generation and its drain restored. An instance that was not running
-is not moved, and the supervisor decides about it in its next sweep, the one that the departure of the silo starts or
-the backend's ensure, every 30 s. The host registry moves with its table, so host calls keep resolving their home during
-the move. A flow or workflow step that was running on the leaving replica fails once, and so do the triggers and alert
-slots of a type scope, which their owners arm again.
+by itself moves only activations with queued requests. It asks for the moves of the instances and the host registry at
+once, waits for them, and only then moves the supervisor, so that the supervisor does not start an instance that is
+still leaving. It does all of this while it is still an active member of the pool: a moving instance releases its spec
+through a backend replica, and the reply to a silo that has announced its stop can be lost on the way through another
+silo. A grain that Orleans selects no other replica for is deactivated there. A pool with one replica has nothing to
+move to. For the moved instances: a plugin instance that was running stops on the leaving replica, its drain state is
+saved, and it starts again on a surviving replica with the same build and generation and its drain restored. An instance
+that was not running is not moved, and the supervisor decides about it in its next sweep, the one that the departure of
+the silo starts or the backend's ensure, every 30 s. The host registry moves with its table, so host calls keep
+resolving their home during the move. A flow or workflow step that was running on the leaving replica fails once, and so
+do the triggers and alert slots of a type scope, which their owners arm again.
 
 The whole stop is bounded at 25 s: the silo stops first within 18 s, then what is left in the instance host is torn down
 within 5 s, and 2 s remain as a margin. The silo's 18 s hold the moves, and each moved instance is stopped with its drain
@@ -703,18 +704,21 @@ one replica, so nothing moves: Docker sends the stop signal and kills the contai
 the container sets another, so the silo's stop is cut there. The Manual provider renders no grace period; the supervisor
 that runs the process has to wait at least 25 s after the stop signal.
 
-When the 13 s run out, the silo logs how many grains have not moved and goes on with its stop. A hand-over still in
-flight then may not finish, and when the 18 s run out the pool stops waiting: the hand-over is lost, the instance ends
-as after the death of its replica, and the supervisor starts it again in the sweep that the departure of the silo
-starts. An instance that is still starting on the leaving replica when the last move ends is not moved either. A type
-scope is not moved and closes after the silo has announced its stop, so any host call that still runs in it then, from a
-running flow step or from plugin code while the scope is disposed, can lose its reply, and the silo's stop then lasts
-until its 18 s run out; the instances have moved by then. A stop that fails
-on the leaving silo can also leave an instance running briefly on both silos, which is the double activation of a
-membership change ([accepted gaps](../architecture/security/known-limitations.md#pool-replicas)). Several replicas that
-stop at once, as in a scale-down, can pick one another as the target of a move, so an instance can arrive on a replica
-that is stopping too and stay stopped only until that replica leaves too: its departure starts a sweep, and the
-supervisor starts the instance on a replica that remains. These cases are accepted and have no mechanism of their own.
+When the 13 s run out, the silo asks the supervisor to move without waiting for it, logs how many grains have not moved
+and goes on with its stop. A hand-over still in flight then may not finish, and when the 18 s run out the pool stops
+waiting: the hand-over is lost, the instance ends as after the death of its replica, and the supervisor starts it again
+in the sweep that the departure of the silo starts. An instance that is still starting on the leaving replica when the
+last move ends is not moved either. A type scope is not moved and closes after the silo has announced its stop, so any
+host call that still runs in it then, from a running flow step or from plugin code while the scope is disposed, can lose
+its reply, and the silo's stop then lasts until its 18 s run out; the instances have moved by then. A start call that a
+backend's ensure sends during the moves can still reach the leaving replica just after the instance has left and break
+when that replica is gone; the supervisor then stops the instance and starts it again at once, with its drain kept. A
+stop that fails on the leaving silo can also leave an instance running briefly on both silos, which is the double
+activation of a membership change ([accepted gaps](../architecture/security/known-limitations.md#pool-replicas)).
+Several replicas that stop at once, as in a scale-down, can pick one another as the target of a move, so an instance can
+arrive on a replica that is stopping too and stay stopped only until that replica leaves too: its departure starts a
+sweep, and the supervisor starts the instance on a replica that remains. These cases are accepted and have no mechanism
+of their own.
 
 An unplanned death of a replica moves nothing: its instances start again on a surviving silo and lose their in-memory
 state and drain. The supervisor follows the pool's membership. When a silo of the pool is declared Dead, it sends a

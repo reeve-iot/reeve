@@ -833,24 +833,26 @@ that one call).
 Orleans by itself migrates a shutting-down silo's activation only when it has queued requests and deactivates an idle
 one, so the pool silo asks for the move and waits for it. `SiloMigration` is a silo lifecycle participant whose stop
 runs at the `Active` stage, before the silo announces that it is shutting down and before the catalog deactivates its
-activations. It takes each running `PluginInstanceGrain`, the `HostRegistryGrain` and the `PoolSupervisorGrain` active on
-the silo (they enter and leave a silo-local set, `LocalMigrants`, as they become movable and stop) and calls
-`IGrainContext.Migrate` on all of them at once, each with a placement hint for a peer that is Active in the membership and
-present in the cluster manifest (what placement uses; otherwise the hint is dropped), chosen from the grain id's hash.
-It then waits until every one of them has deactivated. A grain that placement selects no other silo for is deactivated
-where it is.
+activations. It takes each running `PluginInstanceGrain`, the `HostRegistryGrain` and the `PoolSupervisorGrain` active
+on the silo (they enter and leave a silo-local set, `LocalMigrants`, as they become movable and stop) and calls
+`IGrainContext.Migrate` on them in two groups. The instances and the registry are asked first, all at once, and the silo
+waits until every one of them has deactivated; only then is the supervisor asked and waited for, so that a supervisor on
+its new silo does not send a start to an instance that is still leaving. Each request carries a placement hint for a
+peer that is Active in the membership and present in the cluster manifest (what placement uses; otherwise the hint is
+dropped), chosen from the grain id's hash. A grain that placement selects no other silo for is deactivated where it is.
 
 The silo has to be Active while the grains move. A moving instance releases its spec through a host call that a backend
 replica answers. A backend told that a gateway is stopping sends its reply through another silo, and that silo has no
 route to a caller on a silo that has announced its stop: the reply is discarded, the instance waits until the stop budget
 ends, and the hand-over is lost.
 
-The wait has a share of the silo's stop budget, `PoolSilo.StopBudget` less `PoolDeadlines.ShutdownTeardown` (13 s of
-18 s), so that 5 s remain for announcing the stop and deactivating the other grains. When the share ends, one warning
-counts the grains that have not moved and the silo goes on with its stop. A grain can become movable while the others
-move, so the silo looks at the set again after each wait and asks the ones it has not asked yet, choosing from the peers
-that are Active then. It stops asking when the set holds nothing new or no peer is left, so a silo with no Active peer
-moves nothing.
+The wait has a share of the silo's stop budget, `PoolSilo.StopBudget` less `PoolDeadlines.ShutdownTeardown` (13 s of 18
+s), so that 5 s remain for announcing the stop and deactivating the other grains. Both groups wait within it. When it
+ends while instances are still leaving, the supervisor is asked all the same and not waited for, one warning counts the
+grains that have not moved and the silo goes on with its stop. A grain can become movable while the others move, so the
+silo looks at the set again after each wait and asks the ones it has not asked yet, choosing from the peers that are
+Active then. It stops asking when the set holds nothing new or no peer is left, so a silo with no Active peer moves
+nothing.
 
 `PluginInstanceGrain` is a migration participant: `OnDeactivateAsync` stops the instance and keeps its drain bytes in
 grain storage, as for any deactivation, and remembers whether the instance was running when the deactivation began.
