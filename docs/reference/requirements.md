@@ -212,7 +212,8 @@ Acknowledging, snoozing, silencing and reversing need the kind's act permission 
 Error or Critical, default Error) and the notification-sink plugin instances that receive new alerts. With no sink
 nothing is sent. An open alert is sent once when it reaches the threshold, again when its severity rises and again when a
 resolved condition returns. A snoozed or silenced alert is not sent while the suppression covers its severity. A failed
-send is tried five times in all, after 30 seconds, 2, 10 and 30 minutes, then dropped. A notification can arrive twice if
+send is tried again after 30 seconds, 2, 10 and 30 minutes, then every 30 minutes, and dropped 24 hours after the alert
+was raised. A sink that is not running keeps its alerts waiting for the same 24 hours. A notification can arrive twice if
 the replica fails before recording the send.
 
 Each replica reports its status every 3 seconds, and every 30 seconds Reeve raises `plugin.load_fault`,

@@ -22,10 +22,10 @@ and problems seen while building images or plugins, are in the [FAQ](../faq.md).
 | The backend logs `Postgres could not be reached … Retrying` at start-up, then exits 75 with `Boot failed, not counted toward safe mode` | Postgres did not accept a connection within `Database:StartupWaitSeconds` (90 s by default): it is down, still recovering, or the host or port in `ConnectionStrings:PrimaryDatabase` is wrong | Make Postgres reachable from the backend. These exits are not counted, so they never bring a replica up in safe mode. A wrong password, a TLS failure and a missing database are not waited for: they fail the database steps at once, and are not counted either |
 | The backend refuses to start with `The role of the cluster database cannot create the schema 'cluster'` | The role of the cluster store's connection (the application's, or the one in `ConnectionStrings:ClusterStore`) lacks the privilege to create a schema in its database | Grant it `CREATE` on the database (`GRANT CREATE ON DATABASE <database> TO <role>;`); the same role has to drop and create the schema whenever the store changes |
 | The backend refuses to start with `has the search path ... and not 'cluster'` | A connection pooler between Reeve and PostgreSQL dropped the `search_path` startup parameter of the store's connection | Connect to PostgreSQL directly, or make the pooler pass `search_path` through |
-| The backend refuses to start with `the cluster store changes in this build; take the full stop` | The build changes the cluster store (a new Microsoft.Orleans package or a new store revision) while other replicas are running | Stop every replica, then start this build; the first start recreates the store |
+| The backend refuses to start with `the cluster store changes in this build; take the full stop` | The build changes the cluster store (new PostgreSQL scripts of Microsoft.Orleans or a new store revision) while other replicas are running | Stop every replica, then start this build; the first start recreates the store |
 | The backend refuses to start with `The cluster store is at version 'none'` (or another version) | The replica does not migrate (`Database:Startup:RunMigrationsOnStartup` is `false`) and the migration job has not installed or replaced the store | Run the migration job (`--migrate-only`), which installs the store, then start the replica |
 | A backend pod stays in `Init` and the `wait-for-redis` container logs `waiting for redis at …` | Redis does not answer `PING` with `PONG`: it is down or unreachable, or the reply names the cause (`WRONGPASS`/`NOAUTH` for a wrong or missing password, `Connection refused`, a DNS error) | Fix what the reply names. The pod starts on its own once Redis answers; no restart and no boot failure is counted |
-| The host refuses to start, naming a proxy pub/sub error | A Redis connection string routed through `twemproxy` or `envoyproxy` cannot serve pub/sub, which the cluster bus requires | Connect the backend directly to Redis, not through a proxy that does not support pub/sub |
+| The host refuses to start, naming a proxy pub/sub error | A Redis connection string routed through `twemproxy` or `envoyproxy` cannot serve pub/sub, which the SignalR backplane and the workflow engine require | Connect the backend directly to Redis, not through a proxy that does not support pub/sub |
 | A replica hangs at start-up saying the initialiser lock is held | Another replica is applying schema and seeds | Wait. It retries, and the loser runs the idempotent initialiser afterwards |
 | Sign-in is refused with a forced password change | The bootstrap administrator's initial credential is flagged must-change | Complete the change; it issues a short-lived single-purpose token, not a session |
 | A from-nothing Compose boot cannot initialise the database, while a long-lived volume works fine | The database image refuses a volume mounted directly at the data root | Point the data directory at a subdirectory of the mount |
@@ -684,7 +684,8 @@ If `BootstrapAdmin:UserName` was ever changed, more than one account carries the
 
 The Delivery box on System status, Alerts tab, shows how many sinks are selected, the threshold and the time of the
 last failed delivery. The outbox behind it is `core.alert_delivery_outbox`; its rows carry `state` (`Pending`, `Sent`,
-`Failed`, `Skipped`, `Superseded`), `attempts`, `next_attempt_at_utc` and `last_error`. To list the recent failures:
+`Failed`, `Skipped`, `Superseded`), `attempts`, `next_attempt_at_utc`, `expires_at_utc` and `last_error`. A row with a
+`user_notification_id` belongs to a notification to a user, not to an alert. To list the recent failures:
 
 ```sql
 SELECT id, sink_instance_id, severity, attempts, completed_at_utc, last_error
@@ -695,10 +696,10 @@ FROM core.alert_delivery_outbox WHERE state = 'Failed' ORDER BY completed_at_utc
 |---|---|---|
 | The box reads "Off" and nothing is sent | No sink is selected, or the stored selection could not be read | Select a sink and save. A box that fails to load shows a retry, not "Off" |
 | An alert was raised and nothing arrived | The alert was under the threshold, was suppressed when raised, was already open and unchanged (a repeat of an open alert is not sent), or was raised before delivery was turned on | Check the threshold and the alert's snooze or silence. It is sent when it rises or comes back after resolving |
-| Rows stay `Pending` | The sink is failing and waiting for its next attempt (30 s, 2 min, 10 min, 30 min), or no replica owns the `alert-delivery` kind | Read `last_error` and `next_attempt_at_utc`; check which replica lists the kind in its held unit kinds |
-| Rows are `Failed` with a "not running" error | The sink instance is stopped, disabled or not loaded on the replica that owns the `alert-delivery` kind | Start the instance. A `Failed` row is not retried; the alert is sent again only when it rises or comes back after resolving |
-| Rows are `Skipped` | The alert was removed, the sink was deselected, or a snooze or silence covered the alert before the send | Nothing; the row records why it did not go out |
-| A notification arrived twice | The replica sending it lost the lease or stopped before recording the result | Nothing; delivery is at least once |
+| Rows stay `Pending` | The sink is failing and waiting for its next attempt (30 s, 2 min, 10 min, then every 30 min), or its plugin is not running | Read `last_error` and `next_attempt_at_utc`; start the instance or repair the service behind it. The row is sent as soon as the sink works, up to 24 hours after it was written |
+| Rows are `Failed` | The sink did not take the row within 24 hours; `last_error` holds the last reason, or says that no replica ran the sink | Repair the sink. A `Failed` row is not retried; the alert is sent again only when it rises or comes back after resolving |
+| Rows are `Skipped` | The alert was removed, the sink was deselected, a snooze or silence covered the alert before the send, or the sink of a user notification was disabled | Nothing; the row records why it did not go out |
+| A notification arrived twice | The replica sending it stopped before recording the result | Nothing; delivery is at least once |
 
 ## Data, history and backup
 

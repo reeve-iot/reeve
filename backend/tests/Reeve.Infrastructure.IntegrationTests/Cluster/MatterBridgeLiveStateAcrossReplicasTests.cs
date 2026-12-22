@@ -23,17 +23,14 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Cluster;
 
-[Collection("RedisIntegration")]
-public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixture redisFixture) : IAsyncLifetime
+public sealed class MatterBridgeLiveStateAcrossReplicasTests
 {
     private const string BridgeSystemUser = "11111111-1111-1111-1111-111111111111";
-    private readonly List<IConnectionMultiplexer> connections = [];
-    private readonly List<RedisClusterBus> buses = [];
+    private readonly LinkedClusterBuses buses = new();
 
     [Fact]
     public async Task A_state_change_ingested_on_the_non_owner_reaches_the_owners_bridge_session_within_the_bound()
@@ -41,8 +38,8 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
         var deviceId = Guid.NewGuid();
         var owner = ReadFor(deviceId, exposed: true);
         var ownerRead = owner.Access;
-        var (ownerBus, _) = await NewBusAsync("owner");
-        var (ingestBus, _) = await NewBusAsync("ingest");
+        var ownerBus = buses.Add();
+        var ingestBus = buses.Add();
         var ingestClient = ClientAnswering(new MatterBridgeLinkHolder(MatterBridgeHolderKind.Elsewhere, "owner"));
 
         var ownerLiveRelay = new MatterBridgeLiveStateRelay(ownerBus, NullLogger<MatterBridgeLiveStateRelay>.Instance);
@@ -107,8 +104,8 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
         var deviceId = Guid.NewGuid();
         var owner = ReadFor(deviceId, exposed: true);
         var ownerRead = owner.Access;
-        var (ownerBus, _) = await NewBusAsync("unexposed-owner");
-        var (ingestBus, _) = await NewBusAsync("unexposed-ingest");
+        var ownerBus = buses.Add();
+        var ingestBus = buses.Add();
         var ingestClient = ClientAnswering(new MatterBridgeLinkHolder(MatterBridgeHolderKind.Elsewhere, "owner"));
 
         var ownerLiveRelay = new MatterBridgeLiveStateRelay(ownerBus, NullLogger<MatterBridgeLiveStateRelay>.Instance);
@@ -153,13 +150,10 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
     [Fact]
     public async Task With_no_link_holder_the_non_owner_publishes_nothing()
     {
-        var (bus, _) = await NewBusAsync("idle");
+        var bus = buses.Add();
         var feed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
         var received = 0;
-        var watchRedis = await redisFixture.ConnectAsync();
-        connections.Add(watchRedis);
-        var watchBus = new RedisClusterBus(watchRedis, new StubReplicaIdentity("watch"), TestDomainMetrics.Create(), NullLogger<RedisClusterBus>.Instance);
-        buses.Add(watchBus);
+        var watchBus = buses.Add();
         using var observer = watchBus.Subscribe<MatterBridgeLiveStateRelay.MatterBridgeLiveStateHint>(
             ClusterChannels.MatterBridgeLiveState, (_, _) => { Interlocked.Increment(ref received); return Task.CompletedTask; });
         var deviceId = Guid.NewGuid();
@@ -265,11 +259,10 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
     private async Task<PressWorld> NewPressWorldAsync(MatterBridgeHolderKind holder)
     {
         var deviceId = Guid.NewGuid();
-        var (ownerBus, _) = await NewBusAsync("owner");
-        var (ingestBus, _) = await NewBusAsync("ingest");
-        var (watchBus, _) = await NewBusAsync("watch");
+        var ownerBus = buses.Add();
+        var ingestBus = buses.Add();
+        var watchBus = buses.Add();
         var observed = 0;
-        buses.Add(watchBus);
         watchBus.Subscribe<MatterBridgeButtonPress>(ClusterChannels.MatterBridgeButtonPress, (_, _) => { Interlocked.Increment(ref observed); return Task.CompletedTask; });
 
         var owner = ReadFor(deviceId, exposed: true, deviceType: "SceneController");
@@ -312,28 +305,6 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
 
     private static DeviceEventSnapshot PressOf(Guid id, int button, DateTimeOffset? observedAt = null) => new(
         id, DeviceEventTypeTokens.ButtonSingleClick, new DeviceEventPayload(ButtonIndex: button), DateTimeOffset.UtcNow, null, observedAt);
-
-    public async ValueTask InitializeAsync()
-    {
-        var redis = await redisFixture.ConnectAsync();
-        connections.Add(redis);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        foreach (var bus in buses) bus.Dispose();
-        foreach (var connection in connections) connection.Dispose();
-        await Task.CompletedTask;
-    }
-
-    private async Task<(RedisClusterBus Bus, IConnectionMultiplexer Redis)> NewBusAsync(string id)
-    {
-        var redis = await redisFixture.ConnectAsync();
-        connections.Add(redis);
-        var bus = new RedisClusterBus(redis, new StubReplicaIdentity(id), TestDomainMetrics.Create(), NullLogger<RedisClusterBus>.Instance);
-        buses.Add(bus);
-        return (bus, redis);
-    }
 
     private static InfrastructureDeviceEventFeed NewEventFeed() =>
         new(NullLogger<InfrastructureDeviceEventFeed>.Instance);
