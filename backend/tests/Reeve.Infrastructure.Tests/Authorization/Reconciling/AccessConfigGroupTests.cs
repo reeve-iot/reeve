@@ -19,16 +19,16 @@ public sealed class AccessConfigGroupTests
         var signals = Channel.CreateUnbounded<string>();
         recheck.Requested += () => signals.Writer.TryWrite("recheck");
         using var subscription = changes.Subscribe(() => signals.Writer.TryWrite("access"));
-        await using var reaction = await RunningConfigReaction<AccessState>.StartAsync(State(1), services => services
+        await using var reaction = await RunningConfigReaction<AccessState>.StartAsync(State(), services => services
             .AddSingleton<IAdminPermissionRecheckNotifier>(recheck).AddSingleton(changes).AddAccessConfigGroup());
         string[] first = [await signals.NextAsync(), await signals.NextAsync()];
 
-        reaction.View.Set(State(2));
+        reaction.View.Set(State());
 
         string[] second = [await signals.NextAsync(), await signals.NextAsync()];
         first.Should().BeEquivalentTo("recheck", "access");
         second.Should().BeEquivalentTo("recheck", "access");
     }
 
-    private static AccessState State(long version) => AccessState.Build(new AccessRows([], [], [], [], []), version);
+    private static AccessState State() => AccessState.Build(new AccessRows([], [], [], [], []));
 }
