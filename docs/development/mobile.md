@@ -115,7 +115,7 @@ Authentication is a cookie session. The app keeps no bearer token and does no re
 - Never save a malformed base URL.
 - Sign-out also removes the cookie copy in the WebView jar.
 
-Several Android surfaces outlive the session on a shared phone, so sign-out scrubs them. The scrub runs only for a proven teardown (a logout, a background 401, or a cold-start probe with a real HTTP status), never for "no session resolved right now". It clears pinned and dynamic shortcuts, home-screen widget plates, Device Controls placeholders and Quick Settings tiles, the system clipboard (only when the clip carries the app's own label), the in-memory two-factor and recovery-code carriers, the location reporter's retry queue, the favourites state and, last, the on-disk offline cache.
+Several Android surfaces outlive the session on a shared phone, so sign-out scrubs them. The scrub runs only for a proven teardown (a logout, a background 401, or a cold-start probe with a real HTTP status), never for "no session resolved right now". It clears pinned and dynamic shortcuts, home-screen widget plates, Device Controls placeholders and Quick Settings tiles, the system clipboard (only when the clip carries the app's own label), the in-memory two-factor and recovery-code carriers, the location reporter's retry queue, the record of the messages already shown, the favourites state and, last, the on-disk offline cache.
 
 Sign-in restores only what latched: shortcuts that resolve against devices the new user can see, a widget repaint and a Device Controls reload. Give anything that touches the network at sign-in its own time bound, because the `HttpClient` default timeout is 130 seconds.
 
@@ -157,7 +157,7 @@ There are three scene slots (one tile per manifest-declared component), numbered
 ### Device stream, background delivery and location
 
 - The device hub reconnect schedule never gives up (the SignalR default stops after about 30 seconds). Rebuild a connection by state, because one whose negotiation threw stays non-null but disconnected.
-- The server mutes the device stream while the app is hidden and unheld, and the client retries unmuting on a timer. Automation notifications arrive either way. After a mute, reconnect or restart, raise "frames may have been missed" so screens reload, but not for the process's first connection.
+- The server mutes the device stream while the app is hidden and unheld, and the client retries unmuting on a timer. Automation notifications arrive either way, and `AutomationNotificationPresenter` reads the ones missed while disconnected. After a mute, reconnect or restart, raise "frames may have been missed" so screens reload, but not for the process's first connection.
 - "Notify me when the app is closed" is opt-in and off by default. The hub stays up in the background only when the preference reads true or a baby-monitor session is live. An unreadable preference hangs up.
 - Location sharing consent defaults on, and the GPS loop and foreground service start and stop with it. Polling slows when the battery is low or the phone is not moving.
 

@@ -31,7 +31,13 @@ Three things keep the connection up while the app is in the background:
 - A live baby monitor session, because the monitor's messages use the same connection. While one runs, automation notifications reach the phone even with the setting off.
 - Nothing else. A signed-out app hangs up.
 
-Automation notifications arrive over this connection and become OS notifications whether or not the app is visible. They are not replayed: a notification sent to a frozen phone is lost, not delayed. That is why the process has to stay running.
+Automation notifications arrive over this connection and become OS notifications whether or not the app is visible. Only a running process gets them at once.
+
+**Missed messages.** The app reads the messages it missed from `GET /api/notifications?after={id}` and shows each once. It does so at start-up, at every resume, after a sign-in and on every `Resynchronised` (see Resync below). A reconnect while the app is hidden raises that only when the app is opened again, so a message missed in the background appears then, not at the reconnect. A message older than five minutes starts with the time it was sent.
+
+- The phone keeps, for the signed-in user, the id it has read up to and at least the last 200 ids it has shown, so a message seen live is not shown again. Sign-out clears both, and another user's copy is never used.
+- The first run after a sign-in on this phone stores the newest id and shows nothing, so messages sent while signed out do not appear.
+- Only a successful read moves the id. A failed read is repeated at the next of these moments. A server without this list delivers live messages only.
 
 **Muting.** When the app is hidden, the client calls the hub's `SetDeviceStream(false)`, which removes the connection from its user's device group. Automation notifications go to the user, not the group, so they still arrive. Every new server connection joins the group again, so the client applies the mute after every start and reconnect. Any other failure leaves the state uncertain, so the next change sends again. A failed unmute is also retried every five seconds, because a muted foreground app is the one state that must not persist. The controls feed holds the stream open while the panel shows.
 
@@ -395,7 +401,7 @@ The Thread fulfiller (kind and capability `thread.active-operational-dataset`) r
 | Symptom | Cause | What to do |
 | --- | --- | --- |
 | Device state on the phone stops changing until pulled to refresh | The realtime connection is down or muted | Logcat tag `DeviceUpdatesClient` names the failure. A command still re-reads the device it was sent to, about two seconds after it answered. |
-| An automation notification never arrives | The notification permission was declined, or the app was backgrounded with **Notify me when the app is closed** off (which closes the hub connection), or Android killed the process, which stays silent until the app is opened | Grant notifications in system settings, turn the setting on, and open the app once after a kill. None of these raises an error anywhere. |
+| An automation notification never arrives | The notification permission was declined, or the app was backgrounded with **Notify me when the app is closed** off (which closes the hub connection), or Android killed the process, which stays silent until the app is opened | Grant notifications in system settings, turn the setting on, and open the app once after a kill. Opening the app also shows the messages missed meanwhile, but not those sent while notifications were declined and the app was running. None of these raises an error anywhere. |
 | The phone reads stale, and geofence automations fire late or never | Location sharing is off, background location was never granted "all the time", or the service notification was dismissed by killing the app | Re-enable sharing, then grant background location from the system settings page. |
 | A home-screen widget is empty | The user has no favourites | Set favourites. |
 | Tapping a critical device does nothing the first time | The first tap arms confirmation | Tap again within the window. Closing the notification shade disarms a Quick Settings tile, so one tap can never run a scene. |
