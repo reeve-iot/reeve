@@ -1192,7 +1192,7 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.secret-providers-agent.yml` | An OpenBao Agent (`openbao/openbao:2.7.3`) that renders the database password into a tmpfs file the backend reads with `_FILE`, with AppRole credentials and CA setup (`secrets-providers/agent.hcl`, `postgres-password.ctmpl`) |
 | `docker-compose.multi.secret-providers.yml`, `docker-compose.multi.secret-providers-agent.yml` | The same two for every replica of the multi-replica overlay |
 | `docker-compose.test.yml` | Backing services for the integration tests |
-| `docker-compose.e2e.yml`, `docker-compose.roll.yml` | End-to-end and rolling-update test harnesses. `docker-compose.e2e.yml` shows a working example of a plain-HTTP registry (`host:port` in both `Repositories:AllowedHosts` and `Repositories:PlainHttpRegistries`) |
+| `docker-compose.e2e.yml` | The end-to-end test harness. It shows a working example of a plain-HTTP registry (`host:port` in both `Repositories:AllowedHosts` and `Repositories:PlainHttpRegistries`) |
 | `docker-compose.observation.yml` | The registry of the three-replica observation run on the project network, with `registry` and `registry:5000` in `Repositories:AllowedHosts` and `registry:5000` in `Repositories:PlainHttpRegistries` on the three replicas of the multi-replica overlay |
 
 The multi-replica overlay unwinds two forwarded hops. No
@@ -1224,7 +1224,7 @@ Moving these values to a secret store is in [secrets](secrets.md).
 |---|---|
 | `timescaledb` | `timescale/timescaledb:2.32.1-pg18`. `PGDATA=/var/lib/postgresql/data/pgdata`, because PostgreSQL 18 refuses the volume root as its data directory. `max_connections=100` (raise it together with both pools) and `shared_buffers=128MB`. Memory limit 512 MiB, stop grace 1 minute |
 | `redis` | `redis:8.12.0-alpine`. RDB snapshots (`save 900 1`, `save 300 10`) and an append-only file synced every second; `maxmemory 256mb` with `noeviction`, which the backend requires |
-| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, `Plugins__CustomPluginsDirectory=/var/lib/reeve/plugins` on the `reeve-plugins` volume, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 214s`, which is `Hosting__ShutdownTimeoutSeconds` (204) plus 10 s. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
+| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, `Plugins__CustomPluginsDirectory=/var/lib/reeve/plugins` on the `reeve-plugins` volume, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 214s`, which is `Hosting__ShutdownTimeoutSeconds` (204) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
 | `frontend` | Built from `frontend/`; nginx serves the application and proxies `/api` and `/hubs` to the backend (camera sockets live under `/api`). Health check `/healthz`, memory limit 64 MiB |
 
 Volumes: `postgres-data`, `redis-data` and `reeve-plugins`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
@@ -1241,9 +1241,10 @@ process can then start a privileged container. Add it only when you run workload
 ### `balancer/nginx.conf`
 
 The balancer of the multi-replica overlay. It round-robins with no session affinity, resolves replicas through
-Docker's DNS (`resolver 127.0.0.11 valid=5s`) and never marks a replica down (`max_fails=0`). A request that fails to
-connect or answers 503 is retried on the next replica (`proxy_next_upstream error http_503`, three tries), for
-idempotent methods only: POST and PATCH are never retried, and neither is a timeout. It appends its hop to
+Docker's DNS (`resolver 127.0.0.11 valid=5s`) and never marks a replica down (`max_fails=0`). A replica has 2 s to accept a
+connection, then the next one is tried, whatever the method. A request that meets a connection error or a 503 after it
+was sent goes to the next replica only when its method is idempotent, so never a POST or PATCH. There are three tries,
+and nothing is sent again after 5 s (`proxy_next_upstream_timeout`), so not after a read timeout. It appends its hop to
 `X-Forwarded-For` and puts the address of the replica that answered in `X-Reeve-Upstream`. Read timeouts are 120 s for `/api/` and
 `/`, and 3600 s for `/hubs/` and the camera sockets.
 
@@ -1488,7 +1489,7 @@ own, the backend pods need egress to its port; see [Network policy](deployment.m
 The first Ingress carries `/` and `/api` with `proxy-connect-timeout: "2"`, `proxy-next-upstream: error timeout
 http_503`, `proxy-next-upstream-tries: "3"`, `proxy-next-upstream-timeout: "5"` and `proxy-read-timeout` from
 `cluster.proxyReadTimeoutSeconds`: a pod has 2 s to accept a connection, then the next one is tried, and after 5 s
-nothing is sent again (ingress-nginx never retries `POST` or `PATCH`). The second, `<fullname>-long`, carries `/hubs`
+nothing is sent again (a `POST` or `PATCH` only when the connection failed). The second, `<fullname>-long`, carries `/hubs`
 and `/ws/workloads` with the same retry settings and a 3600 s read and send timeout; the workload gateway pings about
 every 25 s.
 

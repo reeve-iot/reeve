@@ -424,7 +424,7 @@ The chart renders two Ingress objects. The first carries `/` and `/api` with the
 | Annotation | Value | Effect |
 |---|---|---|
 | `proxy-connect-timeout` | `2` | A pod that does not accept a connection within 2 s is skipped |
-| `proxy-next-upstream` | `error timeout http_503` | What sends a request to the next pod. ingress-nginx never does it for a `POST` or `PATCH` |
+| `proxy-next-upstream` | `error timeout http_503` | What sends a request to the next pod. A `POST` or `PATCH` is sent again only when the connection failed |
 | `proxy-next-upstream-tries` | `3` | At most three pods |
 | `proxy-next-upstream-timeout` | `5` | After 5 s a request is not sent again, so a slow request is not repeated |
 | `proxy-read-timeout` | `cluster.proxyReadTimeoutSeconds` | How long an answer may take |
