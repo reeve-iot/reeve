@@ -13,28 +13,9 @@ public static class ReeveUnitServiceCollectionExtensions
         where TUnit : class, ReeveOwnedUnit
     {
         services.TryAddSingleton<TUnit>();
-        return services.AddUnitKind<ReeveUnit<TUnit>>(kind, typeof(TUnit));
-    }
-
-    public static IServiceCollection AddReeveTenureUnit<TUnit>(this IServiceCollection services, string kind)
-        where TUnit : class, IOwnedUnit
-    {
-        return services.AddUnitKind<TUnit>(kind, typeof(TUnit));
-    }
-
-    public static IServiceCollection AddReeveJob<TJob>(this IServiceCollection services, string kind)
-        where TJob : class, IOwnedJob
-    {
-        services.TryAddSingleton<TJob>();
-        return services.AddUnitKind<JobUnit<TJob>>(kind, typeof(TJob));
-    }
-
-    private static IServiceCollection AddUnitKind<THost>(this IServiceCollection services, string kind, Type unit)
-        where THost : class, IOwnedUnit
-    {
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton(new ReeveUnitKind(kind, unit));
-        return services.AddClusterUnit<THost>(kind, options =>
+        services.AddSingleton(new ReeveUnitKind(kind, typeof(TUnit)));
+        return services.AddClusterUnit<ReeveUnit<TUnit>>(kind, options =>
         {
             options.Policy = AdoptionPolicy.Placer;
             options.Convergent = false;

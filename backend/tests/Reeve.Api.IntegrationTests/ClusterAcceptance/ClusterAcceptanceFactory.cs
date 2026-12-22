@@ -10,10 +10,8 @@ using Reeve.Api.IntegrationTests.ClusterHost.Helpers;
 using Reeve.Application.Helpers;
 using Reeve.Cluster;
 using Reeve.Contracts;
-using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
-using Reeve.Infrastructure.Cluster.Units;
 using StackExchange.Redis;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -52,7 +50,12 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
             Mutexes.Install(services);
             FenceSteps.Install(services);
             services.AddSingleton(Journal);
-            services.AddReeveTenureUnit<AcceptanceProbeUnit>(UnitJournal.Kind);
+            services.AddClusterUnit<AcceptanceProbeUnit>(UnitJournal.Kind, options =>
+            {
+                options.Policy = AdoptionPolicy.Placer;
+                options.Convergent = false;
+                options.StartTime = TimeSpan.Zero;
+            });
         });
     }
 
