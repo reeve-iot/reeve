@@ -226,12 +226,12 @@ The query client uses a 30 s stale time and a 60 s collection time. Keep the col
 
 Auth state is in memory only, with no token in local or session storage. The session is a server-side HttpOnly, SameSite cookie.
 
-One teardown function clears the query cache, the view-mode cache and store, the dashboard draft, the workflow-editor canvas and the hidden presence-device set. It runs on sign-out, on any 401, on a bootstrap that failed for any reason but an unreachable provider, and on an identity swap through the identity-provider callback.
+One teardown function clears the query cache, the view-mode cache and store, the dashboard draft, the workflow-editor canvas and the hidden presence-device set. It runs on sign-out, on any 401, when the user leaves the waiting page for the sign-in, and on an identity swap through the identity-provider callback.
 
 - Any new session-scoped singleton joins that function. Drop the storage cache before re-seeding a store from it.
 - Optimistic writers snapshot the session generation when they start and do not touch the cache once it has moved on. Ending the session moves it.
 - Mark a request that re-verifies a credential inside an authenticated session (password, step-up code, passkey) as a credential recheck. Its 401 is then a verdict on the credential, not on the session.
-- A 503 from an unreachable identity provider is not a session end. The same request is retried, and the bootstrap keeps retrying on `Retry-After` while the route guards hold their spinner. Only a 401 ends a session.
+- Only a 401 ends a session. On any other failure the bootstrap keeps asking through `createRestartLoop`, and the route guards show the waiting page (`SessionPending`) at the address that was asked for.
 
 ### Cluster answers
 
@@ -247,10 +247,12 @@ One teardown function clears the query cache, the view-mode cache and store, the
 
 The realtime client is the consumer of the device hub. See [signalr.md](../reference/signalr.md).
 
+- Every hub that has to stay up reconnects with `IMMEDIATE_RECONNECT` and, when that attempt fails, through `createRestartLoop` (every 5 to 6 s, at once on `online`, without end). Do not write a second loop.
+- `realtimeConnectionStore` holds whether the device hub is connected and until when the screen was up to date. `ConnectionLine` in the shell reads it.
 - The client probes the session endpoint before every restart and when a reconnect begins, so an expired session is torn down. It skips the probe before the first connection.
 - It invokes no hub method. The connection receives every device its user may see, and a push is applied only to what the cache holds.
 - `deviceStateChanged` patches the typed and physical caches and, per source, the Last seen of the logical device detail (a source that is not Online refetches it). Paged logical lists show no timestamp and are not patched. A `logicalDeviceChanged` push invalidates them, and a reconnect refetches them once.
-- After a reconnect or a restart following a drop, missed pushes are not replayed. The hook invalidates the cached device-detail queries at once. It refetches the typed, physical and paged logical lists and the scene forms' bulk device read once, at a random moment within five seconds.
+- After a reconnect or a restart following a drop, missed pushes are not replayed. The hook invalidates the cached device-detail queries at once. It refetches the typed, physical and paged logical lists and the scene forms' bulk device read once, at a random moment within five seconds, together with every query on screen whose last read failed. It raises the window event `reeve:realtime-reconnected`.
 - A `logicalDeviceChanged` push patches the physical list from its snapshot. It refetches the list only when the snapshot adds, drops or moves a source, changes the room, or brings an Offline source back. Those refetches are throttled to one per two seconds.
 
 ## Theming

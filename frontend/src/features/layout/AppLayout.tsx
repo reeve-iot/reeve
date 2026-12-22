@@ -36,6 +36,7 @@ import { useAttention } from '../alerts/useAttention'
 import { AlertBubble } from '../alerts/AlertBubble'
 import { canSeeSystemPage } from '../system/systemTabs'
 import { BasicBottomNav } from './BasicBottomNav'
+import { ConnectionLine } from './ConnectionLine'
 import { BOTTOM_NAV_SPACE } from './bottomNavSpace'
 import { CriticalBanner } from './CriticalBanner'
 import { useDeepLinkConsumesCriticalLanding } from '../home/criticalLanding'
@@ -695,6 +696,7 @@ export function AppLayout() {
         }}
       >
         <Toolbar sx={{ display: { lg: 'none' } }} />
+        <ConnectionLine />
         {pageTitle !== null && (
           <Typography component="h1" sx={visuallyHiddenSx}>
             {pageTitle}
