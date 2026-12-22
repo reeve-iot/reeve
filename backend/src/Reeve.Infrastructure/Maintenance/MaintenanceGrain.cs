@@ -18,6 +18,7 @@ internal sealed class MaintenanceGrain(
     private static readonly TimeSpan FirstRunsWithin = TimeSpan.FromMinutes(1);
 
     private readonly Dictionary<string, MaintenanceStepLine> lines = new(StringComparer.Ordinal);
+    private CancellationTokenSource? stopSteps;
 
     public Task<StepRun> RunNowAsync(string name) =>
         lines.TryGetValue(name, out var line) ? line.RunFreshAsync() : Task.FromResult<StepRun>(new StepRun.UnknownStep());
@@ -39,11 +40,12 @@ internal sealed class MaintenanceGrain(
     protected override void Configure()
     {
         using var scope = scopes.Open();
-        var stopping = scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+        stopSteps = CancellationTokenSource.CreateLinkedTokenSource(
+            scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
         var definitions = scope.ServiceProvider.GetServices<MaintenanceStepDefinition>().ToList();
         foreach (var (index, definition) in definitions.Index())
         {
-            var line = new MaintenanceStepLine(definition, scopes, clock.Time, stopping, logger);
+            var line = new MaintenanceStepLine(definition, scopes, clock.Time, stopSteps.Token, logger);
             var timer = this.RegisterGrainTimer(
                 line.RunDueAsync,
                 new GrainTimerCreationOptions(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan) { Interleave = true });
@@ -53,6 +55,9 @@ internal sealed class MaintenanceGrain(
 
         Every("alerts of removed steps", TimeSpan.FromDays(1), ClearAlertsOfRemovedStepsAsync);
     }
+
+    protected override Task OnStoppingAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
+        stopSteps?.CancelAsync() ?? Task.CompletedTask;
 
     private async Task ClearAlertsOfRemovedStepsAsync(CancellationToken cancellationToken)
     {

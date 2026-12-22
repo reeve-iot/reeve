@@ -8,17 +8,17 @@ public sealed class BabyMonitorHealthMachineTests
 {
     private static readonly DateTimeOffset T0 = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
     private static readonly Guid Camera = Guid.NewGuid();
-    private static readonly BabyMonitorHealthTimings Timings = new(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(75));
+    private static readonly BabyMonitorHealthTimings Timings = new(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(75), TimeSpan.FromSeconds(10));
 
     private static BabyMonitorHealthStep Run(BabyMonitorHealthState? state, DateTimeOffset at, BabyMonitorVerdict? availability,
-        BabyMonitorVerdict? picture = null, bool live = true, bool stopped = false)
-        => BabyMonitorHealthMachine.Run(state, Camera, new(live, stopped, availability, picture), Timings, at);
+        BabyMonitorVerdict? picture = null, bool live = true, BabyMonitorVerdict? listening = null)
+        => BabyMonitorHealthMachine.Run(state, Camera, new(live, availability, picture, listening), Timings, at);
 
     private static BabyMonitorHealthState Feed(BabyMonitorHealthState? state, int fromSecond, int toSecond, BabyMonitorVerdict? availability,
-        bool live = true, bool stopped = false)
+        bool live = true)
     {
         for (var second = fromSecond; second <= toSecond; second++)
-            state = Run(state, T0.AddSeconds(second), availability, live: live, stopped: stopped).State;
+            state = Run(state, T0.AddSeconds(second), availability, live: live).State;
         return state!;
     }
 
@@ -164,40 +164,13 @@ public sealed class BabyMonitorHealthMachineTests
     }
 
     [Fact]
-    public void Operator_stop_resets_until_it_is_removed()
-    {
-        var state = FailingThrough(60);
-
-        var reset = Run(state, T0.AddSeconds(61), BabyMonitorVerdict.Failing, stopped: true);
-
-        reset.State.Reasons().Should().BeEmpty();
-        reset.Raised.Should().BeEmpty();
-        state = Feed(reset.State, 62, 130, BabyMonitorVerdict.Failing, stopped: true);
-        state.Reasons().Should().BeEmpty();
-        state = Feed(state, 131, 190, BabyMonitorVerdict.Failing);
-        state.Availability.Raised.Should().BeFalse();
-        Run(state, T0.AddSeconds(191), BabyMonitorVerdict.Failing).Raised.Should().ContainSingle();
-    }
-
-    [Fact]
-    public void A_stop_that_begins_before_the_raise_prevents_it()
-    {
-        var state = Feed(null, 0, 59, BabyMonitorVerdict.Failing);
-
-        var step = Run(state, T0.AddSeconds(60), BabyMonitorVerdict.Failing, stopped: true);
-
-        step.Raised.Should().BeEmpty();
-        step.State.Reasons().Should().BeEmpty();
-    }
-
-    [Fact]
     public void Camera_change_resets_signals_but_same_camera_keeps_them()
     {
         var state = FailingThrough(60);
 
         Run(state, T0.AddSeconds(61), BabyMonitorVerdict.Failing).State.Availability.Raised.Should().BeTrue();
 
-        var other = BabyMonitorHealthMachine.Run(state, Guid.NewGuid(), new(true, false, BabyMonitorVerdict.Failing, null), Timings, T0.AddSeconds(61));
+        var other = BabyMonitorHealthMachine.Run(state, Guid.NewGuid(), new(true, BabyMonitorVerdict.Failing, null, null), Timings, T0.AddSeconds(61));
         other.State.Availability.Raised.Should().BeFalse();
         other.Raised.Should().BeEmpty();
     }
@@ -229,6 +202,32 @@ public sealed class BabyMonitorHealthMachineTests
         step.State.Reasons().Should().Equal(BabyMonitorReasons.CameraOffline, BabyMonitorReasons.NoPicture);
         step.Raised.Should().Equal(BabyMonitorReasons.CameraOffline, BabyMonitorReasons.NoPicture);
         Run(step.State, T0.AddSeconds(61), BabyMonitorVerdict.Failing, BabyMonitorVerdict.Failing).Raised.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Missing_proof_of_listening_raises_after_sixty_seconds_and_clears_after_thirty_seconds_of_proof()
+    {
+        var state = FeedListening(null, 0, 59, BabyMonitorVerdict.Failing);
+        state.Reasons().Should().BeEmpty();
+
+        var raised = Run(state, T0.AddSeconds(60), BabyMonitorVerdict.Ok, listening: BabyMonitorVerdict.Failing);
+
+        raised.Raised.Should().Equal(BabyMonitorReasons.NotListening);
+        raised.State.Reasons().Should().Equal(BabyMonitorReasons.NotListening);
+        state = FeedListening(raised.State, 61, 90, BabyMonitorVerdict.Ok);
+        state.Reasons().Should().Equal(BabyMonitorReasons.NotListening);
+        FeedListening(state, 91, 91, BabyMonitorVerdict.Ok).Reasons().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_profile_whose_listening_is_never_observed_raises_nothing()
+        => FeedListening(null, 0, 300, null).Reasons().Should().BeEmpty();
+
+    private static BabyMonitorHealthState FeedListening(BabyMonitorHealthState? state, int fromSecond, int toSecond, BabyMonitorVerdict? listening)
+    {
+        for (var second = fromSecond; second <= toSecond; second++)
+            state = Run(state, T0.AddSeconds(second), BabyMonitorVerdict.Ok, listening: listening).State;
+        return state!;
     }
 
     [Fact]

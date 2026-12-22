@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Api.Http;
 using Reeve.Application;
 using Reeve.Application.Scenes;
 using Reeve.Contracts;
@@ -133,7 +134,8 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
     [ProducesResponseType<SceneActivationResult>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<SceneActivationResult>> ActivateScene(Guid id, CancellationToken cancellationToken)
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
+    public async Task<ActionResult<SceneActivationResult>> ActivateScene(Guid id)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -142,8 +144,8 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
 
         try
         {
-            var result = await sceneService.ActivateSceneAsync(userId, id, cancellationToken);
-            return Ok(result);
+            return await AcceptedAction.RunAsync(HttpContext, async limit =>
+                Ok(await sceneService.ActivateSceneAsync(userId, id, limit)));
         }
         catch (SceneAccessDeniedException exception)
         {

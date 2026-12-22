@@ -53,7 +53,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
 #endif
 
     protected const string WithFactory = "PluginWithLazyDependency/PluginWithLazyDependency";
-    protected const string WithoutFactory = "PluginWithTrigger/PluginWithTrigger";
+    protected const string WithoutFactory = "PluginWithBlocksOnly/PluginWithBlocksOnly";
 
     protected static string FixtureOut(string fixture) => Path.GetFullPath(Path.Combine(
         AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", fixture, "bin", Config, TestBuildOutput.FixtureTargetFramework));

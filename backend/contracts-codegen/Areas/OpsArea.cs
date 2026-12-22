@@ -14,6 +14,7 @@ internal sealed class OpsArea : ContractArea
     {
         area.Response<SystemStatusResponse>()
             .Response<SystemClusterDetail>()
+            .Response<SystemReplicasDetail>()
             .Response<SystemPluginsDetail>()
             .Response<SystemSecretsDetail>()
             .Response<SystemWorkloadsDetail>()
@@ -21,7 +22,9 @@ internal sealed class OpsArea : ContractArea
             .Response<SystemGatewayDetail>()
             .Response<SystemKeyRingDto>()
             .Response<SystemReplicaLogsResponse>()
-            .Response<SystemBackgroundWorkResponse>();
+            .Response<SystemBackgroundWorkResponse>()
+            .Response<SystemReplicaRestartResponse>()
+            .Request<SystemReplicaRestartRequest>();
         area.Member<SystemWorkloadState>(nameof(SystemWorkloadState.StateMessage)).Optional(MayBeAbsent)
             .Member<SystemStatusReplica>(nameof(SystemStatusReplica.ExpectedToReport)).Optional(MayBeAbsent)
             .Member<SystemStatusReplica>(nameof(SystemStatusReplica.LastSeenLiveUtc)).Optional(MayBeAbsent)
