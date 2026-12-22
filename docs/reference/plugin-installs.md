@@ -551,8 +551,7 @@ The type catalog and the permissions panel use the serving request's pinned `plu
 hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from
 the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type the
 pinned state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. An
-uninstall unregisters the trigger types of a type, and the trigger host stops every trigger of
-them that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on
+uninstall drops the type's discovery matchers on
 each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each
 replaced facade is disposed once the deliveries in progress end, waited for at most 30 seconds.
 

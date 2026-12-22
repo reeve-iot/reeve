@@ -420,8 +420,7 @@ failure's text, the list shows no running pool, and it stays down until the caus
 
 During a move a block and a flow call in flight in the old pool are not cut: they finish in the old pool, and the next
 block or flow call goes to the new one. An alert delivery in flight finishes in the old pool,
-and the subscriber's next ensure or alert opens its scope in the new one. A trigger of the type is armed again in the new
-pool by the trigger host's next pass. A flow is not moved with its
+and the subscriber's next ensure or alert opens its scope in the new one. A flow is not moved with its
 type: the flow's next step finds no scope of it in the new pool and ends the flow with an error
 that says to start it again, and a step for a pool this replica has no client for answers `Retry` with the text of the refusal.
 
@@ -511,12 +510,8 @@ and from the moment the client loses it.
   connected.". Whatever pass met the absent pool (the start pass after a boot, the restart after a
   lost pool or the sweep) writes that one line and no Warning for the start, and the repeats of the stretch are
   Debug; the instance's fault list records one occurrence for the stretch and not one per sweep.
-- **Triggers, blocks and alerts.** A trigger and a block of a type in a pool do not wait for it, because a pool is away
-  until its container runs again. The triggers of the types of a pool that is not connected are not armed until it is
-  back: the trigger sync logs one Information line per trigger for the stretch and no Error,
-  `automation.trigger_unarmed` keeps its own bound (30 seconds and two passes), and the trigger host arms them when the
-  pool connects to it, or at its next pass
-  ([triggers](../reference/automation-and-workflows.md#re-arming-and-bounded-starts)). A workflow block of a type in a
+- **Blocks and alerts.** A block of a type in a pool does not wait for it, because a pool is away
+  until its container runs again. A workflow block of a type in a
   pool fails at once with `plugin-pool-lost`, retryable, and the workflow's retry rule
   applies. An alert for a subscriber of such a type waits up to 30 seconds for the pool to connect and is dropped after that,
   and the subscriber is activated again by the replica's next 30 second ensure, so the only notifier of a site does not belong in the pool whose absence
@@ -688,8 +683,8 @@ instances: a plugin instance that was running stops on the leaving replica, its 
 again on a surviving replica with the same build and generation and its drain restored. An instance that was not running
 is not moved, and the supervisor decides about it in its next sweep, the one that the departure of the silo starts or
 the backend's ensure, every 30 s. The host registry moves with its table, so host calls keep resolving their home during
-the move. A flow or workflow step that was running on the leaving replica fails once, and so do the triggers and alert
-slots of a type scope, which their owners arm again.
+the move. A flow or workflow step that was running on the leaving replica fails once, and so do the alert
+slots of a type scope, which their owners open again.
 
 The whole stop is bounded at 25 s: the silo stops first within 18 s, then what is left in the instance host is torn down
 within 5 s, and 2 s remain as a margin. The silo's 18 s hold the moves, and each moved instance is stopped with its drain
