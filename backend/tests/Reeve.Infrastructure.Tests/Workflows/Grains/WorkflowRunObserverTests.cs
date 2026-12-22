@@ -1,5 +1,8 @@
 #pragma warning disable RWMACHINE001
+using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.Application.Automations;
+using ReeveWorkflow.Machine;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -15,6 +18,7 @@ public sealed class WorkflowRunObserverTests
 {
     private readonly RecordingLogger logger = new();
     private readonly IWorkflowRunMetrics metrics = Substitute.For<IWorkflowRunMetrics>();
+    private readonly RecordingNotifier notifier = new();
 
     [Fact]
     public async Task A_running_commit_counts_the_run_and_a_parked_one_stops_counting_it()
@@ -72,7 +76,81 @@ public sealed class WorkflowRunObserverTests
         observer.WorkflowId.Should().Be(committed.Row.WorkflowId);
     }
 
-    private WorkflowRunObserver Observer() => new(100, new WorkflowRunExecutionCount(metrics), metrics, logger);
+    private WorkflowRunObserver Observer() => new(100, new WorkflowRunExecutionCount(metrics), metrics, notifier, logger);
+
+    [Fact]
+    public async Task The_blocks_of_a_commit_are_published_in_order_with_a_call_running_once_and_the_callee_left_out()
+    {
+        var committed = Committed(1) with
+        {
+            Events =
+            [
+                Started(Path("a")),
+                Finished(Path("a"), WorkflowExecutionStepStatus.Succeeded, outputs: Values("out")),
+                Started(Path("call")),
+                new CallEntered(At, 1, Path("call"), Guid.NewGuid(), Guid.NewGuid(), 0),
+                Started(MachineNodePath.Of(new("call", null), new("inner", "callee"))),
+                Finished(MachineNodePath.Of(new("call", null), new("inner", "callee")), WorkflowExecutionStepStatus.Succeeded),
+                Started(MachineNodePath.Of(new("loop", null), new("body", "body"))),
+                Finished(Path("skipped"), WorkflowExecutionStepStatus.Skipped),
+                Finished(Path("call"), WorkflowExecutionStepStatus.Failed, error: "no luck"),
+            ],
+        };
+
+        await Observer().CommittedAsync(committed, CancellationToken.None);
+
+        var run = $"{committed.Row.WorkflowId}/{committed.Row.ExecutionId}";
+        notifier.Told.Should().Equal(
+            $"started {run} a ", $"completed {run} a out", $"started {run} call ", $"started {run} body ",
+            $"completed {run} skipped ", $"failed {run} call no luck");
+    }
+
+    [Fact]
+    public async Task A_notifier_that_throws_is_logged_and_the_later_blocks_and_the_metrics_go_on()
+    {
+        notifier.Fault = new InvalidOperationException("hub gone");
+        var committed = Committed(1) with { Events = [Started(Path("a")), Started(Path("b"))] };
+
+        await Observer().CommittedAsync(committed, CancellationToken.None);
+
+        notifier.Told.Should().HaveCount(2);
+        metrics.Received(1).RunStartedExecuting();
+        logger.Entries.Should().HaveCount(2).And.OnlyContain(entry => entry.Level == LogLevel.Warning);
+    }
+
+    private static readonly DateTimeOffset At = DateTimeOffset.UnixEpoch;
+
+    private static MachineNodePath Path(string id) => MachineNodePath.Of(id);
+
+    private static NodeStarted Started(MachineNodePath node) => new(At, 1, node, "probe", "Probe", 0, false);
+
+    private static NodeFinished Finished(
+        MachineNodePath node, WorkflowExecutionStepStatus status, IReadOnlyDictionary<string, JsonElement>? outputs = null, string? error = null) =>
+        new(At, 1, node, "probe", status, At, At, 5, null, outputs, error is null ? null : new MachineNodeError(error, null, "{}"));
+
+    private static Dictionary<string, JsonElement> Values(string name) => new() { [name] = JsonSerializer.SerializeToElement(1) };
+
+    private sealed class RecordingNotifier : IWorkflowExecutionNotifier
+    {
+        public List<string> Told { get; } = [];
+
+        public Exception? Fault { get; set; }
+
+        public Task NotifyNodeStartedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default) =>
+            Tell($"started {workflowId}/{executionId} {nodeId} {string.Join(',', inputs.Keys)}");
+
+        public Task NotifyNodeCompletedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, IReadOnlyDictionary<string, object?> outputs, long durationMs, CancellationToken cancellationToken = default) =>
+            Tell($"completed {workflowId}/{executionId} {nodeId} {string.Join(',', outputs.Keys)}");
+
+        public Task NotifyNodeFailedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, string error, long durationMs, CancellationToken cancellationToken = default) =>
+            Tell($"failed {workflowId}/{executionId} {nodeId} {error}");
+
+        private Task Tell(string told)
+        {
+            Told.Add(told);
+            return Fault is { } fault ? Task.FromException(fault) : Task.CompletedTask;
+        }
+    }
 
     private static MachineRunCommitted Committed(
         int bytes, MachineRunState state = MachineRunState.Running, MachineRunOutcome? outcome = null) => new(

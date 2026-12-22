@@ -1,5 +1,6 @@
 #pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
+using Reeve.Application.Automations;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
@@ -339,6 +340,30 @@ internal sealed class PermissionBook : IWorkflowAuthorization
 
     public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken = default) =>
         Task.FromResult(!revoked.ContainsKey(principalId));
+}
+
+internal sealed class LiveViewBook : IWorkflowExecutionNotifier
+{
+    private readonly ConcurrentQueue<(Guid WorkflowId, Guid ExecutionId, string Said)> told = new();
+
+    public Exception? Fault { get; set; }
+
+    public IReadOnlyList<(Guid WorkflowId, Guid ExecutionId, string Said)> Told => [.. told];
+
+    public Task NotifyNodeStartedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default) =>
+        Tell(workflowId, executionId, $"started {nodeId}");
+
+    public Task NotifyNodeCompletedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, IReadOnlyDictionary<string, object?> outputs, long durationMs, CancellationToken cancellationToken = default) =>
+        Tell(workflowId, executionId, $"completed {nodeId}");
+
+    public Task NotifyNodeFailedAsync(Guid workflowId, Guid executionId, string nodeId, IReadOnlyDictionary<string, object?> inputs, string error, long durationMs, CancellationToken cancellationToken = default) =>
+        Tell(workflowId, executionId, $"failed {nodeId}");
+
+    private Task Tell(Guid workflowId, Guid executionId, string said)
+    {
+        told.Enqueue((workflowId, executionId, said));
+        return Fault is { } fault ? Task.FromException(fault) : Task.CompletedTask;
+    }
 }
 
 internal sealed class AuditBook : IWorkflowAuditSink

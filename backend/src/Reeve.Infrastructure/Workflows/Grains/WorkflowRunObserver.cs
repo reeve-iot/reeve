@@ -1,20 +1,24 @@
 #pragma warning disable RWMACHINE001
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Automations;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed partial class WorkflowRunObserver(
-    int warningBytes, WorkflowRunExecutionCount execution, IWorkflowRunMetrics metrics, ILogger logger) : IMachineRunObserver
+    int warningBytes, WorkflowRunExecutionCount execution, IWorkflowRunMetrics metrics, IWorkflowExecutionNotifier notifier, ILogger logger)
+    : IMachineRunObserver
 {
     public const string WarningSetting = "Workflow:Engine:RunImageWarningBytes";
+
+    private readonly WorkflowRunLiveView liveView = new(notifier, logger);
 
     private bool warned;
 
     public Guid? WorkflowId { get; private set; }
 
-    public ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken)
+    public async ValueTask CommittedAsync(MachineRunCommitted committed, CancellationToken cancellationToken)
     {
         WorkflowId = committed.Row.WorkflowId;
         if (!warned && committed.ImageSizeBytes > warningBytes)
@@ -24,7 +28,7 @@ internal sealed partial class WorkflowRunObserver(
         }
 
         Count(committed.Row);
-        return ValueTask.CompletedTask;
+        await liveView.PublishAsync(committed, cancellationToken);
     }
 
     private void Count(MachineRunRow row)

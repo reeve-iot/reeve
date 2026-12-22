@@ -8,6 +8,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Application.Automations;
+using Reeve.Application.Workflows;
+using Reeve.Infrastructure.Workflows;
 using Npgsql;
 using Orleans;
 using Orleans.Configuration;
@@ -83,6 +86,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     private readonly ConcurrentDictionary<string, ReplicaEligibility> eligibility = new();
     private readonly ConcurrentDictionary<string, WorkflowBlockRegistry> registries = new();
     private readonly List<ServiceProvider> frontDoors = [];
+    private readonly ConcurrentBag<ServiceProvider> providers = [];
     private MachineCompiledWorkflow compiled = null!;
 
     private WorkflowRunWorld(WorkflowRunWorldSettings settings) => this.settings = settings;
@@ -116,6 +120,42 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     public Guid VersionOf(Guid workflowId) => pins[workflowId];
 
     public PermissionBook Permissions { get; } = new();
+
+    public LiveViewBook Live { get; } = new();
+
+    public WorkflowRunCanceller Canceller(ClusterSilo silo)
+    {
+        var cluster = Substitute.For<IBackendCluster>();
+        cluster.Grains.Returns(silo.Grains);
+        var provider = DatabaseProvider();
+        providers.Add(provider);
+        return new WorkflowRunCanceller(
+            Substitute.For<IWorkflowExecutionStateStore>(), Substitute.For<IWorkflowSuspensionService>(), runResumer: null!,
+            Substitute.For<IWorkflowExecutionNotifier>(), new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()),
+            cluster, NullLogger<WorkflowRunCanceller>.Instance);
+    }
+
+    public async Task SupersedeAsync(Guid workflowId)
+    {
+        var versionId = Guid.NewGuid();
+        await using (var provider = DatabaseProvider())
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            database.WorkflowVersions.Add(new WorkflowVersion(
+                versionId, workflowId, 2, "{}", null, null, Owner, Clock.GetUtcNow(), isPublished: true));
+            await database.SaveChangesAsync();
+        }
+
+        await ExecuteAsync($"UPDATE automation.workflows SET current_version_id = '{versionId}' WHERE id = '{workflowId}'");
+    }
+
+    public async Task<bool> VersionExistsAsync(Guid versionId)
+    {
+        await using var provider = DatabaseProvider();
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowVersions.AnyAsync(version => version.Id == versionId);
+    }
 
     public AuditBook Audits { get; } = new();
 
@@ -445,6 +485,11 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             await frontDoor.DisposeAsync();
         }
 
+        foreach (var provider in providers)
+        {
+            await provider.DisposeAsync();
+        }
+
         await Cluster.DisposeAsync();
     }
 
@@ -523,6 +568,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddSingleton(Segments);
         services.AddScoped<SegmentMarker>();
         services.AddSingleton<IHelperResolver>(NullHelperResolver.Instance);
+        services.AddSingleton<IWorkflowExecutionNotifier>(Live);
         services.AddOptions<WorkflowOptions>();
         services.AddWorkflowGrains();
         services.AddSingleton(Meter.For(name));
