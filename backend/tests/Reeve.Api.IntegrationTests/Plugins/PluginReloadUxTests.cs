@@ -36,7 +36,7 @@ public sealed class PluginReloadUxTests
             $"/api/plugins/instances/{instanceId}/enabled",
             new SetPluginInstanceEnabledRequest(true));
         enableResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        await Task.Delay(500);
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var reloadResponse = await client.PostAsync($"/api/plugins/instances/{instanceId}/reload", null);
         reloadResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -116,30 +116,6 @@ public sealed class PluginReloadUxTests
             "plugin.reload.failed metadata must include a reason");
         reasonProp.GetString().Should().NotBeNullOrEmpty(
             "reason must be a non-empty string explaining why the reload failed");
-    }
-
-    [Fact]
-    public async Task ComputeSha256Async_allows_concurrent_reads()
-    {
-        var content = new byte[8192];
-        Random.Shared.NextBytes(content);
-        var tempPath = Path.GetTempFileName();
-        try
-        {
-            await File.WriteAllBytesAsync(tempPath, content);
-
-            var task1 = PluginAssemblyWatcher.ComputeSha256Async(tempPath, CancellationToken.None);
-            var task2 = PluginAssemblyWatcher.ComputeSha256Async(tempPath, CancellationToken.None);
-
-            var results = await Task.WhenAll(task1, task2);
-            results[0].Should().NotBeNull("first concurrent read must succeed (FileShare.Read)");
-            results[1].Should().NotBeNull("second concurrent read must succeed (FileShare.Read)");
-            results[0].Should().Be(results[1], "both reads must produce the same digest");
-        }
-        finally
-        {
-            File.Delete(tempPath);
-        }
     }
 
     [Fact]

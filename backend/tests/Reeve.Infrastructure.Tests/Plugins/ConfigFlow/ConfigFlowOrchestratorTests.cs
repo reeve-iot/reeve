@@ -156,7 +156,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         }
 
         var resolver = typeResolver ?? new RegistryTypeResolver(registry);
-        var flows = pluginFlows ?? new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager);
+        var flows = pluginFlows ?? new Reeve.Tests.Shared.DirectPluginFlows(registry, instanceManager);
         var runner = new ConfigFlowEndHookRunner(
             redis, relay, flows, resolver, lifetime ?? Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
             options, time ?? TimeProvider.System, loggerFactory.CreateLogger<ConfigFlowEndHookRunner>());

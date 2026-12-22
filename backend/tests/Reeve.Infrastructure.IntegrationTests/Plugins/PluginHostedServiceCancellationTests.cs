@@ -136,7 +136,7 @@ public sealed class PluginHostedServiceCancellationTests
             new PluginOrphanArtifactBootReporter(new EfPluginInstallationRecords(scopes), pluginsOptions,
                 new RecordingLogger<PluginOrphanArtifactBootReporter>(levels)),
             scopes, new TablePluginInstanceRowStore(scopes), startup, new ServingReplicaPhase(),
-            TimeProvider.System, new RecordingLogger<PluginHostedService>(levels));
+            new RecordingLogger<PluginHostedService>(levels));
         return new InstalledArtifactBoot(service, startup, db, root);
     }
 
@@ -184,7 +184,7 @@ public sealed class PluginHostedServiceCancellationTests
             var orphanReporter = new PluginOrphanArtifactBootReporter(new EfPluginInstallationRecords(scopes), pluginsOptions,
                 new RecordingLogger<PluginOrphanArtifactBootReporter>(levels));
             var service = new PluginHostedService(Substitute.For<IPluginInstanceManager>(), pluginRegistry, artifactReconciler,
-                orphanReporter, scopes, new TablePluginInstanceRowStore(scopes), new PluginStartupState(), new ServingReplicaPhase(), TimeProvider.System, new RecordingLogger<PluginHostedService>(levels));
+                orphanReporter, scopes, new TablePluginInstanceRowStore(scopes), new PluginStartupState(), new ServingReplicaPhase(), new RecordingLogger<PluginHostedService>(levels));
 
             cancellation.Cancel();
             await service.StartAsync(cancellation.Token);
@@ -260,7 +260,7 @@ public sealed class PluginHostedServiceCancellationTests
         var orphanReporter = new PluginOrphanArtifactBootReporter(new EfPluginInstallationRecords(scopes), pluginOptions,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginOrphanArtifactBootReporter>.Instance);
         var service = new PluginHostedService(instanceManager, pluginRegistry, artifactReconciler, orphanReporter, scopes,
-            new TablePluginInstanceRowStore(scopes), startup, new ServingReplicaPhase(), TimeProvider.System, logger);
+            new TablePluginInstanceRowStore(scopes), startup, new ServingReplicaPhase(), logger);
 
         await service.StartAsync(CancellationToken.None);
         return new Hosted(service, logger, startup);

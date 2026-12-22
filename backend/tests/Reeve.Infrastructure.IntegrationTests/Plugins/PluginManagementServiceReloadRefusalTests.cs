@@ -47,6 +47,20 @@ public sealed class PluginManagementServiceReloadRefusalTests
             Arg.Is<ApplicationAuditEntry>(e => e.Action == "plugin.reload.completed"), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task A_reload_whose_instance_is_running_completes()
+    {
+        await using var db = await StageEnabledInstanceAsync();
+        _instances.IsInstanceRunning(_instanceId).Returns(true);
+
+        var response = await CreateService(db).ReloadInstanceAsync(Guid.NewGuid(), _instanceId, CancellationToken.None);
+
+        response.InstanceId.Should().Be(_instanceId);
+        await _audit.Received(1).WriteAsync(
+            Arg.Is<ApplicationAuditEntry>(e => e.Action == "plugin.reload.completed" && e.EntityId == _instanceId),
+            Arg.Any<CancellationToken>());
+    }
+
     private async Task<ReeveDbContext> StageEnabledInstanceAsync()
     {
         var db = await TestDbContextFactory.CreateAsync();

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
@@ -12,6 +13,7 @@ public interface IPluginGrantConvergence
 
 internal sealed class PluginGrantConvergence(
     PluginGrantReconciler grantReconciler,
+    IPooledInstances pooledInstances,
     PluginRuntimeRecords runtimeRecords,
     TimeProvider timeProvider,
     ILogger<PluginGrantConvergence> logger,
@@ -26,7 +28,7 @@ internal sealed class PluginGrantConvergence(
             using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
             if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
                 return;
-            grantReconciler.ResetRecoveryBackoffs();
+            pooledInstances.ResetBackoffs();
 
             var store = new GenerationPluginGrantStore(config.Grants);
             await DeferredWorkRetry.RunAsync(_ => WalkAsync(store, interrupted.Token), timeProvider, interrupted.Token)
@@ -46,7 +48,7 @@ internal sealed class PluginGrantConvergence(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Plugin grant convergence: re-checking the running instances failed; trying again later.");
+            logger.LogWarning(ex, "Plugin grant convergence: re-checking the alert subscribers failed; trying again later.");
             return true;
         }
     }

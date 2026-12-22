@@ -115,8 +115,7 @@ instances fault with the refusal's text, which for a missing declaration says to
 the assembly does not step in for it: no code path falls back to loading the plugin, and a development build without a
 manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement and the
 update gates) read it whatever its declaration says; the points that
-admit code refuse. The lane of a factory is decided by its type alone: a `PooledPluginFactory` runs in the pool, and a
-factory a host registers itself is called in place.
+admit code refuse. A plugin instance runs in a pool and nowhere else.
 
 ### A facade built from a grant is re-checked against the grant row
 
@@ -171,15 +170,14 @@ is published only through `TryRegister` or `TryArm` with the `PluginConfig` it b
 
 A plugin controls how long those calls take. Code that calls them holds no lock or semaphore across the call, with
 one exception: the trigger sync lane holds its pass lock across a trigger's `StartAsync` and `StopAsync`, bounded as
-described in [the backend never blocks on a pool call](#the-backend-never-blocks-on-a-pool-call). The instance gate is
-never held across an await, a plugin call or a database read. Instance lifecycle runs as operations on the
-instance's lane, and a caller that needs the outcome waits for it.
+described in [the backend never blocks on a pool call](#the-backend-never-blocks-on-a-pool-call). Instance lifecycle runs
+in the instance's grain in its pool, and a caller that needs the outcome waits for the supervisor's answer.
 
 ### Boot never waits unbounded for one plugin's start
 
-The boot pass starts up to four instances at a time and waits at most 30 seconds for one start before its slot
-goes to the next. The start keeps running and the replica's status report lists the instance as faulted until it ends. A plugin's `StartAsync` has its own 30-second budget, after which the
-host abandons the call and faults the instance.
+The boot starts no plugin instance and waits for none. The supervisor of a pool starts the instances of its types once a
+serving replica sends the set, and bounds each start itself. A plugin's `StartAsync` has a 30-second budget, after which the
+start fails and the instance is faulted.
 
 ### Plugins hold no device state and lease before connecting
 
@@ -462,8 +460,8 @@ carry the binding id as their lane (`PoolOwners.Lane`), and the backend handles 
 Calls of different bindings run concurrently, so a copy of an instance that outlived its restart does not queue
 behind its replacement. The signals of a WebRTC session are such calls: the backend's handler of `host.camera.signal`
 only queues the signal for the session's sink and answers, so the lane orders the signals of a session and a slow
-viewer holds none of it. Calls from the backend to a pool carry no lane: the manager's instance lane orders an
-instance's lifecycle calls, and every other call to the pool is not ordered with respect to the others.
+viewer holds none of it. Calls from the backend to a pool carry no lane and are not ordered with respect to
+each other.
 
 ### A host endpoint asks the binding's own host services for its facade
 

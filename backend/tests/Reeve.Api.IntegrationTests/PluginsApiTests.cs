@@ -358,7 +358,7 @@ public sealed class PluginsApiTests
             new SetPluginInstanceEnabledRequest(true));
         enableResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        await Task.Delay(500);
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var response = await client.PostAsync($"/api/plugins/instances/{instanceId}/reload", null);
 
@@ -426,7 +426,7 @@ public sealed class PluginsApiTests
             new SetPluginInstanceEnabledRequest(true));
         enableResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        await Task.Delay(500);
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var firstReloadResponse = await client.PostAsync($"/api/plugins/instances/{instanceId}/reload", null);
         firstReloadResponse.StatusCode.Should().Be(HttpStatusCode.OK);

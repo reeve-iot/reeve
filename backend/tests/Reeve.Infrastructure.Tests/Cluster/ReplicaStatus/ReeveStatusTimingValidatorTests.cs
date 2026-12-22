@@ -18,7 +18,7 @@ public sealed class ReeveStatusTimingValidatorTests
     [InlineData(3, true)]
     [InlineData(2.5, false)]
     [InlineData(1, false)]
-    public void Two_reports_must_fit_before_a_section_goes_stale_and_each_must_fit_the_plugin_health_reads(double seconds, bool accepted)
+    public void Two_reports_must_fit_before_a_section_goes_stale_and_each_section_must_be_collectable_within_one(double seconds, bool accepted)
     {
         var result = new ReeveStatusTimingValidator().Validate(null, new ClusterOptions { StatusReportInterval = TimeSpan.FromSeconds(seconds) });
 

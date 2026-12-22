@@ -94,9 +94,8 @@ public static partial class ServiceCollectionExtensions
             sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>());
         services.AddSingleton<PluginInstanceManager>();
         services.AddSingleton<IPluginInstanceManager>(sp => sp.GetRequiredService<PluginInstanceManager>());
-        services.AddSingleton<IRunningPluginGrants>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<IRunningPluginPools>(sp => sp.GetRequiredService<PluginInstanceManager>());
-        services.AddSingleton<IRunningPluginInstances>(sp => sp.GetRequiredService<PluginInstanceManager>());
+        services.AddSingleton<IPluginInstanceRefusals>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<IPluginFaultSnapshot>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginStartupState>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IOutputPluginsByType>(sp => sp.GetRequiredService<PluginInstanceManager>());
@@ -106,28 +105,18 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginOrphanArtifactBootReporter>();
         services.AddSingleton<PluginGrantReconciler>();
         services.AddSingleton<IPluginInstanceRowStore, GenerationPluginInstanceRowStore>();
-        services.AddSingleton<IPluginInstanceRowReconciler, PluginInstanceRowReconciler>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard, Reeve.Infrastructure.Plugins.Cluster.PluginGenerationGuard>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceConvergence, Reeve.Infrastructure.Plugins.Cluster.PluginInstanceConvergence>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginGrantConvergence, Reeve.Infrastructure.Plugins.Cluster.PluginGrantConvergence>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginPoolAssignmentConvergence, Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentConvergence>();
     }
 
-    private static void RegisterPluginRecovery(IServiceCollection services)
+    private static void RegisterPluginOutages(IServiceCollection services)
     {
-        services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstanceOutageDrain>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>());
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>());
-    }
-
-    private static void RegisterPluginAssemblyWatch(IServiceCollection services)
-    {
-        services.AddSingleton<PluginAssemblyChangeStore>();
-        services.AddSingleton<IPluginAssemblyChangeStore>(sp => sp.GetRequiredService<PluginAssemblyChangeStore>());
-        services.AddHostedService<PluginAssemblyWatcher>();
     }
 
     private static void RegisterPluginReleaseManifests(IServiceCollection services)
@@ -142,7 +131,6 @@ public static partial class ServiceCollectionExtensions
     {
         services.AddSingleton<PluginInstanceCacheJanitor>();
         services.AddScoped<IPluginInstanceLifecycleWriter, PluginInstanceLifecycleWriter>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Flows.PooledPluginFlows>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Flows.IPluginFlows, Reeve.Infrastructure.Plugins.Flows.PluginFlows>();
         services.AddScoped<PluginManagementService>();

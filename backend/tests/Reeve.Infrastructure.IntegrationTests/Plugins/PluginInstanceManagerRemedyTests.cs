@@ -8,7 +8,7 @@ public sealed class PluginInstanceManagerRemedyTests
     [Fact]
     public void GetArtifactRejected_returns_reason_after_Mark_and_null_before()
     {
-        var manager = PluginInstanceManagerTestHarness.CreateBare();
+        var manager = TestPluginInstanceManagers.Build();
         var instanceId = Guid.NewGuid();
 
         manager.GetArtifactRejected(instanceId).Should().BeNull(
@@ -23,7 +23,7 @@ public sealed class PluginInstanceManagerRemedyTests
     [Fact]
     public void MarkArtifactRejected_overwrites_a_prior_reason_for_the_same_instance()
     {
-        var manager = PluginInstanceManagerTestHarness.CreateBare();
+        var manager = TestPluginInstanceManagers.Build();
         var instanceId = Guid.NewGuid();
 
         manager.MarkArtifactRejected(instanceId, "first");
@@ -36,7 +36,7 @@ public sealed class PluginInstanceManagerRemedyTests
     [Fact]
     public void A_later_host_upgrade_judgement_replaces_a_rejection()
     {
-        var manager = PluginInstanceManagerTestHarness.CreateBare();
+        var manager = TestPluginInstanceManagers.Build();
         var instanceId = Guid.NewGuid();
 
         manager.MarkArtifactRejected(instanceId, "echo_mismatch");
@@ -49,7 +49,7 @@ public sealed class PluginInstanceManagerRemedyTests
     [Fact]
     public void An_install_that_needs_nothing_forgets_the_badge()
     {
-        var manager = PluginInstanceManagerTestHarness.CreateBare();
+        var manager = TestPluginInstanceManagers.Build();
         var instanceId = Guid.NewGuid();
         manager.MarkArtifactRejected(instanceId, "echo_mismatch");
 

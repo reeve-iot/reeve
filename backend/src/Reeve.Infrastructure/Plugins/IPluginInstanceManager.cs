@@ -14,10 +14,7 @@ public interface IPluginInstanceManager
     Task StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
     Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
     Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
-    Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StopInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
     Task RestartInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
-    Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> RestartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
-    ValueTask<IAsyncDisposable> BeginSwapAsync(IReadOnlyCollection<Guid> instanceIds, CancellationToken cancellationToken);
     Task ReloadPluginInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
     Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
 
@@ -30,9 +27,6 @@ public interface IPluginInstanceManager
     IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins();
 
     IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances();
-
-
-    string? GetLoadedAssemblyPath(Guid instanceId) => null;
 
     IReadOnlyCollection<IDiscoveryProvider> GetDiscoveryProviders();
 
@@ -47,11 +41,6 @@ public interface IPluginInstanceManager
 
     IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId);
 
-    Task StopAllAsync(CancellationToken cancellationToken);
-
-    string? GetLoadedAssemblySha(string assemblyPath);
-
-    IEnumerable<string> GetLoadedAssemblyPaths();
 
     void MarkHostUpgradeRequired(Guid instanceId, string? reason);
 
@@ -75,11 +64,7 @@ public interface IPluginInstanceManager
 
     PluginIncarnation? GetPluginIncarnation(Guid instanceId);
 
-    Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId);
-
     IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId);
-
-    bool IsPermissionGranted(Guid instanceId, string permission) => false;
 }
 
 public readonly record struct PluginIncarnation(IReevePlugin Plugin, long Number);

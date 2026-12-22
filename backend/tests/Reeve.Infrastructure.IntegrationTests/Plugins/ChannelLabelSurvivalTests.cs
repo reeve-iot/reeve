@@ -274,25 +274,7 @@ public sealed class ChannelLabelSurvivalTests
 
     private static DeviceService CreateDeviceService(ReeveDbContext db, TestClock clock)
     {
-        var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]));
-        var manager = new PluginInstanceManager(
-            registry,
-            Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
-            Substitute.For<IServiceScopeFactory>(),
-            NullLoggerFactory.Instance,
-            Substitute.For<IPluginHostServicesFactory>(),
-            Substitute.For<IPluginSystemUserResolver>(),
-            Substitute.For<ISystemClock>(),
-            NullLogger<PluginInstanceManager>.Instance,
-            TestDomainMetrics.Create(),
-            instanceRows: new TablePluginInstanceRowStore(Substitute.For<IServiceScopeFactory>()),
-            TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),
-            poolHostRule: FixedPooledCopyRule.Never(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance), remotePlugins: Reeve.Tests.Shared.NoRemotePlugins.Lookup);
-
+        var manager = TestPluginInstanceManagers.Build();
 
         var deviceAuthz = new AuthorizationService(db, HomeConfigs.Over(db), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();

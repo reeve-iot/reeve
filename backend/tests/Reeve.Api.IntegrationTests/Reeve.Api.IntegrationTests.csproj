@@ -55,6 +55,10 @@
     <Compile Include="..\Shared\SiloPorts.cs" Link="Shared\SiloPorts.cs" />
     <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
     <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
+    <Compile Include="..\Shared\AddedRemotePlugins.cs" Link="Shared\AddedRemotePlugins.cs" />
+    <Compile Include="..\Shared\AddedPooledInstances.cs" Link="Shared\AddedPooledInstances.cs" />
+    <Compile Include="..\Shared\DirectPluginFlows.cs" Link="Shared\DirectPluginFlows.cs" />
+    <Compile Include="..\Shared\NoRemotePlugins.cs" Link="Shared\NoRemotePlugins.cs" />
     <Compile Include="..\Shared\Pools\FixedPoolAssignments.cs" Link="Shared\Pools\FixedPoolAssignments.cs" />
     <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />

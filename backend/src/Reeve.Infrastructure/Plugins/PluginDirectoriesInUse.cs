@@ -4,7 +4,6 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 namespace Reeve.Infrastructure.Plugins;
 
 internal sealed class PluginDirectoriesInUse(
-    IPluginInstanceManager instances,
     PluginRegistry registry,
     PooledPartsRegistrar parts,
     IEnumerable<IOpenScopePaths> scopes)
@@ -29,10 +28,9 @@ internal sealed class PluginDirectoriesInUse(
     }
 
     private IEnumerable<string> AssemblyPaths() =>
-        instances.GetLoadedAssemblyPaths()
-            .Concat(registry.GetAll().OfType<PooledPluginFactory>().Select(factory => factory.Build)
-                .Concat(parts.Owners().Select(owner => owner.Build))
-                .OfType<PluginBuildRef.InDirectory>()
-                .Select(build => build.EntryPath))
+        registry.GetAll().OfType<PooledPluginFactory>().Select(factory => factory.Build)
+            .Concat(parts.Owners().Select(owner => owner.Build))
+            .OfType<PluginBuildRef.InDirectory>()
+            .Select(build => build.EntryPath)
             .Concat(scopes.SelectMany(source => source.OpenAssemblyPaths()));
 }

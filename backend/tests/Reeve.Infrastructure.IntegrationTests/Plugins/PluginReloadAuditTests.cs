@@ -16,6 +16,9 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginPackaging.Declarations;
+using Reeve.Tests.Shared;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Reeve.Workloads.Testing;
 

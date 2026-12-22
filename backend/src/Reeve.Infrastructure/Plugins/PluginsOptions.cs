@@ -29,17 +29,10 @@ public sealed class PluginsOptions
     public string[] VerifiedPublicKeys { get; set; } = Array.Empty<string>();
 
     public int AutoUpdateMaxAttempts { get; set; } = 3;
-
-    public AssemblyWatchOptions AssemblyWatch { get; set; } = new();
-
-    public TimeSpan InstanceSweepInterval { get; set; } = TimeSpan.FromSeconds(60);
 }
 
 internal sealed class PluginsOptionsValidator(Func<bool>? mlDsaSupported = null) : IValidateOptions<PluginsOptions>
 {
-    private static readonly TimeSpan Minimum = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan Maximum = TimeSpan.FromHours(1);
-
     public ValidateOptionsResult Validate(string? name, PluginsOptions options)
     {
         if (options.RequireSignature
@@ -53,14 +46,6 @@ internal sealed class PluginsOptionsValidator(Func<bool>? mlDsaSupported = null)
         if (options.CacheMaxEntries < 1)
             return ValidateOptionsResult.Fail($"Plugins:CacheMaxEntries must be at least 1. Got '{options.CacheMaxEntries}'.");
 
-        var interval = options.InstanceSweepInterval;
-        if (interval < Minimum || interval > Maximum)
-        {
-            return ValidateOptionsResult.Fail(
-                $"Plugins:InstanceSweepInterval must be between 00:00:01 and 01:00:00; it sets how often an enabled "
-                + $"instance that is not running is started again. Got '{interval}'.");
-        }
-
         if (PluginInstalledArtifacts.ResolveDevelopmentDirectory(options) is { } development
             && PluginOrphanArtifactBootReporter.IsSameOrNested(development, PluginInstalledArtifacts.ResolveInstallRoot(options)))
         {
@@ -71,11 +56,6 @@ internal sealed class PluginsOptionsValidator(Func<bool>? mlDsaSupported = null)
 
         return ValidateOptionsResult.Success;
     }
-}
-
-public sealed class AssemblyWatchOptions
-{
-    public int IntervalSeconds { get; set; } = 300;
 }
 
 public sealed class PluginDiagnosticsOptions

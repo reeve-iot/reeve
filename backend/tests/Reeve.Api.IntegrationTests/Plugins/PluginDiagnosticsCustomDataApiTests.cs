@@ -36,12 +36,7 @@ public sealed class PluginDiagnosticsCustomDataApiTests
             ["ClientId"] = $"reeve-zigbee2mqtt-customdata-{instanceId:N}",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
-        using (var scope = factory.Services.CreateScope())
-        {
-            var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
-            await manager.StartInstanceAsync(instanceId, CancellationToken.None);
-        }
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var response = await client.GetAsync($"/api/plugins/instances/{instanceId}/diagnostics");
 
@@ -80,12 +75,7 @@ public sealed class PluginDiagnosticsCustomDataApiTests
             ["ClientId"] = $"reeve-ha-customdata-{instanceId:N}",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
-        using (var scope = factory.Services.CreateScope())
-        {
-            var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
-            await manager.StartInstanceAsync(instanceId, CancellationToken.None);
-        }
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var response = await client.GetAsync($"/api/plugins/instances/{instanceId}/diagnostics");
 
@@ -123,12 +113,7 @@ public sealed class PluginDiagnosticsCustomDataApiTests
             ["MdnsScanIntervalMinutes"] = "5",
         });
 
-        await factory.PublishPluginInstanceAsync(instanceId);
-        using (var scope = factory.Services.CreateScope())
-        {
-            var manager = scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>();
-            await manager.StartInstanceAsync(instanceId, CancellationToken.None);
-        }
+        await factory.RunPluginInstanceAsync(instanceId);
 
         var response = await client.GetAsync($"/api/plugins/instances/{instanceId}/diagnostics");
 

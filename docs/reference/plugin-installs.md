@@ -51,7 +51,8 @@ After a replica registers a version, it best-effort migrates the type's stored s
 instances. A later registration or boot retries rows a failed pass could not migrate. Before creating an instance, the
 host also performs a blocking per-instance migration: it locks the instance and settings rows, verifies ciphertext
 before commit, and records the sensitive names for stale replicas. A failure leaves that instance stopped and faulted;
-the recovery sweep retries it. Sensitivity comes from the factory schema, so a field collected only by a configuration
+its pool's supervisor
+retries the start. Sensitivity comes from the factory schema, so a field collected only by a configuration
 flow must also be declared there. An already-running older factory keeps its in-memory configuration until reload; the
 newer factory protects stored settings before its next create.
 
@@ -560,12 +561,9 @@ them fails, like one with an unreadable database. It needs no file of a plugin f
 directory that belongs to no installation record is named in the log and never loaded or deleted. To run a development
 build, keep it below `Plugins:PluginsDirectory` ([which entry file loads](plugins.md#which-entry-file-loads)).
 
-The pool's supervisor starts the instances that run in a pool. An instance that cannot start at the installed version
-reads *Faulted* with the failure's reason, and is tried again. The instances that run in the backend itself start once
-the replica serves, up to four at a time; the start pass waits at most 30 seconds for each. A start still running after
-that goes on in the background, the pass logs a warning naming the instance, and until it ends the replica's status
-lists the instance as faulted ("The start has not completed after 30 s."), so `plugin.load_fault` is raised for it. The
-recovery sweep tries a start that failed again every `Plugins:InstanceSweepInterval`.
+The pools' supervisors start the instances when a serving replica sends them the set. An instance that cannot start at the
+installed version reads *Faulted* with the failure's reason, and the supervisor tries it again with back-off. The start
+pass of a replica only records why an enabled instance cannot run in a pool.
 
 A replica in safe mode, engaged after repeated failed starts or by a start-up flag, runs no plugin instances, no
 repository sync and no workflows. An operator disables the plugin that breaks the start and restarts the replica
