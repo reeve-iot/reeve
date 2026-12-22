@@ -2,17 +2,19 @@ namespace Reeve.Application.Generations;
 
 public enum ConfigGroup
 {
+    Plugins,
     Devices,
     Access,
+    Helpers,
     Automations,
     Workflows,
-    Oidc,
-    MediaPlane,
-    MatterBridge,
-    AppliedSnapshots,
-    PluginTypes,
+    Matter,
     Egress,
+    UtilityMeters,
     Home,
     Indexes,
+    SignIn,
     ObjectStorage,
+    MediaPlane,
+    Workloads,
 }

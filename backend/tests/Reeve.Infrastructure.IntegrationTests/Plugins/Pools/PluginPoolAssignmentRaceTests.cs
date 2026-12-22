@@ -23,7 +23,6 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -270,7 +269,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
                 Egress,
                 NullLoggerFactory.Instance,
                 Options.Create(new PluginsOptions()),
-                new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),
+                new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions())),
                 new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
                 new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true))
             .Create(typeId, "1.0.0", assemblyPath, Declaration);

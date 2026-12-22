@@ -15,7 +15,6 @@ internal sealed partial class PluginInstallActivation(
     ILogger<PluginRepositoryService> logger,
     IWorkloadConsentEnforcer? consentEnforcer,
     Runtime.PluginRuntimeRecords runtimeRecords,
-    Reeve.Application.Bootstrap.ISafeModeState safeModeState,
     Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle,
     PluginInstallWorkloadGates workloadGates)
 {
@@ -110,7 +109,7 @@ internal sealed partial class PluginInstallActivation(
         return await PluginHotActivation.HotLoadNativeInstancesAsync(
             pluginInstanceManager, typeInstances.Select(p => p.Id), typeInstances.Where(p => p.IsEnabled).Select(p => p.Id),
             pluginTypeId, attempt.Release.Version, registration, logger, cancellationToken,
-            inSafeMode: safeModeState.IsActive, stopping: runtimeRecords.IsStopping,
+            stopping: runtimeRecords.IsStopping,
             afterLoads: preparedParts is null
                 ? null
                 : loads => NativeActivationTail.AfterAsync(preparedParts, loads, cancellationToken));

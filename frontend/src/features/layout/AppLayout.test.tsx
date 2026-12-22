@@ -1,4 +1,4 @@
-import { render as rtlRender, screen, waitFor, within, cleanup } from '@testing-library/react'
+import { act, render as rtlRender, screen, waitFor, within, cleanup } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
@@ -14,6 +14,7 @@ import { server } from '../../test/server'
 import { useAuthStore } from '../auth/authStore'
 import type { ViewMode } from '../viewMode/viewMode'
 import { resetViewModeStore, useViewModeStore, viewModeGuards } from '../viewMode/viewModeStore'
+import { notificationCursorKey, readNotificationCursor } from '../notifications/notificationCursor'
 import { AppLayout } from './AppLayout'
 import { dashboardItem, navigationGroups } from './navConfig'
 import { filterNavByMode } from './pluginNav'
@@ -782,6 +783,48 @@ describe('automation notification toast: camera media', () => {
     expect(screen.queryByTestId('camera-event-snapshot')).not.toBeInTheDocument()
     expect(screen.queryByTestId('camera-event-clip')).not.toBeInTheDocument()
   }, 60_000)
+})
+
+describe('messages missed while offline', () => {
+  const missed = { id: 8, title: 'Washer', message: 'The laundry is done.', level: 'info', createdAtUtc: '2026-08-31T10:00:00Z' }
+
+  function serveNotifications() {
+    server.use(http.get('/api/notifications', ({ request }) =>
+      HttpResponse.json(new URL(request.url).searchParams.has('after')
+        ? { items: [missed], latestId: 8 }
+        : { items: [], latestId: 7 })))
+  }
+
+  it('shows a missed message once the notification on screen is closed', async () => {
+    const interaction = setupUser()
+    const user = buildUser()
+    window.localStorage.setItem(notificationCursorKey(user.id), JSON.stringify({ latestId: 7, seenIds: [] }))
+    serveNotifications()
+    renderLayoutAt('/app/dashboard', user)
+    act(() => {
+      window.dispatchEvent(new CustomEvent('reeve:notification', {
+        detail: { title: 'Gate', message: 'Someone is at the gate.', level: 'warning', timestamp: '2026-08-31T12:00:00Z' },
+      }))
+    })
+    await waitFor(() => expect(readNotificationCursor(user.id).latestId).toBe(8))
+    expect(screen.queryByText('The laundry is done.')).not.toBeInTheDocument()
+
+    await interaction.click(screen.getByRole('button', { name: 'Close' }))
+
+    expect(await screen.findByText('The laundry is done.')).toBeInTheDocument()
+  })
+
+  it('forgets where the user had read to when they sign out', async () => {
+    const interaction = setupUser()
+    const user = buildUser()
+    serveNotifications()
+    renderLayoutAt('/app/dashboard', user)
+    await waitFor(() => expect(readNotificationCursor(user.id).latestId).toBe(7))
+
+    await interaction.click(screen.getByRole('button', { name: 'Sign out' }))
+
+    await waitFor(() => expect(readNotificationCursor(user.id).latestId).toBeUndefined())
+  })
 })
 
 describe('AppLayout — phone bottom navigation', () => {

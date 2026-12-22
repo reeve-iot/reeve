@@ -190,18 +190,19 @@ Orleans' own PostgreSQL scripts (`PostgreSQL-Main.sql`, `PostgreSQL-Clustering.s
 `PostgreSQL-Reminders.sql`, the last from `Orleans.Reminders.AdoNet`) as the upstream repository ships them at a tag, in
 that order, because the NuGet packages do not carry them; they are embedded in the
 assembly and never edited. `OrleansStoreDecision.Decide` turns the version found in the store (the one-row table
-`cluster.reeve_cluster_store`), the version this build expects and whether another replica is leased into `Install`,
+`cluster.reeve_cluster_store`), the version this build expects and whether another replica is alive (`LiveBackends`) into `Install`,
 `Keep`, `Recreate` or `Refuse`, and `OrleansStoreInstaller` carries it out in one transaction behind an advisory lock of
 the database, so concurrent replicas install once. `Install` creates the schema when it is missing; `Recreate` drops the
 schema `cluster` with `CASCADE` and installs again, which also drops whatever was made to depend on it. The installer
 refuses a connection whose `search_path` does not start with `cluster` (a pooler dropped the startup parameter) and checks
-nothing else in the database. The model puts no table in `cluster`, and a test proves that the application's tables survive a reinstall. The expected version is the tag the scripts come from (`OrleansStoreScripts.Tag`) plus
-`StoreVersion.Revision`, which a change of the script set without a package bump raises: a store at another revision is dropped and
-installed again at the full stop. The backend cluster's silo reads and writes the membership and reminder tables under the `ClusterId` and
-`ServiceId` `backend`, and the plugin pools' clusters use `pool:{pool id}`. A test fails when the Orleans assembly of the build is not that tag, so a package bump stays red
+nothing else in the database. The model puts no table in `cluster`, and a test proves that the application's tables survive a reinstall. The expected version is a hash of the scripts plus
+`StoreVersion.Revision`, which a change of the installer itself raises: a store at another version is dropped and
+installed again at the full stop, and a package bump that leaves the scripts as they are keeps the store. The backend cluster's silo reads and writes the membership and reminder tables under the `ClusterId` and
+`ServiceId` `backend`, and the plugin pools' clusters use `pool:{pool id}`. A test fails when the Orleans assembly of the build is not the tag the scripts come from (`OrleansStoreScripts.Tag`), so a package bump stays red
 until the scripts are replaced, and Renovate leaves `Microsoft.Orleans.*` to a manual pull request. The installer
-recreates only while the startup window check finds no other leased member. Changing the Orleans package or
-`StoreVersion.Revision` therefore makes the release a full stop. The test reset of the integration suites leaves the
+recreates only while `LiveBackends` finds no other replica: no other silo of the backend cluster with a heartbeat of the last
+30 seconds and no other unexpired lease in `reeve_cluster.member`. Changing the scripts or `StoreVersion.Revision` therefore
+makes the release a full stop. The test reset of the integration suites leaves the
 schema `cluster` out of its truncation (`TestResetTablePolicy`).
 
 ## Database migrations
@@ -240,11 +241,11 @@ The idempotent-script generator wraps every `migrationBuilder.Sql()` body in a P
 
 The idempotent-script test checks both.
 
-### Builds in a rolling window
+### Migrations and running replicas
 
-A migration that drops, renames or tightens something the previous build reads is a contract step. It carries a
-`// CONTRACT (expand X.Y.Z)` comment, and its release raises `ReeveRollFrom` above that core version. See
-[the overlap rule](../architecture/constraints.md#a-change-is-measured-against-every-build-in-the-window).
+A release with a migration needs every replica stopped, so a migration may drop, rename or tighten what the previous
+build reads. A change of a message between replicas stays additive, or its release ships an empty migration, which
+keeps builds from running side by side.
 
 ## Workflow context tooling
 

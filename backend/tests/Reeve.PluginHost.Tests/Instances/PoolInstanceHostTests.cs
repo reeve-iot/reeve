@@ -30,21 +30,24 @@ public sealed class PoolInstanceHostTests
 
         full.Capabilities.Contracts.Should().BeEquivalentTo(
             InstanceContracts.All.Where(name => name != InstanceContracts.PeerCalls));
-        full.Capabilities.Facts.Should().BeEquivalentTo(new InstanceFacts("fixture-mdns", "fixture-kind", "Fixture onboarding", [], 0, FixtureVersion()));
+        full.Capabilities.Facts.Should().BeEquivalentTo(new InstanceFacts("fixture-mdns", "fixture-kind", "Fixture onboarding", FixtureVersion()));
         bare.Capabilities.Contracts.Should().BeEmpty();
-        bare.Capabilities.Facts.Should().BeEquivalentTo(new InstanceFacts(null, null, null, null, null, FixtureVersion()));
+        bare.Capabilities.Facts.Should().BeEquivalentTo(new InstanceFacts(null, null, null, FixtureVersion()));
     }
 
     [Fact]
-    public async Task A_create_answers_the_observation_facts_of_the_plugin()
+    public async Task A_plugin_that_implements_the_observation_contracts_is_described_and_started_without_a_read_of_them()
     {
         await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
 
-        var created = await rig.CreateAsync(rig.CreateRequest(Guid.NewGuid(), null, ("observed-kinds", "alpha,beta"), ("observed-telemetry", "5")));
+        var described = await rig.DescribeAsync(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture", null));
+        var created = await rig.CreateAsync(rig.CreateRequest(id));
+        var health = await rig.StartInstanceAsync(id);
 
-        created.Capabilities.Contracts.Should().Contain(InstanceContracts.Observation);
-        created.Capabilities.Facts.ObservedDataKinds.Should().BeEquivalentTo(["alpha", "beta"]);
-        created.Capabilities.Facts.ObservedTelemetry.Should().Be((int)(ObservedTelemetry.State | ObservedTelemetry.Snapshot));
+        described.Factory.Should().NotBeNull();
+        created.Capabilities.Contracts.Should().Contain(InstanceContracts.AdapterDataFrames).And.NotContain(contract => contract.StartsWith("adapter.observation", StringComparison.Ordinal));
+        health.Status.Should().Be(PluginHealthStatus.Healthy);
     }
 
     [Fact]
@@ -86,15 +89,13 @@ public sealed class PoolInstanceHostTests
         await rig.MenuAsync(id);
         await rig.MenuAsync(id);
 
-        readAtCreate.Should().Be(5);
+        readAtCreate.Should().Be(3);
         probe.Lines().Count(line => line == "fact-read").Should().Be(readAtCreate);
     }
 
     [Theory]
     [InlineData("facts")]
     [InlineData("capability")]
-    [InlineData("observed-kinds")]
-    [InlineData("observed-telemetry")]
     public async Task A_fact_or_capability_getter_that_throws_fails_the_create_as_factory_failed(string setting)
     {
         await using var rig = await PoolRig.StartAsync();

@@ -10,22 +10,22 @@ public sealed class NativeBootLedgerTests
     public void A_kind_written_after_boot_moves_that_kind_alone()
     {
         var ledger = new NativeBootLedger();
-        ledger.RecordPartsLoaded("acme.sink", PluginPartKinds.WorkflowBlocks | PluginPartKinds.Triggers, "1.0.0");
+        ledger.RecordPartsLoaded("acme.sink", PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "1.0.0");
 
         ledger.RecordPartsLoaded("ACME.sink", PluginPartKinds.WorkflowBlocks, "2.0.0");
 
-        ledger.RegisteredPartsOf("acme.sink")!.BehindOf("2.0.0").Should().Be(PluginPartKinds.Triggers);
+        ledger.RegisteredPartsOf("acme.sink")!.BehindOf("2.0.0").Should().Be(PluginPartKinds.AlertSubscribers);
     }
 
     [Fact]
     public void A_kind_unloaded_after_boot_is_no_longer_loaded_and_the_others_stay()
     {
         var ledger = new NativeBootLedger();
-        ledger.RecordPartsLoaded("acme.sink", PluginPartKinds.WorkflowBlocks | PluginPartKinds.Triggers, "1.0.0");
+        ledger.RecordPartsLoaded("acme.sink", PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "1.0.0");
 
         ledger.RecordPartsUnloaded("acme.sink", PluginPartKinds.WorkflowBlocks);
 
-        ledger.RegisteredPartsOf("acme.sink")!.Loaded.Should().Be(PluginPartKinds.Triggers);
+        ledger.RegisteredPartsOf("acme.sink")!.Loaded.Should().Be(PluginPartKinds.AlertSubscribers);
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class NativeBootLedgerTests
         var types = Enumerable.Range(0, 200).Select(i => $"type-{i}").ToArray();
         var kinds = new[]
         {
-            PluginPartKinds.WorkflowBlocks, PluginPartKinds.Triggers, PluginPartKinds.AlertSubscribers,
+            PluginPartKinds.WorkflowBlocks, PluginPartKinds.AlertSubscribers,
         };
         var all = kinds.Aggregate(PluginPartKinds.None, (sum, kind) => sum | kind);
         using var start = new Barrier(kinds.Length);

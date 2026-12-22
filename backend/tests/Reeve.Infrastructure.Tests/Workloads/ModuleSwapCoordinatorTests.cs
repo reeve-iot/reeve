@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -66,11 +67,10 @@ public sealed class ModuleSwapCoordinatorTests
 
     private ModuleSwapAck Report(
         string replicaId, string version, long sequence, Guid? incarnation = null, DateTimeOffset? at = null,
-        string state = "loadedAt", string safeMode = "off", string plugin = Plugin) =>
+        string state = "loadedAt", string plugin = Plugin) =>
         new(replicaId, plugin, version, at ?? _clock.UtcNow)
         {
             State = state,
-            SafeMode = safeMode,
             Occurrences = [],
             Incarnation = incarnation ?? IncarnationOf(replicaId),
             Sequence = sequence,
@@ -152,7 +152,7 @@ public sealed class ModuleSwapCoordinatorTests
             """{"replicaId":"replica-A","pluginTypeId":"zwave","loadedVersion":"2.6.0","atUtc":"2026-07-06T12:00:00+00:00","isAnnounceNudge":false}""";
 
         var ack = System.Text.Json.JsonSerializer.Deserialize<ModuleSwapAck>(
-            previousBuildJson, Reeve.Infrastructure.Cluster.RedisClusterBus.JsonOptions);
+            previousBuildJson, ClusterBus.JsonOptions);
         await _bus.DeliverAsync("workload_module_swap_ack", ack);
 
         coord.ReadReport("replica-A", Plugin, IncarnationOf("replica-A")).Should().BeNull();
@@ -166,7 +166,7 @@ public sealed class ModuleSwapCoordinatorTests
 
         await DeliverAsync(new ModuleSwapAck("replica-A", ModuleSwapAck.AnnounceNudgePluginType, string.Empty, _clock.UtcNow)
         {
-            State = "loadedAt", SafeMode = "off", Occurrences = [], Incarnation = IncarnationOf("replica-A"), Sequence = 1,
+            State = "loadedAt", Occurrences = [], Incarnation = IncarnationOf("replica-A"), Sequence = 1,
         });
 
         coord.ReadReport("replica-A", ModuleSwapAck.AnnounceNudgePluginType, IncarnationOf("replica-A")).Should().BeNull();

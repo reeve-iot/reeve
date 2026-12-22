@@ -97,7 +97,7 @@ internal sealed class PluginInstallWorkloadUpdate(
             manifest.PluginTypeId, logger);
         var judged = memberJudgements[0].Judged with { Required = combinedRequirements };
         var staging = await stager.InitiateWorkloadUpdateCohortAsync(
-            attempt.ActorUserId, repo, release, repo.Id, manifest.PluginTypeId, release.Version, request.UpdatedInstance.Id,
+            attempt.ActorUserId, repo.Id, manifest.PluginTypeId, release.Version, request.UpdatedInstance.Id,
             memberJudgements, request.OperatorParameters, request.AdoptedResourceWorkloadIds, request.Grant, judged.Required,
             attempt.CandidateConsent?.AttachmentNames ?? WorkloadDeploymentConsent.NoAttachmentNames, attempt.IsAutoUpdate, cancellationToken);
         return (judged, staging);
