@@ -71,7 +71,7 @@ public sealed class TestResetApiTests
         var plugins = e2eFactory.Services.GetRequiredService<IPluginInstanceManager>();
 
         var firstInstanceId = await CreateVirtualDevicesPluginAsync(client, "E2E Virtual Devices Before Reset");
-        await WaitUntilRunningAsync(plugins, firstInstanceId);
+        await factory.RunPluginInstanceAsync(firstInstanceId, e2eFactory.Services);
         await TriggerResyncAsync(client, firstInstanceId);
 
         plugins.IsInstanceRunning(firstInstanceId).Should().BeTrue("the reset must have a RUNNING plugin to stop");
@@ -81,13 +81,13 @@ public sealed class TestResetApiTests
 
         resetResponse.EnsureSuccessStatusCode();
         plugins.GetHealth(firstInstanceId).Status.Should().Be(PluginHealthStatus.Unknown);
-        plugins.IsInstanceRunning(firstInstanceId).Should().BeFalse("reset calls StopAllAsync, so no pre-reset plugin may still be loaded");
+        plugins.IsInstanceRunning(firstInstanceId).Should().BeFalse("the reset stops every instance that runs");
 
         var secondAdminId = await factory.CreateUserAsync("reset-virtual-admin-after", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         TestAuthHandler.UserId = secondAdminId;
 
         var secondInstanceId = await CreateVirtualDevicesPluginAsync(client, "E2E Virtual Devices After Reset");
-        await WaitUntilRunningAsync(plugins, secondInstanceId);
+        await factory.RunPluginInstanceAsync(secondInstanceId, e2eFactory.Services);
         await TriggerResyncAsync(client, secondInstanceId);
         plugins.IsInstanceRunning(secondInstanceId).Should().BeTrue("a post-reset instance must still be able to start and resync");
 
@@ -106,7 +106,7 @@ public sealed class TestResetApiTests
             (await dbContext.PluginInstances
                     .Where(instance => instance.Id == firstInstanceId && instance.IsEnabled)
                     .AnyAsync())
-                .Should().BeFalse("a preserved row stays disabled, or the recovery sweep restarts the plugin under the next reset");
+                .Should().BeFalse("a preserved row stays disabled, or its pool starts the plugin again under the next reset");
         }
 
         var wipeResponse = await client.PostAsync("/api/test/reset?scope=all", null);
@@ -473,9 +473,6 @@ public sealed class TestResetApiTests
         created.Should().NotBeNull();
         return created!.Id;
     }
-
-    private static Task WaitUntilRunningAsync(IPluginInstanceManager plugins, Guid instanceId) =>
-        Waits.UntilAsync(() => plugins.GetInputPlugin(instanceId) is not null, "the created instance is dispatchable as an input plugin");
 
     private static async Task TriggerResyncAsync(HttpClient client, Guid instanceId)
     {

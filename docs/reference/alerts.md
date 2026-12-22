@@ -256,7 +256,7 @@ and the counts.
 
 For each condition a report can show, a replica is in one of three states: known present (it lists it), known absent (it says it knows and lists nothing) or unknown. A report is evidence only for what it marks as known.
 
-- Plugin faults are known once the replica's boot pass has finished starting its enabled plugin instances. The pass waits at most 30 seconds for each. An instance whose start is still running after that is listed as faulted ("The start has not completed after 30 s.") until the start ends.
+- Plugin faults are known once the replica's boot pass has checked its enabled plugin instances and the replica has read the state of their pools.
 - A pool that is not connected is known with the plugin faults.
 - Secret providers are known once every registered provider has been health-checked once.
 - The unresolved reference count is unknown until a scan has completed. Startup and refresh scans cover every stored reference (plugin instances and workloads) and the deployment settings. A failed startup scan is retried every 30 seconds.

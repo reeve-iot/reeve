@@ -14,12 +14,6 @@ internal static class PooledCallFailures
     public static PooledPluginCallException TypeUnplaced(string pluginTypeId) =>
         new(TypeUnplacedCode, TypeUnplacedText(pluginTypeId)) { AwayPoolId = null };
 
-    public static bool MetUnplacedType(Exception exception) =>
-        exception is PooledPluginCallException { Code: TypeUnplacedCode };
-
-    public static bool WaitsForPool(Exception exception) =>
-        MetNoPool(exception) || MetUnplacedType(exception);
-
     public static bool CarriesNoVersion(Exception exception) =>
         exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded or PluginCallCodes.PoolNotRunning }
         || IsDescribeOverrun(exception);

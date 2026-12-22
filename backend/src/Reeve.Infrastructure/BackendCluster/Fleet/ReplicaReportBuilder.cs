@@ -39,7 +39,7 @@ public sealed class ReplicaReportBuilder(
             BuildVersion: replicas.Self.Build,
             ProcessStartedAtUtc: processStartedAt,
             PluginFaultsKnown: pluginStartup.IsSettled,
-            FaultedPlugins: Faults(waiting).Select(fault => fault with { Message = Truncate(fault.Message)! }).ToArray(),
+            FaultedPlugins: Faults().Select(fault => fault with { Message = Truncate(fault.Message)! }).ToArray(),
             PluginsWaitingForSecret: waiting.Select(wait => wait with { Reason = Truncate(wait.Reason)! }).ToArray(),
             SecretProvidersKnown: providerRegistry.Providers.All(provider => providerHealth.Get(provider.Id) is not null),
             SecretProviders: providerHealth.All()
@@ -60,23 +60,13 @@ public sealed class ReplicaReportBuilder(
     private static ManagedConfigurationError[] Shortened(IEnumerable<ManagedConfigurationError> errors) =>
         errors.Select(error => error with { Reason = Truncate(error.Reason, SingleReasonLength)! }).ToArray();
 
-    private List<FaultedPluginStatus> Faults(IReadOnlyList<SecretWaitStatus> waiting)
+    private List<FaultedPluginStatus> Faults()
     {
-        var overdue = pluginStartup.OverdueStarts();
-        var standing = plugins.StandingFaults();
         var faults = new List<FaultedPluginStatus>();
-        foreach (var fault in standing)
+        foreach (var fault in plugins.StandingFaults())
         {
             if (!poolAbsence.Carries(fault.PluginTypeId, fault))
                 faults.Add(new FaultedPluginStatus(fault.InstanceId, fault.PluginTypeId, fault.Message));
-        }
-
-        foreach (var start in overdue)
-        {
-            if (standing.Any(fault => fault.InstanceId == start.InstanceId) || waiting.Any(wait => wait.InstanceId == start.InstanceId))
-                continue;
-            faults.Add(new FaultedPluginStatus(start.InstanceId, start.PluginTypeId,
-                $"The start has not completed after {(int)start.Waited.TotalSeconds} s."));
         }
 
         return faults.OrderBy(fault => fault.InstanceId).ToList();

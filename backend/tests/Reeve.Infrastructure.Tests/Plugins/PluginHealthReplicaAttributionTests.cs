@@ -142,7 +142,6 @@ public sealed class PluginHealthReplicaAttributionTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             instanceManager,
-            Substitute.For<IPluginAssemblyChangeStore>(),
             Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
                 db,

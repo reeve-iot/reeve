@@ -40,10 +40,7 @@ public sealed class PluginInstallActivatorOutcomeTests : IDisposable
     {
         _nativeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<RegistryCommit>(), Arg.Any<CancellationToken>())
             .Returns(new NativeRegisterOutcome(true, NativeType, null) { Result = new CallResult.Ok(Target) });
-        _manager.ReloadPluginInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(new CallResult.Ok(Target));
         _manager.StartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(new CallResult.Ok(Target));
-        _manager.StopInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(new CallResult.Stopped());
-        _manager.GetRunningInstanceIds(Arg.Any<string>()).Returns(Array.Empty<Guid>());
         _installations.ReadAllAsync(Arg.Any<CancellationToken>()).Returns(_ => (IReadOnlyList<PluginInstallation>)
         [
             new PluginInstallation(_repositoryId, NativeType, _installedVersion, Guid.NewGuid(), DateTimeOffset.UnixEpoch),
@@ -63,20 +60,20 @@ public sealed class PluginInstallActivatorOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_native_activation_that_reloads_and_starts_at_the_target_succeeds_with_every_call()
+    public async Task A_native_activation_that_starts_every_enabled_instance_at_the_target_succeeds_with_every_call()
     {
         StageNative();
-        var running = Guid.NewGuid();
-        var notRunning = EnabledInstance(NativeType);
-        _manager.GetRunningInstanceIds(NativeType).Returns([running]);
+        var first = EnabledInstance(NativeType);
+        var second = EnabledInstance(NativeType);
 
         var outcome = await Activate(NativeType);
 
         outcome.Verdict.Should().Be(ActivationVerdict.Succeeded);
-        outcome.Calls.Should().Equal(
-            new ActivationCall(CallKind.Registration, new FaultSubject.Registration(NativeType), new CallResult.Ok(Target)),
-            new ActivationCall(CallKind.Reload, new FaultSubject.Instance(running), new CallResult.Ok(Target)),
-            new ActivationCall(CallKind.Start, new FaultSubject.Instance(notRunning), new CallResult.Ok(Target)));
+        outcome.Calls[0].Should().Be(
+            new ActivationCall(CallKind.Registration, new FaultSubject.Registration(NativeType), new CallResult.Ok(Target)));
+        outcome.Calls.Skip(1).Should().BeEquivalentTo([
+            new ActivationCall(CallKind.Start, new FaultSubject.Instance(first), new CallResult.Ok(Target)),
+            new ActivationCall(CallKind.Start, new FaultSubject.Instance(second), new CallResult.Ok(Target))]);
     }
 
     [Fact]
@@ -115,100 +112,6 @@ public sealed class PluginInstallActivatorOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_start_answered_by_a_copy_an_earlier_operation_loaded_is_reloaded_once_onto_the_target()
-    {
-        var pluginTypeId = NativeType;
-        StageNative();
-        var reloadingForGrant = EnabledInstance(pluginTypeId);
-        _manager.StartInstanceWithResultAsync(reloadingForGrant, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok(PreviousVersion));
-
-        var outcome = await Activate(pluginTypeId);
-
-        outcome.Verdict.Should().Be(ActivationVerdict.Succeeded);
-        outcome.Calls.Where(call => call.Subject == new FaultSubject.Instance(reloadingForGrant)).Should().Equal(
-            new ActivationCall(CallKind.Start, new FaultSubject.Instance(reloadingForGrant), new CallResult.Ok(Target)));
-        await _manager.Received(1).ReloadPluginInstanceWithResultAsync(reloadingForGrant, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_start_still_at_another_version_after_its_one_reload_fails_the_verdict()
-    {
-        var pluginTypeId = NativeType;
-        StageNative();
-        var stuck = EnabledInstance(pluginTypeId);
-        _manager.StartInstanceWithResultAsync(stuck, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok(PreviousVersion));
-        _manager.ReloadPluginInstanceWithResultAsync(stuck, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok(PreviousVersion));
-
-        var outcome = await Activate(pluginTypeId);
-
-        outcome.Verdict.Should().Be(ActivationVerdict.Failed);
-        outcome.Calls.Where(call => call.Subject == new FaultSubject.Instance(stuck)).Should().Equal(
-            new ActivationCall(CallKind.Start, new FaultSubject.Instance(stuck), new CallResult.Ok(PreviousVersion)));
-        await _manager.Received(1).ReloadPluginInstanceWithResultAsync(stuck, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_follow_up_reload_of_an_instance_gone_meanwhile_leaves_the_activation_succeeded()
-    {
-        StageNative();
-        var disabledMeanwhile = EnabledInstance(NativeType);
-        _manager.StartInstanceWithResultAsync(disabledMeanwhile, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok(PreviousVersion));
-        _manager.ReloadPluginInstanceWithResultAsync(disabledMeanwhile, Arg.Any<CancellationToken>()).Returns(new CallResult.Gone());
-
-        var outcome = await Activate(NativeType);
-
-        outcome.Verdict.Should().Be(ActivationVerdict.Succeeded);
-    }
-
-    public static TheoryData<CallResult> StartsThatAreNotReloaded() => new()
-    {
-        new CallResult.Ok(Target),
-        new CallResult.Ok(null),
-        new CallResult.Failed("boom", Target),
-        new CallResult.NotStarted(NotStartedReason.RowDisabled),
-        new CallResult.Cancelled(),
-    };
-
-    [Theory]
-    [MemberData(nameof(StartsThatAreNotReloaded))]
-    public async Task A_start_that_is_not_an_answer_at_another_version_is_not_reloaded(CallResult answer)
-    {
-        StageNative();
-        var started = EnabledInstance(NativeType);
-        _manager.StartInstanceWithResultAsync(started, Arg.Any<CancellationToken>()).Returns(answer);
-
-        await Activate(NativeType);
-
-        await _manager.DidNotReceive().ReloadPluginInstanceWithResultAsync(started, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_start_at_another_version_is_not_reloaded_once_the_record_names_a_different_version()
-    {
-        StageNative();
-        var started = EnabledInstance(NativeType);
-        _manager.StartInstanceWithResultAsync(started, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok("6.0.0"));
-        _installedVersion = "6.0.0";
-
-        await Activate(NativeType);
-
-        await _manager.DidNotReceive().ReloadPluginInstanceWithResultAsync(started, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_start_at_another_version_is_not_reloaded_when_the_record_cannot_be_read()
-    {
-        StageNative();
-        var started = EnabledInstance(NativeType);
-        _manager.StartInstanceWithResultAsync(started, Arg.Any<CancellationToken>()).Returns(new CallResult.Ok(PreviousVersion));
-        _installations.ReadAllAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("database unreachable"));
-
-        await Activate(NativeType);
-
-        await _manager.DidNotReceive().ReloadPluginInstanceWithResultAsync(started, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task A_disable_of_another_instance_mid_activation_does_not_fail_it()
     {
         StageNative();
@@ -222,7 +125,7 @@ public sealed class PluginInstallActivatorOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task The_sweep_restarting_a_failed_instance_does_not_turn_the_failure_into_success()
+    public async Task A_failed_instance_that_runs_later_does_not_turn_the_failure_into_success()
     {
         StageNative();
         var broken = EnabledInstance(NativeType);
@@ -236,11 +139,10 @@ public sealed class PluginInstallActivatorOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_native_registration_that_throws_is_a_failed_registration_and_the_instances_are_still_reloaded()
+    public async Task A_native_registration_that_throws_is_a_failed_registration_and_the_instances_are_still_started()
     {
         StageNative();
-        var running = Guid.NewGuid();
-        _manager.GetRunningInstanceIds(NativeType).Returns([running]);
+        var enabled = EnabledInstance(NativeType);
         _nativeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<RegistryCommit>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("disk"));
 
         var outcome = await Activate(NativeType);
@@ -248,7 +150,7 @@ public sealed class PluginInstallActivatorOutcomeTests : IDisposable
         outcome.Verdict.Should().Be(ActivationVerdict.Failed);
         outcome.Calls[0].Should().Be(new ActivationCall(
             CallKind.Registration, new FaultSubject.Registration(NativeType), new CallResult.Failed("disk", null)));
-        await _manager.Received(1).ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>());
+        await _manager.Received(1).StartInstanceWithResultAsync(enabled, Arg.Any<CancellationToken>());
     }
 
     [Fact]

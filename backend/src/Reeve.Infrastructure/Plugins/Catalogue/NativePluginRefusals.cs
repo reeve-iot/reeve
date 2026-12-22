@@ -25,9 +25,6 @@ internal static class NativePluginRefusals
     public static string DeclarationMismatchProblem(string pluginTypeId, string? version, string memberPath) =>
         $"The plugin {Named(pluginTypeId, version)} does not match its manifest at {memberPath}. Reinstall or update the plugin.";
 
-    public static string AssemblyMissingProblem(string pluginTypeId, string? version) =>
-        $"The installed assembly of the plugin {Named(pluginTypeId, version)} is missing. Reinstall the plugin.";
-
     public static string EntryDllMissingProblem(string entryPath, string pluginTypeId, string? version) =>
         $"The entry assembly '{System.IO.Path.GetFileName(entryPath)}' of the plugin {Named(pluginTypeId, version)} is missing. Reinstall the plugin.";
 

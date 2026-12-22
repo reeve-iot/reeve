@@ -23,7 +23,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Runtime;
 
 [Collection("InfrastructureIntegration")]
-public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManagerExitTestBase
+public sealed class AlertSubscriberGrantRebuildBoundTests
 {
     private const string GrantTypeId = "grant-scoped";
 
@@ -37,13 +37,15 @@ public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManage
     public async Task A_revoked_grant_reaches_the_alert_subscriber_on_the_next_pass()
     {
         RecordingSubscriber.Reset();
+        var databaseName = "alert_grant_" + Guid.NewGuid().ToString("N");
+        await using var database = TestDbContextFactory.Create(databaseName);
 
         var store = new MutableGrantStore { Codes = [PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound] };
 
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDbContext<ReeveDbContext>(options => options
-            .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(_databaseName))
+            .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName))
             .UseTimescaleDb());
         services.AddSingleton<IPluginHostServicesFactory>(FactoryOver(store));
         var systemUsers = Substitute.For<IPluginSystemUserResolver>();
@@ -56,18 +58,13 @@ public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManage
         await InProcessAlertSubscribers.SeedAsync(
             bus, [InProcessAlertSubscribers.Entry(typeof(RecordingSubscriber), GrantTypeId, Requested)]);
 
-        var manager = NewManager();
-        _records.MarkBootFinished();
-
-        var reconciler = new PluginGrantReconciler(
-            (IRunningPluginGrants)manager, bus,
-            NullLogger<PluginGrantReconciler>.Instance);
+        var reconciler = new PluginGrantReconciler(bus, NullLogger<PluginGrantReconciler>.Instance);
 
         await bus.PublishAsync(Alert("before-first-pass"));
         RecordingSubscriber.CodesFor("before-first-pass").Should().BeEquivalentTo(
             [PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound]);
 
-        await reconciler.ReconcileAsync(store, CancellationToken.None);
+        await reconciler.PassAsync(store, CancellationToken.None);
 
         store.Codes = [];
 
@@ -76,7 +73,7 @@ public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManage
             [PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound],
             "nothing else may have rebuilt it");
 
-        await reconciler.ReconcileAsync(store, CancellationToken.None);
+        await reconciler.PassAsync(store, CancellationToken.None);
 
         await bus.PublishAsync(Alert("on-the-row"));
         RecordingSubscriber.CodesFor("on-the-row").Should().BeEmpty(

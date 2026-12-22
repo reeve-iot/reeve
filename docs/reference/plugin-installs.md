@@ -41,8 +41,8 @@ After a factory registers on install, update, replica activation or boot, the ho
 the type's stored settings, including disabled instances. A later activation or boot retries rows a failed
 pass could not migrate. Before creating an instance, the host also performs a blocking per-instance
 migration: it locks the instance and settings rows, verifies ciphertext before commit, and records the
-sensitive names for stale replicas. A failure leaves that instance stopped and faulted; the recovery
-sweep retries it. Sensitivity comes from the factory schema, so a field collected only by a configuration
+sensitive names for stale replicas. A failure leaves that instance stopped and faulted; its pool's
+supervisor retries the start. Sensitivity comes from the factory schema, so a field collected only by a configuration
 flow must also be declared there. An already-running older factory keeps its in-memory configuration
 until reload; the newer factory protects stored settings before its next create.
 
@@ -124,7 +124,7 @@ is one, still clamps that. A catalogue release that declares the same type id ne
 withdraws its grant nor hands it the grant of another repository. A type with no record that nothing loads, or that was
 uninstalled while its code is still loaded, takes its identity and requested set from the release that declares it, which
 is what the permissions panel shows before an install; with no such release it requests nothing.
-The start-time and reload-time compatibility judgements and the update feasibility gate read the same snapshot.
+The start-time compatibility judgement and the update feasibility gate read the same snapshot.
 
 Approving a parked update for a type with no instance requires `workloads.approve` when the candidate declares a
 deployment. The escalation diff the approve consults is addressed by instance, and an approve records the consented
@@ -480,12 +480,8 @@ target, or runs nothing before, prunes nothing.
 
 ## Boot behaviour
 
-Once a replica first serves, the boot pass starts the enabled instances up to four at a time and waits at most 30 seconds
-for each, so a slow start holds only its own slot. A start still running after that goes on in the background and the pass logs a warning naming the instance; the
-instance runs if the start completes (the plugin's `StartAsync` itself is abandoned and faulted after 30 s), and a failure is recorded like any other start failure. Until it ends, the replica's
-status report lists the instance as faulted ("The start has not completed after 30 s."), so `plugin.load_fault` is raised
-for it. The pass therefore always settles, which finishes boot and lets the convergences and the recovery sweep begin;
-a roll, hot install or catch-up of that instance's own type still joins the running start and waits for it.
+Once a replica first serves, the boot pass records why an enabled instance cannot run in a pool and finishes; it starts no
+instance. The pools' supervisors start the instances when a serving replica sends them the set.
 `Hosting:StartupTimeoutSeconds` covers the hosted services' `StartAsync`, not the artifact restore or the instance starts, which begin after it.
 
 Installed artifacts live on per-replica storage, so a fresh replica starts empty. Boot self-heal
@@ -562,14 +558,13 @@ dependency of it the pool cannot load is registered from its manifest like any o
 assembly in the pool, which answers with a judging code such as `assembly_not_loadable`, and the type is refused with
 that code and text and recorded as the type's registration occurrence ([first-use
 verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). An update that meets that
-refusal at the instance's reload or start is refused with the refusal's text, and the running copy keeps serving when
-the judgement refused the reload before it stopped the instance. What the install reads is in [the table of an install's
+refusal is refused with the refusal's text. What the install reads is in [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
 A start or reload that fails at the installed version can leave no install marker (see
 [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)).
-The instance's health reads *Faulted* with the failure's reason, and the replica's recovery sweep re-attempts the start
-every `Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation writes no *Requires
+The instance's health reads *Faulted* with the failure's reason, and the pool's supervisor retries the
+start with back-off. A peer applying an install applied from the generation writes no *Requires
 restart* and no *Rejected* marker, and points at the instance's health on that replica with a warning when an activation
 that ran did not succeed; one that never ran only logs.
 

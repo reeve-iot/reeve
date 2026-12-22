@@ -573,7 +573,7 @@ Answers to `Sensitive` and `Password` fields in config, options, action and repa
 the flow is stored. The plugin gets the plain values only for its submit. Stored settings are migrated to the
 protected form when a factory registers and before an instance is created. Sensitivity is known only for fields
 the factory schema declares, so a field used only in a flow must also be declared there. A failed migration keeps
-the instance stopped and faulted until the recovery sweep retries.
+the instance stopped and faulted until its pool's supervisor retries the start.
 
 ### Distribution and compatibility
 
@@ -605,8 +605,8 @@ selected build of an installed type that has no signing information is refused.
 ### Updates and lifecycle
 
 - The entry assembly is resolved from the manifest, and the factory's declared type must match it.
-- Reload is always operator-approved. A file watcher only flags a pending change. A reload judges its target
-  before it stops the running instance, and a refused target leaves the running instance running.
+- A changed file never reloads an instance; that is an operator's action. A reload runs in the instance's pool, stops the running copy and starts the
+  installed build; a build that is refused leaves the instance faulted with the reason.
 - Auto-update subscriptions follow the latest patch or minor version. A candidate with an identity or privilege
   anomaly, or one that asks for a network host the installed release did not, parks for approval. So does
   installing an installed version again with different bytes or without a verified signature. Approving grants only

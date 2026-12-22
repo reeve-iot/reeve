@@ -134,7 +134,7 @@ public sealed class PooledRollTurnTests : IDisposable
 
     private PluginInstallBroadcaster Broadcaster()
     {
-        var manager = SupervisionManagers.Build(_records, pooled: _pool, registry: _registry, time: _managerTime);
+        var manager = TestPluginInstanceManagers.Build(_records, pooled: _pool, registry: _registry, time: _managerTime);
 
         var rePull = Substitute.For<IPluginArtifactRePull>();
         rePull.EnsureArtifactPresentAsync(Guid.Parse(Repo), Target, Arg.Any<CancellationToken>()).Returns(_artifact);
