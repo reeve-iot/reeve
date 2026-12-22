@@ -795,7 +795,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         SpreadAnswers(new SpreadAnswer.Moving(3));
 
         using var waiting = new CancellationTokenSource(HangGuard);
-        var signalled = ensureSignal.NextChangeAsync(waiting.Token);
+        var signalled = ensureSignal.WaitAsync(waiting.Token);
 
         var moved = await Sut().SpreadAsync(actor, "edge").WaitAsync(HangGuard);
 
