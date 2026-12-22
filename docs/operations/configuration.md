@@ -680,9 +680,10 @@ embedded inside a free-text value is not caught.
   releases are deleted, once per update, because the store is shared. A digest named by any installation record,
   a kept version or another release stays, because a restarting replica downloads the version its record names.
 - **Boot re-pull.** On a replica whose local plugin storage is empty, every repository-installed artifact that
-  has an installation record is pulled again before the on-disk scan. The step never aborts the start: an
-  unreachable source is retried later. A record that points at a deleted repository is refused for good; a
-  repository added again gets a new id and does not adopt the old record.
+  has an installation record is pulled again in the background, after the on-disk scan, and its type is registered
+  once its files are back. The step never aborts the start: an unreachable source is retried later. A record that
+  points at a deleted repository is refused for good; a repository added again gets a new id and does not adopt the old
+  record.
 - **Store reconciliation.** One replica stores missing artifacts in the
   background, not at boot, so readiness does not wait for downloads. An offline source is a normal condition of
   an old install.
@@ -961,7 +962,8 @@ storage and cost far more per run than a log row.
 |---|---|---|
 | `Workflow:Engine:ReplicaId` | none, required unless `REPLICA_ID` is set | The replica id, also stamped on execution rows. `REPLICA_ID` wins when both are set. On Kubernetes, set it from the pod name, which must be 100 characters or fewer; a longer one stops the replica starting. Unset, with no `REPLICA_ID`, the host refuses to start |
 | `Workflow:Engine:ResumeIntervalSeconds` | `30` | How often every replica's recovery sweep scans for runs a dead replica left behind. The claim is a compare-and-swap, so a row two sweeps see is taken by one. 1-3600 |
-| `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | Age, counted from the run's start, past which recovery stops retrying a replay that admission refuses (for example because a peer holds a `Single` workflow's place). A younger refused run returns to the next scan, about every five minutes. An older one ends `Failed` with `not_admitted`. A run already older than this when its replica dies gets exactly one admission attempt. In safe mode a replay is never given up. 60-86400 |
+| `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` | `3600` | Age, counted from the run's start, past which recovery stops retrying a replay that admission refuses (for example because a peer holds a `Single` workflow's place). A younger refused run returns to the next scan, about every five minutes. An older one ends `Failed` with `not_admitted`. A run already older than this when its replica dies gets exactly one admission attempt. In safe mode a replay is never given up. It is also how long the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain) waits for an unavailable block before it ends a run. 60-86400 |
+| `Workflow:Engine:RunImageWarningBytes` | `1048576` | A run image larger than this is logged as a Warning, once per activation of the [workflow run grain](../architecture/cluster.md#the-workflow-run-grain), which no start uses. 65536-1073741824 |
 | `Workflow:Engine:ResumeMaxBatch` | `50` | Rows claimed per sweep. 1-1000 |
 | `Workflow:Engine:CancellationPollSeconds` | `5` | How often a sleeping `WaitForDuration` wakes to notice it was cancelled and renew its row. 1-3600 |
 | `Workflow:Engine:FireDedupWindowSeconds` | `5` | How long one physical event's fire stays claimed across replicas, long enough for every replica's copy of the event to arrive. A longer window lets a peer's repeat go unrun for longer when the claiming replica missed it, and swallows an identical repeat of a plugin trigger's fire. 1-300 |

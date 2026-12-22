@@ -50,4 +50,8 @@ internal sealed class RecordingRunGrain(RunSignals signals) : Grain, IWorkflowRu
         signals.Cancelled(this.GetPrimaryKey());
         return Task.CompletedTask;
     }
+
+    public Task Deliver(WorkflowRunDelivery delivery) => Task.CompletedTask;
+
+    public Task HandBack(WorkflowRunHandBack handBack) => Task.CompletedTask;
 }

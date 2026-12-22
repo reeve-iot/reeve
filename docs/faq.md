@@ -226,7 +226,7 @@ Fix: run a backend that provides the SDK the version needs, or install a release
 ### Devices are missing after a plugin version moved
 
 At boot, a plugin type found in a separate install root without an installation record is refused and its version
-directories deleted, and an empty per-replica plugin store is re-pulled before the scan. See
+directories deleted, and an empty per-replica plugin store is restored in the background after the scan. See
 [Plugin storage at boot](operations/troubleshooting.md#plugin-storage-at-boot).
 
 ### A Manual-provider workload stops connecting after a token rotation

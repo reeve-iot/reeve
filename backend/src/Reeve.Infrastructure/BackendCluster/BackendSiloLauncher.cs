@@ -14,6 +14,7 @@ internal sealed class BackendSiloLauncher(
     IConfiguration configuration,
     IServiceProvider main,
     IEnumerable<BackendSiloForward> forwards,
+    IEnumerable<BackendSiloExtension> extensions,
     ILoggerFactory loggers)
 {
     public async Task<IBackendSiloRun> LaunchAsync(CancellationToken cancellationToken)
@@ -40,7 +41,14 @@ internal sealed class BackendSiloLauncher(
             main,
             forwards.Select(forward => forward.ServiceType).ToList(),
             loggers,
-            BackendSilo.GrainAssemblies);
+            BackendSilo.GrainAssemblies,
+            silo =>
+            {
+                foreach (var extension in extensions)
+                {
+                    extension.Extend(silo);
+                }
+            });
         return await BackendSilo.StartAsync(plan, cancellationToken).ConfigureAwait(false);
     }
 }

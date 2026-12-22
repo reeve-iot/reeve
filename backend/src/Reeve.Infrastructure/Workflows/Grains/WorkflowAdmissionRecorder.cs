@@ -81,7 +81,6 @@ internal sealed partial class WorkflowAdmissionRecorder(
 
     private void CountGranted(Guid workflowId, MachineWorkflowAudit.Granted granted)
     {
-        CountStarted(workflowId);
         switch (granted.From)
         {
             case MachineRunState.RestartPending:
@@ -188,18 +187,6 @@ internal sealed partial class WorkflowAdmissionRecorder(
         }
     }
 
-    private void CountStarted(Guid workflowId)
-    {
-        try
-        {
-            metrics.RecordExecutionStarted();
-        }
-        catch (Exception exception)
-        {
-            LogStartNotCounted(logger, exception, workflowId);
-        }
-    }
-
     private async Task AuditAsync(
         IServiceProvider services, Guid workflowId, Settings settings, string kind, string outcome, string reason)
     {
@@ -239,9 +226,6 @@ internal sealed partial class WorkflowAdmissionRecorder(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId}: the admission outcome {Mode}/{Outcome} could not be counted.")]
     private static partial void LogOutcomeNotCounted(ILogger logger, Exception exception, Guid workflowId, string mode, string outcome);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId}: a started run could not be counted.")]
-    private static partial void LogStartNotCounted(ILogger logger, Exception exception, Guid workflowId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to write the {Kind} admission audit for workflow {WorkflowId}; the decision itself stands.")]
     private static partial void LogAuditNotWritten(ILogger logger, Exception exception, string kind, Guid workflowId);

@@ -252,6 +252,8 @@ public sealed class WorkflowBlockRegistry : IWorkflowBlocks
     public IWorkflowBlockFactory? Find(string blockTypeId) =>
         _entries.TryGetValue(blockTypeId, out var entry) ? entry.Factory : null;
 
+    public bool ContainsPrivilegedBlock(IReadOnlySet<string> blockTypeIds) => blockTypeIds.Any(IsPrivileged);
+
     public bool ContainsPrivilegedBlock(string? definitionJson) =>
         WorkflowDefinitionBlockTypes.Collect(definitionJson)
             .Any(IsPrivileged);

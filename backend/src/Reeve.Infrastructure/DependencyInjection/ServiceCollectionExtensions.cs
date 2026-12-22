@@ -490,6 +490,7 @@ public static class ServiceCollectionExtensions
 
         RegisterWorkflowEngine(services, configuration, boundConnectionString);
         services.AddWorkflowGrains();
+        services.AddWorkflowRunGrain();
 
         var replicaConnectionString = configuration.GetConnectionString("ReplicaDatabase");
         string readConnectionString;

@@ -100,7 +100,8 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
         silo =>
         {
             silo.Services.PostConfigure<GrainTypeOptions>(options => options.Classes.RemoveWhere(
-                type => typeof(IWorkflowRunGrain).IsAssignableFrom(type) && type != typeof(RecordingRunGrain)));
+                type => typeof(IWorkflowRunGrain).IsAssignableFrom(type) && type != typeof(RecordingRunGrain)
+                    || type == typeof(RecordingWorkflowGrain)));
             silo.Services.Configure<WorkflowGrainOptions>(options => options.BackstopPeriod = backstopPeriod);
             extend?.Invoke(silo);
         });
