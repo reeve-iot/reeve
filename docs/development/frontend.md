@@ -579,18 +579,17 @@ A Start tile commands a device through one canonical command and echoes the resu
 - Only Favourites reads the preferences list. Room sections take no favourites input.
 - A failed preferences read shows a warning with retry. The app default is `retry: 1` with no refetch on focus.
 
-## System status and safe mode
+## System status
 
 The system status page is a catalogue of boxes in a fixed order. A box with a problem sorts first and opens expanded.
 
 - Each alert is filed under one box and shown above its body when the box asks for attention or cannot be read. A box's own line may claim an alert only while that line is on screen. Otherwise the alert is a row.
 - A failed request is an error with retry, not an empty state. A box that could not load adds "status incomplete" to its line. A failed read of the plugin list says so.
 - The server sends each box only to a viewer who may see it.
-- A replica's boot failure shows only while current (open streak, safe mode, or failed).
-- Logs are read when the box opens and on Refresh, never on a timer. The log buffer is per replica, so a log request names the replica. An unknown id is a 404, never a fan-out.
-- A 409 on replica removal means the replica came back or changed.
-- The safe-mode banner refreshes on every realtime connect, because a replica that engages safe mode drops the socket and the reconnect is the event that matters.
-- Plugin switches that matter in safe mode show on the Cluster tab.
+- The Cluster tab shows one card per running replica and reads the status every 10 s while it is open. A failed refresh keeps the last cards on screen; the status line above says that the read failed.
+- A replica that did not answer still has its card, with Logs and Restart. One replica is one card, without wording about others.
+- Logs are read when they are opened on a card and on Refresh, never on a timer. The log buffer is per replica, so a log request names the replica.
+- A log or restart request answers `REPLICA_NOT_RUNNING` (404) when no running replica has the id and `REPLICA_NO_ANSWER` (503) when the replica did not answer in time. The restart acknowledgement and error stay above the cards, because the card may be gone.
 - A faulted or unhealthy plugin instance shows the pool supervisor's state (`supervisorState`) in a chip beside its health. The state is absent for an instance no supervisor drives, and the labels live in `supervisorStates.ts`. The set is closed and equals the backend's `SupervisorState`; an unknown value shows as sent.
 
 ## Utility meters
