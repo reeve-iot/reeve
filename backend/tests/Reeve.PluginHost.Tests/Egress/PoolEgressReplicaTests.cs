@@ -47,14 +47,18 @@ public sealed class PoolEgressReplicaTests
     {
         public string? Address { get; set; }
 
+        public bool Complete => true;
+
         public IReadOnlyList<LiveReplica> Live => For(Guid.Empty) is { } live ? [live] : [];
 
-        public LiveReplica? For(Guid instanceId) => Address is null ? null : new LiveReplica(Address, "incarnation", Address, null!);
+        public LiveReplica? For(Guid instanceId, LiveReplica? except = null) => Address is null ? null : new LiveReplica(Address, "incarnation", Address, null!);
 
         public LiveReplica? Find(string replicaId) => null;
 
         public void Unreachable(LiveReplica replica)
         {
         }
+
+        public Task ReadAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

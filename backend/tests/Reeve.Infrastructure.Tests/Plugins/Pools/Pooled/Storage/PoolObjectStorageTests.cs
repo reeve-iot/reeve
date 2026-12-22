@@ -354,7 +354,7 @@ public sealed class PoolObjectStorageTests
             gated = new GatedPoolCaller(inner.Pair.B, inner.Pair.TimeB);
             Calls = new RecordingPoolCaller(gated);
             Calls.OnAnswered(StorageTargets.Close, () => closeAnswered.TrySetResult());
-            HostCalls = new HostCalls(new HostCallIdentity(inner.InstanceId, inner.Binding.BindingId, PoolOwners.Instance(inner.InstanceId), true), Calls);
+            HostCalls = new HostCalls(new HostCallIdentity(inner.InstanceId, inner.Binding.BindingId, PoolOwners.Instance(inner.InstanceId), false), Calls);
             Storage = new PoolObjectStorage(inner.InstanceId, HostCalls, TimeProvider.System);
         }
 

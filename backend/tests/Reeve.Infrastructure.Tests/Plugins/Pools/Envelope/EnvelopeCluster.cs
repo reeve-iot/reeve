@@ -31,11 +31,11 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
 
     private IHost silo;
     private readonly int siloPort;
-    private readonly Func<PoolLifecycle?, TimeProvider?, Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host)>> build;
+    private readonly Func<PoolLifecycle?, TimeProvider?, Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)>> build;
     private readonly List<IHost> clientHosts = [];
     private readonly int gatewayPort;
 
-    private EnvelopeCluster(IHost silo, PoolHandlerRegistry handlers, PoolEnvelopeRuntime runtime, ObserverHostCaller host, int gatewayPort, RecordingGrainStorage storage, int siloPort, Func<PoolLifecycle?, TimeProvider?, Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host)>> build)
+    private EnvelopeCluster(IHost silo, PoolHandlerRegistry handlers, PoolEnvelopeRuntime runtime, ObserverHostCaller host, HostReplicas replicas, int gatewayPort, RecordingGrainStorage storage, int siloPort, Func<PoolLifecycle?, TimeProvider?, Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)>> build)
     {
         this.silo = silo;
         this.siloPort = siloPort;
@@ -44,6 +44,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         Handlers = handlers;
         Runtime = runtime;
         Host = host;
+        Replicas = replicas;
         this.gatewayPort = gatewayPort;
     }
 
@@ -54,6 +55,8 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
     public PoolEnvelopeRuntime Runtime { get; private set; }
 
     public ObserverHostCaller Host { get; private set; }
+
+    public HostReplicas Replicas { get; private set; }
 
     public IServiceProvider SiloServices => silo.Services;
 
@@ -75,21 +78,24 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         var lifecycleHandlers = new PoolHandlerRegistry();
         lifecycleHandlers.Seal();
         RecordingGrainStorage? storage = null;
-        async Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host)> Build(PoolLifecycle? withLifecycle, TimeProvider? withClock)
+        async Task<(IHost Silo, PoolEnvelopeRuntime Runtime, ObserverHostCaller Host, HostReplicas Replicas)> Build(PoolLifecycle? withLifecycle, TimeProvider? withClock)
         {
             ObserverHostCaller? host = null;
+            HostReplicas? replicas = null;
             PoolEnvelopeRuntime? runtime = null;
             var builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
             builder.Services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
             builder.UseOrleans(orleans =>
             {
                 orleans.UseLocalhostClustering(siloPort, gatewayPort, null, Cluster, Cluster);
+                orleans.Configure<SiloMessagingOptions>(options => options.ClientDropTimeout = TimeSpan.FromSeconds(1));
                 orleans.Services.AddGrainStorage(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME, (services, _) =>
                     storage ??= new RecordingGrainStorage(services.GetRequiredService<IGrainStorageSerializer>(), services.GetRequiredService<IActivatorProvider>()));
                 orleans.AddPoolEnvelope(services =>
                 {
                     var homes = new BindingHomes();
-                    host = new ObserverHostCaller(new RegistryHostObservers(services.GetRequiredService<IGrainFactory>(), PoolId), homes, hostClock ?? TimeProvider.System, "silo-test");
+                    replicas = new HostReplicas(new RegistryHostObservers(services.GetRequiredService<IGrainFactory>(), PoolId), homes, hostClock ?? TimeProvider.System, NullLogger.Instance);
+                    host = new ObserverHostCaller(replicas, homes, hostClock ?? TimeProvider.System, "silo-test");
                     runtime = new PoolEnvelopeRuntime(handlers, scopeHandlers, lifecycleHandlers, homes, withClock ?? TimeProvider.System, NullLogger.Instance, withLifecycle ?? ScriptedLifecycle.Idle(), scopes ?? InertScopeHost.Instance);
                     return runtime;
                 });
@@ -98,11 +104,11 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
             await started.StartAsync();
             _ = started.Services.GetRequiredService<PoolEnvelopeRuntime>();
             _ = started.Services.GetRequiredKeyedService<IGrainStorage>(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME);
-            return (started, runtime!, host!);
+            return (started, runtime!, host!, replicas!);
         }
 
         var first = await Build(lifecycle, runtimeClock);
-        return new EnvelopeCluster(first.Silo, handlers, first.Runtime, first.Host, gatewayPort, storage!, siloPort, Build);
+        return new EnvelopeCluster(first.Silo, handlers, first.Runtime, first.Host, first.Replicas, gatewayPort, storage!, siloPort, Build);
     }
 
     public async Task RestartSiloAsync(PoolLifecycle lifecycle, TimeProvider? runtimeClock = null)
@@ -113,6 +119,7 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         silo = restarted.Silo;
         Runtime = restarted.Runtime;
         Host = restarted.Host;
+        Replicas = restarted.Replicas;
     }
 
     public async Task<IClusterClient> ClientAsync(TimeProvider? messagingClock = null)
@@ -149,6 +156,14 @@ internal sealed class EnvelopeCluster : IAsyncDisposable
         {
         }
 
+        host.Dispose();
+    }
+
+    public async Task StopClientAsync(IClusterClient client)
+    {
+        var host = clientHosts.Single(candidate => ReferenceEquals(candidate.Services.GetRequiredService<IClusterClient>(), client));
+        clientHosts.Remove(host);
+        await host.StopAsync();
         host.Dispose();
     }
 

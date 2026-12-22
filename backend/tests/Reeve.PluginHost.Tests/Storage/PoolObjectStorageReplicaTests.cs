@@ -126,15 +126,19 @@ public sealed class PoolObjectStorageReplicaTests
     {
         public string? Next { get; set; } = first;
 
+        public bool Complete => true;
+
         public IReadOnlyList<LiveReplica> Live => For(Guid.Empty) is { } live ? [live] : [];
 
-        public LiveReplica? For(Guid instanceId) => Next is { } id ? Find(id) : null;
+        public LiveReplica? For(Guid instanceId, LiveReplica? except = null) => Next is { } id ? Find(id) : null;
 
         public LiveReplica? Find(string replicaId) => new(replicaId, "incarnation", null, null!);
 
         public void Unreachable(LiveReplica replica)
         {
         }
+
+        public Task ReadAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class SwitchingStream(byte[] content, Action read) : MemoryStream(content)
