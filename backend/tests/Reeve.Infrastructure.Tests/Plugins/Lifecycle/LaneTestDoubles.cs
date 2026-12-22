@@ -7,6 +7,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Lifecycle;
@@ -27,7 +28,7 @@ internal sealed class ScriptedRowStore : IPluginInstanceRowStore
     internal Task<IReadOnlyDictionary<Guid, PluginInstanceRow>> LoadAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
         => Task.FromResult<IReadOnlyDictionary<Guid, PluginInstanceRow>>(Rows.Where(pair => ids.Contains(pair.Key)).ToDictionary());
 
-    public Task<PluginInstanceRow?> LoadForStartAsync(Guid id, Reeve.Cluster.IGeneration? generation, CancellationToken ct)
+    public Task<PluginInstanceRow?> LoadForStartAsync(Guid id, PluginConfig? generation, CancellationToken ct)
     {
         var held = new HeldRead(id, ct);
         Interlocked.Increment(ref _count);

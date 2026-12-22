@@ -1,10 +1,9 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using NSubstitute;
-using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
@@ -27,10 +26,8 @@ public sealed class InstanceRowReadTests
             new PluginInstallation(Guid.NewGuid(), TypeId, "1.2.0", Guid.Empty, Now));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        var generations = Substitute.For<IClusterGenerations>();
-        generations.Current.Returns((IGeneration?)null);
         var facts = new GenerationInstanceFacts(
-            generations,
+            new FakePluginConfigView(),
             new ServiceCollection().AddSingleton(db).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
 
         var installed = (await facts.LoadAsync(instance.Id, CancellationToken.None)).Facts;

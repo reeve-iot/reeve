@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Generations;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster;
 
@@ -22,7 +21,7 @@ internal sealed record InstanceRowFacts(
     public override int GetHashCode() => HashCode.Combine(PluginTypeId, IsEnabled, ConfigRevision, Type, PoolId);
 }
 
-internal readonly record struct InstanceReading(InstanceRowFacts? Facts, IGeneration? BuiltOn);
+internal readonly record struct InstanceReading(InstanceRowFacts? Facts, PluginConfig? BuiltOn);
 
 internal interface IPooledInstanceFacts
 {
@@ -47,27 +46,28 @@ internal static class InstanceRefusals
     };
 }
 
-internal sealed class GenerationInstanceFacts(IClusterGenerations generations, IServiceScopeFactory scopes) : IPooledInstanceFacts, IGenerationView
+internal sealed class GenerationInstanceFacts(IConfigView<PluginConfig> view, IServiceScopeFactory scopes) : IPooledInstanceFacts
 {
-    private (object Instances, object Types, object Assignments)? observed;
-
-    public event Action? Changed;
+    public event Action? Changed
+    {
+        add => view.Changed += value;
+        remove => view.Changed -= value;
+    }
 
     public InstanceReading Current(Guid instanceId)
     {
-        var generation = generations.Current;
-        var row = generation?.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Rows.GetValueOrDefault(instanceId);
-        return new InstanceReading(
-            row is null
-                ? null
-                : new InstanceRowFacts(
+        var config = view.TryGet();
+        return config?.Instances.Rows.GetValueOrDefault(instanceId) is { } row
+            ? new InstanceReading(
+                new InstanceRowFacts(
                     row.PluginTypeId,
                     row.IsEnabled,
                     row.ConfigRevision,
-                    generation!.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Types.GetValueOrDefault(PluginTypeState.Fold(row.PluginTypeId)),
-                    generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).TryPoolOf(row.PluginTypeId),
-                    GrantOf(generation, row.PluginTypeId)),
-            generation);
+                    config.Types.Types.GetValueOrDefault(PluginTypeState.Fold(row.PluginTypeId)),
+                    config.Assignments.TryPoolOf(row.PluginTypeId),
+                    GrantOf(config, row.PluginTypeId)),
+                config)
+            : new InstanceReading(null, config);
     }
 
     public async Task<InstanceReading> LoadAsync(Guid instanceId, CancellationToken cancellationToken)
@@ -78,10 +78,10 @@ internal sealed class GenerationInstanceFacts(IClusterGenerations generations, I
             .Where(instance => instance.Id == instanceId)
             .Select(instance => new { instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision })
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        var generation = generations.Current;
+        var config = view.TryGet();
         if (row is null)
         {
-            return new InstanceReading(null, generation);
+            return new InstanceReading(null, config);
         }
 
         var typeId = row.PluginTypeId;
@@ -103,25 +103,10 @@ internal sealed class GenerationInstanceFacts(IClusterGenerations generations, I
                 PluginTypeState.Build(installations, [.. uninstalls.Select(uninstall => (uninstall.TypeId, uninstall.UninstalledUtc))], null)
                     .Types.GetValueOrDefault(PluginTypeState.Fold(typeId)),
                 PluginPoolAssignmentState.Build(assignments, null).TryPoolOf(typeId),
-                GrantOf(generation, typeId)),
-            generation);
+                GrantOf(config, typeId)),
+            config);
     }
 
-    void IGenerationView.Observe(IGeneration generation)
-    {
-        var now = (
-            generation.Get(PluginInstanceConvergence.AggregateType),
-            generation.Get(PluginTypeCatchUp.AggregateType),
-            generation.Get(PluginPoolAssignmentState.AggregateType));
-        if (observed == now)
-        {
-            return;
-        }
-
-        observed = now;
-        Changed?.Invoke();
-    }
-
-    private static PluginGrantTypeState GrantOf(IGeneration? generation, string pluginTypeId) =>
-        generation?.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).KeyState(pluginTypeId) ?? PluginGrantTypeState.None;
+    private static PluginGrantTypeState GrantOf(PluginConfig? config, string pluginTypeId) =>
+        config?.Grants.KeyState(pluginTypeId) ?? PluginGrantTypeState.None;
 }

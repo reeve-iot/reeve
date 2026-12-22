@@ -70,7 +70,6 @@ id, not a health response.
 | `redis` | `degraded` | Ping; `Degraded` on a failure, `Unhealthy` after three in a row | A Redis outage must not pull every replica out of rotation at once; the realtime backplane and the session store degrade meanwhile |
 | `discovery` | `degraded` | The last discovery scan completed within twice its `IntervalSeconds` | A stuck scan only delays new devices |
 | `secret-provider-<id>` | `degraded` | Authenticated provider health request | A provider outage affects references, not the whole instance |
-| `backend-silo` | `degraded`, never unhealthy | The silo of the backend cluster is up; degraded in safe mode, where it never starts ([the backend cluster](../architecture/cluster.md#the-backend-cluster)) | Work that runs on the backend cluster answers 503 `workflow_host_starting`, and the replica serves the rest |
 | `observation-replication` | `degraded`, never unhealthy | In-process state only, never Redis ([details](running-multiple-replicas.md#health-sweep-and-diagnostics)) | Without replication, plugins do what they do on a single replica |
 
 Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked separately: the host does not start until
@@ -179,8 +178,8 @@ explains how to read them.
 | Rising `reeve_workload_observation_gaps_total{reason="trimmed-past"}` | Replicas fall behind by more than the history the share buys | More budget per instance, or find why the replica stalls |
 | Rising `…_gaps_total` with `writer-overflow`, `reader-overflow` or `entry-too-large` | Bursts larger than a queue, or frames larger than the entry limit | Raise the matching queue or entry limit, if the burst is normal for you |
 | `reeve_workload_observation_behind_owner_seconds` persistently above the configured reader interval | Replicas act on state that far behind | Check Redis latency and the poll loop; quiet `Adaptive` and `Interrupt` readers can add up to the idle interval |
-| `reeve_cluster_bus_received_total{channel="observation_appended"}` flat on a replica while `reeve_cluster_bus_published_total{channel="observation_appended"}` rises on another, under `Interrupt` or `Adaptive` | That replica's hint subscription is down; it reads only on its full round | Check the replica's Redis connection; nothing is lost |
-| `reeve_workload_observation_hints_published_total` rising faster than `reeve_cluster_bus_published_total{channel="observation_appended"}` on the same owner pod | The owner's bus fails to publish (it logs a warning per failure) | Check the owner's Redis connection; readers fall back to their full round |
+| `reeve_cluster_bus_received_total{channel="observation_appended"}` flat on a replica while `reeve_cluster_bus_published_total{channel="observation_appended"}` rises on another, under `Interrupt` or `Adaptive` | The hints do not reach that replica; it reads only on its full round | Check the silo port between the two replicas and the publisher's log (`failed to send a message on channel`); nothing is lost |
+| `reeve_workload_observation_hints_published_total` rising faster than `reeve_cluster_bus_published_total{channel="observation_appended"}` on the same owner pod | The owner sees no other active replica and so sends no hint, which is normal on a single replica | With several replicas, check that they reach each other's silo port; readers fall back to their full round |
 | `reeve_workload_observation_publish_delay_seconds` climbing | The owner's plugin is slow to handle frames, so the stream falls behind | Look at the plugin's dispatch, not at Redis; `behind_owner_seconds` does not show this |
 | `reeve_workload_observation_dispatch_gate_timeouts_total` increasing | A plugin call hung long enough that later sessions stopped waiting for it | Look at the plugin, not at replication |
 | Any increase in `reeve_workload_observation_taints_total{source="alive_lost"}` | No replica carrying the feature ran for two minutes, or Redis lost the liveness key; the next sweep marked every chain broken | Expected after a downgrade or full outage; otherwise check Redis persistence |
@@ -399,8 +398,8 @@ data, use `tools/sql-plan-compare`.
 | `reeve_discovery_candidates_total` | counter | `type` |
 | `reeve_discovery_scan_duration_seconds` | histogram | Per provider |
 | `reeve_matter_bridge_button_presses_total` | counter | `outcome` (`delivered \| deduplicated \| send_failed \| forwarded \| no_receiver \| dropped \| stale \| queue_full`) |
-| `reeve_cluster_bus_published_total` | counter | `channel` |
-| `reeve_cluster_bus_received_total` | counter | `channel`, counted after the own-origin skip |
+| `reeve_cluster_bus_published_total` | counter | `channel`, counted once per message that is sent to at least one other replica |
+| `reeve_cluster_bus_received_total` | counter | `channel`, counted once per subscriber |
 | `reeve_workload_instances` | observable gauge | `state`, read from the repository on every scrape |
 | `reeve_media_plane_viewer_negotiations_total` | counter | `result` (`connected \| fell-back \| no-fallback \| unreported`), `pair` (`lan \| public-port \| stun \| relay \| none`), `viewer_network` (`home \| outside \| unknown`), `plane_srflx`; counted by the replica that served the session, never an address, user or camera |
 | `reeve_helper_evaluations_triggered_total` | counter | `trigger_source` (`device \| helper \| user`) |

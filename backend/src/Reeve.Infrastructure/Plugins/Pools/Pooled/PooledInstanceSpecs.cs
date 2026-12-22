@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Catalogue;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Protocol.Plugins;

@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Cluster;
@@ -22,7 +23,7 @@ public sealed class PooledFeedScopesTests
 
     private static readonly Guid Installed = Guid.NewGuid();
 
-    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
+    private readonly FakePluginConfigView generations = new();
     private readonly PooledFeedScopes scopes;
 
     public PooledFeedScopesTests()
@@ -78,7 +79,7 @@ public sealed class PooledFeedScopesTests
         scopes.Of("unknown.plugin").Should().BeNull();
 
         Arrange(null);
-        generations.Current.Returns((IGeneration?)null);
+        generations.Unload();
         scopes.Of(Type).Should().BeNull();
     }
 
@@ -97,13 +98,10 @@ public sealed class PooledFeedScopesTests
     public void A_scope_is_resolved_once_per_generation()
     {
         Arrange(Installed, (Installed, [Read], []));
-        var generation = generations.Current!;
-
         var first = scopes.Of(Type);
         var second = scopes.Of(Type);
 
         second.Should().BeSameAs(first);
-        generation.Received(1).Get<PluginTypeState>(PluginTypeCatchUp.AggregateType);
     }
 
     private void Arrange(Guid? installedFrom, params (Guid Repository, string[] Codes, string[] DeviceTypes)[] rows)
@@ -119,9 +117,8 @@ public sealed class PooledFeedScopesTests
                     row => row.Repository,
                     row => new PluginGrantRow(row.Repository, [.. row.Codes], [.. row.DeviceTypes], ImmutableArray<string>.Empty)).ToFrozenDictionary()),
             }.ToFrozenDictionary();
-        var generation = Substitute.For<IGeneration>();
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType).Returns(new PluginTypeState(entries.ToFrozenDictionary()));
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).Returns(new PluginGrantState(grants));
-        generations.Current.Returns(generation);
+        generations.Publish(
+            types: new PluginTypeState(entries.ToFrozenDictionary()),
+            grants: new PluginGrantState(grants));
     }
 }

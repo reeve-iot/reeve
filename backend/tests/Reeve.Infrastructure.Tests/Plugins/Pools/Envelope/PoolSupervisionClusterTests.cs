@@ -472,6 +472,6 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         var clients = Substitute.For<IPoolClients>();
         clients.For(EnvelopeCluster.PoolId).Returns(new PoolClientResult.Connected(client));
         var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System);
-        return new PooledProxies(registry, () => callers, Substitute.For<Reeve.Cluster.IClusterGenerations>(), TimeProvider.System);
+        return new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
     }
 }
