@@ -986,6 +986,35 @@ describe('the save answer', () => {
     expect(screen.queryByTestId('workflow-save-outcome-publish')).not.toBeInTheDocument()
   })
 
+  it.each(['Published', 'Unchanged', 'DraftCompiles'] as const)(
+    'a %s answer that carries findings lists them and keeps saying what the save did',
+    async (saved) => {
+      const user = setupUser()
+      const onSave = vi.fn().mockResolvedValue(answer(saved, [cycleDiagnostic]))
+      renderEditor(onSave)
+
+      await user.click(await screen.findByTestId('workflow-editor-save-button'))
+
+      expect(await screen.findByTestId('workflow-save-outcome')).toHaveAttribute('data-outcome', saved)
+      expect(within(await screen.findByTestId('workflow-compile-markers')).getByText(cycleDiagnostic.message)).toBeInTheDocument()
+    },
+  )
+
+  it('a published answer without findings clears the markers a failed save left', async () => {
+    const user = setupUser()
+    const onSave = vi.fn()
+      .mockResolvedValueOnce(answer('DraftDoesNotCompile', [cycleDiagnostic]))
+      .mockResolvedValueOnce(answer('Published'))
+    renderEditor(onSave)
+
+    await user.click(await screen.findByTestId('workflow-editor-save-button'))
+    await screen.findByTestId('workflow-compile-markers')
+    await user.click(screen.getByTestId('workflow-editor-save-button'))
+
+    await waitFor(() => expect(screen.getByTestId('workflow-save-outcome')).toHaveAttribute('data-outcome', 'Published'))
+    expect(screen.queryByText(cycleDiagnostic.message)).not.toBeInTheDocument()
+  })
+
   it('a compiling draft clears the markers a failed one left and offers Publish', async () => {
     const user = setupUser()
     const onSave = vi.fn()

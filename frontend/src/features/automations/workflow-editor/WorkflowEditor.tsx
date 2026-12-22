@@ -719,7 +719,8 @@ function recordSaveAnswer(answer: SentAnswer, facts: SentRequestFacts, effects: 
   const { saved, base, compiledCleanAtSend } = facts
   const reading = readWorkflowSaveOutcome(answer.outcome, answer.versionNumber)
   if (reading.markers === 'set') effects.setSavedProblems(answer.diagnostics, compiledCleanAtSend)
-  if (reading.markers === 'clear') effects.setLastSave({ diagnostics: [], validatorFindings: false })
+  else if (answer.diagnostics.length > 0) effects.setSavedProblems(answer.diagnostics, true)
+  else if (reading.markers === 'clear') effects.setLastSave({ diagnostics: [], validatorFindings: false })
   const settled = effects.unchangedSince(base)
   if (saved !== null && settled) effects.markSentSaved(saved)
   if (saved !== null) effects.setChangeMessage((current) => (current === (saved.changeMessage ?? '') ? '' : current))
