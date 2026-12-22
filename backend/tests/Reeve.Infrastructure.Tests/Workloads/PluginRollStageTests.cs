@@ -46,9 +46,8 @@ public sealed class PluginRollStageTests : IDisposable
     private readonly FaultyTurns _turns;
     private readonly FakeCoordinator _coordinator = new();
     private readonly FakeCensus _census = new();
-    private readonly IHostBuildConsensus _hostBuilds = Substitute.For<IHostBuildConsensus>();
     private readonly IPluginRuntimeState _runtime = Substitute.For<IPluginRuntimeState>();
-    private ReplicaProcessIdentity _process;
+    private readonly ReplicaProcessIdentity _process;
     private readonly FakeSilos _silos = new() { Count = 2 };
     private readonly IReplicaIdentity _identity = Substitute.For<IReplicaIdentity>();
     private readonly IHostApplicationLifetime _lifetime = Substitute.For<IHostApplicationLifetime>();
@@ -64,7 +63,7 @@ public sealed class PluginRollStageTests : IDisposable
     private readonly Clock _clock = new(T0);
     private readonly CancellationTokenSource _tenure = new();
     private PluginRollOptions _options = new();
-    private TypeRuntimeState _own = new(Group, ReplicaTypeState.LoadedAt, Old, SafeModeCause.Off, []);
+    private TypeRuntimeState _own = new(Group, ReplicaTypeState.LoadedAt, Old, []);
     private Exception? _ownThrows;
     private long _sequence;
 
@@ -95,8 +94,7 @@ public sealed class PluginRollStageTests : IDisposable
         var scopes = new ServiceCollection().AddScoped(_ => _updates).AddScoped(_ => _intentRepository).BuildServiceProvider()
             .GetRequiredService<IServiceScopeFactory>();
         return new PluginRollStage(
-            new Lazy<IModuleSwapCoordinator>(build ?? (() => _coordinator)), _turns, _census, _hostBuilds, _runtime,
-            _process, _silos, _identity, _lifetime, _publisher, _queue, Options.Create(_options),
+            new Lazy<IModuleSwapCoordinator>(build ?? (() => _coordinator)), _turns, _census, _runtime, _silos, _identity, _lifetime, _publisher, _queue, Options.Create(_options),
             scopes, _diagnostics, _diagnostics, _retention, _clock,
             NullLogger<PluginRollStage>.Instance);
     }
@@ -243,11 +241,11 @@ public sealed class PluginRollStageTests : IDisposable
 
     private void Publish(
         string replica, Guid incarnation, ReplicaTypeState state, string? version,
-        SafeModeCause safeMode = SafeModeCause.Off, params FaultOccurrences[] occurrences) =>
-        _coordinator.Put(new ReplicaTypeReport(replica, Group, incarnation, ++_sequence, state, version, safeMode, occurrences));
+        params FaultOccurrences[] occurrences) =>
+        _coordinator.Put(new ReplicaTypeReport(replica, Group, incarnation, ++_sequence, state, version, occurrences));
 
-    private void Own(ReplicaTypeState state, string? version, SafeModeCause safeMode = SafeModeCause.Off, params FaultOccurrences[] occurrences)
-        => _own = new TypeRuntimeState(Group, state, version, safeMode, occurrences);
+    private void Own(ReplicaTypeState state, string? version, params FaultOccurrences[] occurrences)
+        => _own = new TypeRuntimeState(Group, state, version, occurrences);
 
     private void FleetAtTarget()
     {
@@ -702,10 +700,10 @@ public sealed class PluginRollStageTests : IDisposable
                 _db.Advance(TimeSpan.FromSeconds(31));
                 break;
             case "a repeating fault":
-                Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "boom"));
+                Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 7, "boom"));
                 await UpAsync(stage);
                 await RetryAsync();
-                Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 8, "boom"));
+                Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 8, "boom"));
                 break;
         }
 
@@ -724,7 +722,7 @@ public sealed class PluginRollStageTests : IDisposable
     public async Task A_halt_on_a_refused_build_says_what_retry_does_and_names_the_version_before()
     {
         var stage = NewStage();
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off,
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target,
             Fault(Peer, PeerInc, 7, "declaration_mismatch: The plugin does not match its manifest at factory.displayName."));
 
         await UpAsync(stage);
@@ -739,7 +737,7 @@ public sealed class PluginRollStageTests : IDisposable
     public async Task A_halt_on_another_fault_keeps_the_hint_that_offers_retry()
     {
         var stage = NewStage();
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "restore threw"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 7, "restore threw"));
 
         await UpAsync(stage);
 
@@ -752,13 +750,13 @@ public sealed class PluginRollStageTests : IDisposable
     {
         var stage = NewStage();
         var refusal = Fault(Peer, PeerInc, 7, "declaration_mismatch: The plugin does not match its manifest at factory.displayName.");
-        Publish(Peer, PeerInc, ReplicaTypeState.RegisteredAtNothingRunning, Target, SafeModeCause.Off, refusal);
+        Publish(Peer, PeerInc, ReplicaTypeState.RegisteredAtNothingRunning, Target, refusal);
         Own(ReplicaTypeState.RegisteredAtNothingRunning, Target);
         Halted(await UpAsync(stage), Peer, (await RowAsync()).ShownHaltId!.Value);
         await RetryAsync();
 
         Working(await UpAsync(stage));
-        Publish(Peer, PeerInc, ReplicaTypeState.RegisteredAtNothingRunning, Target, SafeModeCause.Off, refusal);
+        Publish(Peer, PeerInc, ReplicaTypeState.RegisteredAtNothingRunning, Target, refusal);
         var outcome = await UpAsync(stage);
 
         outcome.Kind.Should().Be(StageOutcomeKind.Done);
@@ -783,11 +781,6 @@ public sealed class PluginRollStageTests : IDisposable
         await UpAsync(stage);
         HintOf().Should().Contain(Peer).And.Contain("Restart that replica").And.Contain("Give up");
 
-        _hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).Returns(new HostBuildSplit("a: 1.0, b: 1.1", IsReadFault: false));
-        await UpAsync(NewStage());
-        HintOf().Should().Contain("Finish the host rollout").And.Contain("Give up");
-
-        _hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).Returns((HostBuildSplit?)null);
         _census.Members = [new(Self, SelfInc)];
         await UpAsync(NewStage());
         HintOf().Should().Contain("active silos").And.Contain("Give up");
@@ -930,7 +923,6 @@ public sealed class PluginRollStageTests : IDisposable
         { "stopping", false, false },
         { "row", false, false },
         { "pin", true, true },
-        { "consensus", true, true },
         { "census", false, true },
         { "empty census", false, true },
         { "reports", false, true },
@@ -942,14 +934,13 @@ public sealed class PluginRollStageTests : IDisposable
     [MemberData(nameof(ReadFaults))]
     public async Task A_stopping_leader_and_each_read_fault_send_nothing(string fault, bool writesTheFault, bool triesThePin)
     {
-        Own(ReplicaTypeState.LoadedAt, Old, SafeModeCause.Off, Fault(Self, SelfInc, 3, "restore threw"));
+        Own(ReplicaTypeState.LoadedAt, Old, Fault(Self, SelfInc, 3, "restore threw"));
         var injected = new InvalidOperationException($"injected {fault}");
         switch (fault)
         {
             case "stopping": await _stopping.CancelAsync(); break;
             case "row": _turns.ReadThrows = injected; break;
             case "pin": _coordinator.CommitThrows = injected; break;
-            case "consensus": _hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).ThrowsAsync(injected); break;
             case "census": _census.Throws = injected; break;
             case "empty census": _census.Members = []; break;
             case "reports": _coordinator.ReadThrows = injected; break;
@@ -984,21 +975,6 @@ public sealed class PluginRollStageTests : IDisposable
     }
 
     [Fact]
-    public async Task A_consensus_that_throws_is_a_read_fault_and_not_a_split()
-    {
-        const string what = "builds 7.1.0 and 7.2.0";
-        _hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).Returns(new HostBuildSplit(what));
-        var split = Working(await UpAsync(NewStage())).Detail;
-        _hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException(what));
-
-        var unread = Working(await UpAsync(NewStage())).Detail;
-
-        split.Should().Contain(what);
-        unread.Should().Contain(what).And.NotBe(split);
-        NothingSent();
-    }
-
-    [Fact]
     public async Task A_given_up_row_fails_the_stage_with_the_pin_result_and_clears_the_lag()
     {
         await TurnEndedAsync(Peer, TurnOutcome.Succeeded, "ok");
@@ -1019,7 +995,7 @@ public sealed class PluginRollStageTests : IDisposable
     [Fact]
     public async Task A_fault_at_the_target_in_a_peer_report_halts_and_is_written_into_the_row()
     {
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "restore threw"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 7, "restore threw"));
 
         var outcome = await UpAsync(NewStage());
 
@@ -1031,26 +1007,9 @@ public sealed class PluginRollStageTests : IDisposable
     }
 
     [Fact]
-    public async Task A_halt_stays_marked_halted_while_host_builds_are_split()
-    {
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "restore threw"));
-        await UpAsync(NewStage());
-        _hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>()).Returns(new HostBuildSplit("host builds differ"));
-
-        var outcome = await UpAsync(NewStage());
-
-        outcome.Kind.Should().Be(StageOutcomeKind.Working);
-        var diagnostic = _diagnostics.Diagnostics.Last();
-        diagnostic.Metadata.Should().NotBeNull();
-        diagnostic.Metadata!.Should().ContainKey("intentId").WhoseValue.Should().Be(_intent.ToString("D"));
-        diagnostic.Metadata!.Should().ContainKey("halted").WhoseValue.Should().Be(true);
-        diagnostic.Metadata!.Should().ContainKey("haltId").WhoseValue.Should().BeNull();
-    }
-
-    [Fact]
     public async Task A_fault_at_the_target_in_this_replicas_own_read_halts()
     {
-        Own(ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Self, SelfInc, 4, "registration failed"));
+        Own(ReplicaTypeState.LoadedAt, Target, Fault(Self, SelfInc, 4, "registration failed"));
 
         var outcome = await UpAsync(NewStage());
 
@@ -1063,7 +1022,7 @@ public sealed class PluginRollStageTests : IDisposable
     [Fact]
     public async Task A_fault_at_another_version_does_not_halt()
     {
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Old, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "old trouble", Old));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Old, Fault(Peer, PeerInc, 7, "old trouble", Old));
 
         await UpAsync(NewStage());
 
@@ -1075,7 +1034,7 @@ public sealed class PluginRollStageTests : IDisposable
     public async Task A_report_of_an_incarnation_the_census_does_not_name_does_not_halt()
     {
         var gone = Guid.NewGuid();
-        Publish(Peer, gone, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, gone, 9, "a dead process"));
+        Publish(Peer, gone, ReplicaTypeState.LoadedAt, Target, Fault(Peer, gone, 9, "a dead process"));
 
         await UpAsync(NewStage());
 
@@ -1087,7 +1046,7 @@ public sealed class PluginRollStageTests : IDisposable
     public async Task A_succeeded_turn_whose_restore_of_drained_state_threw_at_the_target_halts_through_its_occurrence()
     {
         await TurnEndedAsync(Peer, TurnOutcome.Succeeded, "activation succeeded; the replica reports loaded at 2.6.0");
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 11, "restoring drained state threw"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 11, "restoring drained state threw"));
 
         var outcome = await UpAsync(NewStage());
 
@@ -1099,7 +1058,7 @@ public sealed class PluginRollStageTests : IDisposable
     public async Task An_acknowledged_key_does_not_halt_again_at_its_sequence_and_does_at_a_higher_one()
     {
         var stage = NewStage();
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "boom"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 7, "boom"));
         await UpAsync(stage);
         await RetryAsync();
 
@@ -1107,7 +1066,7 @@ public sealed class PluginRollStageTests : IDisposable
         (await RowAsync()).Halted.Should().BeFalse();
         _queue.Turns.Should().ContainSingle().Which.TargetReplicaId.Should().Be(Self);
 
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 8, "boom again"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 8, "boom again"));
         var outcome = await UpAsync(stage);
         Halted(outcome, Peer, (await RowAsync()).ShownHaltId!.Value);
     }
@@ -1117,14 +1076,14 @@ public sealed class PluginRollStageTests : IDisposable
     {
         var stage = NewStage();
         var first = Fault(Peer, PeerInc, 7, "first");
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, first);
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, first);
         await UpAsync(stage);
         var shown = (await RowAsync()).ShownHaltId!.Value;
         var second = Fault(Peer, PeerInc, 8, "second") with
         {
             Key = new OccurrenceKey(Peer, PeerInc, new FaultSubject.Registration(Group), Target),
         };
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, first, second);
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, first, second);
 
         var outcome = await UpAsync(stage);
 
@@ -1136,30 +1095,13 @@ public sealed class PluginRollStageTests : IDisposable
     }
 
     [Fact]
-    public async Task This_replicas_auto_safe_mode_halts_again_in_a_new_incarnation()
-    {
-        Own(ReplicaTypeState.NotRegistered, null, SafeModeCause.AutoAfterBootFailures);
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target);
-        Halted(await UpAsync(NewStage()), Self, (await RowAsync()).ShownHaltId!.Value);
-        await RetryAsync();
-        (await UpAsync(NewStage())).Detail.Should().NotContain("halted");
-
-        _process = new ReplicaProcessIdentity(_identity);
-        var reborn = _process.Local.ProcessId;
-        _census.Members = [new(Peer, PeerInc), new(Self, reborn)];
-        var outcome = await UpAsync(NewStage());
-
-        Halted(outcome, Self, (await RowAsync()).ShownHaltId!.Value);
-    }
-
-    [Fact]
     public async Task Repeats_seen_while_the_halt_stood_do_not_halt_again_after_the_retry()
     {
         var stage = NewStage();
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "boom"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 7, "boom"));
         await UpAsync(stage);
         var shown = (await RowAsync()).ShownHaltId;
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 9, "boom"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 9, "boom"));
 
         await UpAsync(stage);
         var refreshed = await RowAsync();
@@ -1175,7 +1117,7 @@ public sealed class PluginRollStageTests : IDisposable
     public async Task A_new_intents_adoption_resets_the_acknowledgements_so_a_process_that_failed_at_the_target_halts_at_once()
     {
         var stage = NewStage();
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "boom"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 7, "boom"));
         await UpAsync(stage);
         await RetryAsync();
         (await _db.GiveUpAsync(Group, _intent, "alice", default)).Should().BeTrue();
@@ -1190,51 +1132,16 @@ public sealed class PluginRollStageTests : IDisposable
     }
 
     [Fact]
-    public async Task Auto_safe_mode_halts_retry_acknowledges_it_and_a_new_incarnation_halts_again()
-    {
-        var stage = NewStage();
-        Publish(Peer, PeerInc, ReplicaTypeState.NotRegistered, null, SafeModeCause.AutoAfterBootFailures);
-        Halted(await UpAsync(stage), Peer, (await RowAsync()).ShownHaltId!.Value);
-        await RetryAsync();
-
-        await UpAsync(stage);
-        (await RowAsync()).Halted.Should().BeFalse();
-        _publisher.Turns.Should().BeEmpty("a replica in safe mode is never sent a turn");
-        _queue.Turns.Should().ContainSingle().Which.TargetReplicaId.Should().Be(Self);
-
-        var reborn = Guid.NewGuid();
-        _census.Members = [new(Peer, reborn), new(Self, SelfInc)];
-        Publish(Peer, reborn, ReplicaTypeState.NotRegistered, null, SafeModeCause.AutoAfterBootFailures);
-        Halted(await UpAsync(stage), Peer, (await RowAsync()).ShownHaltId!.Value);
-    }
-
-    [Fact]
-    public async Task Manual_safe_mode_neither_halts_nor_holds_done_nor_is_sent_a_turn()
-    {
-        var stage = NewStage();
-        Publish(Peer, PeerInc, ReplicaTypeState.NotRegistered, null, SafeModeCause.Manual);
-        Own(ReplicaTypeState.LoadedAt, Target);
-
-        Working(await UpAsync(stage));
-        Publish(Peer, PeerInc, ReplicaTypeState.NotRegistered, null, SafeModeCause.Manual);
-        var outcome = await UpAsync(stage);
-
-        outcome.Kind.Should().Be(StageOutcomeKind.Done);
-        (await RowAsync()).Halted.Should().BeFalse();
-        _publisher.Turns.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task A_fault_write_racing_a_retry_decides_again_on_the_next_call()
     {
         var stage = NewStage();
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "first"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 7, "first"));
         await UpAsync(stage);
         var second = Fault(Peer, PeerInc, 8, "second") with
         {
             Key = new OccurrenceKey(Peer, PeerInc, new FaultSubject.Registration(Group), Target),
         };
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, SafeModeCause.Off, Fault(Peer, PeerInc, 7, "first"), second);
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Target, Fault(Peer, PeerInc, 7, "first"), second);
         _turns.BeforeRecord = () => RetryAsync();
 
         var raced = await UpAsync(stage);
@@ -1373,7 +1280,7 @@ public sealed class PluginRollStageTests : IDisposable
     {
         var stage = NewStage();
         await UpAsync(stage);
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Old, SafeModeCause.Off, Fault(Peer, PeerInc, 5, "boot at the target failed"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Old, Fault(Peer, PeerInc, 5, "boot at the target failed"));
         _clock.Advance(TimeSpan.FromSeconds(1));
         Halted(await UpAsync(stage), Peer, (await RowAsync()).ShownHaltId!.Value);
         await RetryAsync();
@@ -1473,7 +1380,7 @@ public sealed class PluginRollStageTests : IDisposable
     {
         var stage = NewStage();
         await TurnEndedAsync(Peer, TurnOutcome.DidNotRun, "not ready: the re-pull threw");
-        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Old, SafeModeCause.Off, Fault(Peer, PeerInc, 5, "boot at the target failed"));
+        Publish(Peer, PeerInc, ReplicaTypeState.LoadedAt, Old, Fault(Peer, PeerInc, 5, "boot at the target failed"));
         Halted(await UpAsync(stage), Peer, (await RowAsync()).ShownHaltId!.Value);
         await RetryAsync();
         Elapse(TimeSpan.FromSeconds(1));

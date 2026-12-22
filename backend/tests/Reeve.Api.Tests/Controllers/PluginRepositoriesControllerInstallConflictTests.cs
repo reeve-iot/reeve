@@ -38,43 +38,6 @@ public sealed class PluginRepositoriesControllerInstallConflictTests
     }
 
     [Fact]
-    public async Task Host_builds_mixed_is_a_409_carrying_its_error_code()
-    {
-        var service = Substitute.For<IPluginRepositoryService>();
-        service.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
-            .ThrowsAsyncForAnyArgs(new PluginInstallFailedException(
-                PluginInstallFailedException.HostBuildsMixedReason,
-                "The live replicas run different host builds."));
-
-        var result = await CreateController(service).Install(RepoId, Request(), CancellationToken.None);
-
-        var status = result.Result.Should().BeOfType<ObjectResult>().Subject;
-        status.StatusCode.Should().Be(StatusCodes.Status409Conflict, "a host rollout ends by itself, and the same request then succeeds");
-        status.Value.Should().BeOfType<ProblemDetails>()
-            .Which.Extensions["errorCode"].Should().Be(PluginInstallFailedException.HostBuildsMixedReason);
-    }
-
-    [Fact]
-    public async Task Approving_a_parked_update_across_two_host_builds_is_a_409()
-    {
-        var service = Substitute.For<IPluginMarketplaceService>();
-        service.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), cancellationToken: Arg.Any<CancellationToken>())
-            .ThrowsAsyncForAnyArgs(new PluginInstallFailedException(
-                PluginInstallFailedException.HostBuildsMixedReason,
-                "The live replicas run different host builds."));
-        var controller = new PluginAutoUpdateController(service)
-        {
-            ControllerContext = CreateController(Substitute.For<IPluginRepositoryService>()).ControllerContext,
-        };
-
-        var result = await controller.Approve("matter", new ResolveParkedAutoUpdateRequest("2.0.0"), CancellationToken.None);
-
-        var status = result.Result.Should().BeOfType<ObjectResult>().Subject;
-        status.StatusCode.Should().Be(StatusCodes.Status409Conflict);
-        status.Value.Should().BeOfType<ProblemDetails>().Which.Status.Should().Be(StatusCodes.Status409Conflict);
-    }
-
-    [Fact]
     public async Task Instance_deleted_is_a_409_from_an_install_and_from_an_approve()
     {
         var failure = new PluginInstallFailedException(

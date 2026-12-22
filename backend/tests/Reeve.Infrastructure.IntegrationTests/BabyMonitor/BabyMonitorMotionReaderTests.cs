@@ -8,7 +8,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Persistence;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.IntegrationTests.BabyMonitor;
 
@@ -124,16 +123,8 @@ public sealed class BabyMonitorMotionReaderTests
         result[maskedOrAbsent].Motion.Should().BeFalse();
     }
 
-    public static TheoryData<Exception> RedisFailures => new()
-    {
-        new RedisConnectionException(ConnectionFailureType.UnableToConnect, CommandFlags.None, "down", null, CommandStatus.Unknown),
-        new RedisTimeoutException(CommandFlags.None, "slow", CommandStatus.WaitingToBeSent),
-        new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "LOADING"),
-    };
-
-    [Theory]
-    [MemberData(nameof(RedisFailures))]
-    public async Task A_redis_failure_leaves_motion_unknown_and_keeps_the_database_facts(Exception failure)
+    [Fact]
+    public async Task A_motion_read_that_fails_leaves_motion_unknown_and_keeps_the_database_facts()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var cameraId = Guid.NewGuid();
@@ -141,7 +132,7 @@ public sealed class BabyMonitorMotionReaderTests
         await db.SaveChangesAsync();
         var gate = Substitute.For<ICameraMotionReader>();
         gate.ReadCountedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(failure);
+            .ThrowsAsync(new TimeoutException());
 
         var result = await ReadAsync(db, gate, [cameraId]);
 

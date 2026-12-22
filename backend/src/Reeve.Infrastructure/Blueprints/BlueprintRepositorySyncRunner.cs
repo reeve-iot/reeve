@@ -2,24 +2,16 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Blueprints;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Blueprints;
 
 public sealed partial class BlueprintRepositorySyncRunner(
     IServiceScopeFactory scopeFactory,
-    ISafeModeState safeModeState,
     ILogger<BlueprintRepositorySyncRunner> logger)
 {
     public async Task RunCycleAsync(CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            logger.LogInformation("Safe mode is active. Blueprint sync is idle.");
-            return;
-        }
-
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var syncService = scope.ServiceProvider.GetRequiredService<BlueprintRepositoryService>();

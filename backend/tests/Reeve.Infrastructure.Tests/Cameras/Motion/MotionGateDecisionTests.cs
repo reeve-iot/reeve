@@ -15,9 +15,8 @@ public sealed class MotionGateDecisionTests
         DateTimeOffset? observed = null,
         PtzQuietWindow? window = null,
         MotionStretchMode? existing = null,
-        bool isCamera = true,
         DateTimeOffset? arrival = null) =>
-        MotionGateDecision.Decide(isCamera, observed, arrival ?? Arrival, window, existing);
+        MotionGateDecision.Decide(observed, arrival ?? Arrival, window, existing);
 
     [Fact]
     public void No_stretch_and_no_window_starts_a_counted_stretch()
@@ -96,12 +95,5 @@ public sealed class MotionGateDecisionTests
 
         Decide(lagging, existing: MotionStretchMode.Counted).Should().Be(HeartbeatDecision.ExtendCounted);
         MotionGateDecision.ObservedAt(lagging, Arrival).Should().Be(lagging, "the onset is when the source saw it");
-    }
-
-    [Fact]
-    public void A_device_that_is_not_a_camera_is_dropped()
-    {
-        Decide(Arrival, isCamera: false).Should().Be(HeartbeatDecision.Drop);
-        Decide(Arrival, existing: MotionStretchMode.Counted, isCamera: false).Should().Be(HeartbeatDecision.Drop);
     }
 }
