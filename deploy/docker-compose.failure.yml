@@ -1,0 +1,59 @@
+services:
+  timescaledb:
+    command: postgres -c max_connections=400
+
+  backend:
+    restart: unless-stopped
+    environment:
+      - REPLICA_ID=reeve-failure-backend
+
+  backend2:
+    extends:
+      file: docker-compose.e2e.yml
+      service: backend
+    build: !reset null
+    pull_policy: never
+    container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-backend2
+    restart: unless-stopped
+    environment:
+      - REPLICA_ID=reeve-failure-backend-2
+      - Plugins__Pools__EgressProxy__AdvertisedHost=backend2
+    ports: !override
+      - "127.0.0.1:${BACKEND2_PORT-5001}:8080"
+
+  backend3:
+    extends:
+      file: docker-compose.e2e.yml
+      service: backend
+    build: !reset null
+    pull_policy: never
+    container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-backend3
+    restart: unless-stopped
+    environment:
+      - REPLICA_ID=reeve-failure-backend-3
+      - Plugins__Pools__EgressProxy__AdvertisedHost=backend3
+    ports: !override
+      - "127.0.0.1:${BACKEND3_PORT-5002}:8080"
+
+  balancer:
+    image: nginx:alpine
+    container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-balancer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BALANCER_PORT-5003}:8080"
+    volumes:
+      - ./balancer/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - backend2
+      - backend3
+
+  default-pool:
+    environment:
+      - REEVE_POOL_URL=http://balancer:8080
+
+  mosquitto:
+    profiles: [unused]
+
+  mailhog:
+    profiles: [unused]
