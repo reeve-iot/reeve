@@ -1074,7 +1074,8 @@ use it. A profile may only name a camera its manager can view themselves.
 
 This is not a medical device. It detects a configured sound or sustained motion, not breathing, and this is
 stated wherever a profile or session is set up. Sound detection depends on the camera's own event source. A
-camera whose detector has silently stopped looks like a quiet room, and the profile form says so.
+room whose detector has stopped is shown as not listened to; a detector on a silent microphone looks like a quiet
+room.
 
 ### Alarms
 
@@ -1094,10 +1095,10 @@ minutes while it is active and unacknowledged.
   an episode.
 - If one member's phone stops monitoring, the others are not told. A member who loses access to the camera is told
   once that their session stopped.
-- While a session runs, the server also watches the camera. A camera that is unavailable, or gives no picture,
-  for 60 seconds shows a camera fault with a quiet notification on every phone with a session, until it has been
+- While a session runs, the server also watches the camera. A camera that is unavailable, gives no picture or has nobody
+  listening for the profile's sounds for 60 seconds shows a camera fault with a quiet notification on every phone with a session, until it has been
   healthy for 30 seconds. A camera that only negotiates WebRTC is judged by availability alone.
-- A camera whose plugin is disabled or removed shows nothing and sends no notice. A camera retired by a
+- A camera whose plugin is disabled or removed is shown as offline, like any other fault. A camera retired by a
   device-type change stops the sessions like a deleted camera, and the profile needs a new camera.
 
 ### On the Android app

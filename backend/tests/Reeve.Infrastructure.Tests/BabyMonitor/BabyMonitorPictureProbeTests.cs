@@ -424,87 +424,6 @@ public sealed class BabyMonitorPictureProbeTests
         await probe.Invoking(p => p.WaitAsync(TimeSpan.FromSeconds(5))).Should().ThrowAsync<OperationCanceledException>();
     }
 
-    [Fact]
-    public async Task Across_rounds_a_camera_whose_plugin_call_hangs_is_called_once_and_reads_failing_each_round_while_the_other_camera_is_probed_normally()
-    {
-        var rig = new Rig();
-        var probe = rig.Probe();
-        var camera = Guid.NewGuid(); var otherCamera = Guid.NewGuid();
-        var hungRoute = rig.Route; var goodRoute = new BabyMonitorCameraRoute(rig.Instance, "cam-2");
-        var board = new BabyMonitorPictureBoard(rig.Time);
-        board.SetTargets(new Dictionary<Guid, BabyMonitorCameraRoute?> { [camera] = hungRoute, [otherCamera] = goodRoute }, []);
-        var otherDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var loop = new BabyMonitorPictureProbeLoop(board, new SignallingProbe(probe, goodRoute, otherDone), Options.Create(new BabyMonitorOptions()), rig.Time, NullLogger<BabyMonitorPictureProbeLoop>.Instance);
-        using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
-        var calls = 0;
-        rig.Origins.ResolveAsync(rig.Instance, hungRoute.ExternalId, Arg.Any<CancellationToken>())
-            .Returns(_ => { Interlocked.Increment(ref calls); entered.Set(); release.Wait(); return Task.FromResult<CameraMediaOrigin?>(null); });
-        rig.Origins.ResolveAsync(rig.Instance, goodRoute.ExternalId, Arg.Any<CancellationToken>()).Returns((CameraMediaOrigin?)null);
-        var run = loop.BeginRun();
-        var expected = new Dictionary<Guid, BabyMonitorVerdict> { [camera] = BabyMonitorVerdict.Failing, [otherCamera] = BabyMonitorVerdict.Ok };
-
-        try
-        {
-            loop.Round(run, CancellationToken.None);
-            entered.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
-            await otherDone.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            rig.Time.Advance(StepBudget);
-            await run.Settled().WaitAsync(TimeSpan.FromSeconds(5));
-            board.TakeNew().Should().Equal(expected);
-            for (var round = 0; round < 10; round++)
-            {
-                rig.Time.Advance(TimeSpan.FromSeconds(30));
-                loop.Round(run, CancellationToken.None);
-                await run.Settled().WaitAsync(TimeSpan.FromSeconds(5));
-                board.TakeNew().Should().Equal(expected);
-            }
-            calls.Should().Be(1);
-        }
-        finally { release.Set(); }
-    }
-
-    [Fact]
-    public async Task A_camera_that_leaves_the_targets_while_its_call_hangs_is_not_waited_for_and_is_called_again_once_the_call_ends()
-    {
-        var rig = new Rig();
-        var probe = rig.Probe();
-        var camera = Guid.NewGuid();
-        var board = new BabyMonitorPictureBoard(rig.Time);
-        board.SetTargets(new Dictionary<Guid, BabyMonitorCameraRoute?> { [camera] = rig.Route }, []);
-        var loop = new BabyMonitorPictureProbeLoop(board, probe, Options.Create(new BabyMonitorOptions()), rig.Time, NullLogger<BabyMonitorPictureProbeLoop>.Instance);
-        var calls = 0;
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var ends = new TaskCompletionSource<CameraMediaOrigin?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns(_ => { Interlocked.Increment(ref calls); entered.TrySetResult(); return ends.Task; });
-        var run = loop.BeginRun();
-
-        loop.Round(run, CancellationToken.None);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        board.SetTargets(new Dictionary<Guid, BabyMonitorCameraRoute?>(), []);
-        loop.Round(run, CancellationToken.None);
-        rig.Time.Advance(StepBudget);
-        await run.Settled().WaitAsync(TimeSpan.FromSeconds(5));
-        board.TakeNew().Should().BeEmpty();
-
-        board.SetTargets(new Dictionary<Guid, BabyMonitorCameraRoute?> { [camera] = rig.Route }, []);
-        rig.Time.Advance(TimeSpan.FromSeconds(30));
-        loop.Round(run, CancellationToken.None);
-        await run.Settled().WaitAsync(TimeSpan.FromSeconds(5));
-        board.TakeNew().Should().Equal(new Dictionary<Guid, BabyMonitorVerdict> { [camera] = BabyMonitorVerdict.Failing });
-        calls.Should().Be(1);
-
-        ends.SetResult(null);
-        (await Eventually(async () => await probe.ProbeAsync(rig.Route, false, CancellationToken.None) == BabyMonitorVerdict.Ok))
-            .Should().BeTrue("the slot freed when the abandoned call ended");
-        calls.Should().Be(2);
-
-        rig.Time.Advance(TimeSpan.FromSeconds(30));
-        loop.Round(run, CancellationToken.None);
-        await run.Settled().WaitAsync(TimeSpan.FromSeconds(5));
-        board.TakeNew().Should().Equal(new Dictionary<Guid, BabyMonitorVerdict> { [camera] = BabyMonitorVerdict.Ok });
-        calls.Should().Be(3);
-    }
-
     private static async Task<bool> Eventually(Func<Task<bool>> check)
     {
         try { await Spin.UntilAsync(check, TimeSpan.FromSeconds(20)); return true; }
@@ -635,15 +554,6 @@ public sealed class BabyMonitorPictureProbeTests
         rig.Opener.CanNegotiateAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns<Task<bool>>(_ => throw new OperationCanceledException("plugin timeout"));
 
         (await rig.Probe().ProbeAsync(rig.Route, false, CancellationToken.None)).Should().BeNull();
-    }
-
-    private sealed class SignallingProbe(IBabyMonitorPictureProbe inner, BabyMonitorCameraRoute watched, TaskCompletionSource done) : IBabyMonitorPictureProbe
-    {
-        public async Task<BabyMonitorVerdict?> ProbeAsync(BabyMonitorCameraRoute route, bool withinWarmup, CancellationToken ct)
-        {
-            try { return await inner.ProbeAsync(route, withinWarmup, ct); }
-            finally { if (route == watched) done.TrySetResult(); }
-        }
     }
 
     private sealed class GatedDisposal

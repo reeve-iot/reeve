@@ -478,7 +478,7 @@ allowed to use it. Created and edited under `babymonitor.manage`, where the depl
 period passes without activity; acknowledging it stops the ringing but does not end it.
 
 **Baby monitor problem notification** — the one quiet notification a phone shows while it cannot vouch for the
-monitor (server lost, evaluator stale, camera fault, the dead-man switch firing). It follows silent mode and Do Not
+monitor (server lost, evaluation stale, camera fault, the dead-man switch firing). It follows silent mode and Do Not
 Disturb. A problem that lasts five minutes also rings once. A problem that comes back to the same room within ten
 minutes of clearing is posted silently.
 

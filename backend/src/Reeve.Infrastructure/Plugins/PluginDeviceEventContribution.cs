@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.PluginAbstractions;
 
@@ -21,7 +22,7 @@ internal sealed class PluginDeviceEventContribution(
             return false;
         }
 
-        if (!DeviceEventTypeTokens.KnownTypes.Contains(@event.EventType))
+        if (!DeviceEventTypeTokens.KnownTypes.Contains(@event.EventType) && @event.EventType != BabyMonitorSoundIngest.ListeningEventType)
         {
             logger.LogWarning(
                 "Plugin instance {InstanceId}: refused a contributed event onto {DeviceId} — {EventType} is not a known event type.",
@@ -50,7 +51,7 @@ internal sealed class PluginDeviceEventContribution(
             return false;
         }
 
-        if (@event.EventType == DeviceEventTypeTokens.CameraMotionDetected && !MotionGateDecision.IsCameraType(device.DeviceType))
+        if (@event.EventType is DeviceEventTypeTokens.CameraMotionDetected or BabyMonitorSoundIngest.ListeningEventType && !MotionGateDecision.IsCameraType(device.DeviceType))
         {
             logger.LogWarning(
                 "Plugin instance {InstanceId}: refused a contributed {EventType} onto {DeviceId} — it is a {DeviceType}, not a camera.",

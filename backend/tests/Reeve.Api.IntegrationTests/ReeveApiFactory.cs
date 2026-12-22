@@ -148,7 +148,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Authentication:WebAuthn:AllowedOrigins:1", "https://localhost");
         builder.UseSetting("Authentication:WebAuthn:SignCountStrictness", "Strict");
         builder.UseSetting("Authentication:WebAuthn:ChallengeTtlSeconds", "300");
-        builder.UseSetting("BabyMonitor:ProfileRefreshSeconds", "1");
         builder.UseSetting("BabyMonitor:HealthFailingSeconds", "3");
         builder.UseSetting("BabyMonitor:PictureProbeWarmupSeconds", "86400");
 
