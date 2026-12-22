@@ -12,11 +12,11 @@ public sealed class RegisteredPartsTests
     {
         { RegisteredParts.None, PluginPartKinds.None },
         { RegisteredParts.At(PluginPartKinds.Registrations, V), PluginPartKinds.None },
-        { RegisteredParts.At(PluginPartKinds.Triggers, "1.0.0"), PluginPartKinds.Triggers },
-        { RegisteredParts.At(PluginPartKinds.Triggers, null), PluginPartKinds.Triggers },
+        { RegisteredParts.At(PluginPartKinds.AlertSubscribers, "1.0.0"), PluginPartKinds.AlertSubscribers },
+        { RegisteredParts.At(PluginPartKinds.AlertSubscribers, null), PluginPartKinds.AlertSubscribers },
         {
-            RegisteredParts.At(PluginPartKinds.WorkflowBlocks | PluginPartKinds.Triggers, "1.0.0")
-                .With(PluginPartKinds.Triggers, V),
+            RegisteredParts.At(PluginPartKinds.WorkflowBlocks | PluginPartKinds.AlertSubscribers, "1.0.0")
+                .With(PluginPartKinds.AlertSubscribers, V),
             PluginPartKinds.WorkflowBlocks
         },
     };

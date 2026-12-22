@@ -55,7 +55,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", fixture, "bin", Config, TestBuildOutput.FixtureTargetFramework));
 
     private const string WithFactory = "PluginWithLazyDependency/PluginWithLazyDependency";
-    private const string WithoutFactory = "PluginWithTrigger/PluginWithTrigger";
+    private const string WithoutFactory = "PluginWithBlocksOnly/PluginWithBlocksOnly";
 
     private static string FixtureDll(string fixture)
         => Path.Combine(FixtureOut(fixture.Split('/')[0]), fixture.Split('/')[1] + ".dll");

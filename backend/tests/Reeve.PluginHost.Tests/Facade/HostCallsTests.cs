@@ -466,7 +466,6 @@ public sealed class HostCallsTests
         PluginCallCodes.PoolNotRunning,
         PluginCallCodes.DeclarationMismatch,
         PluginCallCodes.FlowUnknown,
-        PluginCallCodes.TriggerUnknown,
         PluginCallCodes.SubscriberUnknown,
         PluginCallCodes.SessionUnknown,
     ];
