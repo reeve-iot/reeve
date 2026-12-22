@@ -188,10 +188,12 @@ start site calls it: runs are not started through it.
   between admission and `Admit`.
 - Fire de-duplication keys and refusals (kept five minutes, so that a second `Admit` answers the same) live in memory.
   A new activation has neither: a fire repeated across a deactivation or the loss of the silo is admitted again.
-- After the kernel's commit, refused, queued and restart-pending runs are counted in the supersession metric, and a
-  refusal also goes to the log and to the audit sink. A reconcile that fails after a commit loses these for what it decided,
-  and the remembered refusal with them, so a repeated `Admit` answers that the run is missing. A failing
-  sink, meter or read is logged and changes nothing.
+- After the kernel's commit, started, refused, queued and restart-pending runs are counted in the metrics. A refusal
+  also goes to the log and to the audit sink, and a run that started after waiting in the queue or for a restart is
+  audited. A start that stood aside for a newer one is counted, logged, audited and remembered like a refusal.
+- A reconcile that fails after the commit loses these records, never the run itself, because running runs are told to
+  run at every reconcile. A remembered refusal is lost with them, so a repeated `Admit` answers that the run is missing.
+  A failing sink, meter or read is logged and changes nothing.
 - `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
   It never delays or fails the start. It is added to a silo with `AddWorkflowBootSweep`, which the backend silo does not
   call.

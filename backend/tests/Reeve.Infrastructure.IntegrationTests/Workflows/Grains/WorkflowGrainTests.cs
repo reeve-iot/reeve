@@ -40,6 +40,18 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         await world.Signals.NextRunAsync(run);
         (await world.HistoryOpenedAsync(run)).Should().BeTrue();
         (await world.ReminderCountAsync()).Should().Be(1);
+        AssertCountedOnce();
+
+        await world.Workflow(workflowId).Reconcile();
+
+        AssertCountedOnce();
+
+        void AssertCountedOnce()
+        {
+            world.Metrics.Received(1).RecordExecutionStarted();
+            world.Metrics.Received(1).RecordSupersession(workflowId, "Parallel", "started");
+            world.Audit.Events.Should().BeEmpty();
+        }
     }
 
     [Fact]
@@ -110,6 +122,10 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         await world.Signals.NextRunAsync(third);
         (await world.RowAsync(third))!.State.Should().Be(MachineRunState.Running);
         world.Metrics.Received(2).RecordSupersession(workflowId, "Queued", "queued");
+        world.Metrics.Received(3).RecordExecutionStarted();
+        world.Metrics.Received(1).RecordSupersession(workflowId, "Queued", "started");
+        var promoted = ("Queued", 1, "Drop", "queued", "queued_then_started");
+        AuditOf(WorkflowAuditEventKinds.RunQueued).Should().Equal(promoted, promoted);
     }
 
     [Theory]
@@ -150,11 +166,15 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
 
         (await grain.Admit(second)).Should().BeOfType<WorkflowStartAnswer.RestartPending>();
         await world.Signals.NextCancelAsync(first);
+        AuditOf(WorkflowAuditEventKinds.RunRestarted).Should().BeEmpty();
         await world.FinishAsync(first);
         await grain.PlaceReleased();
 
         await world.Signals.NextRunAsync(second);
         world.Metrics.Received(1).RecordSupersession(workflowId, "Restart", "restarted");
+        world.Metrics.Received(2).RecordSupersession(workflowId, "Restart", "started");
+        AuditOf(WorkflowAuditEventKinds.RunRestarted).Should().ContainSingle()
+            .Which.Should().Be(("Restart", 1, "Drop", "restarted", "restart_mode_supersession"));
     }
 
     [Fact]
@@ -170,6 +190,12 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         (await grain.Admit(third)).Should().BeOfType<WorkflowStartAnswer.RestartPending>();
 
         (await world.RowAsync(second)).Should().BeNull();
+        var refused = (await grain.Admit(second)).Should().BeOfType<WorkflowStartAnswer.Refused>().Subject;
+        refused.Outcome.Should().Be("skipped");
+        refused.Reason.Should().NotBeNullOrEmpty();
+        world.Metrics.Received(1).RecordSupersession(workflowId, "Restart", "skipped");
+        AuditOf(WorkflowAuditEventKinds.RunSkipped).Should().ContainSingle()
+            .Which.Reason.Should().Be(refused.Reason);
         await world.FinishAsync(first);
         await grain.PlaceReleased();
         await world.Signals.NextRunAsync(third);

@@ -137,7 +137,12 @@ internal sealed partial class WorkflowGrain(
                         refused.Row.ExecutionId,
                         new WorkflowStartAnswer.Refused(WorkflowRefusals.OutcomeOf(refused.Refusal), refused.Reason));
                     break;
-                case MachineWorkflowAudit.Queued or MachineWorkflowAudit.RestartPending or MachineWorkflowAudit.StoodAside:
+                case MachineWorkflowAudit.StoodAside aside:
+                    refusals.Remember(
+                        aside.Row.ExecutionId,
+                        new WorkflowStartAnswer.Refused(WorkflowAdmissionOutcomes.Skipped, aside.Reason));
+                    break;
+                case MachineWorkflowAudit.Queued or MachineWorkflowAudit.RestartPending or MachineWorkflowAudit.Granted:
                     break;
                 default:
                     throw new InvalidOperationException($"Unknown workflow audit {audit}.");

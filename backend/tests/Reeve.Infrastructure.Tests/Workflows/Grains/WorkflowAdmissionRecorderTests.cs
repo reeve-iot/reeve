@@ -48,12 +48,39 @@ public sealed class WorkflowAdmissionRecorderTests
     }
 
     [Fact]
-    public async Task A_start_that_stood_aside_is_not_recorded()
+    public async Task A_start_that_stood_aside_is_counted_when_the_workflow_cannot_be_read()
     {
-        await recorder.RecordAsync(WorkflowId, Actions(new MachineWorkflowAudit.StoodAside(Row())));
+        await recorder.RecordAsync(WorkflowId, Actions(new MachineWorkflowAudit.StoodAside(Row(), "a reason")));
 
-        metrics.DidNotReceiveWithAnyArgs().RecordSupersession(default, default!, default!);
-        scopes.DidNotReceive().CreateScope();
+        metrics.Received(1).RecordSupersession(WorkflowId, "Restart", "skipped");
+    }
+
+    [Theory]
+    [InlineData(MachineRunState.Admitted, 0)]
+    [InlineData(MachineRunState.Queued, 0)]
+    [InlineData(MachineRunState.RestartPending, 1)]
+    public async Task A_granted_run_is_counted_as_started_when_the_workflow_cannot_be_read(
+        MachineRunState from, int restarts)
+    {
+        await recorder.RecordAsync(WorkflowId, Actions(new MachineWorkflowAudit.Granted(Row(), from)));
+
+        metrics.Received(1).RecordExecutionStarted();
+        metrics.Received(restarts).RecordSupersession(WorkflowId, "Restart", "started");
+        metrics.Received(restarts).RecordSupersession(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task A_start_count_that_fails_does_not_stop_the_counts_after_it()
+    {
+        metrics.When(m => m.RecordExecutionStarted())
+            .Do(_ => throw new InvalidOperationException("the meter failed"));
+
+        await recorder.RecordAsync(WorkflowId, Actions(
+            new MachineWorkflowAudit.Granted(Row(), MachineRunState.RestartPending),
+            new MachineWorkflowAudit.Queued(Row())));
+
+        metrics.Received(1).RecordSupersession(WorkflowId, "Restart", "started");
+        metrics.Received(1).RecordSupersession(WorkflowId, "Queued", "queued");
     }
 
     private static MachineWorkflowActions Actions(params MachineWorkflowAudit[] audit) => new([], [], audit, true);
