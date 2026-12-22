@@ -1,11 +1,9 @@
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Configuration;
 using Reeve.Contracts.Workloads;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Units;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Workloads.Abstractions;
 using Reeve.Infrastructure.Workloads.HostSettings;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -20,31 +18,29 @@ public sealed class WorkloadStorageClassSeedOptions
     public string? DefaultStorageClassName { get; set; }
 }
 
-public sealed partial class WorkloadStorageClassSeedJob(
-    IServiceScopeFactory scopeFactory,
+public sealed partial class WorkloadStorageClassSeedStep(
+    IWorkloadOrchestratorSettingsWriter settings,
     IOptions<WorkloadStorageClassSeedOptions> options,
     IFeatureConfig<WorkloadProvidersConfig> providers,
-    ILogger<WorkloadStorageClassSeedJob> logger) : IOwnedJob
+    ILogger<WorkloadStorageClassSeedStep> logger) : IMaintenanceStep
 {
-    public const string Key = "workload-storage-class-seed";
-
-    public async Task RunAsync(OwnedContext context, CancellationToken stop)
+    public async Task<StepOutcome> RunAsync(CancellationToken stop)
     {
         var storageClassName = options.Value.DefaultStorageClassName?.Trim();
         if (providers.IsManaged || string.IsNullOrEmpty(storageClassName))
         {
-            return;
+            return new StepOutcome.Done();
         }
 
-        context.EnsureOwner();
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var seeded = await scope.ServiceProvider.GetRequiredService<IWorkloadOrchestratorSettingsWriter>()
+        var seeded = await settings
             .SeedIfNeverSavedAsync(WorkloadStorageClassSeed.Initial(storageClassName), stop).ConfigureAwait(false);
 
         if (seeded)
         {
             LogStorageClassSeeded(logger, storageClassName);
         }
+
+        return new StepOutcome.Done();
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Seeded the default workload StorageClass '{StorageClass}' from configuration; the workload settings own it from now on.")]

@@ -783,7 +783,6 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 |---|---|---|
 | `Blueprints:SyncIntervalHours` | `6` | Background blueprint repository sync |
 | `Blueprints:MaxManifestSizeBytes` | `2097152` | Largest blueprint manifest accepted |
-| `Blueprints:ValidationHourOfDay` | `3` | Hour of the daily re-validation of installed blueprints |
 | `Blueprints:Marketplace:KeepLastVersions` | `5` | Versions kept per marketplace blueprint |
 | `Blueprints:Marketplace:MarketplacePageSize` | `30` | Page size of the marketplace listing |
 | `Blueprints:Marketplace:RecentUpdatesDays` | `30` | Window of the recent-updates view |

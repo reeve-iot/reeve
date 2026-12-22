@@ -314,7 +314,6 @@ and disabled repositories are skipped.
 | Option | Default | Meaning |
 |---|---|---|
 | `Blueprints:SyncIntervalHours` | `6` | Periodic sync |
-| `Blueprints:ValidationHourOfDay` | `3` | Hour of the daily re-validation pass |
 | `Blueprints:MaxManifestSizeBytes` | `2097152` | Largest accepted manifest |
 | `Blueprints:Marketplace:KeepLastVersions` | `5` | Install history rows kept per user and blueprint |
 | `Blueprints:Marketplace:MarketplacePageSize` | `30` | Gallery page size |

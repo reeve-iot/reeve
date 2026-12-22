@@ -186,14 +186,13 @@ These unit kinds are registered on every replica and placed by the cluster libra
 
 | Group | Kinds |
 |---|---|
-| Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the observation sweep, the orphan sweep, `workload-storage-class-seed` |
+| Workloads and devices | the presence sweep (which also keeps the session-outage streaks) and the observation sweep |
 | Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, `demo-content-seed` |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
 | Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
 | Alerts and status (leader jobs) | `alert-maintenance`, `alert-delivery`, `cluster-workload-alert`, `replica-status-alert`, `replica-id-conflict-alert` |
 | Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `plugin-grant-restore`, `secret-reference-refresh`, `trusted-keys-revalidation` |
-| Periodic (leader jobs) | `discovery-cleanup`, `blueprint-validation` |
 | Storage | `object-storage-migration` |
 | Configuration (leader jobs) | `applied-snapshots`, `applied-snapshot-retention` |
 
@@ -201,9 +200,9 @@ The library also places three convergent units of its own: `reeve.once-sweeper`,
 
 The placer assigns a kind to one serving replica, moves it when that replica drains, and starts it again elsewhere within the library's failover bound after a crash. A unit whose feature is off is still placed and does nothing. A start that throws is logged and retried with a growing backoff (1 s up to 30 s) until the replica loses the kind. The kinds a replica holds are in its `reeve` status section (`HeldUnitKinds`), refreshed every 3 s, and the Cluster tab lists them under each replica ("Runs ..."). The list is advisory: during a hand-over a kind can appear on two replicas for a moment. A replica in safe mode is offered none of the kinds that need a plugin or skip in safe mode (see [a replica in safe mode](#a-replica-in-safe-mode)).
 
-**Leader jobs.** Each alert, status, maintenance and periodic kind has one owner that runs its loop. A single node starts them one placement pass after it serves, and the replica-id conflict alert is registered on every node (at one replica it finds no conflict). Every replica still writes its own buffered alert raises every 10 s and at shutdown. Only the snooze expiry and the purge belong to `alert-maintenance`.
+**Leader jobs.** Each alert, status and maintenance kind has one owner that runs its loop. A single node starts them one placement pass after it serves, and the replica-id conflict alert is registered on every node (at one replica it finds no conflict). Every replica still writes its own buffered alert raises every 10 s and at shutdown. Only the snooze expiry and the purge belong to `alert-maintenance`.
 
-Each job asks the library whether the replica still owns the kind immediately before an effect outside the cluster (a send, an announcement, a delete, a validation, a fetch of an index, a call to the media plane, a fetch from the secret store). A replica whose stop has begun therefore does none of them, but a pass already past that check finishes. A pause longer than the member lease between that check and the effect can still produce one stale effect. A delivery row the old owner had claimed keeps its claim until it expires and is then sent by the new owner.
+Each job asks the library whether the replica still owns the kind immediately before an effect outside the cluster (a send, an announcement, a delete, a fetch of an index, a call to the media plane, a fetch from the secret store). A replica whose stop has begun therefore does none of them, but a pass already past that check finishes. A pause longer than the member lease between that check and the effect can still produce one stale effect. A delivery row the old owner had claimed keeps its claim until it expires and is then sent by the new owner.
 
 | Job | Schedule |
 |---|---|
@@ -211,12 +210,9 @@ Each job asks the library whether the replica still owns the kind immediately be
 | `plugin-grant-restore` | Once at the start of the tenure, then every 15 seconds |
 | `trusted-keys-revalidation` | Once at the start of the tenure, then every 30 seconds. It revalidates the installed signatures only when the hash of the trusted and revoked keys differs from the last one it revalidated, and is the only writer of that hash. A key write through the API wakes it (a hint on the cluster bus), so the recorded verdicts follow within seconds. A failing pass is retried on the same list after 30 seconds, then after twice as long, to at most 15 minutes, and a changed list runs at once. |
 | `secret-reference-refresh` | One pass when the owner takes the kind, then its interval pass and every requested pass |
-| `discovery-cleanup` (daily) | Once at the start of the tenure, then on the interval |
 | `resource-index-sync` | 25 s after the tenure starts, then on the interval |
 | `plugin-repository-sync` | 20 s after the tenure starts, then every `Plugins:SyncIntervalHours` (6 h) |
-| `blueprint-validation` | At its configured hour of the day, so a hand-over does not repeat it |
 | `plugin-pool-follower` | Once at the start of the tenure, then every minute. It starts the plugin pools' update when it widens nothing ([updating the pools](plugin-pools.md#updating-the-pools)) |
-| `workload-storage-class-seed` | Once per tenure. It offers `workloads.defaultStorageClassName` to the workload settings, which take it only while they have never been saved. |
 
 **Secret reference refresh on demand.** `POST /api/secrets/references/refresh` on any replica is run by the owner.
 

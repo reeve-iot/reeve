@@ -90,8 +90,8 @@ it could not inspect the runtime. Any other failure is shown as a plain load err
 
 The Kubernetes provider's default StorageClass is set in the workload settings (Workload orchestrator → Kubernetes),
 which are the only place it is read from. A deployment can supply a starting value with the Helm value
-`workloads.defaultStorageClassName` (environment variable `Workloads__DefaultStorageClassName`). A startup job
-writes it only while no workload settings have been saved. Once the settings exist, whether saved by that job or by
+`workloads.defaultStorageClassName` (environment variable `Workloads__DefaultStorageClassName`). A daily maintenance step
+writes it only while no workload settings have been saved. Once the settings exist, whether saved by that step or by
 an operator, the configured value is never applied again, so a class set or emptied on the page stays as it is.
 
 ## Demo content preflight

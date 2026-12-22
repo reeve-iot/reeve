@@ -324,7 +324,8 @@ run, and drops a fire queued while it is not serving. The host's claim is the on
 `IPluginOAuthGrain`, one activation per plugin instance, refreshes the instance's OAuth tokens. Nothing scans for tokens that
 run out: a plugin that asks for its token gets the stored one while more than `Plugins:OAuth:RefreshAheadSeconds` are left,
 and otherwise the replica that serves the call asks the grain and reads the row again. The grain runs one refresh at a
-time, so replicas that ask together spend the refresh token once.
+time, so replicas that ask together spend the refresh token once. A daily maintenance step asks the grain to renew the
+sign-in of every enabled instance whose tokens were not renewed for 7 days, so a sign-in nobody uses does not lapse.
 
 The client secret an instance's plugin set lives in the instance, in its pool. The grain reads the refresh context with
 `plugin.oauth.refresh-context.read` (5 s limit) and then asks the provider (10 s limit). A stop of the process before the

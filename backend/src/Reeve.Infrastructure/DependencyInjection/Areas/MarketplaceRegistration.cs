@@ -87,7 +87,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Blueprints.BlueprintRepositorySyncRunner>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.BlueprintRepositorySyncOwnedUnit>(
             Reeve.Infrastructure.Cluster.OwnedUnits.BlueprintRepositorySyncOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-        services.AddReeveJob<BlueprintValidationJob>(BlueprintValidationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
     }
 
     private static void RegisterWidgets(IServiceCollection services, IConfiguration configuration)

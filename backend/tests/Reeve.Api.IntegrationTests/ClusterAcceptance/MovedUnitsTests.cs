@@ -3,9 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Bootstrap;
-using Reeve.Infrastructure.Blueprints;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Cluster.ReplicaStatus;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
@@ -17,7 +15,6 @@ using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
-using Reeve.Infrastructure.Workloads.HostBootstrap;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
@@ -43,10 +40,7 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         ConfigFlowReconciliationJob.Key,
         SecretReferenceRefreshService.Key,
         ObjectStorageMigrationJob.Key,
-        DiscoveryCleanupJob.Key,
-        BlueprintValidationJob.Key,
         ResourceIndexSyncJob.Key,
-        WorkloadStorageClassSeedJob.Key,
         PluginGrantRestoreJob.Key,
         TrustedKeysRevalidationJob.Key,
         DemoContentSeedRuns.Kind,
