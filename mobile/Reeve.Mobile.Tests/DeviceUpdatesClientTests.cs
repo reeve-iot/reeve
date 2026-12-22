@@ -628,6 +628,7 @@ public sealed class DeviceUpdatesClientTests
         clock.Advance(TimeSpan.FromMilliseconds(1));
         client.IsInterrupted.Should().BeTrue();
 
+        await clock.ArmedAsync(DeviceUpdatesClient.VisibleRetryDelay, 4);
         network.RaiseAvailable();
         await announced.UntilAsync(() => !client.IsInterrupted);
         client.IsConnected.Should().BeTrue();

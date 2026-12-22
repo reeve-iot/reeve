@@ -18,15 +18,11 @@ public sealed class AdapterOutageGrainTests
     public async Task Every_activation_forgets_the_old_streaks_before_its_first_pass()
     {
         var pass = new RecordingPass();
-        await using var cluster = await BackendTestCluster.StartAsync(
-            1,
-            new SiloSetup(
-                (services, _) =>
-                {
-                    services.AddSingleton<ISessionOutagePass>(pass);
-                    services.AddBackendSiloService<ISessionOutagePass>();
-                },
-                [typeof(AdapterOutageGrain).Assembly]));
+        await using var cluster = await BackendTestCluster.StartAsync(1, services =>
+        {
+            services.AddSingleton<ISessionOutagePass>(pass);
+            services.AddBackendSiloService<ISessionOutagePass>();
+        });
         var grain = cluster.Silos[0].Grains.GetGrain<IAdapterOutageGrain>(0);
 
         await grain.EnsureRunning();

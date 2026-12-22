@@ -179,7 +179,8 @@ public sealed partial class ClusterStartupTests(ITestOutputHelper output) : IAsy
             (await migration.WaitForExitAsync(ProcessTimeout)).Should().Be(0, migration.Log);
         }
 
-        using (var previous = Start(LongLeaseEnvironment(replicaId, leaseTtl, maxStartupSeconds: 60, out var previousPort)))
+        var previousEnvironment = LongLeaseEnvironment(replicaId, leaseTtl, maxStartupSeconds: 60, out var previousPort);
+        using (var previous = Start(previousEnvironment))
         {
             (await previous.WaitUntilReadyAsync(previousPort, ProcessTimeout)).Should().BeTrue(previous.Log);
             previous.Kill();
@@ -192,7 +193,9 @@ public sealed partial class ClusterStartupTests(ITestOutputHelper output) : IAsy
         var heldLeaseEnd = await MemberLeaseEndAsync(replicaId);
         heldLeaseEnd.Should().NotBeNull();
 
-        using var joining = Start(LongLeaseEnvironment(replicaId, leaseTtl, maxStartupSeconds, out var port));
+        var joiningEnvironment = LongLeaseEnvironment(replicaId, leaseTtl, maxStartupSeconds, out var port);
+        joiningEnvironment["BackendCluster__SiloPort"] = previousEnvironment["BackendCluster__SiloPort"];
+        using var joining = Start(joiningEnvironment);
         try
         {
             await WaitUntilAsync(async () => joining.HasExited || await ClusterConnectionsAsync() > 0, "the join to begin");

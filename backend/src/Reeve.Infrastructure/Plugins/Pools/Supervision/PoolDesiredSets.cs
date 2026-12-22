@@ -1,25 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.PluginHost.Grains;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
-
-internal sealed record DesiredInputs(
-    long Head,
-    PluginInstanceState Instances,
-    PluginPoolAssignmentState Assignments,
-    PluginTypeState Types,
-    PluginGrantState Grants)
-{
-    public static DesiredInputs Of(IGeneration generation) => new(
-        generation.Head,
-        generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType),
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType),
-        generation.Get<PluginTypeState>(PluginTypeCatchUp.AggregateType),
-        generation.Get<PluginGrantState>(PluginGrantConvergence.AggregateType));
-}
 
 internal sealed record RefusedInstance(Guid InstanceId, string PluginTypeId, string Text);
 
@@ -38,11 +22,11 @@ internal static class PoolDesiredSets
 {
     private sealed record Typed(Guid Id, PluginInstanceRowState Row, PluginTypeEntry? Entry, PooledTypeLoad Load);
 
-    public static async Task<PoolDesired> BuildAsync(string poolId, DesiredInputs inputs, IPooledTypeBuilds builds, CancellationToken cancellationToken)
+    public static async Task<PoolDesired> BuildAsync(string poolId, PluginConfig config, IPooledTypeBuilds builds, CancellationToken cancellationToken)
     {
-        var members = inputs.Instances.Rows
-            .Where(row => row.Value.IsEnabled && inputs.Assignments.TryPoolOf(row.Value.PluginTypeId) == poolId)
-            .Select(row => (Id: row.Key, Row: row.Value, Entry: inputs.Types.Types.GetValueOrDefault(PluginTypeState.Fold(row.Value.PluginTypeId))))
+        var members = config.Instances.Rows
+            .Where(row => row.Value.IsEnabled && config.Assignments.TryPoolOf(row.Value.PluginTypeId) == poolId)
+            .Select(row => (Id: row.Key, Row: row.Value, Entry: config.Types.Types.GetValueOrDefault(PluginTypeState.Fold(row.Value.PluginTypeId))))
             .Where(member => !PluginTypeState.Uninstalled(member.Entry))
             .Select(member => new Typed(member.Id, member.Row, member.Entry, builds.LoadOf(member.Row.PluginTypeId, member.Entry?.InstalledVersion)))
             .ToList();
@@ -63,7 +47,7 @@ internal static class PoolDesiredSets
             .Select(member => new RefusedInstance(member.Id, member.Row.PluginTypeId, ((PooledTypeLoad.Refused)member.Load).Text))
             .OrderBy(instance => instance.InstanceId)
             .ToList();
-        return new PoolDesired.Ready(new DesiredInstances(inputs.Head, await InstancesAsync(runnable, inputs, builds, cancellationToken).ConfigureAwait(false)), refused);
+        return new PoolDesired.Ready(new DesiredInstances(config.Number, await InstancesAsync(runnable, config, builds, cancellationToken).ConfigureAwait(false)), refused);
     }
 
     public static string GrantFingerprintOf(PluginGrantTypeState state)
@@ -80,12 +64,12 @@ internal static class PoolDesiredSets
     {
         (_, PooledTypeLoad.Behind) => $"the plugin type '{typeId}' is not loaded on this replica yet",
         ({ InstalledVersion: { } named }, PooledTypeLoad.Loaded { Version: { } held }) when !string.Equals(named, held, StringComparison.Ordinal) =>
-            $"the plugin type '{typeId}' is loaded at version {held} on this replica and the committed generation names version {named}",
+            $"the plugin type '{typeId}' is loaded at version {held} on this replica and the configuration names version {named}",
         _ => null,
     };
 
     private static async Task<IReadOnlyList<DesiredInstance>> InstancesAsync(
-        List<Typed> members, DesiredInputs inputs, IPooledTypeBuilds builds, CancellationToken cancellationToken)
+        List<Typed> members, PluginConfig config, IPooledTypeBuilds builds, CancellationToken cancellationToken)
     {
         var built = new Dictionary<string, PooledTypeBuild>(StringComparer.OrdinalIgnoreCase);
         var desired = new List<DesiredInstance>(members.Count);
@@ -104,7 +88,7 @@ internal static class PoolDesiredSets
                     build.FilesDigest,
                     member.Row.ConfigRevision,
                     build.EntryPath,
-                    GrantFingerprintOf(inputs.Grants.KeyState(member.Row.PluginTypeId)))));
+                    GrantFingerprintOf(config.Grants.KeyState(member.Row.PluginTypeId)))));
         }
 
         return desired;
