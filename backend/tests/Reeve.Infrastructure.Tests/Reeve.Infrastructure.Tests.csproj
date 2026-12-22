@@ -139,7 +139,6 @@
     <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />
     <Compile Include="..\Shared\ScriptPluginBlock.cs" Link="Shared\ScriptPluginBlock.cs" />
     <Compile Include="..\Shared\SubstituteBlockFactory.cs" Link="Shared\SubstituteBlockFactory.cs" />
-    <Compile Include="..\Shared\ObservationTestPlugin.cs" Link="Shared\ObservationTestPlugin.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />

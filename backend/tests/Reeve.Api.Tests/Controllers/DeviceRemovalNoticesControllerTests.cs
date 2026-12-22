@@ -21,8 +21,7 @@ public sealed class DeviceRemovalNoticesControllerTests
     private LogicalDevicesController Logical() => new(devices);
 
     private PhysicalDevicesController Physical() => new(
-        Substitute.For<IPhysicalDeviceService>(), Substitute.For<ISourceTargetedCommandDispatcher>(), devices,
-        Substitute.For<IWorkloadObservationDiagnostics>(), Substitute.For<IAuthorizationService>());
+        Substitute.For<IPhysicalDeviceService>(), Substitute.For<ISourceTargetedCommandDispatcher>(), devices);
 
     [Fact]
     public async Task A_logical_device_answers_with_the_notices_of_its_sources()

@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Cluster.Units;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.DependencyInjection;
 
@@ -128,13 +128,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Workloads.HostBootstrap.IGatewayUpgradeProbe,
             Reeve.Infrastructure.Workloads.HostBootstrap.ClientWebSocketGatewayUpgradeProbe>();
         services.AddSingleton<Reeve.Infrastructure.Workloads.HostBootstrap.ManualGatewayProbe>();
-        services.AddSingleton<IValidateOptions<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions>,
-            Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptionsValidator>();
-        services
-            .AddOptions<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions>()
-            .BindConfiguration(Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions.SectionName)
-            .ValidateAnnotations<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions, Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptionsAnnotationsValidator>(Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions.SectionName)
-            .ValidateOnStart();
         Reeve.Infrastructure.Workloads.PluginRoll.PluginRollOptionsRegistration.AddPluginRollOptions(services);
         services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollTurns,
             Reeve.Infrastructure.Workloads.PluginRoll.PostgresPluginRollTurns>();

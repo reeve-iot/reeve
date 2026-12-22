@@ -5,8 +5,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Tests.Plugins.Cluster;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -18,7 +16,6 @@ public sealed class WorkloadSessionReloadGuardTests
     private static readonly Guid PluginInstance = new("11111111-1111-1111-1111-111111111111");
     private static readonly Guid WorkloadA = new("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static readonly Guid WorkloadB = new("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     [Fact]
     public async Task Every_workload_of_the_plugin_is_fenced_for_the_length_of_the_bracket()
@@ -48,62 +45,6 @@ public sealed class WorkloadSessionReloadGuardTests
 
         fencedWhenEvacuated.Should().Equal([true, true]);
         harness.Evacuated.Should().Equal([WorkloadA, WorkloadB]);
-    }
-
-    [Fact]
-    public async Task The_bracket_does_not_open_while_a_session_is_still_live()
-    {
-        var time = new TimerLog();
-        var harness = new Harness([WorkloadA], waitClock: time);
-        var lease = harness.LocalSessions.Enter(WorkloadA, Guid.NewGuid());
-
-        var beginning = harness.Guard.BeginAsync(PluginInstance, default).AsTask();
-        await time.TimerWithDue(TimeSpan.FromSeconds(30)).WaitAsync(Patience);
-        beginning.IsCompleted.Should().BeFalse("the bracket must not open while the session is live");
-        harness.LocalSessions.PendingWaiters.Should().Be(1, "Begin waits on the session's close, not on anything else");
-
-        lease.Dispose();
-        await using var bracket = await beginning.WaitAsync(Patience);
-
-        harness.LocalSessions.IsLive(WorkloadA).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_session_that_never_closes_does_not_hold_the_bracket_shut()
-    {
-        var time = new TimerLog();
-        var harness = new Harness([WorkloadA], evacuationTimeoutSeconds: 1, waitClock: time);
-        using var neverLeaves = harness.LocalSessions.Enter(WorkloadA, Guid.NewGuid());
-
-        await using var bracket = await BeginPastTheDeadlineAsync(harness, time);
-
-        harness.Warnings.Should().ContainSingle(w => w.Contains(WorkloadA.ToString()));
-    }
-
-    [Fact]
-    public async Task Every_workload_still_live_at_the_deadline_is_named_not_just_the_first()
-    {
-        var time = new TimerLog();
-        var harness = new Harness([WorkloadA, WorkloadB], evacuationTimeoutSeconds: 1, waitClock: time);
-        using var firstNeverLeaves = harness.LocalSessions.Enter(WorkloadA, Guid.NewGuid());
-        using var secondNeverLeaves = harness.LocalSessions.Enter(WorkloadB, Guid.NewGuid());
-
-        await using var bracket = await BeginPastTheDeadlineAsync(harness, time);
-
-        harness.Warnings.Should().Contain(w => w.Contains(WorkloadA.ToString()));
-        harness.Warnings.Should().Contain(w => w.Contains(WorkloadB.ToString()));
-    }
-
-    [Fact]
-    public async Task The_wait_covers_every_workload_not_only_the_first()
-    {
-        var time = new TimerLog();
-        var harness = new Harness([WorkloadA, WorkloadB], evacuationTimeoutSeconds: 1, waitClock: time);
-        using var secondNeverLeaves = harness.LocalSessions.Enter(WorkloadB, Guid.NewGuid());
-
-        await using var bracket = await BeginPastTheDeadlineAsync(harness, time);
-
-        harness.Warnings.Should().ContainSingle(w => w.Contains(WorkloadB.ToString()));
     }
 
     [Fact]
@@ -260,28 +201,17 @@ public sealed class WorkloadSessionReloadGuardTests
                 : Task.CompletedTask;
     }
 
-    private static async Task<IAsyncDisposable> BeginPastTheDeadlineAsync(Harness harness, TimerLog time)
-    {
-        var beginning = harness.Guard.BeginAsync(PluginInstance, default).AsTask();
-        await time.TimerWithDue(TimeSpan.FromSeconds(1)).WaitAsync(Patience);
-        time.Advance(TimeSpan.FromSeconds(1));
-        return await beginning.WaitAsync(Patience);
-    }
-
     private sealed class Harness
     {
         public Harness(
             IReadOnlyList<Guid> workloads,
-            int evacuationTimeoutSeconds = 30,
             bool repositoryThrows = false,
             TimeProvider? clock = null,
             int fenceMaxHoldSeconds = 3_600,
-            IPluginRollFenceCheck? fenceCheck = null,
-            TimeProvider? waitClock = null)
+            IPluginRollFenceCheck? fenceCheck = null)
         {
             var options = new WorkloadGatewayOptions
             {
-                InstallEvacuationTimeoutSeconds = evacuationTimeoutSeconds,
                 InstallFenceMaxHoldSeconds = fenceMaxHoldSeconds,
             };
 
@@ -309,18 +239,15 @@ public sealed class WorkloadSessionReloadGuardTests
             var provider = services.BuildServiceProvider();
 
             Fence = new WorkloadRegistrationFence(clock ?? TimeProvider.System);
-            LocalSessions = new ObservationLocalSessions(TimeProvider.System);
             Evacuator = new RecordingEvacuator(Evacuated);
 
             Guard = new WorkloadSessionReloadGuard(
                 Fence,
                 Evacuator,
-                LocalSessions,
                 provider.GetRequiredService<IServiceScopeFactory>(),
                 Options.Create(options),
                 fenceCheck ?? new ScriptedFenceCheck(refuseAt: -1),
-                new CapturingLogger<WorkloadSessionReloadGuard>(Warnings, Notices),
-                waitClock ?? TimeProvider.System);
+                new CapturingLogger<WorkloadSessionReloadGuard>(Warnings, Notices));
         }
 
         public List<Guid> Evacuated { get; } = [];
@@ -330,8 +257,6 @@ public sealed class WorkloadSessionReloadGuardTests
         public List<string> Notices { get; } = [];
 
         public WorkloadRegistrationFence Fence { get; }
-
-        public ObservationLocalSessions LocalSessions { get; }
 
         public RecordingEvacuator Evacuator { get; }
 

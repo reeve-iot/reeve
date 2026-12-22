@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Workloads.Abstractions;
 
@@ -11,12 +10,10 @@ namespace Reeve.Infrastructure.Workloads.Gateway;
 internal sealed partial class WorkloadSessionReloadGuard(
     WorkloadRegistrationFence fence,
     IWorkloadLocalSessionEvacuator evacuator,
-    ObservationLocalSessions localSessions,
     IServiceScopeFactory scopeFactory,
     IOptions<WorkloadGatewayOptions> options,
     IPluginRollFenceCheck fenceCheck,
-    ILogger<WorkloadSessionReloadGuard> logger,
-    TimeProvider time) : IPluginReloadGuard
+    ILogger<WorkloadSessionReloadGuard> logger) : IPluginReloadGuard
 {
     public async ValueTask<IAsyncDisposable> BeginAsync(Guid instanceId, CancellationToken cancellationToken)
     {
@@ -38,8 +35,6 @@ internal sealed partial class WorkloadSessionReloadGuard(
             {
                 await evacuator.EvacuateLocalAsync(workload, reason, cancellationToken).ConfigureAwait(false);
             }
-
-            await WaitForLocalLoopsAsync(workloads, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -49,27 +44,6 @@ internal sealed partial class WorkloadSessionReloadGuard(
 
         LogInstancesFenced(logger, workloads.Count, instanceId);
         return new Bracket(hold, instanceId, logger);
-    }
-
-    private async Task WaitForLocalLoopsAsync(IReadOnlyList<Guid> workloads, CancellationToken cancellationToken)
-    {
-        using var timeout = new CancellationTokenSource(options.Value.InstallEvacuationTimeout, time);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-
-        foreach (var workload in workloads)
-        {
-            try
-            {
-                await localSessions.WhenOldLoopsExitedAsync(workload, Guid.Empty, deadline.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(
-                    "Reloading with workload instance {WorkloadInstanceId} still live after {Timeout}: its session "
-                    + "did not finish closing, so the reloaded plugin may not be told what the old one held.",
-                    workload, options.Value.InstallEvacuationTimeout);
-            }
-        }
     }
 
     private async Task<IReadOnlyList<Guid>> ResolveWorkloadInstanceIdsAsync(Guid instanceId, CancellationToken cancellationToken)

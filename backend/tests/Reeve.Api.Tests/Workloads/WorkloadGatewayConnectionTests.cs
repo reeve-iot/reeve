@@ -11,7 +11,6 @@ using Reeve.Api.Workloads;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -26,7 +25,7 @@ public sealed class WorkloadGatewayConnectionTests
 
     private static WorkloadGatewayConnection NewConnection(
         FakeWebSocket socket, IWorkloadSessionSink sink, DateTimeOffset? expiry = null, TimeProvider? time = null)
-        => new(socket, Instance, Guid.NewGuid(), Hello(), Now, expiry, sink, NoObservationSession.Instance, new FakeConfigActionRunner(), time ?? new FakeTimeProvider(), NullLogger.Instance);
+        => new(socket, Instance, Guid.NewGuid(), Hello(), Now, expiry, sink, new FakeConfigActionRunner(), time ?? new FakeTimeProvider(), NullLogger.Instance);
 
     [Fact]
     public void LastActivityUtc_is_initialized_to_the_connect_time()
@@ -246,38 +245,20 @@ public sealed class WorkloadGatewayConnectionTests
     }
 
     [Fact]
-    public async Task An_abandoned_dispatch_keeps_its_observation_lease_and_outcome_until_the_sink_call_returns()
+    public async Task A_redelivered_frame_is_acked_again_but_reaches_the_sink_once()
     {
         using var socket = new FakeWebSocket();
-        var sink = new BlockingSnapshotSink();
-        var time = new FakeTimeProvider();
-        var lease = Substitute.For<IDisposable>();
-        var observation = Substitute.For<IObservationSession>();
-        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        observation.When(o => o.Completed(Arg.Any<long>())).Do(_ => settled.TrySetResult());
-        observation.Assign(default!, default).ReturnsForAnyArgs(7L);
-        observation.TryBufferAsync(default!, default, default!).ReturnsForAnyArgs(new ValueTask<bool>(false));
-        observation.EnterDispatchAsync(default).ReturnsForAnyArgs(new ValueTask<IDisposable>(lease));
-        var connection = new WorkloadGatewayConnection(
-            socket, Instance, Guid.NewGuid(), Hello(), Now, null, sink, observation, new FakeConfigActionRunner(), time, NullLogger.Instance);
-        socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
-        var receive = connection.ReceiveLoopAsync(() => Now, _ => Task.CompletedTask, CancellationToken.None);
-        await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var sink = new RecordingSink();
+        var connection = NewConnection(socket, sink);
+        var frame = SessionProtocol.Serialize(SessionProtocol.CreateData(new { correlationId = "c1" }, "matterBridgeCanonicalCommand"));
+        socket.EnqueueInbound(frame);
+        socket.EnqueueInbound(frame);
+        socket.CompleteInbound();
 
-        time.Advance(HeartbeatPolicy.StalledDispatchTimeout(connection.HeartbeatSeconds));
-        await receive.WaitAsync(TimeSpan.FromSeconds(30));
-        var settledWhileStalled = observation.ReceivedCalls()
-            .Any(call => call.GetMethodInfo().Name is nameof(IObservationSession.Completed) or nameof(IObservationSession.Abandoned));
-        var releasedWhileStalled = lease.ReceivedCalls().Any();
-        sink.Release.TrySetResult();
-        await settled.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await connection.ReceiveLoopAsync(() => Now, _ => Task.CompletedTask, CancellationToken.None);
 
-        connection.IsClosed.Should().BeTrue();
-        settledWhileStalled.Should().BeFalse();
-        releasedWhileStalled.Should().BeFalse("a reconnected session must not dispatch beside the stalled call");
-        observation.Received(1).Completed(7L);
-        lease.Received(1).Dispose();
-        observation.DidNotReceive().Abandoned(Arg.Any<long>());
+        sink.DataFrames.Should().ContainSingle();
+        socket.SentFrames.Count(sent => sent.Type == SessionFrameType.Ack).Should().Be(2);
     }
 
     [Fact]

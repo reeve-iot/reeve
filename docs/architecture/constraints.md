@@ -142,8 +142,7 @@ plugin probes for a capability and degrades, and never catches an exception to d
 Code that passes a running plugin to a request or background work gets it from the instance manager's checked
 accessors (`GetPlugin`, `GetOutputPlugin(s)` and the peer-callable, discovery and HTTP-endpoint lookups). They
 refuse unless the pinned `plugin_instance` generation admits the instance. `GetLoadedPlugin` skips the check
-and is for the observation members of the data-frame router (the consumer, the incarnation and the version) and
-the observation follow set only: it answers a copy that runs in this process and never a remote object.
+and answers a copy that runs in this process and never a remote object; nothing outside the instance manager uses it.
 `GetLoadedOrRemotePlugin` is the lookup of management listings, views, navigation, the action list and diagnostics,
 and of the data-frame router's telemetry and data-frame ingestors and its "is the owner running" question, so that a
 backend sends an adapter's frames to the one copy; it answers the local copy, else a
@@ -195,8 +194,8 @@ election on the broker or the distributed cache.
 
 ### Plugin-derived state keeps the plugin id, never the plugin
 
-A long-lived host component that holds state derived from a plugin (an observation holder, session, checkpointer,
-timer, cache or subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference outlives the instance it came from.
+A long-lived host component that holds state derived from a plugin (a session, timer, cache or
+subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference outlives the instance it came from.
 
 ### A plugin type id has one form and is compared exactly
 
@@ -392,9 +391,7 @@ open of a scope, the start and ended calls of a flow, the menu read, a discovery
 30 s. The camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The
 open and the sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or
 data frame carries 30 s and its failure leaves the session open, and the gateway's own bound on a stalled dispatch
-closes a session only when one envelope's dispatch outlasts it. An observation and a gap notice carry 30 s, and a
-failure of either is recorded by the reader as a failed observer. A checkpoint create or restore carries the handover
-drain timeout plus 10 s and at least 30 s, so the proxy never reports a timeout before the bound its caller waits. The
+closes a session only when one envelope's dispatch outlasts it. The
 capture of drain state carries the manager's capture budget plus 10 s and at least 30 s, its restore 30 s, and either
 failing leaves the reload going without the state. A flow's submit, a view build, a diagnostics collection, a
 diagnostics view and an onboarding context or commission carry the caller's bound plus 10 s and at least 30 s (for the
@@ -933,7 +930,7 @@ Window claims (fire de-duplication, trigger cooldowns, the baby monitor's sound 
 
 Some short-lived state lives only in Redis and expires by itself. The baby monitor keeps its sessions, claims, command stream and episode state there (see [the baby monitor](baby-monitor.md)), and a loss makes the phone alarm rather than treat the evaluator as alive. The camera motion gate keeps its motion stretches and pan-tilt-zoom quiet windows there and reports no motion while Redis is unreachable. A plugin flow's state, owner and end are Redis state: a step write and the end it causes commit in one transaction conditioned on the stored owner, and `SET … NX` claims on `configflow:tombstone:{flowId}` and `configflow:hookinvoked:{flowId}` decide which end wins and who calls the plugin.
 
-The app always runs as a cluster, with one replica or many: the Matter live-state relay, the plugin roll's census, the host-build comparison, the observation-replication default and the replica-id conflict check run at every replica count, and no setting switches any of them off. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
+The app always runs as a cluster, with one replica or many: the Matter live-state relay, the plugin roll's census, the host-build comparison and the replica-id conflict check run at every replica count, and no setting switches any of them off. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
 Rate limits are not a cluster primitive. The named policies and the failed-login gate count in Redis on every replica count and fail closed. The workload handshake limiter is per replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget, fire de-duplication or run lock unfilled refuses to start.
 
@@ -1007,7 +1004,6 @@ An operation that must be atomic in Redis uses one native command (`GETDEL`, `SE
 - A condition check blocks a thread-pool thread, and a timed-out check reads as `false`. A path that admits on a Redis error, or runs per reading or per frame, must not decide with a condition. Use `SET … IFEQ` or `DELEX … IFEQ` for a compare-and-set on one key, and decide from what an unconditional transaction returns otherwise.
 - A write a retry may repeat must be idempotent. Keep a budget a retry touches as a set of ids, not a counter (`ZADD NX` to take, `ZREM` to release).
 - A native compare-and-set that replies "not written" means that only while no command retry (`WithRetry`) wraps the database.
-- Observation replication appends with a single unconditioned `MULTI` and no `MINID` or age-based retention, because stream ids carry no time and age-based trimming would drop a live long session.
 
 ### The worker thread pool has a floor of sixteen threads
 

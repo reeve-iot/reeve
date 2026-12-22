@@ -55,8 +55,7 @@ public sealed class DevicesCommandRefusalTests
         _devices.SendCanonicalCommandFromValuesAsync(default, default, default!, default, default).ReturnsForAnyArgs(_ => Refuse(code));
         sources.SendCanonicalCommandToSourceAsync(default, default, default!, default, default).ReturnsForAnyArgs(_ => Refuse(code));
         sources.SendCanonicalCommandFromValuesToSourceAsync(default, default, default!, default, default).ReturnsForAnyArgs(_ => Refuse(code));
-        var physical = new PhysicalDevicesController(Substitute.For<IPhysicalDeviceService>(), sources, Substitute.For<ILogicalDeviceService>(),
-            Substitute.For<IWorkloadObservationDiagnostics>(), Substitute.For<IAuthorizationService>())
+        var physical = new PhysicalDevicesController(Substitute.For<IPhysicalDeviceService>(), sources, Substitute.For<ILogicalDeviceService>())
         {
             ControllerContext = Controller().ControllerContext,
         };

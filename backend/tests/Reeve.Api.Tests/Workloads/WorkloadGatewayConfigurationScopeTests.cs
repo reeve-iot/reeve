@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading.Channels;
@@ -19,7 +18,6 @@ using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -98,42 +96,6 @@ public sealed class WorkloadGatewayConfigurationScopeTests
     }
 
     [Fact]
-    public async Task A_frame_the_replica_does_not_serve_is_reported_to_the_observation_as_abandoned_and_never_completed()
-    {
-        var runner = new FakeConfigActionRunner { Serves = false };
-        var observation = new SettlementRecorder();
-        await using var session = await OpenSessionAsync(new ProbeSink(ObservedState), runner, observation);
-
-        session.Socket.Send(StateFrame().Frame);
-
-        (await observation.Abandoned.Task.WaitAsync(Bound)).Should().Be(1);
-        await session.Completion.WaitAsync(Bound);
-        observation.CompletedFrames.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_refused_frame_is_abandoned_in_the_observation_before_the_session_close_begins()
-    {
-        var runner = new FakeConfigActionRunner { Serves = false };
-        var observation = new SettlementRecorder();
-        var socket = new GatewaySocket(HelloFrame());
-        socket.CloseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        socket.AbandonedAtClose = () => observation.Abandoned.Task.IsCompleted;
-        await using var session = await OpenSessionAsync(new ProbeSink(ObservedState), runner, observation, socket);
-
-        session.Socket.Send(StateFrame().Frame);
-
-        try
-        {
-            (await socket.CloseEntered.Task.WaitAsync(Bound)).Should().BeTrue();
-        }
-        finally
-        {
-            socket.CloseGate.TrySetResult();
-        }
-    }
-
-    [Fact]
     public async Task A_refused_frame_ends_the_session_although_the_peer_never_answers_the_close()
     {
         var runner = new FakeConfigActionRunner { Serves = false };
@@ -141,7 +103,7 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         {
             PeerCloseReply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
         };
-        await using var session = await OpenSessionAsync(new ProbeSink(ObservedState), runner, null, socket);
+        await using var session = await OpenSessionAsync(new ProbeSink(ObservedState), runner, socket);
 
         try
         {
@@ -173,12 +135,12 @@ public sealed class WorkloadGatewayConfigurationScopeTests
             new HelloFrame(Instance.ToString(), "1.0.0", "spec-hash", new ProtocolRange("1", "1"))));
 
     private async Task<OpenSession> OpenSessionAsync(
-        IWorkloadSessionSink sink, IConfigActionRunner runner, IObservationSession? observation = null, GatewaySocket? gatewaySocket = null)
+        IWorkloadSessionSink sink, IConfigActionRunner runner, GatewaySocket? gatewaySocket = null)
     {
         var socket = gatewaySocket ?? new GatewaySocket(HelloFrame());
         var tokenInfo = new WorkloadTokenInfo(Guid.NewGuid(), Instance, "rwt_pre", Now, null, null, IsActive: true);
         var disconnect = new DisconnectRecorder();
-        var context = new DefaultHttpContext { RequestServices = Services(sink, runner, tokenInfo, disconnect, observation ?? NoObservationSession.Instance) };
+        var context = new DefaultHttpContext { RequestServices = Services(sink, runner, tokenInfo, disconnect) };
 
         Task completion;
         using (scopes.BeginUnitOfWork())
@@ -193,8 +155,7 @@ public sealed class WorkloadGatewayConfigurationScopeTests
     }
 
     private static ServiceProvider Services(
-        IWorkloadSessionSink sink, IConfigActionRunner runner, WorkloadTokenInfo tokenInfo, IWorkloadSessionDiagnosticsRecorder recorder,
-        IObservationSession observation)
+        IWorkloadSessionSink sink, IConfigActionRunner runner, WorkloadTokenInfo tokenInfo, IWorkloadSessionDiagnosticsRecorder recorder)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
@@ -206,17 +167,10 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         services.AddSingleton(sink);
         services.AddSingleton(runner);
         services.AddSingleton(recorder);
-        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadObservationReplicationOptions()));
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadGatewayOptions { ServerPingSeconds = 3600 }));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IWorkloadRegistrationFence>(
             sp => new WorkloadRegistrationFence(sp.GetRequiredService<TimeProvider>()));
-        var observations = Substitute.For<IObservationSessionFactory>();
-        observations.ReserveAsync(default, default, default, default).ReturnsForAnyArgs(call =>
-            Task.FromResult(new ObservationRegistration(call.ArgAt<Guid>(0), call.ArgAt<Guid>(1), call.ArgAt<long>(2), null)));
-        observations.CreateAsync(default!, default!, default!, default)
-            .ReturnsForAnyArgs(Task.FromResult(observation));
-        services.AddSingleton(observations);
         var rateLimiter = Substitute.For<IWorkloadHandshakeRateLimiter>();
         rateLimiter.TryAcquireAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
         services.AddSingleton(rateLimiter);
@@ -239,36 +193,6 @@ public sealed class WorkloadGatewayConfigurationScopeTests
             socket.Close();
             await completion.WaitAsync(Bound);
         }
-    }
-
-    private sealed class SettlementRecorder : IObservationSession
-    {
-        private readonly ConcurrentQueue<long> completed = new();
-        private long assigned;
-
-        public TaskCompletionSource<long> Abandoned { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public IReadOnlyCollection<long> CompletedFrames => [.. completed];
-
-        public long Assign(SessionEnvelope envelope, DateTimeOffset receivedAtUtc) => Interlocked.Increment(ref assigned);
-
-        void IObservationSession.Completed(long q) => completed.Enqueue(q);
-
-        void IObservationSession.Abandoned(long q) => Abandoned.TrySetResult(q);
-
-        public ValueTask<IDisposable> EnterDispatchAsync(CancellationToken ct) => NoObservationSession.Instance.EnterDispatchAsync(ct);
-
-        public ValueTask<bool> TryBufferAsync(SessionEnvelope envelope, long q, Func<Task> dispatch) => new(false);
-
-        public (long Q, StreamId? ResumeId) CheckpointPosition() => (0, null);
-
-        public Task CheckpointNowAsync(CancellationToken ct) => Task.CompletedTask;
-
-        public Task RunAsync(CancellationToken ct) => Task.CompletedTask;
-
-        public Task CloseAsync(CancellationToken ct) => Task.CompletedTask;
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class DisconnectRecorder : IWorkloadSessionDiagnosticsRecorder
@@ -327,15 +251,12 @@ public sealed class WorkloadGatewayConfigurationScopeTests
     private sealed class GatewaySocket : WebSocket
     {
         private readonly Channel<string?> inbound = Channel.CreateUnbounded<string?>();
-        private readonly ConcurrentQueue<string> acked = new();
 
         public GatewaySocket(string hello) => inbound.Writer.TryWrite(hello);
 
         public string? CloseDescription { get; private set; }
 
         public TaskCompletionSource HelloAcknowledged { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public IReadOnlyCollection<string> AckedMessageIds => [.. acked];
 
         public void Send(string frame) => inbound.Writer.TryWrite(frame);
 
@@ -346,12 +267,6 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         public override WebSocketState State => WebSocketState.Open;
         public override string? SubProtocol => null;
         public override void Abort() { }
-        public TaskCompletionSource? CloseGate { get; set; }
-
-        public Func<bool> AbandonedAtClose { get; set; } = () => false;
-
-        public TaskCompletionSource<bool> CloseEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
         public TaskCompletionSource? PeerCloseReply { get; set; }
 
         public override async Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
@@ -360,11 +275,10 @@ public sealed class WorkloadGatewayConfigurationScopeTests
             if (PeerCloseReply is { } reply) await reply.Task;
         }
 
-        public override async Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
         {
             CloseDescription ??= statusDescription;
-            CloseEntered.TrySetResult(AbandonedAtClose());
-            if (CloseGate is { } gate) await gate.Task;
+            return Task.CompletedTask;
         }
         public override void Dispose() { }
 
@@ -383,9 +297,6 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         {
             var parsed = SessionProtocol.Parse(Encoding.UTF8.GetString(buffer.Array!, buffer.Offset, buffer.Count));
             if (parsed.Envelope is { Type: SessionFrameType.HelloAck }) HelloAcknowledged.TrySetResult();
-            if (parsed.Envelope is { Type: SessionFrameType.Ack } ack &&
-                SessionProtocol.TryReadPayload<AckFrame>(ack) is { IsSuccess: true, Payload: { } frame })
-                acked.Enqueue(frame.AckedMessageId);
             return Task.CompletedTask;
         }
     }

@@ -58,15 +58,6 @@
     <Project Path="backend/tests/Fixtures/PluginWithBlocksOnly/PluginWithBlocksOnly.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.Missing/PluginWithPartialTypeLoad.Missing.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.NoneLoad/PluginWithPartialTypeLoad.NoneLoad.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithObserver/PluginWithObserver.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithObserverConstantCheckpoint/PluginWithObserverConstantCheckpoint.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithObserverDrifting/PluginWithObserverDrifting.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithObserverStateDrifting/PluginWithObserverStateDrifting.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithObserverGapEffectful/PluginWithObserverGapEffectful.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithObserverEffectful/PluginWithObserverEffectful.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithObserverFaulting/PluginWithObserverFaulting.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithObserverNoCheckpoint/PluginWithObserverNoCheckpoint.csproj" />
-    <Project Path="backend/tests/Fixtures/PluginWithObserverSlow/PluginWithObserverSlow.csproj" />
   </Folder>
   <Folder Name="/mobile/">
     <Project Path="mobile/Reeve.Mobile.Core/Reeve.Mobile.Core.csproj" />

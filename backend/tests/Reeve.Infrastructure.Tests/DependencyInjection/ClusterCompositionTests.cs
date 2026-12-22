@@ -10,9 +10,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.DependencyInjection;
-using Reeve.Infrastructure.HealthChecks;
 using Reeve.Infrastructure.Integrations.MatterBridge;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using ReeveWorkflow.EntityFrameworkCore;
 using StackExchange.Redis;
 
@@ -40,8 +38,6 @@ public sealed class ClusterCompositionTests
         services.WithFixedBackendSilos();
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.RemoveAll<ObservationRedisConnection>();
-        services.AddSingleton(new ObservationRedisConnection(Substitute.For<IConnectionMultiplexer>()));
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         await using var provider = services.BuildServiceProvider();
 
@@ -53,47 +49,6 @@ public sealed class ClusterCompositionTests
         relay.Should().BeOfType<MatterBridgeLiveStateRelay>();
         pressRelay.Should().BeOfType<MatterBridgeButtonPressRelay>();
         forwarderRegistered.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Explicit_setting_is_bound_and_shared_by_the_infrastructure_composition()
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
-            ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
-            ["REPLICA_ID"] = "test-replica",
-            ["Authentication:Jwt:SigningKey"] = new string('j', 64),
-            ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
-            ["Redis:ConnectionString"] = "127.0.0.1:1",
-            ["Workloads:ObservationReplication:Enabled"] = "true",
-        }).Build();
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IConfiguration>(configuration);
-        services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
-        services.AddClusterCapture(configuration);
-        services.WithoutNativeBootLoad();
-        services.RemoveAll<IConnectionMultiplexer>();
-        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.RemoveAll<ObservationRedisConnection>();
-        services.AddSingleton(new ObservationRedisConnection(Substitute.For<IConnectionMultiplexer>()));
-        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        await using var provider = services.BuildServiceProvider();
-
-        var observationMode = provider.GetRequiredService<IObservationReplicationMode>();
-        observationMode.Enabled.Should().BeTrue();
-        var sessionFactory = (ObservationSessionFactory)provider.GetRequiredService<IObservationSessionFactory>();
-        sessionFactory.ReplicationMode.Should().BeSameAs(observationMode);
-        ((ObservationOptInResolver)provider.GetRequiredService<IObservationOptInResolver>())
-            .ReplicationMode.Should().BeSameAs(observationMode);
-        provider.GetRequiredService<ObservationReaderService>().ReplicationMode.Should().BeSameAs(observationMode);
-        ((WorkloadObservationViews)provider.GetRequiredService<IWorkloadObservationViews>())
-            .ReplicationMode.Should().BeSameAs(observationMode);
-        provider.GetRequiredService<ObservationSweeper>().ReplicationMode.Should().BeSameAs(observationMode);
-        provider.GetRequiredService<ObservationReplicationHealthCheck>().ReplicationMode.Should().BeSameAs(observationMode);
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

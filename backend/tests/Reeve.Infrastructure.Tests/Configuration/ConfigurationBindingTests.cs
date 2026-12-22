@@ -68,8 +68,6 @@ public sealed class ConfigurationBindingTests
         Setting<AutomationFreshnessOptions>("Automations:Freshness:StaleTtlSeconds", "77", o => o.StaleTtl, TimeSpan.FromSeconds(77)),
         Setting<CameraMotionOptions>("CameraMotion:PtzQuietSeconds", "33", o => o.PtzQuietSeconds, 33),
         Setting<Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions>("Workloads:Gateway:HelloTimeoutSeconds", "11", o => o.HelloTimeout, TimeSpan.FromSeconds(11)),
-        Setting<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions>(
-            "Workloads:ObservationReplication:PerStreamBudgetBytes", "16777216", o => o.PerStreamBudgetBytes, 16L * 1024 * 1024),
         Setting<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOptions>("Workloads:OrphanSweep:MaxOrphansPerPass", "9", o => o.MaxOrphansPerPass, 9),
         Setting<CameraMediaOptions>("Cameras:Media:MaxViewersPerCamera", "6", o => o.MaxViewers, 6),
         Setting<CameraMediaPlaneOptions>("Cameras:MediaPlane:IngestCapacity", "9", o => o.IngestCapacity, 9),

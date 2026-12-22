@@ -221,17 +221,6 @@ public sealed class MetricStreamSizingTests
     }
 
     [Fact]
-    public void An_observation_stream_keeps_a_series_per_workload_past_the_host_default()
-    {
-        var points = RecordDistinctValues(
-            null,
-            ReeveMetricStreams.DefaultCardinalityLimit * 2,
-            factory => factory.Create(ObservationMetrics.MeterName));
-
-        points.Should().NotContain(p => p.IsOverflow).And.HaveCount(ReeveMetricStreams.DefaultCardinalityLimit * 2);
-    }
-
-    [Fact]
     public void Route_match_attempts_keep_a_series_per_route()
     {
         const int routes = 500;

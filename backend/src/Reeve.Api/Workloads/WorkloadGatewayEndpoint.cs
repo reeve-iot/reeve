@@ -8,7 +8,6 @@ using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.PluginDeployment;
 
@@ -21,8 +20,6 @@ public static partial class WorkloadGatewayEndpoint
     private const string BearerPrefix = "Bearer ";
 
     private const string ShuttingDownReason = "the replica is shutting down";
-
-    private static readonly TimeSpan ObservationCloseMargin = TimeSpan.FromSeconds(5);
 
     public static void MapWorkloadGateway(this WebApplication app)
     {
@@ -106,8 +103,6 @@ public static partial class WorkloadGatewayEndpoint
         var options = context.RequestServices.GetRequiredService<IOptions<WorkloadGatewayOptions>>().Value;
         var registry = context.RequestServices.GetRequiredService<IWorkloadSessionRegistry>();
         var sink = context.RequestServices.GetRequiredService<IWorkloadSessionSink>();
-        var observationFactory = context.RequestServices.GetRequiredService<IObservationSessionFactory>();
-        var observationOptions = context.RequestServices.GetRequiredService<IOptions<WorkloadObservationReplicationOptions>>().Value;
         var time = context.RequestServices.GetRequiredService<TimeProvider>();
 
         HelloFrame? hello;
@@ -169,7 +164,6 @@ public static partial class WorkloadGatewayEndpoint
         }
 
         var now = clock.UtcNow;
-        var observation = new DeferredObservationSession();
         await using var connection = new WorkloadGatewayConnection(
             socket,
             routeInstanceId,
@@ -178,7 +172,6 @@ public static partial class WorkloadGatewayEndpoint
             now,
             tokenInfo.ExpiresAtUtc,
             sink,
-            observation,
             context.RequestServices.GetRequiredService<IConfigActionRunner>(),
             time,
             logger);
@@ -187,7 +180,6 @@ public static partial class WorkloadGatewayEndpoint
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, connection.ClosingToken, shutdownScope.Token);
         Task<WorkloadSessionDisconnectCause?> receive = Task.FromResult<WorkloadSessionDisconnectCause?>(null);
         Task<WorkloadSessionDisconnectCause> heartbeat = Task.FromResult(WorkloadSessionDisconnectCause.None);
-        var observationRun = Task.CompletedTask;
         try
         {
             try
@@ -215,8 +207,6 @@ public static partial class WorkloadGatewayEndpoint
                 return;
             }
 
-            var registeredAt = time.GetTimestamp();
-            var observationRegistration = await ReserveObservationAsync(observationFactory, routeInstanceId, registeredAt, connection, logger, context.RequestAborted);
             LogSessionEstablished(logger, connection.SessionId, routeInstanceId, hello.SpecHash, hello.AppVersion, hello.Protocol.Version);
 
             await RecordAttemptBestEffortAsync(context, routeInstanceId, WorkloadSessionAttemptState.SessionLive, null, tokenVerified: true);
@@ -229,8 +219,6 @@ public static partial class WorkloadGatewayEndpoint
 
             await RefundSuccessfulHandshakePermitAsync(rateLimiter, source, logger, context.RequestAborted);
 
-            observation.Set(await CreateObservationAsync(observationFactory, observationRegistration, connection, registry, logger, context.RequestAborted));
-            observationRun = await StartObservationAsync(observation, sessionCts.Token);
             receive = UnflowedStart.Run(() => connection.ReceiveLoopAsync(
                 () => clock.UtcNow,
                 activityUtc => TouchAsync(registry, routeInstanceId, connection.SessionId, activityUtc),
@@ -252,29 +240,10 @@ public static partial class WorkloadGatewayEndpoint
             await connection.CloseAsync("session ended", CancellationToken.None);
             var heartbeatCause = await SwallowCause(heartbeat);
             var receiveCause = await SwallowReceiveCause(receive);
-            await CloseObservationAsync(observation, observationRun, observationOptions, time, connection.SessionId, logger);
             var disconnectCause = DisconnectCauseOf(heartbeatCause, connection, receiveCause);
             await RecordDisconnectBestEffortAsync(context, routeInstanceId, disconnectCause, null, tokenVerified: true);
             LogWorkloadSessionClosed(logger, connection.SessionId, routeInstanceId);
         }
-    }
-
-    private static async Task<Task> StartObservationAsync(DeferredObservationSession observation, CancellationToken cancellationToken)
-    {
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var run = UnflowedStart.Run(() =>
-        {
-            try
-            {
-                return observation.RunAsync(cancellationToken);
-            }
-            finally
-            {
-                started.TrySetResult();
-            }
-        });
-        await started.Task;
-        return run;
     }
 
     private static async Task RejectHelloAsync(HttpContext context, WebSocket socket, Guid routeInstanceId,
@@ -317,98 +286,6 @@ public static partial class WorkloadGatewayEndpoint
         var tokenService = context.RequestServices.GetRequiredService<IWorkloadTokenService>();
         var current = await tokenService.ResolveAsync(rawToken, context.RequestAborted);
         return current is not null && current.Id == handshakeToken.Id;
-    }
-
-    private static async Task<ObservationRegistration> ReserveObservationAsync(
-        IObservationSessionFactory factory,
-        Guid instanceId,
-        long registeredAt,
-        WorkloadGatewayConnection connection,
-        ILogger logger,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await factory.ReserveAsync(instanceId, connection.SessionId, registeredAt, cancellationToken);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "Reserving the observation generation of workload session {SessionId} of instance {InstanceId} failed; it is drawn at the first open.", connection.SessionId, instanceId);
-            return new ObservationRegistration(instanceId, connection.SessionId, registeredAt, null);
-        }
-    }
-
-    private static async Task<IObservationSession> CreateObservationAsync(
-        IObservationSessionFactory factory,
-        ObservationRegistration registration,
-        WorkloadGatewayConnection connection,
-        IWorkloadSessionRegistry registry,
-        ILogger logger,
-        CancellationToken cancellationToken)
-    {
-        var instanceId = registration.InstanceId;
-        try
-        {
-            return await factory.CreateAsync(
-                registration,
-                async ct => (await registry.GetSessionAsync(instanceId, ct))?.SessionId == connection.SessionId,
-                reason => connection.CloseAsync(reason, WorkloadSessionDisconnectCause.Superseded, CancellationToken.None).AsTask(),
-                cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Observation replication for workload session {SessionId} of instance {InstanceId} could not start; the session continues without it.", connection.SessionId, instanceId);
-            return NoObservationSession.Instance;
-        }
-    }
-
-    private static async Task CloseObservationAsync(
-        IObservationSession observation,
-        Task run,
-        WorkloadObservationReplicationOptions options,
-        TimeProvider time,
-        Guid sessionId,
-        ILogger logger)
-    {
-        using var bound = new CancellationTokenSource(TimeSpan.FromMilliseconds(options.CloseFlushMilliseconds) + ObservationCloseMargin, time);
-        try
-        {
-            await observation.CloseAsync(bound.Token).WaitAsync(bound.Token);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Closing the observation session of workload session {SessionId} did not finish; it is left unclean.", sessionId);
-        }
-
-        try
-        {
-            await FinishObservationAsync(observation, run, sessionId, logger).WaitAsync(bound.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            logger.LogWarning("The observation writer of workload session {SessionId} is still stopping; releasing it in the background.", sessionId);
-        }
-    }
-
-    private static async Task FinishObservationAsync(IObservationSession observation, Task run, Guid sessionId, ILogger logger)
-    {
-        try
-        {
-            await run;
-        }
-        catch (Exception ex)
-        {
-            LogObservationWriterFailed(logger, ex, sessionId);
-        }
-
-        try
-        {
-            await observation.DisposeAsync();
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Disposing the observation session of workload session {SessionId} failed.", sessionId);
-        }
     }
 
     private static async Task RemoveBestEffortAsync(IWorkloadSessionRegistry registry, Guid instanceId, Guid sessionId, ILogger logger)
@@ -667,7 +544,4 @@ public static partial class WorkloadGatewayEndpoint
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Workload session {SessionId} for instance {InstanceId} closed.")]
     private static partial void LogWorkloadSessionClosed(ILogger logger, Guid sessionId, Guid instanceId);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "The observation writer of workload session {SessionId} ended with an error.")]
-    private static partial void LogObservationWriterFailed(ILogger logger, Exception exception, Guid sessionId);
 }

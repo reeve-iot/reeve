@@ -11,7 +11,6 @@ using Reeve.Application.Automations;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.DependencyInjection;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using ReeveWorkflow.Abstractions;
 using StackExchange.Redis;
 using Xunit;
@@ -47,8 +46,6 @@ public sealed class TriggerLanesCompositionTests
         services.AddSingleton(Substitute.For<IWorkflowEngine>());
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.RemoveAll<ObservationRedisConnection>();
-        services.AddSingleton(new ObservationRedisConnection(Substitute.For<IConnectionMultiplexer>()));
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>());
         await using var provider = services.BuildServiceProvider();

@@ -18,7 +18,6 @@ using Reeve.Contracts.Workloads;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Workloads.Abstractions;
 using Reeve.Tests.Shared;
@@ -236,24 +235,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
     }
 
     [Fact]
-    public async Task A_connection_closed_because_observation_replication_found_a_newer_session_records_superseded()
-    {
-        var recorder = new CapturingRecorder();
-        using var socket = new SessionFakeWebSocket();
-        var observations = ObservationFactory(close =>
-        {
-            var session = Substitute.For<IObservationSession>();
-            session.RunAsync(Arg.Any<CancellationToken>()).Returns(_ => close("superseded by a newer session"));
-            return Task.FromResult(session);
-        });
-
-        await RunSessionAsync(recorder, socket, observations: observations);
-
-        recorder.Disconnects.Should().ContainSingle()
-            .Which.Cause.Should().Be(WorkloadSessionDisconnectCause.Superseded, "the server closed the connection, not the client");
-    }
-
-    [Fact]
     public async Task A_connection_the_registry_supersedes_with_a_newer_session_records_superseded()
     {
         var recorder = new CapturingRecorder();
@@ -448,7 +429,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         AdvancingClock? clock = null,
         int pingSeconds = 3600,
         IWorkloadSessionRegistry? registry = null,
-        IObservationSessionFactory? observations = null,
         TimeProvider? time = null,
         TokenRevocation revocation = TokenRevocation.None)
     {
@@ -461,11 +441,9 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         services.AddSingleton(registry ?? new NoopSessionRegistry());
         services.AddSingleton<IWorkloadSessionSink, NoopSessionSink>();
         services.AddSingleton<Reeve.Application.Generations.IConfigActionRunner>(new FakeConfigActionRunner());
-        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadObservationReplicationOptions()));
         services.AddSingleton(time ?? TimeProvider.System);
         services.AddSingleton<IWorkloadRegistrationFence>(
             sp => new WorkloadRegistrationFence(sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton(observations ?? ObservationFactory(_ => Task.FromResult<IObservationSession>(NoObservationSession.Instance)));
         services.Configure<WorkloadGatewayOptions>(o => { });
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadGatewayOptions { ServerPingSeconds = pingSeconds }));
 
@@ -488,16 +466,6 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await WorkloadGatewayEndpoint.RunSessionForTestAsync(context, socket, RouteInstance, SessionRawToken, tokenInfo, source: "test", cts.Token);
-    }
-
-    private static IObservationSessionFactory ObservationFactory(Func<Func<string, Task>, Task<IObservationSession>> create)
-    {
-        var observations = Substitute.For<IObservationSessionFactory>();
-        observations.ReserveAsync(default, default, default, default).ReturnsForAnyArgs(call =>
-            Task.FromResult(new ObservationRegistration(call.ArgAt<Guid>(0), call.ArgAt<Guid>(1), call.ArgAt<long>(2), null)));
-        observations.CreateAsync(default!, default!, default!, default)
-            .ReturnsForAnyArgs(call => create(call.ArgAt<Func<string, Task>>(2)));
-        return observations;
     }
 
     private sealed class PingClock : FakeTimeProvider

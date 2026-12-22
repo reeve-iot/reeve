@@ -21,14 +21,6 @@ internal sealed class ObservedTimeProvider : FakeTimeProvider
         }
     }
 
-    public int CreatedCount(TimeSpan dueTime)
-    {
-        lock (gate)
-        {
-            return created.GetValueOrDefault(dueTime);
-        }
-    }
-
     public async Task WaitForTimerAsync(TimeSpan dueTime, int count = 1)
     {
         Task wait;

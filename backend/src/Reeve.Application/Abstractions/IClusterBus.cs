@@ -39,8 +39,6 @@ public static class ClusterChannels
 
     public const string ModuleSwapAck = "workload_module_swap_ack";
 
-    public const string ObservationAppended = "observation_appended";
-
     public const string HubCredentialRevoked = "hub_credential_revoked";
 
     public const string DeviceIngestViewChanged = "device_ingest_view_changed";
@@ -72,7 +70,6 @@ public static class ClusterChannels
         GatewayFrameNudge,
         WorkloadReconcileRequest,
         ModuleSwapAck,
-        ObservationAppended,
         HubCredentialRevoked,
         DeviceIngestViewChanged,
         DeviceHistorySweepRequested,

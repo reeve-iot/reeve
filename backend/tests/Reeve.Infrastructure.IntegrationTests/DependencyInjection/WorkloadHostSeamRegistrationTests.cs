@@ -247,14 +247,14 @@ public sealed class WorkloadHostSeamRegistrationTests
 
         scope.ServiceProvider.GetServices<IWorkloadHealthContributor>()
             .Should().ContainSingle().Which
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceHealthContributor>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceHealthContributor>();
         scope.ServiceProvider.GetServices<Reeve.Workloads.Core.HealthGate.IRolloutCertifier>()
             .Should().ContainSingle().Which
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceRolloutCertifier>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceRolloutCertifier>();
         scope.ServiceProvider.GetRequiredService<IWorkloadExternalLiveness>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceExternalLiveness>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceExternalLiveness>();
         scope.ServiceProvider.GetRequiredService<Reeve.Workloads.Core.Update.IObservedWorkloadVersionReader>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceObservedVersionReader>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceObservedVersionReader>();
     }
 
     [Fact]
@@ -530,18 +530,6 @@ public sealed class WorkloadHostSeamRegistrationTests
         named.Should().HaveCount(Report(services).OnLibraryDefaults.Count);
         named.Should().Contain(e => e.Message.Contains(nameof(IWorkloadClock), StringComparison.Ordinal));
         named.Should().Contain(e => e.Message.Contains(nameof(IWorkloadInstallationIdentity), StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void The_observation_store_resolves_on_a_connection_of_its_own_created_only_when_used()
-    {
-        using var provider = BuildProvider();
-
-        var store = provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.RedisObservationStore>();
-
-        store.Should().BeSameAs(provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.RedisObservationStore>());
-        provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.ObservationRedisConnection>()
-            .IsConnectionCreated.Should().BeFalse();
     }
 
     private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Workloads.WorkloadDefaultedPortsLogger>

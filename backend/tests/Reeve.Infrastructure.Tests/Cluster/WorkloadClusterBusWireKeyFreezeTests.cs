@@ -11,7 +11,6 @@ using Reeve.Application.Telemetry;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.Workloads.Abstractions;
 using Xunit;
@@ -67,11 +66,6 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
                 Sequence = 1,
             },
             ["replicaId", "pluginTypeId", "loadedVersion", "atUtc", "isAnnounceNudge", "state", "safeMode", "occurrences", "incarnation", "sequence", "blocks", "alertSubscribers", "retirement"]
-        },
-        {
-            ClusterChannels.ObservationAppended,
-            new ObservationAppendedHint(Instance),
-            ["instanceId"]
         },
         {
             ClusterChannels.PluginInstall,

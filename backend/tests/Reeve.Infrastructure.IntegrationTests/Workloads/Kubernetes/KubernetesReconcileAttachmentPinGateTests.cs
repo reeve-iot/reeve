@@ -160,10 +160,10 @@ public sealed class KubernetesReconcileAttachmentPinGateTests
         services.AddSingleton<IWorkloadProviderRegistry>(
             new SingleProviderRegistry(KubernetesProvider.Id, provider));
         services.AddSingleton<IWorkloadInstanceRepository>(new NoOpInstanceRepository());
-        services.AddSingleton<IWorkloadHealthContributor>(new Reeve.Infrastructure.Workloads.Gateway.Observation
-            .PresenceHealthContributor(new Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadPresenceReader(
+        services.AddSingleton<IWorkloadHealthContributor>(new Reeve.Infrastructure.Workloads.Gateway.Sessions
+            .PresenceHealthContributor(new Reeve.Infrastructure.Workloads.Gateway.Sessions.WorkloadPresenceReader(
                 new NoPresenceStore(),
-                NullLogger<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadPresenceReader>.Instance)));
+                NullLogger<Reeve.Infrastructure.Workloads.Gateway.Sessions.WorkloadPresenceReader>.Instance)));
         services.AddSingleton<IWorkloadClock>(new SystemWorkloadClock());
         services.AddSingleton<IWorkloadAuditSink>(new NoWorkloadAuditSink());
         services.AddSingleton<IWorkloadCredentialPort>(new NoCredentialPort());
