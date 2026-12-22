@@ -34,9 +34,9 @@ internal sealed class RevocableCameraStreamResult(
             }
         }
 
-        if (!CredentialTrackingHubFilter.TryTrack(registry, connectionId, http.User, Abort, now))
+        if (!CredentialTrackingHubFilter.TryTrack(registry, connectionId, http.User, Abort))
         {
-            registry.AddUserOnly(connectionId, viewerUserId, Abort, now);
+            registry.AddUserOnly(connectionId, viewerUserId, Abort);
         }
 
         using var windowCloses = viewEndsAtUtc is { } end

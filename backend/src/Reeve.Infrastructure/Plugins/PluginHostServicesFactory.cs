@@ -44,8 +44,7 @@ internal sealed partial class PluginHostServicesFactory : IPluginHostServicesFac
         var stored = context.Flow == PluginHostServicesFlow.ConfigFlow
             ? null
             : context.BuiltOn is { } builtOn
-                ? builtOn.Get<Plugins.Cluster.PluginGrantState>(Plugins.Cluster.PluginGrantConvergence.AggregateType)
-                    .Lookup(context.RepositoryId, context.PluginTypeId)
+                ? builtOn.Grants.Lookup(context.RepositoryId, context.PluginTypeId)
                 : await grantStore.LoadAsync(context.RepositoryId, context.PluginTypeId, ct).ConfigureAwait(false);
         var effective = context.Flow == PluginHostServicesFlow.ConfigFlow
             ? PluginEffectiveGrant.AtRequested(context.Requested)

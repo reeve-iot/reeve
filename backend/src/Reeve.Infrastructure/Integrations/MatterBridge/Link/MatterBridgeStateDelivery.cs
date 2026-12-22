@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.MatterBridge.Protocol;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 
@@ -17,13 +16,9 @@ internal sealed class MatterBridgeStateDelivery(
 
     private readonly Lock gateLock = new();
 
-    [SingleNodeState("Resettable per-device content and availability deduplication baseline.")]
     private volatile ConcurrentDictionary<Guid, LastSentState> lastSentStates = new();
-    [SingleNodeState("Per-device send gates serialize bridge state delivery on this link owner.")]
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> stateSendGates = new();
-    [SingleNodeState("Last state known to have reached the bridge, including deduplicated content.")]
     private readonly ConcurrentDictionary<Guid, HeldState> heldStates = new();
-    [SingleNodeState("Avoids re-reading an unchanged database row that has no bridgeable canonical state.")]
     private readonly ConcurrentDictionary<Guid, MatterBridgeLiveStateProbe> unprojectableStates = new();
 
     private sealed record LastSentState(IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> CanonicalState, bool Online);

@@ -570,14 +570,14 @@ public sealed class WebAuthnServiceTests
             totpChallengeStore: totpChallengeStore);
 
         var verifier = NewVerifier();
-        var token = totpChallengeStore.CreateChallenge(userId, "webauthn", ChallengeBinding.Compute(verifier));
+        var token = await totpChallengeStore.CreateChallengeAsync(userId, "webauthn", ChallengeBinding.Compute(verifier));
 
         Func<Task> act = async () => await service.BeginAssertionAsync(token, NewVerifier());
 
         (await act.Should().ThrowAsync<WebAuthnVerificationException>())
             .Which.Reason.Should().Be("expired_challenge");
 
-        webAuthnChallengeStore.ConsumeAssertionChallenge(token).Should().BeNull(
+        (await webAuthnChallengeStore.ConsumeAssertionChallengeAsync(token)).Should().BeNull(
             "the gate must run before the allow-list is built and the child challenge stored");
 
         await auditWriter.Received(1).WriteAsync(
@@ -604,7 +604,7 @@ public sealed class WebAuthnServiceTests
             totpChallengeStore: totpChallengeStore);
 
         var verifier = NewVerifier();
-        var token = totpChallengeStore.CreateChallenge(userId, "webauthn", ChallengeBinding.Compute(verifier));
+        var token = await totpChallengeStore.CreateChallengeAsync(userId, "webauthn", ChallengeBinding.Compute(verifier));
         await service.BeginAssertionAsync(token, verifier);
 
         Func<Task> act = async () => await service.VerifyAssertionAsync(token, NewVerifier(), "{}");
@@ -612,7 +612,7 @@ public sealed class WebAuthnServiceTests
         (await act.Should().ThrowAsync<WebAuthnVerificationException>())
             .Which.Reason.Should().Be("expired_challenge");
 
-        webAuthnChallengeStore.ConsumeAssertionChallenge(token).Should().NotBeNull(
+        (await webAuthnChallengeStore.ConsumeAssertionChallengeAsync(token)).Should().NotBeNull(
             "the refusal must land BEFORE the single-shot consume");
     }
 
@@ -634,7 +634,7 @@ public sealed class WebAuthnServiceTests
             totpChallengeStore: totpChallengeStore);
 
         var verifier = NewVerifier();
-        var token = totpChallengeStore.CreateChallenge(
+        var token = await totpChallengeStore.CreateChallengeAsync(
             userId,
             StepUpChallengeMarker.PrimaryMethodPrefix + StepUpPurpose.RegenerateBackupCodes,
             ChallengeBinding.Compute(verifier));
@@ -646,7 +646,7 @@ public sealed class WebAuthnServiceTests
             .Which.Reason.Should().Be("expired_challenge",
                 "the same indistinguishable answer the door's other refusals give");
 
-        webAuthnChallengeStore.ConsumeAssertionChallenge(token).Should().NotBeNull();
+        (await webAuthnChallengeStore.ConsumeAssertionChallengeAsync(token)).Should().NotBeNull();
 
         await auditWriter.Received(1).WriteAsync(
             Arg.Is<AppAuditEntry>(e => e.Action == "auth.webauthn.assertion.failed"
@@ -671,7 +671,7 @@ public sealed class WebAuthnServiceTests
             totpChallengeStore: totpChallengeStore);
 
         var verifier = NewVerifier();
-        var token = totpChallengeStore.CreateChallenge(
+        var token = await totpChallengeStore.CreateChallengeAsync(
             userId,
             StepUpChallengeMarker.PrimaryMethodPrefix + StepUpPurpose.RegenerateBackupCodes,
             ChallengeBinding.Compute(verifier));
@@ -685,7 +685,7 @@ public sealed class WebAuthnServiceTests
         {
         }
 
-        webAuthnChallengeStore.ConsumeAssertionChallenge(token).Should().BeNull(
+        (await webAuthnChallengeStore.ConsumeAssertionChallengeAsync(token)).Should().BeNull(
             "the opted-in caller must get PAST the step-up kind gate and reach the single-shot consume");
     }
 }

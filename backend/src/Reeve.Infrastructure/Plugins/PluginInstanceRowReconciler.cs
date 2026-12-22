@@ -59,22 +59,22 @@ public interface IPluginInstanceRowStore
 {
     Task<IReadOnlyList<(Guid Id, string PluginTypeId)>> LoadEnabledAsync(CancellationToken ct);
 
-    Task<PluginInstanceRow?> LoadForStartAsync(Guid id, Reeve.Cluster.IGeneration? generation, CancellationToken ct);
+    Task<PluginInstanceRow?> LoadForStartAsync(Guid id, PluginConfig? config, CancellationToken ct);
 }
 
 internal sealed class GenerationPluginInstanceRowStore(IPluginGenerationGuard guard) : IPluginInstanceRowStore
 {
     public Task<IReadOnlyList<(Guid Id, string PluginTypeId)>> LoadEnabledAsync(CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<(Guid Id, string PluginTypeId)>>(guard.BeginBuild() is { } generation
-            ? generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Rows
+        Task.FromResult<IReadOnlyList<(Guid Id, string PluginTypeId)>>(guard.BeginBuild() is { } config
+            ? config.Instances.Rows
                 .Where(row => row.Value.IsEnabled).Select(row => (row.Key, row.Value.PluginTypeId)).ToList()
             : []);
 
-    public Task<PluginInstanceRow?> LoadForStartAsync(Guid id, Reeve.Cluster.IGeneration? generation, CancellationToken ct)
+    public Task<PluginInstanceRow?> LoadForStartAsync(Guid id, PluginConfig? config, CancellationToken ct)
     {
-        if (generation is null)
-            throw new InvalidOperationException("A plugin instance start has no committed generation to build from.");
-        return Task.FromResult(generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Rows.TryGetValue(id, out var row)
+        if (config is null)
+            throw new InvalidOperationException("A plugin instance start has no loaded configuration to build from.");
+        return Task.FromResult(config.Instances.Rows.TryGetValue(id, out var row)
             ? (PluginInstanceRow?)new PluginInstanceRow(row.PluginTypeId, row.IsEnabled, row.ConfigRevision)
             : null);
     }

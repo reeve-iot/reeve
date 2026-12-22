@@ -97,7 +97,7 @@ public sealed class UserPasswordController(
         }
 
         if (string.IsNullOrWhiteSpace(request?.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.CreatePassword))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.CreatePassword, cancellationToken))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 CreateProblem(StatusCodes.Status403Forbidden, "step_up_required"));
@@ -113,7 +113,7 @@ public sealed class UserPasswordController(
             await authService.CreatePasswordAsync(
                 userId,
                 request.NewPassword,
-                commitGate: () => stepUpService.TryRedeem(request.StepUpToken, userId, StepUpPurpose.CreatePassword),
+                commitGate: token => stepUpService.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.CreatePassword, token),
                 cancellationToken: cancellationToken);
 
             await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);

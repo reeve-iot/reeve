@@ -9,6 +9,6 @@ namespace Reeve.Tests.Shared.Fakes;
 public static class LoginAttemptGates
 {
     public static LoginAttemptGate InMemory(ISystemClock clock, LoginLockoutOptions? lockout = null) =>
-        new(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()),
+        new(clock,
             Options.Create(lockout ?? new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance);
 }

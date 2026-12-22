@@ -15,7 +15,6 @@ using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.RateLimiting;
 using Reeve.Infrastructure.Security;
 using StackExchange.Redis;
 
@@ -40,16 +39,6 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<IntegrationSettingsStore>>(),
             sp.GetRequiredService<Reeve.Application.Abstractions.IKnownSecretRegistry>()));
-    }
-
-    private static void RegisterRateLimits(IServiceCollection services, IConfiguration configuration)
-    {
-        services
-            .AddOptions<RateLimitingStorageOptions>()
-            .Bind(configuration.GetSection(RateLimitingStorageOptions.SectionName))
-            .ValidateAnnotations<RateLimitingStorageOptions, RateLimitingStorageOptionsAnnotationsValidator>(RateLimitingStorageOptions.SectionName)
-            .ValidateOnStart();
-        services.AddDistributedRateLimitStorage();
     }
 
     private static void RegisterSignInOptions(IServiceCollection services, IConfiguration configuration)
@@ -208,6 +197,7 @@ public static partial class ServiceCollectionExtensions
             .Bind(configuration.GetSection(OidcOptions.SectionName))
             .ValidateAnnotations<OidcOptions, OidcOptionsAnnotationsValidator>(OidcOptions.SectionName)
             .ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<OidcOptions>, AdministratorPasswordSignInWarning>());
         return services;
     }
 

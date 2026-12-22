@@ -260,7 +260,6 @@ public sealed class OAuthFlowTests : IAsyncLifetime
                     MaxTransientRefreshFailures = 3,
                     MinSecondsBetweenRefreshAttempts = 0,
                 }),
-                scope.ServiceProvider.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>(),
                 scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.OAuth.OAuthReauthAlert>(),
                 scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.OAuth.IRemoteOAuthRefreshContexts>(),
                 scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner>>());

@@ -155,8 +155,8 @@ Before you stop the old release:
    instead, set `ConnectionStrings:ClusterStore` to a string for that database, with a role that has `CREATE`
    there and a password of its own (`ClusterStore:Password` takes the password from `ClusterStore__Password`, `_FILE` or `_REF`);
    the schema is still `cluster`. Everything in the schema is disposable and needs no backup; the migration Job, or the
-   first start with `Database:Startup:RunMigrationsOnStartup` on, installs the tables. A later release that changes the
-   Microsoft.Orleans package or the store revision drops the schema `cluster` and installs it again, with whatever was
+   first start with `Database:Startup:RunMigrationsOnStartup` on, installs the tables. A later release that changes
+   Microsoft.Orleans' PostgreSQL scripts or the store revision drops the schema `cluster` and installs it again, with whatever was
    made to depend on it (views, foreign keys), and is a full stop as well ([the cluster store](deployment.md#the-cluster-store)). A restore of the application
    database needs the store emptied ([backup and restore](backup-and-restore.md#restoring)).
    - **Compose.** Nothing to do: the stacks use the application database, whose role is the PostgreSQL superuser of the
@@ -240,6 +240,20 @@ A single replica runs as a cluster, like every replica of a fleet. `Coordination
 `workloads.pluginRoll.fleetSize`) or in a Compose `.env` (`COORDINATION_CLUSTERED`, `WORKLOADS_PLUGINROLL_FLEETSIZE`) is no longer read.
 Remove it when convenient. A plugin roll waits for as many live replicas as the backend cluster has active silos, so
 no value says how many replicas to expect. The backend no longer exits at boot when the workload provider is Docker.
+
+### Sign-in sessions are stored in PostgreSQL
+
+Sessions live in the database, and a session that an older build stored in Redis is unknown to this one, so everyone
+signs in once more after the upgrade. While builds are mixed, a sign-in counts only on replicas of the build that
+served it, so a user can be asked to sign in again until the roll ends. The same holds for a sign-in or a step-up in
+progress, which has to be started again, and for a 2FA reset link issued before the upgrade, which has to be issued again.
+
+Two settings are named differently. A value under the old name is not read:
+
+| Old name | Name |
+|---|---|
+| `Redis:SessionLifetimeDays` | `Sessions:LifetimeDays` |
+| `Redis:SessionSlideIntervalMinutes` | `Sessions:SlideIntervalMinutes` |
 
 ### A multi-replica install accepts plugin pools
 

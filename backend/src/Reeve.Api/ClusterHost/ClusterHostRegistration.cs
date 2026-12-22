@@ -59,7 +59,6 @@ internal static class ClusterHostRegistration
         services.AddReeveClusterAspNetCore(options => options.WriteError = ReeveClusterErrorWriter.WriteAsync);
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>());
         services.AddClusterMutex(configuration);
-        services.AddOidcRefreshLease();
 
         services.AddReeveClusterCapture();
         services.AddGenerationReaders();
@@ -73,7 +72,6 @@ internal static class ClusterHostRegistration
         services.AddFeatureConfig(FeatureKeys.MediaPlane, configuration, ManagedMediaPlane.Binding);
         services.AddConfigView<MatterBridgeState>(MatterBridgeReconciler.Type);
         services.AddConfigView<AppliedSnapshotState>(AppliedSnapshotReconciler.Type);
-        services.AddConfigView<PluginTypeState>("plugin_type");
         services.AddConfigView<EgressAllowlistSnapshot>(EgressReconciler.Type);
         services.AddFeatureConfig(FeatureKeys.Egress, configuration, ManagedEgress.Binding);
         services.AddConfigView<HomeConfig>(HomeReconciler.Type);

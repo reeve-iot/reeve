@@ -852,8 +852,8 @@ Several backend replicas can run behind a load balancer with no session affinity
   itself instead of serving stale configuration.
 - Every upgrade stops the whole fleet first. A replica exits with code 76, without counting toward safe mode,
   while a replica outside its build window holds a lease. The migration job does the same.
-- Admin hub membership is rechecked when an access change is applied and every 5 seconds, so a revoked user
-  leaves the broadcast group within one interval.
+- Admin hub membership is rechecked when an access change is applied and every 60 seconds, so a user who loses
+  a permission leaves its broadcast group once the replica has applied the change.
 - Any replica serves a request for an installed plugin type. An instance runs in its pool.
   Enabling, disabling, editing or deleting an instance, or changing its grant, takes effect on every replica once
   the write is acknowledged. For a moment the instance can read "not running", and the plugins page refetches
@@ -1241,11 +1241,11 @@ A built-in role's default grants are given once, when the role is created or a c
 
 **Failed sign-ins.** Repeated failed password sign-ins block the source address, five attempts for fifteen minutes by default (`Auth:Lockout`). Every name gets the same 429, so nobody can lock another person's account.
 
-**Federated sessions.** A session ends only when the provider refuses its token. If the provider is unreachable, the request gets 503 with `Retry-After`, the session stays, and the web client retries instead of showing the sign-in page. A provider's new signing key is picked up on the first token that names it.
+**Federated sessions.** A request never waits for the identity provider, and an unreachable provider ends no session. A provider's new signing key is picked up on the first token that names it.
 
 **Cross-site requests.** A write or realtime connection that carries the session cookie and that the browser marks `Sec-Fetch-Site: same-site` or `cross-site` is refused with 403 `cross_site_request_refused`, unless its origin is in `Cors:AllowedOrigins`. A request without that header, as plain-HTTP addresses and the phone app produce, is let through.
 
-**How fast changes apply.** A change to what a user may see or control takes effect on every replica within five seconds for requests and thirty seconds for realtime pushes, both tunable. Revoking a session or token, changing a password, and disabling or deleting a user also close that user's SignalR connections on every replica. Sessions are authoritative in Redis and tokens in Postgres. An outage of one store does not end a credential that is valid in the other.
+**How fast changes apply.** A change to what a user may see or control takes effect on every replica within five seconds for requests and thirty seconds for realtime pushes, both tunable. Revoking a session or token, changing a password, and disabling or deleting a user also close that user's SignalR connections on every replica. Sessions and tokens are stored in Postgres. When it does not answer, a session used in the last 15 minutes keeps working and any other request gets 503 with `Retry-After`; nobody is signed out.
 
 ## Energy and utilities
 
@@ -1278,7 +1278,7 @@ To get these figures right, add a meter for the mains reading and put the plug m
 
 ### Storage, analytics and retention
 
-TimescaleDB is the only persistent store, for domain data and time-series history. One database backup is a complete backup, plus the directory or bucket of a filesystem or S3 object storage provider if one is in use. Redis holds only cache, sessions and queues. Backup itself is left to infrastructure. The repository ships backup, restore and verification scripts, and the operator owns frequency, retention and storage. See [backup and restore](../operations/backup-and-restore.md).
+TimescaleDB is the only persistent store, for domain data and time-series history. One database backup is a complete backup, plus the directory or bucket of a filesystem or S3 object storage provider if one is in use. Redis holds only cache, short-lived flow state and queues. Backup itself is left to infrastructure. The repository ships backup, restore and verification scripts, and the operator owns frequency, retention and storage. See [backup and restore](../operations/backup-and-restore.md).
 
 One hourly continuous aggregate backs wide analytics windows, and narrow windows read the raw data. The aggregate excludes the newest hour. Statistics that cannot be recomputed from hourly buckets return null over aggregate-sourced ranges.
 

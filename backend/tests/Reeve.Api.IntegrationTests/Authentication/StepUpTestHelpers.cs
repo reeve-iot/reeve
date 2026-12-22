@@ -237,10 +237,10 @@ internal static class StepUpTestHelpers
         return (await response.Content.ReadFromJsonAsync<T>())!;
     }
 
-    internal static bool Redeem(this ReeveApiFactory factory, string token, Guid userId, StepUpPurpose purpose)
+    internal static async Task<bool> RedeemAsync(this ReeveApiFactory factory, string token, Guid userId, StepUpPurpose purpose)
     {
         using var scope = factory.Services.CreateScope();
-        return scope.ServiceProvider.GetRequiredService<IStepUpService>().TryRedeem(token, userId, purpose);
+        return await scope.ServiceProvider.GetRequiredService<IStepUpService>().TryRedeemAsync(token, userId, purpose);
     }
 
     internal static string NewVerifier() =>

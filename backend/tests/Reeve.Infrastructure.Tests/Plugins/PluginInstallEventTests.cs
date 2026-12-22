@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
@@ -31,7 +32,7 @@ public sealed class PluginInstallEventTests
         const string fromAnEarlierPeer =
             """{"repositoryId":"repo","pluginTypeId":"com.example.sink","version":"1.4.0","kind":"NotificationSink","originReplicaId":"replica-A"}""";
 
-        var read = JsonSerializer.Deserialize<PluginInstallEvent>(fromAnEarlierPeer, RedisClusterBus.JsonOptions)!;
+        var read = JsonSerializer.Deserialize<PluginInstallEvent>(fromAnEarlierPeer, ClusterBus.JsonOptions)!;
 
         read.Should().Be(new PluginInstallEvent("repo", "com.example.sink", "1.4.0", "replica-A"));
         read.TargetReplicaId.Should().BeNull();
@@ -46,7 +47,7 @@ public sealed class PluginInstallEventTests
             "repo", "com.example.sink", "1.4.0", "replica-A",
             TargetReplicaId: "replica-B", IntentId: Intent);
 
-        var json = JsonSerializer.Serialize(sent, RedisClusterBus.JsonOptions);
+        var json = JsonSerializer.Serialize(sent, ClusterBus.JsonOptions);
 
         using (var document = JsonDocument.Parse(json))
         {
@@ -54,6 +55,6 @@ public sealed class PluginInstallEventTests
             document.RootElement.GetProperty("intentId").GetGuid().Should().Be(Intent);
         }
 
-        JsonSerializer.Deserialize<PluginInstallEvent>(json, RedisClusterBus.JsonOptions).Should().Be(sent);
+        JsonSerializer.Deserialize<PluginInstallEvent>(json, ClusterBus.JsonOptions).Should().Be(sent);
     }
 }

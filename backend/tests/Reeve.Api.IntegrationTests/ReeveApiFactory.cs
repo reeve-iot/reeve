@@ -19,6 +19,7 @@ using Microsoft.Extensions.Hosting;
 using Npgsql;
 using NSubstitute;
 using Reeve.Api;
+using Reeve.Api.IntegrationTests.BackendCluster;
 using Reeve.Application.Authentication;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.Devices;
@@ -68,8 +69,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private FakeMediaPlane? mediaPlane;
     private readonly SemaphoreSlim resetLock = new(1, 1);
     private readonly System.Collections.Concurrent.ConcurrentBag<Guid> runningTestPlugins = [];
-    private readonly string rateLimitKeyRoot = $"it-{Guid.NewGuid():N}";
-    private int rateLimitHostCount;
+    private readonly ApiSilos silos = new();
 
     private static string? CiPostgresHost => Environment.GetEnvironmentVariable("CI_POSTGRES_HOST");
     private static string? CiRedisHost => Environment.GetEnvironmentVariable("CI_REDIS_HOST");
@@ -120,6 +120,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        silos.AddTo(builder);
         builder.UseSetting("Bootstrap:WatchdogEnabled", "false");
         builder.UseSetting("BootstrapAdmin:InitialPassword", "TestPassword123!");
         builder.UseSetting("BabyMonitor:Enabled", "true");
@@ -130,9 +131,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-{Guid.NewGuid():N}");
         builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
-        builder.UseSetting(
-            "RateLimiting:KeyPrefix",
-            $"{rateLimitKeyRoot}-{Interlocked.Increment(ref rateLimitHostCount).ToString(CultureInfo.InvariantCulture)}");
         builder.UseSetting("OpenTelemetry:EnableRedisInstrumentation", "false");
         builder.UseSetting("OpenTelemetry:TracesEndpoint", string.Empty);
         builder.UseSetting("Metrics:PrometheusEnabled", "true");
@@ -210,22 +208,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             {
                 services.Remove(mdnsProvider);
             }
-
-            foreach (var siloHost in services
-                .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                    && descriptor.ImplementationType == typeof(Reeve.Infrastructure.BackendCluster.BackendSiloHost))
-                .ToList())
-            {
-                services.Remove(siloHost);
-            }
-
-            services.Configure<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckServiceOptions>(options =>
-            {
-                foreach (var siloCheck in options.Registrations.Where(registration => registration.Name == "backend-silo").ToList())
-                {
-                    options.Registrations.Remove(siloCheck);
-                }
-            });
 
             UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
 
@@ -394,16 +376,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public new async ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);
-        if (mediaPlane is not null)
-        {
-            await mediaPlane.DisposeAsync();
-        }
-
-        if (!UseCiServices)
-        {
-            await StopContainerAsync(redisContainerName);
-            await StopContainerAsync(postgresContainerName);
-        }
         try
         {
             await base.DisposeAsync();
@@ -414,6 +386,21 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         catch (ObjectDisposedException)
         {
         }
+        finally
+        {
+            if (mediaPlane is not null)
+            {
+                await mediaPlane.DisposeAsync();
+            }
+
+            if (!UseCiServices)
+            {
+                await StopContainerAsync(redisContainerName);
+                await StopContainerAsync(postgresContainerName);
+            }
+        }
+
+        silos.AssertNoneDied();
     }
 
     protected override void Dispose(bool disposing)
@@ -461,8 +448,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     private static void DisposeRateLimiters(object server)
     {
-        var middleware = FindInPipeline(server, "Microsoft.AspNetCore.RateLimiting.RateLimitingMiddleware")
-            ?? throw new InvalidOperationException("The disposed host's pipeline has no RateLimitingMiddleware to release.");
+        var middleware = FindRateLimiting(server);
         foreach (var field in middleware.GetType().GetFields(BindingFlags.NonPublic | BindingFlags.Instance))
         {
             if (field.GetValue(middleware) is System.Threading.RateLimiting.PartitionedRateLimiter<Microsoft.AspNetCore.Http.HttpContext> limiter)
@@ -699,6 +685,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         DiscordWebhookHttpResponder = null;
         InstallFaultInjector.Disarm();
         WorkflowInsertFaultInjector.Disarm();
+        silos.AssertNoneDied();
         await resetLock.WaitAsync();
         var devicesMayBeStale = false;
         try
@@ -754,7 +741,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 await AppendDeviceResetAndAcknowledgeAsync();
             }
 
-            await DeleteRateLimitCountersAsync();
+            ResetRateLimits();
 
             Services.GetRequiredService<Reeve.Infrastructure.Helpers.HelperEvaluationQueue>().DrainForTest();
             Services.GetRequiredService<Reeve.Infrastructure.Helpers.HelperEvaluationWorker>().ResetDebounceStateForTest();
@@ -765,37 +752,23 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         }
     }
 
-    protected virtual bool KeepsPoolAuthorityAcrossResets => false;
-
-    private async Task DeleteRateLimitCountersAsync()
+    private void ResetRateLimits()
     {
-        var redis = Services.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
-        var database = redis.GetDatabase();
-        foreach (var endpoint in redis.GetEndPoints())
-        {
-            var server = redis.GetServer(endpoint);
-            if (server.IsReplica)
-            {
-                continue;
-            }
-
-            var batch = new List<StackExchange.Redis.RedisKey>(500);
-            await foreach (var key in server.KeysAsync(database.Database, $"{rateLimitKeyRoot}-*", pageSize: 1000))
-            {
-                batch.Add(key);
-                if (batch.Count == 500)
-                {
-                    await database.KeyDeleteAsync(batch.ToArray());
-                    batch.Clear();
-                }
-            }
-
-            if (batch.Count > 0)
-            {
-                await database.KeyDeleteAsync(batch.ToArray());
-            }
-        }
+        Services.GetRequiredService<Reeve.Infrastructure.Authentication.LoginAttemptGate>().ResetForTest();
+        var middleware = FindRateLimiting(Server);
+        var type = middleware.GetType();
+        var limiter = type.GetField("_endpointLimiter", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("The RateLimitingMiddleware has no endpoint limiter to replace.");
+        var create = type.GetMethod("CreateEndpointLimiter", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("The RateLimitingMiddleware cannot create another endpoint limiter.");
+        var spent = (IDisposable)limiter.GetValue(middleware)!;
+        limiter.SetValue(middleware, create.Invoke(middleware, null));
+        spent.Dispose();
     }
+
+    private static object FindRateLimiting(object server) =>
+        FindInPipeline(server, "Microsoft.AspNetCore.RateLimiting.RateLimitingMiddleware")
+        ?? throw new InvalidOperationException("The host's pipeline has no RateLimitingMiddleware.");
 
     private static async Task TerminateConnectionsAsync(NpgsqlConnection adminConnection, string database)
     {
@@ -902,7 +875,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                   -- The host's data-protection ring is cached in memory and never follows a key made later, so wiping
                   -- the keys under it leaves ciphertext written with the old key unreadable after the next reload.
                   AND {{TestResetTablePolicy.ExclusionPredicate}}
-                  {{(KeepsPoolAuthorityAcrossResets ? "AND format('%I.%I', schemaname, tablename) <> 'integration.integration_settings'" : "")}};
+                  AND format('%I.%I', schemaname, tablename) <> 'integration.integration_settings';
                 """,
                 connection))
             await using (var reader = await list.ExecuteReaderAsync())
@@ -922,9 +895,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             truncateStatement =
                 $"TRUNCATE TABLE {string.Join(", ", tables)} RESTART IDENTITY CASCADE;"
-                + (KeepsPoolAuthorityAcrossResets
-                    ? $" DELETE FROM integration.integration_settings WHERE \"IntegrationKey\" <> '{Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey}';"
-                    : "");
+                + $" DELETE FROM integration.integration_settings WHERE \"IntegrationKey\" <> '{Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey}';";
         }
 
         await using (var lockTimeout = new NpgsqlCommand("SET lock_timeout = '15s';", connection))

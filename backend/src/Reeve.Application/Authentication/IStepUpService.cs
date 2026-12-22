@@ -64,7 +64,7 @@ public interface IStepUpService
 
     Task<string?> VerifyWebAuthnAsync(Guid userId, string challengeToken, string? bindingVerifier, string assertionResponseJson, CancellationToken cancellationToken = default);
 
-    bool TryPeek(string stepUpToken, Guid userId, StepUpPurpose purpose);
+    Task<bool> TryPeekAsync(string stepUpToken, Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default);
 
-    bool TryRedeem(string stepUpToken, Guid userId, StepUpPurpose purpose);
+    Task<bool> TryRedeemAsync(string stepUpToken, Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default);
 }

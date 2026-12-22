@@ -1,17 +1,16 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -24,7 +23,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
-    private readonly FakeGenerationStore _store = new();
+    private readonly FakePluginConfigView _store = new();
     private readonly FakeRunningGrants _running = new();
     private readonly TimerLog _time = new();
     private readonly CancellationTokenSource _stopping = new();
@@ -60,7 +59,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership,
+            _registry, new NativeBootLedger(), identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 
@@ -74,11 +73,11 @@ public sealed class PluginGrantConvergenceTests : IDisposable
             new PluginGrantSnapshot(typeId, Guid.NewGuid(), requested, PluginEffectiveGrant.AtRequested(requested)));
     }
 
-    private FakeGeneration Publish(params PluginGrant[] grants) => _store.Publish(("plugin_grant", PluginGrantState.Build(grants, null)));
+    private PluginConfig Publish(params PluginGrant[] grants) => _store.Publish(grants: PluginGrantState.Build(grants, null));
 
     private static PluginGrant Grant(Guid repository, string typeId) => new(repository, typeId, [], [], [], DateTimeOffset.UtcNow);
 
-    private Task Run(FakeGeneration generation, CancellationToken? superseded = null) =>
+    private Task Run(PluginConfig generation, CancellationToken? superseded = null) =>
         Convergence().RunAsync(generation, superseded ?? CancellationToken.None);
 
     private async Task Verified(Task run)
@@ -167,8 +166,9 @@ public sealed class PluginGrantConvergenceTests : IDisposable
     {
         var t = Wired(TypeT, Guid.NewGuid());
         _running.Running.Add(t);
-        var generation = _store.Publish(("plugin_grant", PluginGrantState.Build(
-            [new PluginGrant(t.Grant.RepositoryId, TypeT, [PluginPermissions.DevicesRead], [], [], DateTimeOffset.UtcNow)], null)));
+        var generation = _store.Publish(
+            grants: PluginGrantState.Build(
+            [new PluginGrant(t.Grant.RepositoryId, TypeT, [PluginPermissions.DevicesRead], [], [], DateTimeOffset.UtcNow)], null));
 
         await Run(generation).WaitAsync(Bound);
 

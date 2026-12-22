@@ -4,11 +4,11 @@ namespace Reeve.Infrastructure.Authentication;
 
 public interface IStepUpTokenStore
 {
-    string Mint(Guid userId, StepUpPurpose purpose);
+    Task<string> MintAsync(Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default);
 
-    bool TryPeek(string token, Guid userId, StepUpPurpose purpose);
+    Task<bool> TryPeekAsync(string token, Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default);
 
-    bool TryRedeem(string token, Guid userId, StepUpPurpose purpose);
+    Task<bool> TryRedeemAsync(string token, Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default);
 }
 
 internal static class StepUpTokenConstants

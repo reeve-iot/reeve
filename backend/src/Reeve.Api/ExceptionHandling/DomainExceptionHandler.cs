@@ -61,12 +61,24 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
     private const string RedisRetryAfterSeconds = "5";
 
+    private const string DatabaseUnavailableCode = "database_unavailable";
+
+    private const string DatabaseUnavailableDetail = "The database is not answering. Try again in a moment.";
+
+    private const string DatabaseRetryAfterSeconds = "5";
+
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,
         CancellationToken cancellationToken)
     {
         var (statusCode, title) = MapException(exception);
+
+        var isDatabaseOutage = statusCode == StatusCodes.Status500InternalServerError && DatabaseContention.IsDatabaseOutage(exception);
+        if (isDatabaseOutage)
+        {
+            (statusCode, title) = (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle);
+        }
 
         var isBclUnauthorized = exception is UnauthorizedAccessException && !IsDomainOriginated(exception);
 
@@ -80,7 +92,15 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
         var isRedisOutage = IsRedisOutage(exception);
 
-        LogHandled(httpContext, exception, statusCode, isRedisOutage, isBclUnauthorized);
+        if (isDatabaseOutage)
+        {
+            logger.LogWarning(exception, "The database does not answer; {Method} {Path} answered 503.",
+                LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.ToString()));
+        }
+        else
+        {
+            LogHandled(httpContext, exception, statusCode, isRedisOutage, isBclUnauthorized);
+        }
 
         var problem = new ProblemDetails
         {
@@ -91,6 +111,13 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         };
         problem.Extensions["traceId"] = httpContext.TraceIdentifier;
         AddErrorExtensions(problem, exception);
+
+        if (isDatabaseOutage)
+        {
+            problem.Detail = DatabaseUnavailableDetail;
+            problem.Extensions[ErrorCodeKey] = DatabaseUnavailableCode;
+            httpContext.Response.Headers.RetryAfter = DatabaseRetryAfterSeconds;
+        }
 
         AddCompilationMembers(problem, httpContext, exception);
 

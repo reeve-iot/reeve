@@ -22,21 +22,17 @@ The device hub has no per-device delivery and carries its owner's in-app notific
 when the token stands in for its owner: no scope, or every permission over all devices. Any narrower token is aborted at connect,
 with one warning in the server log, and reads devices over REST instead. An admitted token never joins the baby-monitor group.
 
-A connection opened with a personal access token is bounded by the permissions its claims carried at connect: the recheck gives it the intersection of the owner's current permissions and that ceiling, so it can lose a group but never gain one, and a revoked or expired token leaves every group.
+A connection opened with a personal access token is bounded by the permissions its claims carried at connect: the recheck gives it the intersection of the owner's current permissions and that ceiling, so it can lose a group but never gain one, and the connection of a revoked or expired token is closed.
 
-Admin group membership is rechecked against current active-user role permissions when an access change is applied on the replica and every 5 seconds as a backstop. A user who loses one permission leaves that permission's group and keeps the others; one who loses all is removed within one backstop interval when the database works; during a database outage, failed checks are retried on later passes and a connection is removed after RecheckGrace has elapsed since its last successful check and its check is processed. Checks run one at a time, so with a stalled database removal can take RecheckGrace plus one check timeout per admin connection tracked on that replica. Replicas recheck their own connections.
-
-`AdminPermissionRevalidation:Interval` (default 5 s) and `CheckTimeout` (default 5 s) must be from 1 ms through the maximum timer delay (about 49.7 days). `RecheckGrace` (default 15 s) may be zero but not negative. 
+Admin group membership is rechecked against the replica's access state in memory when an access change is applied and with the periodic credential check (`SignalR:CredentialRevalidation:Interval`, 60 s by default). A user who loses one permission leaves that permission's group and keeps the others; one who loses all leaves every group. The sockets of a user who is no longer active are closed. Replicas recheck their own connections, and a database outage changes no membership and closes no socket.
 
 All require the same authorization policy as the REST surface. The app authenticates with an HttpOnly session
 cookie, never a bearer token: the browser sends it with the WebSocket upgrade, so the client has no access-token
 factory.
 
 Execution events carry node data in `Inputs` (`NodeStarted`, `NodeCompleted`, `NodeFailed`) and `Outputs`
-(`NodeCompleted`). Events are sent only while a client watches the workflow: the hub adds a watcher after its workflow
-ownership check and removes it on leave or disconnect. Watchers are tracked across replicas, so a client that joins on
-one replica receives events from the others. A lost join hint is corrected within one lease refresh, and a failed
-replica's leases expire after two minutes.
+(`NodeCompleted`). They always go to the workflow's group, whether or not anyone is in it. The hub adds a connection to
+the group after its workflow ownership check, and a client receives the events of a run on any replica.
 
 The hub masks secret-looking keys in structured values and applies `Workflow:MaxPayloadValueBytes` per value. JSON
 carried inside a string is text, and failure `Error` text is capped but not masked. Debug `Paused` and
@@ -75,7 +71,7 @@ back (`true`); the phone mutes a connection it keeps while suspended.
 
 Every connection joins its user's group (`user_{userId}`) on connect, and every device notifier delivers through
 those groups, never to a connection id: a per-connection send reaches only the connections on the replica that
-raised the event, while a group send crosses replicas through the backplane.
+raised the event, while a group send is relayed to the other replicas.
 
 The notifier asks for the device's viewers in the `access` state of the generation it reads: a request or hub
 invocation reads its pin, and background ingest pins for that one push. The audience is built with the state, not
@@ -128,7 +124,11 @@ See [operations: observability](../operations/observability.md) for the full ins
 
 ## Delivery mechanics
 
-- The per-user group is the cross-replica delivery path: it travels over the Redis backplane, and automation notifications reach the user's backgrounded phones through it.
+- **One relay between replicas.** A send to a group, a user or everyone goes to the connections of the sending replica
+  and then once over the cluster bus. Every other replica hands it to its own connections, with the same JSON. With one
+  replica nothing leaves the process. Groups are local to each replica, so joining one needs no message.
+- **A lost relay is not sent again.** A client that reconnects reads everything again, and a missed push is corrected by
+  the next one or the next refetch. Automation notifications reach the user's backgrounded phones the same way.
 - **State ingest does not wait for its pushes.** The pushes a plugin instance raises for its devices are queued once
   the write commits and sent in commit order by one task per instance. A failed send is skipped and logged. The queue
   is bounded by bytes (`DeviceIngest:SinkQueueByteBudget`, at most 10 000 pushes, and the process-wide
