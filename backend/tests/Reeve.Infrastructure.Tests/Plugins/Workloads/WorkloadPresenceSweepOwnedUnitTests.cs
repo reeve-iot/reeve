@@ -8,6 +8,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway.Outage;
 using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Workloads;
@@ -152,7 +153,7 @@ public sealed class WorkloadPresenceSweepOwnedUnitTests
         var scopes = new ServiceCollection().AddSingleton(roster).AddSingleton(presence).AddSingleton(outage)
             .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         var options = Options.Create(new WorkloadGatewayOptions { PresenceSweepSeconds = 1 });
-        var pass = new SessionOutagePass(scopes, clock, clock, options, NullLogger<SessionOutagePass>.Instance);
+        var pass = new SessionOutagePass(scopes, clock, clock, NullLogger<SessionOutagePass>.Instance);
         var sweeper = new WorkloadPresenceSweeper(
             _store, Substitute.For<IWorkloadPresenceNotifier>(), clock, NullLogger<WorkloadPresenceSweeper>.Instance);
         var unit = new WorkloadPresenceSweepOwnedUnit(

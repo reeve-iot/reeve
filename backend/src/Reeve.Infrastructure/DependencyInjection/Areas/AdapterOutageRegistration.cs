@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.BackendCluster.Singletons;
+using Reeve.Infrastructure.Workloads.Gateway.Outage;
 
 namespace Reeve.Infrastructure.DependencyInjection;
 
@@ -9,5 +11,7 @@ public static partial class ServiceCollectionExtensions
     {
         services.AddScoped<IPluginInstanceRoster, EfPluginInstanceRoster>();
         services.AddSingleton<ISessionOutagePass, SessionOutagePass>();
+        services.AddBackendSiloService<ISessionOutagePass>();
+        services.AddHomeSingleton<IAdapterOutageGrain>();
     }
 }

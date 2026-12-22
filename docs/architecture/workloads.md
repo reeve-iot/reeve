@@ -443,8 +443,9 @@ reconciler read presence as ground truth, never local socket state.
   at the default heartbeat) is stalled: the session closes with the cause `DispatchStalled`.
 - Locality is Unknown on a fault, never Remote. Callers of a locality query fail open.
 
-The session-outage pass marks a session plugin's devices offline once the session has been absent for the
-grace period.
+The adapter outage singleton runs the session-outage pass every 30 s on one replica of the home. It marks a session
+plugin's devices offline once the session has been absent for 90 s, and it lifts the marks when the session is back
+by the time they are written. A reading that fails counts as unknown and starts the count again.
 
 ### Commands cross replicas through durable rows
 
