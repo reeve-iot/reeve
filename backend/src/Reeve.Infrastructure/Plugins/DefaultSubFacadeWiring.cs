@@ -403,22 +403,22 @@ internal sealed class ScopeResolvingDeviceService(IServiceScopeFactory scopeFact
         return await scope.ServiceProvider.GetRequiredService<IDeviceService>().GetDeviceHistoryAsync(userId, deviceId, query, cancellationToken);
     }
 
-    public async Task<DeviceCommandResponse> SendCanonicalCommandAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SendCanonicalCommandAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SendCanonicalCommandAsync(userId, deviceId, request, cancellationToken, idempotencyKey);
+        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SendCanonicalCommandAsync(userId, deviceId, request, cancellationToken);
     }
 
-    public async Task<DeviceCommandResponse> SendCanonicalCommandFromValuesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> values, CancellationToken cancellationToken = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SendCanonicalCommandFromValuesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> values, CancellationToken cancellationToken = default)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SendCanonicalCommandFromValuesAsync(userId, deviceId, values, cancellationToken, idempotencyKey);
+        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SendCanonicalCommandFromValuesAsync(userId, deviceId, values, cancellationToken);
     }
 
-    public async Task<DeviceCommandResponse> SetRawPropertiesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default, string? idempotencyKey = null)
+    public async Task<DeviceCommandResponse> SetRawPropertiesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SetRawPropertiesAsync(userId, deviceId, properties, cancellationToken, idempotencyKey);
+        return await scope.ServiceProvider.GetRequiredService<IDeviceService>().SetRawPropertiesAsync(userId, deviceId, properties, cancellationToken);
     }
 }
 

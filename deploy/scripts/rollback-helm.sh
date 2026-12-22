@@ -12,6 +12,8 @@ Usage:
 
 Rolls the release back to revision N with helm rollback. Helm restores the chart
 and values stored with that revision; nothing is rendered from this checkout.
+The database keeps the schema of the newer release: Reeve has no downgrade
+migrations, so read "Rolling a release back" in docs/operations/upgrading.md first.
 
 Options:
   --revision N      Revision to roll back to (required)
@@ -27,7 +29,7 @@ Both modes need a reachable cluster (KUBECONFIG or a current kubectl context).
 Exit codes:
   0   success
   64  usage error (missing required argument or unknown flag)
-  65  pre-flight failure (helm or kubectl not found, no cluster)
+  65  helm not found, or the history of the release cannot be read
   67  helm rollback returned non-zero
 
 Examples:
@@ -37,14 +39,6 @@ Examples:
   # The rollback itself:
   ./deploy/scripts/rollback-helm.sh --revision 2 --namespace reeve --no-dry-run
 EOF
-}
-
-require_command() {
-  local cmd="$1"
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "Error: required command not found: ${cmd}" >&2
-    exit 65
-  fi
 }
 
 RELEASE="$DEFAULT_RELEASE"
@@ -101,18 +95,14 @@ if ! [[ "$REVISION" =~ ^[1-9][0-9]*$ ]]; then
   exit 64
 fi
 
-require_command helm
-require_command kubectl
-
-if [[ -z "${KUBECONFIG:-}" ]] && ! kubectl config current-context >/dev/null 2>&1; then
-  echo "Error: no reachable cluster." >&2
-  echo "  Set KUBECONFIG or make  kubectl config current-context  return a context." >&2
+if ! command -v helm >/dev/null 2>&1; then
+  echo "Error: helm was not found." >&2
   exit 65
 fi
 
 echo "--- Revision history ---"
 if ! helm history "$RELEASE" --namespace "$NAMESPACE" --max 10; then
-  echo "Error: cannot read the history of release ${RELEASE} in namespace ${NAMESPACE}." >&2
+  echo "Error: cannot read the history of release ${RELEASE} in namespace ${NAMESPACE}. Check --release, --namespace and the kubectl context." >&2
   exit 65
 fi
 echo "------------------------"

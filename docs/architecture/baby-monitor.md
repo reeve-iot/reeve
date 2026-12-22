@@ -169,7 +169,7 @@ falsely whenever the plugin cannot negotiate for a camera that is healthy.
 A replica holds every enabled instance, running or as a remote object of the instance in its pool, so an enabled plugin that
 is not running is still starting or broken. The probe gives
 no verdict for it until `PictureProbeWarmupSeconds` (180) have passed since the probe loop started or the plugin was last
-re-enabled, and `Failing` after that; in safe mode it never gives one. The warm-up keeps a rollout from posting a notice
+re-enabled, and `Failing` after that. The warm-up keeps a rollout from posting a notice
 to every parent, and a crashed plugin that never reports its own health is otherwise silent. A camera whose plugin stays
 down is listed 60 seconds after the warm-up ends.
 
@@ -203,15 +203,12 @@ When a fault clears, the reason leaves `State.Health` and the phone withdraws it
 next heartbeat. Camera faults reach the phone only through `State.Health`, never as a message, so a fault can stay shown for
 up to one heartbeat interval after recovery.
 
-### Disabling the camera's plugin is quiet
+### Disabling the camera's plugin is a camera fault
 
-A camera is operator-stopped, and not judged, when the instance row of its active source is disabled or missing; with no
-active source (an offline source is never active), when no source belongs to an enabled instance row. Then there is no
-`camera-offline` and no `no-picture`, an earlier reason clears, and the phone is told nothing. Disabling the plugin is the
-operator's deliberate action and must not wake the parents; while it stays disabled the monitor is blind and shows nothing.
-A plugin that is enabled but not running (crashed, failed to start, held by a host marker), and operator actions that keep
-the instance enabled (pausing, restarting or updating the workload), are faults and give the quiet notice. This is the one
-exception to "an operator's deliberate action ends in one quiet notification".
+A camera is operator-stopped when the instance row of its active source is disabled or missing; with no active source (an
+offline source is never active), when no source belongs to an enabled instance row. Its availability then counts as
+failing, so the phone shows `camera-offline` like for any other fault. While the plugin is off the room is blind, and a phone
+that said "watching" would mislead the parents. The picture of such a camera is not probed.
 
 ### A retired camera is treated as deleted
 
@@ -223,14 +220,18 @@ the profile's meaning without a trace.
 
 ## Ringing
 
-### Only a detection rings; a failure is one quiet notice
+### A failure is one quiet notice, and rings once after five minutes
 
-The phone rings only for a new episode and for the test alarm. A failure gives one ordinary notification that follows
-silent mode and Do Not Disturb, never loops and is never full-screen, plus a status on the session screen. The failures are
-losing the server for 60 seconds, the dead-man switch, a stale evaluator commit, and a camera offline or without a picture;
-a reminder after acknowledgement and the 12-hour "still on" notice are quiet too. A failure at night is rarely something a
-parent can fix then, and a monitor that cries wolf gets switched off; the failure still never passes silently. No server
-message says "ring" or "quiet": `alert` rings, `reminder` is quiet, and camera faults come only through `State.Health`.
+The phone rings for a new episode, for the test alarm and once for monitoring that stays broken. A failure first gives
+one ordinary notification that follows silent mode and Do Not Disturb, never loops and is never full-screen, plus a
+status on the session screen. The failures are losing the server for 60 seconds, the dead-man switch, a stale evaluator
+commit, and a camera offline or without a picture or not heard; a reminder after acknowledgement and the 12-hour "still
+on" notice are quiet too. Most failures at night pass by themselves, and a monitor that cries wolf gets switched off. A
+failure that lasts five minutes, whatever its cause and even if the cause changes, plays the chime once for at most 20
+seconds with the full-screen alarm, because a sleeping parent does not see a quiet notice. It rings again only after
+ten minutes without a failure, one ring covers every room that is broken at that moment, a detection in any room
+replaces it, and each phone can turn it off. No server message says "ring" or "quiet": `alert` rings, `reminder` is
+quiet, and camera faults come only through `State.Health`.
 
 ### An episode rings once on each phone, and OK acts on the phone where it is pressed
 

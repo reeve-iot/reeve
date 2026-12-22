@@ -83,11 +83,17 @@ Capturing a scene keeps a command capability only at a resting token, and drops 
 
 ### The hub connection recovers by itself and refetches
 
-`withAutomaticReconnect` gives up after five delays, so the SPA wraps it in its own restart loop and never calls `start()` twice on one connection. After any reconnect every subscriber refetches, because frames sent while the socket was down are not replayed. The phone raises the same "frames may have been missed" signal. A request for one replica's logs names the replica, because the connection may land on any replica.
+SignalR tries once at once after a drop. From then on one restart loop, shared by the device, admin and workflow hubs, starts the connection every 5 s plus up to 1 s of random delay, immediately on the browser's `online` event, and never gives up. It never calls `start()` twice on one connection. After any reconnect every subscriber refetches, because frames sent while the socket was down are not replayed. The device hub also reads again every query on screen whose last read failed. The phone raises the same "frames may have been missed" signal. A request for one replica's logs names the replica, because the connection may land on any replica.
+
+After 5 s without the device hub the shell shows one line, "Not connected. Showing the state from HH:MM.", with the time the connection was lost. The line goes away once the connection is back and the lists are read again.
+
+### Only a 401 ends a session
+
+A network error, a timeout or any 5xx says nothing about the session. When the first read of the signed-in user fails that way, the page that was asked for keeps its address and shows "Reeve is not answering. Trying again." with a link to the sign-in. The read is repeated by the same restart loop as the hubs, and the page opens without a sign-in once it is answered. A 503 with the code `database_unavailable` reads "The database is not answering. Try again in a moment." A failed write is not repeated.
 
 ### Session state is torn down on every principal change
 
-`tearDownSessionState` advances the session generation and clears the query cache, the view-mode cache and store, the dashboard draft, the workflow editor canvas and the hidden presence-device set. It runs on sign-out, on any session-ending 401, on a failed bootstrap and on an identity swap through a federated callback. Drop the view-mode cache before the store re-seeds from it. Optimistic writers snapshot the session generation and must not touch the cache once it is stale.
+`tearDownSessionState` advances the session generation and clears the query cache, the view-mode cache and store, the dashboard draft, the workflow editor canvas and the hidden presence-device set. It runs on sign-out, on any session-ending 401, when the user leaves the waiting page for the sign-in and on an identity swap through a federated callback. Drop the view-mode cache before the store re-seeds from it. Optimistic writers snapshot the session generation and must not touch the cache once it is stale.
 
 ### Cache policy is set in one place, and the service worker is stamped per build
 

@@ -1048,17 +1048,16 @@ public sealed class PoolTypeHostTests
     }
 
     [Fact]
-    public async Task Session_end_starts_the_stop_of_the_instances_although_a_trigger_s_stop_blocks()
+    public async Task Session_end_starts_the_stop_of_the_instances_although_a_subscriber_s_dispose_blocks()
     {
-        using var triggerProbe = new ProbeFile();
-        var gate = TriggerRig.GateIn(triggerProbe, "stop.gate");
+        using var subscriberProbe = new ProbeFile();
         await using var rig = await PoolRig.StartAsync();
         var instanceProbe = rig.NewProbe();
         var instance = Guid.NewGuid();
         await rig.CreateAsync(rig.CreateRequest(instance, instanceProbe));
         await rig.StartInstanceAsync(instance);
-        var binding = await rig.OpenTriggerScopeAsync();
-        await rig.ArmAsync(binding, TriggerRig.Arm(TriggerRig.Firing, ("probe", triggerProbe.Path), ("stop", $"block:{gate}")));
+        var binding = await rig.OpenActivatedAsync(AlertRig.BlockingDispose);
+        await rig.DeliverAsync(binding, AlertRig.Alert(PoolSubscriberCodes.BlockingDispose, subscriberProbe.Path));
         try
         {
             var sessionEnd = rig.SessionEnd();
@@ -1067,7 +1066,7 @@ public sealed class PoolTypeHostTests
                 await rig.Types.CloseAllAsync(sessionEnd);
                 await rig.Host.StopAllAsync(sessionEnd);
             });
-            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the blocked stop");
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the blocked dispose");
             rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
             await Guarded.For(ending, "the session end to go on to the instances");
             await Guarded.For(instanceProbe.WaitForLineAsync("stopped"), "the instance to be stopped");
@@ -1077,7 +1076,7 @@ public sealed class PoolTypeHostTests
         }
         finally
         {
-            TriggerRig.Release(gate);
+            File.WriteAllText(subscriberProbe.Path + ".gate", "released");
         }
     }
 

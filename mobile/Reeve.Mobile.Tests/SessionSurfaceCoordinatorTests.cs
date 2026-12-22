@@ -116,6 +116,24 @@ public sealed class SessionSurfaceCoordinatorTests
     }
 
     [Fact]
+    public async Task SignOutEvent_ForgetsWhichMessagesTheSignedOutUserHasSeen()
+    {
+        var harness = new Harness();
+        var cursor = new NotificationCursor(Guid.NewGuid(), 7, [6, 7]);
+        harness.NotificationCursors.Save(cursor);
+        var coordinator = harness.Create();
+
+        harness.Session.RaiseBaseUrlChangedWhileUnauthenticated();
+        await coordinator.Completion;
+        Assert.Same(cursor, harness.NotificationCursors.Load());
+
+        harness.Session.RaiseSignedOut();
+        await coordinator.Completion;
+
+        Assert.Null(harness.NotificationCursors.Load());
+    }
+
+    [Fact]
     public async Task ARaiseThatProvesNoTeardown_LeavesTheParkedTwoFactorEnrollmentAlone()
     {
         var harness = new Harness();
@@ -1294,6 +1312,8 @@ public sealed class SessionSurfaceCoordinatorTests
 
         public BackgroundLocationReporter LocationReporter { get; }
 
+        public InMemoryNotificationCursorStore NotificationCursors { get; } = new();
+
         public Harness()
         {
             Slots = new QuickSettingsSceneSlots(Settings, Session, Api);
@@ -1323,7 +1343,8 @@ public sealed class SessionSurfaceCoordinatorTests
             log: Log.Add,
             signInSurfaceTimeout: SignInSurfaceTimeout,
             timeProvider: Clock,
-            locationReporter: LocationReporter);
+            locationReporter: LocationReporter,
+            notificationCursorStore: NotificationCursors);
 
         public async Task QueueUnsentLocationFixAsync()
         {

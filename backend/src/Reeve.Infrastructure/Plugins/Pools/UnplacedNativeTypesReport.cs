@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster;
 
@@ -11,11 +10,6 @@ public static partial class UnplacedNativeTypesReport
 {
     public static async Task LogAtBootAsync(IServiceProvider services, CancellationToken cancellationToken = default)
     {
-        if (services.GetRequiredService<ISafeModeState>().IsActive)
-        {
-            return;
-        }
-
         var boot = services.GetRequiredService<NativePluginBoot>();
         var offered = boot.Factories.Keys.Concat(boot.InstancelessPluginTypeIds);
         using var scope = services.CreateScope();

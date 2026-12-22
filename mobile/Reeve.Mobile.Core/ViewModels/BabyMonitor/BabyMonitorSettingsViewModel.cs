@@ -22,6 +22,9 @@ public sealed partial class BabyMonitorSettingsViewModel(IBabyMonitorLocalStore 
     public partial int SoundIndex { get; set; }
 
     [ObservableProperty]
+    public partial bool RingWhenBroken { get; set; } = true;
+
+    [ObservableProperty]
     public partial bool AutoStopEnabled { get; set; }
 
     [ObservableProperty]
@@ -80,7 +83,8 @@ public sealed partial class BabyMonitorSettingsViewModel(IBabyMonitorLocalStore 
         SoundEnabled ? AlarmStyle.SoundAndVibration : AlarmStyle.VibrationOnly,
         (AlarmSound)Math.Clamp(SoundIndex, 0, SoundChoices.Length - 1),
         AutoStopEnabled ? TimeOnly.FromTimeSpan(AutoStopTime) : null,
-        VolumePercent);
+        VolumePercent,
+        RingWhenBroken);
 
     [RelayCommand]
     public async Task AppearingAsync()
@@ -93,6 +97,7 @@ public sealed partial class BabyMonitorSettingsViewModel(IBabyMonitorLocalStore 
             SoundIndex = (int)settings.Sound;
             VolumePercent = AlarmVolume.Normalize(settings.VolumePercent);
             entryText = null;
+            RingWhenBroken = settings.RingWhenBroken;
             AutoStopEnabled = settings.AutoStopAt is not null;
             AutoStopTime = settings.AutoStopAt?.ToTimeSpan() ?? AutoStopTime;
         }
@@ -154,6 +159,8 @@ public sealed partial class BabyMonitorSettingsViewModel(IBabyMonitorLocalStore 
 
         Save();
     }
+
+    partial void OnRingWhenBrokenChanged(bool value) => Save();
 
     partial void OnAutoStopEnabledChanged(bool value) => Save(autoStopChanged: true);
 

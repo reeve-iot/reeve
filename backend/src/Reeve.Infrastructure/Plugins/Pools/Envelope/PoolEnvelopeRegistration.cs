@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Cluster;
@@ -23,10 +22,8 @@ internal static class PoolEnvelopeRegistration
             sp.GetRequiredService<PoolHostObservers>(),
             sp.GetRequiredService<IReplicaIdentity>(),
             sp.GetRequiredService<ReplicaProcessIdentity>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Automations.AutomationTriggerReloader>(),
             () => sp.GetRequiredService<PoolEgressProxy>().AdvertisedEndPoint,
             sp.GetRequiredService<IReplicaPhase>(),
-            sp.GetRequiredService<ISafeModeState>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PoolObserverRegistrar>>()));
         services.AddHostedService(sp => sp.GetRequiredService<PoolObserverRegistrar>());
