@@ -638,6 +638,7 @@ neither is refused with `pool_update_empty`. Reeve passes the count to the pool'
 `integrations.manage`, because it changes the workload's spec, and is an audited write of the pool's row
 (`plugin.pool.replicas-changed`). It is refused with `busy` (409) while an update of the pool runs, and a change that
 sets the count the row already has is passed to the workload again, so a workload that drifted from the row is set back.
+A replica that joins takes no running plugin with it until you [spread them](#spreading-the-plugins-over-the-replicas).
 
 What a provider does with the count:
 
@@ -659,6 +660,22 @@ What a provider does with the count:
   replica, `activeReplicas` is below `replicas`.
 - **`requiredProcesses`** is not the replica count: it only decides whether the pool's absence and a shortage of its
   replicas raise an alert.
+
+### Spreading the plugins over the replicas
+
+A running plugin instance stays on the replica it started on, so a pool that grows from 1 to 3 replicas keeps running
+everything on the first. Spread plugins evenly, on the card of a pool with more than one active replica
+(`POST api/plugins/pools/{id}/spread`), moves running instances until the counts of the active replicas differ by at
+most one, with as few moves as that takes. Each moved plugin restarts once, with its drain state restored, and its
+devices do not answer for a moment. The answer, `{ "moved": 2 }`, counts the instances asked to move and does not wait
+for them; 0 means that the pool was already even. Nothing moves on its own, and the host registry, the supervisor and
+type scopes stay where they are. The request needs `integrations.manage` and writes the audit entry `plugin.pool.spread`.
+
+It is refused with 409, and nothing moves, when fewer than two replicas are active (`pool_spread_too_few_replicas`: raise
+the replica count or wait for the replicas), when the active replicas run different builds (`pool_spread_mixed_builds`:
+wait until the update ends) and when the pool is not connected (`pool_not_connected`). `pool_spread_unanswered` means
+that the pool did not answer, so whether anything moved is not known: spread again once the pool is healthy. A plugin
+that is starting while you click is not counted.
 
 ### When fewer replicas run than configured
 
