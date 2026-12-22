@@ -5,7 +5,6 @@ using Reeve.Infrastructure.Onboarding;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 
 namespace Reeve.Tests.Shared;
 
@@ -24,7 +23,7 @@ internal static class InertPooledFactories
             null!,
             NullLoggerFactory.Instance,
             Options.Create(new PluginsOptions()),
-            new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),
+            new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions())),
             new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
     }

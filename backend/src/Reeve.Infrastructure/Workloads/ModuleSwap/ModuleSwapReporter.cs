@@ -272,7 +272,6 @@ public sealed partial class ModuleSwapReporter : IModuleSwapReporter, IPluginRun
         new(_replicaIdentity.ReplicaId, state.PluginTypeId, VersionOf(state) ?? ModuleSwapAck.Sentinel, _clock.UtcNow)
         {
             State = WireName(state.State.ToString()),
-            SafeMode = WireName(state.SafeMode.ToString()),
             Occurrences = state.Occurrences.Select(o => new ModuleSwapOccurrence(
                 o.Key.Subject is FaultSubject.Instance instance ? instance.InstanceId : null,
                 o.Key.Version, o.Count, o.LatestReason, o.LatestAtUtc, o.FirstSequence, o.LatestSequence)).ToList(),

@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.SignalR;
+using System.Net;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts;
@@ -12,25 +12,36 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
     public const string SetDeviceStreamMethod = "SetDeviceStream";
 
     public static readonly TimeSpan ListRefreshSpread = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan VisibleRetryDelay = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan HiddenRetryDelay = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan InterruptionGrace = TimeSpan.FromSeconds(5);
 
     private readonly ISessionManager sessionManager;
     private readonly ICookieSessionStore cookieSessionStore;
     private readonly IDeviceHubConnectionFactory connectionFactory;
     private readonly IMainThreadDispatcher mainThreadDispatcher;
+    private readonly INetworkAvailability network;
+    private readonly TimeProvider timeProvider;
     private readonly ILogger<DeviceUpdatesClient> logger;
 
-    private readonly SemaphoreSlim gate = new(1, 1);
-    private IDeviceHubConnection? connection;
+    private readonly Lock loopGate = new();
+    private ConnectionLoop? wantedLoop;
+    private Task lastLoopEnded = Task.CompletedTask;
+    private volatile TaskCompletionSource wake = NewSignal();
+    private ITimer? interruptionTimer;
+    private volatile bool interrupted;
     private volatile bool disposed;
 
     private readonly SemaphoreSlim streamGate = new(1, 1);
     private volatile bool appVisible = true;
     private int streamHolds;
     private volatile StreamState? stream;
-    private bool hadConnection;
+    private bool framesMayBeMissed;
     private int unmuteRetryPending;
 
     private int streamChangeFailures;
+    private int connectFailures;
 
     private readonly Dictionary<Guid, DateTimeOffset> appliedAvailabilityStamps = [];
 
@@ -42,13 +53,18 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
         ICookieSessionStore cookieSessionStore,
         IDeviceHubConnectionFactory connectionFactory,
         IMainThreadDispatcher mainThreadDispatcher,
+        INetworkAvailability network,
+        TimeProvider timeProvider,
         ILogger<DeviceUpdatesClient> logger)
     {
         this.sessionManager = sessionManager;
         this.cookieSessionStore = cookieSessionStore;
         this.connectionFactory = connectionFactory;
         this.mainThreadDispatcher = mainThreadDispatcher;
+        this.network = network;
+        this.timeProvider = timeProvider;
         this.logger = logger;
+        network.BecameAvailable += Wake;
     }
 
     public event Action<DeviceStateChangedEvent>? DeviceStateChanged;
@@ -58,82 +74,55 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
     public event Action<BabyMonitorMessage>? BabyMonitorMessageReceived;
     public event Action? Resynchronised;
     public event Action? ListRefreshDue;
+    public event Action? InterruptedChanged;
 
     public Func<Task> UnmuteRetryWait { get; init; } = () => Task.Delay(TimeSpan.FromSeconds(5));
 
-    public TimeProvider ListRefreshClock { get; init; } = TimeProvider.System;
-
     public Func<double> ListRefreshSpreadFraction { get; init; } = Random.Shared.NextDouble;
 
-    public bool IsConnected => !disposed && connection is { State: HubConnectionState.Connected };
+    public bool IsConnected => !disposed && stream is { Connection.State: HubConnectionState.Connected };
+
+    public bool IsInterrupted => interrupted;
+
+    private bool StreamWanted => appVisible || Volatile.Read(ref streamHolds) > 0;
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
-        if (disposed || connection is { State: HubConnectionState.Connected })
+        ConnectionLoop loop;
+        lock (loopGate)
         {
-            return;
-        }
-
-        if (!await TryAcquireAsync(cancellationToken).ConfigureAwait(false))
-        {
-            return;
-        }
-
-        var built = false;
-        try
-        {
-            if (disposed || connection is { State: not HubConnectionState.Disconnected })
+            if (disposed || cancellationToken.IsCancellationRequested)
             {
                 return;
             }
 
-            if (connection is not null)
+            if (wantedLoop is null)
             {
-                await DisposeConnectionAsync().ConfigureAwait(false);
+                var started = new ConnectionLoop();
+                var previousEnded = lastLoopEnded;
+                wantedLoop = started;
+                WatchForInterruption();
+                lastLoopEnded = Task.Run(() => RunAsync(started, previousEnded), CancellationToken.None);
+            }
+            else
+            {
+                Wake();
             }
 
-            var hubUrl = new Uri(new Uri(sessionManager.BaseUrl), "/hubs/devices");
-            var pending = connectionFactory.Create(hubUrl, cookieSessionStore.Container);
-            pending.On<DeviceStateChangedEvent>("deviceStateChanged", e => mainThreadDispatcher.Post(() => DeviceStateChanged?.Invoke(e)));
-            pending.On<DeviceAvailabilityChangedEvent>("deviceAvailabilityChanged", OnAvailabilityPush);
-            pending.On<DeviceCommandStatusChangedEvent>("deviceCommandStatusChanged", e => mainThreadDispatcher.Post(() => DeviceCommandStatusChanged?.Invoke(e)));
-            pending.On<AutomationNotificationEvent>("notification", e => mainThreadDispatcher.Post(() => AutomationNotificationReceived?.Invoke(e)));
-            pending.On<BabyMonitorMessage>(BabyMonitorMessage.HubMethod, e => BabyMonitorMessageReceived?.Invoke(e));
-
-            ForgetAvailabilityStamps();
-            var state = new StreamState(pending, resyncOwed: hadConnection);
-            pending.Reconnected += () => OnReconnected(state);
-            pending.Reconnecting += error => logger.LogWarning(error, "Device hub connection lost; reconnecting");
-            pending.Closed += OnClosed;
-            connection = pending;
-
-            try
-            {
-                await pending.StartAsync(cancellationToken).ConfigureAwait(false);
-                stream = state;
-                hadConnection = true;
-                built = true;
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Device hub connect failed; realtime updates are off until the next start");
-                await DisposeConnectionAsync().ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            gate.Release();
+            loop = wantedLoop;
         }
 
-        if (built)
-        {
-            await ApplyStreamAsync().ConfigureAwait(false);
-        }
+        await loop.FirstTryEnded.Task.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     public Task SetAppVisibleAsync(bool visible)
     {
         appVisible = visible;
+        if (visible)
+        {
+            Wake();
+        }
+
         return ApplyStreamAsync();
     }
 
@@ -147,47 +136,235 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
         DropScheduledListRefresh();
-        if (!await TryAcquireAsync(cancellationToken).ConfigureAwait(false))
+        ConnectionLoop? loop;
+        Task ended;
+        bool interruptionEnded;
+        lock (loopGate)
+        {
+            loop = wantedLoop;
+            wantedLoop = null;
+            ended = lastLoopEnded;
+            interruptionEnded = ClearInterruption();
+        }
+
+        if (interruptionEnded)
+        {
+            PostInterruptedChanged();
+        }
+
+        if (loop is not null)
+        {
+            await loop.StopRequested.CancelAsync().ConfigureAwait(false);
+        }
+
+        await ended.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        network.BecameAvailable -= Wake;
+        await StopAsync().ConfigureAwait(false);
+    }
+
+    private void Wake() => wake.TrySetResult();
+
+    private async Task RunAsync(ConnectionLoop loop, Task previousEnded)
+    {
+        await previousEnded.ConfigureAwait(false);
+        var stop = loop.StopRequested.Token;
+        var refused = false;
+        var replacesLostOne = false;
+        while (!refused && !stop.IsCancellationRequested)
+        {
+            wake = NewSignal();
+            refused = await HoldConnectionAsync(loop, replacesLostOne, stop).ConfigureAwait(false);
+            replacesLostOne = true;
+            loop.FirstTryEnded.TrySetResult();
+            if (!refused)
+            {
+                await wake.Task.WaitAsync(StreamWanted ? VisibleRetryDelay : HiddenRetryDelay, timeProvider, stop)
+                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+        }
+
+        loop.FirstTryEnded.TrySetResult();
+        if (refused)
+        {
+            _ = EndRefusedSessionAsync();
+        }
+    }
+
+    private async Task<bool> HoldConnectionAsync(ConnectionLoop loop, bool replacesLostOne, CancellationToken stop)
+    {
+        var epoch = sessionManager.SessionEpoch;
+        var resyncOwed = framesMayBeMissed;
+        framesMayBeMissed = true;
+        try
+        {
+            var closed = NewSignal();
+            var connection = CreateConnection(closed);
+            await using (connection.ConfigureAwait(false))
+            {
+                await ConnectAsync(connection, stop).ConfigureAwait(false);
+                stream = new StreamState(connection) { ResyncOwed = resyncOwed, ResyncAfterReconnect = resyncOwed && replacesLostOne };
+                EndInterruption();
+                _ = EndFirstTryWithStreamAppliedAsync(loop);
+                await closed.Task.WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                stream = null;
+                WatchForInterruption();
+            }
+        }
+        catch (Exception ex)
+        {
+            if (stop.IsCancellationRequested)
+            {
+                LogStopped(logger, ex);
+            }
+            else if (ex is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized } && EndRefusedLoop(loop, epoch))
+            {
+                logger.LogWarning(ex, "Device hub refused the session; realtime updates are off until the next sign-in");
+                return true;
+            }
+            else
+            {
+                LogConnectFailed(logger, connectFailures++ == 0 ? LogLevel.Warning : LogLevel.Debug, ex);
+            }
+        }
+
+        return false;
+    }
+
+    private IDeviceHubConnection CreateConnection(TaskCompletionSource closed)
+    {
+        var hubUrl = new Uri(new Uri(sessionManager.BaseUrl), "/hubs/devices");
+        var connection = connectionFactory.Create(hubUrl, cookieSessionStore.Container);
+        connection.On<DeviceStateChangedEvent>("deviceStateChanged", e => mainThreadDispatcher.Post(() => DeviceStateChanged?.Invoke(e)));
+        connection.On<DeviceAvailabilityChangedEvent>("deviceAvailabilityChanged", OnAvailabilityPush);
+        connection.On<DeviceCommandStatusChangedEvent>("deviceCommandStatusChanged", e => mainThreadDispatcher.Post(() => DeviceCommandStatusChanged?.Invoke(e)));
+        connection.On<AutomationNotificationEvent>("notification", e => mainThreadDispatcher.Post(() => AutomationNotificationReceived?.Invoke(e)));
+        connection.On<BabyMonitorMessage>(BabyMonitorMessage.HubMethod, e => BabyMonitorMessageReceived?.Invoke(e));
+        connection.Closed += error =>
+        {
+            if (error is not null)
+            {
+                logger.LogWarning(error, "Device hub connection lost; reconnecting");
+            }
+
+            closed.TrySetResult();
+        };
+        ForgetAvailabilityStamps();
+        return connection;
+    }
+
+    private async Task ConnectAsync(IDeviceHubConnection connection, CancellationToken stop)
+    {
+        using var limit = new CancellationTokenSource(ConnectLimit, timeProvider);
+        using var ends = CancellationTokenSource.CreateLinkedTokenSource(stop, limit.Token);
+        await connection.StartAsync(ends.Token).ConfigureAwait(false);
+        if (connectFailures > 0)
+        {
+            LogConnectRecovered(logger, connectFailures);
+            connectFailures = 0;
+        }
+    }
+
+    private async Task EndFirstTryWithStreamAppliedAsync(ConnectionLoop loop)
+    {
+        try
+        {
+            await ApplyStreamAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            loop.FirstTryEnded.TrySetResult();
+        }
+    }
+
+    private bool EndRefusedLoop(ConnectionLoop loop, int epoch)
+    {
+        lock (loopGate)
+        {
+            if (!ReferenceEquals(wantedLoop, loop) || sessionManager.SessionEpoch != epoch)
+            {
+                return false;
+            }
+
+            wantedLoop = null;
+        }
+
+        EndInterruption();
+        return true;
+    }
+
+    private async Task EndRefusedSessionAsync()
+    {
+        if (!sessionManager.IsAuthenticated)
         {
             return;
         }
 
         try
         {
-            if (connection is null)
+            await sessionManager.NotifyUnauthorizedAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Ending the refused session failed");
+        }
+    }
+
+    private void WatchForInterruption()
+    {
+        lock (loopGate)
+        {
+            if (wantedLoop is not null)
+            {
+                interruptionTimer?.Dispose();
+                interruptionTimer = timeProvider.CreateTimer(_ => OnInterruptionGraceOver(), null, InterruptionGrace, Timeout.InfiniteTimeSpan);
+            }
+        }
+    }
+
+    private void OnInterruptionGraceOver()
+    {
+        lock (loopGate)
+        {
+            if (wantedLoop is null || stream is not null || interrupted)
             {
                 return;
             }
 
-            try
-            {
-                await connection.StopAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-            }
-
-            await DisposeConnectionAsync().ConfigureAwait(false);
+            interrupted = true;
         }
-        finally
+
+        PostInterruptedChanged();
+    }
+
+    private void EndInterruption()
+    {
+        bool ended;
+        lock (loopGate)
         {
-            gate.Release();
+            ended = ClearInterruption();
+        }
+
+        if (ended)
+        {
+            PostInterruptedChanged();
         }
     }
 
-    public async ValueTask DisposeAsync()
+    private bool ClearInterruption()
     {
-        disposed = true;
-        await StopAsync().ConfigureAwait(false);
-        gate.Dispose();
+        interruptionTimer?.Dispose();
+        interruptionTimer = null;
+        var ended = interrupted;
+        interrupted = false;
+        return ended;
     }
 
-    private void OnReconnected(StreamState state)
-    {
-        logger.LogInformation("Device hub reconnected");
-        ForgetAvailabilityStamps();
-        _ = ResetAfterReconnectAsync(state);
-    }
+    private void PostInterruptedChanged() => mainThreadDispatcher.Post(() => InterruptedChanged?.Invoke());
 
     private void OnAvailabilityPush(DeviceAvailabilityChangedEvent e)
     {
@@ -212,42 +389,9 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
         }
     }
 
-    private void OnClosed(Exception? error)
-    {
-        if (error is not null)
-        {
-            logger.LogWarning(error, "Device hub connection closed; realtime updates are off until the next start");
-        }
-    }
-
-    private async Task ResetAfterReconnectAsync(StreamState state)
-    {
-        if (!await TryAcquireAsync(streamGate, CancellationToken.None).ConfigureAwait(false))
-        {
-            return;
-        }
-
-        try
-        {
-            state.ResyncOwed = true;
-            state.ResyncAfterReconnect = true;
-            state.ReconnectedWithoutId = state.Connection.ConnectionId is null;
-        }
-        finally
-        {
-            streamGate.Release();
-        }
-
-        await ApplyStreamAsync().ConfigureAwait(false);
-    }
-
     private async Task ApplyStreamAsync()
     {
-        if (!await TryAcquireAsync(streamGate, CancellationToken.None).ConfigureAwait(false))
-        {
-            return;
-        }
-
+        await streamGate.WaitAsync().ConfigureAwait(false);
         try
         {
             var state = stream;
@@ -256,8 +400,7 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
                 return;
             }
 
-            var wanted = appVisible || Volatile.Read(ref streamHolds) > 0;
-            state.Observe(state.Connection.ConnectionId);
+            var wanted = StreamWanted;
             var send = wanted
                 ? state.Server is ServerStream.Muted or ServerStream.Uncertain
                 : state.Server is ServerStream.Flowing or ServerStream.Uncertain;
@@ -336,7 +479,7 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
             var scheduled = new ScheduledListRefresh();
             scheduledListRefresh = scheduled;
             var delay = ListRefreshSpread * Math.Clamp(ListRefreshSpreadFraction(), 0, 1);
-            scheduled.Timer = ListRefreshClock.CreateTimer(OnListRefreshDue, scheduled, delay, Timeout.InfiniteTimeSpan);
+            scheduled.Timer = timeProvider.CreateTimer(OnListRefreshDue, scheduled, delay, Timeout.InfiniteTimeSpan);
             if (!ReferenceEquals(scheduledListRefresh, scheduled))
             {
                 scheduled.Timer.Dispose();
@@ -381,35 +524,7 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
         await ApplyStreamAsync().ConfigureAwait(false);
     }
 
-    private Task<bool> TryAcquireAsync(CancellationToken cancellationToken) => TryAcquireAsync(gate, cancellationToken);
-
-    private static async Task<bool> TryAcquireAsync(SemaphoreSlim semaphore, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-        catch (ObjectDisposedException)
-        {
-            return false;
-        }
-    }
-
-    private async Task DisposeConnectionAsync()
-    {
-        if (connection is not null)
-        {
-            var dead = connection;
-            connection = null;
-            stream = null;
-            await dead.DisposeAsync().ConfigureAwait(false);
-        }
-    }
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private enum ServerStream
     {
@@ -424,29 +539,22 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
         public ITimer? Timer { get; set; }
     }
 
-    private sealed class StreamState(IDeviceHubConnection connection, bool resyncOwed)
+    private sealed class ConnectionLoop
     {
-        private string? observedConnectionId;
+        public CancellationTokenSource StopRequested { get; } = new();
 
+        public TaskCompletionSource FirstTryEnded { get; } = NewSignal();
+    }
+
+    private sealed class StreamState(IDeviceHubConnection connection)
+    {
         public IDeviceHubConnection Connection { get; } = connection;
 
         public ServerStream Server { get; set; }
 
-        public bool ResyncOwed { get; set; } = resyncOwed;
+        public bool ResyncOwed { get; set; }
 
         public bool ResyncAfterReconnect { get; set; }
-
-        public bool ReconnectedWithoutId { get; set; }
-
-        public void Observe(string? serverConnectionId)
-        {
-            if (serverConnectionId is null ? ReconnectedWithoutId : serverConnectionId != observedConnectionId)
-            {
-                observedConnectionId = serverConnectionId;
-                ReconnectedWithoutId = false;
-                Server = ServerStream.Flowing;
-            }
-        }
     }
 
     private sealed class StreamHold(DeviceUpdatesClient owner) : IDisposable
@@ -468,4 +576,13 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
 
     [LoggerMessage(Message = "Device stream change to {Wanted} failed")]
     private static partial void LogStreamChangeFailed(ILogger logger, LogLevel level, Exception exception, string wanted);
+
+    [LoggerMessage(Message = "Device hub connect failed; trying again")]
+    private static partial void LogConnectFailed(ILogger logger, LogLevel level, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Device hub connected after {Failures} failed attempts")]
+    private static partial void LogConnectRecovered(ILogger logger, int failures);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Device hub connection stopped while it was opening or closing")]
+    private static partial void LogStopped(ILogger logger, Exception exception);
 }

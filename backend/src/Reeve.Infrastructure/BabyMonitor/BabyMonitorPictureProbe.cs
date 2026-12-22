@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.BabyMonitor.Evaluation;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Cameras;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
@@ -13,7 +12,7 @@ namespace Reeve.Infrastructure.BabyMonitor;
 
 public interface IBabyMonitorPictureProbe { Task<BabyMonitorVerdict?> ProbeAsync(BabyMonitorCameraRoute route, bool withinWarmup, CancellationToken ct); }
 
-public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes, IPluginInstanceManager plugins, ISafeModeState safeMode,
+public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes, IPluginInstanceManager plugins,
     IOptions<CameraMediaOptions> media, Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneSettings plane, TimeProvider time, ILogger<BabyMonitorPictureProbe> logger) : IBabyMonitorPictureProbe
 {
     private static readonly TimeSpan StepBudget = TimeSpan.FromSeconds(5);
@@ -39,7 +38,7 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
         }
     }
 
-    private BabyMonitorVerdict? Absent(bool withinWarmup) => safeMode.IsActive || withinWarmup ? null : BabyMonitorVerdict.Failing;
+    private BabyMonitorVerdict? Absent(bool withinWarmup) => withinWarmup ? null : BabyMonitorVerdict.Failing;
 
     private async Task<bool> NotReachedAsync(IReevePlugin plugin, BabyMonitorCameraRoute route, Call abandoned, CancellationToken ct)
     {
