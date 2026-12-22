@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Generations;
+using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Grains;
@@ -20,7 +21,7 @@ internal interface IPoolObservationSink
     void Retain(IReadOnlySet<string> known);
 }
 
-internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager> managerOf, IConfigView<PluginConfig> config, ILogger<PoolObservationApplier> logger) : IPoolObservationSink
+internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager> managerOf, IConfigView<PluginConfig> config, DomainMetrics metrics, ILogger<PoolObservationApplier> logger) : IPoolObservationSink
 {
     private readonly ConcurrentDictionary<Guid, Recorded> recorded = new();
 
@@ -230,6 +231,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         }
 
         LogFailed(logger, id, typeId, failed.Fault.Code, failed.Fault.Message);
+        metrics.RecordPluginError(typeId, failed.Fault.Code);
         manager.RuntimeRecords.SetFinal(id, typeId, null, InstanceStatus.Faulted);
         manager.RuntimeRecords.RecordOccurrence(typeId, new FaultSubject.Instance(id), null, failed.Fault.Message);
         return new Recorded(poolId, typeId, Phase.Failed, 0, failed.Fault.Message);
