@@ -206,7 +206,7 @@ internal sealed class ScriptedInstanceSpecs : IInstanceSpecs
 
     public Task WhenPulled => pulled.Task;
 
-    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, long generation, TypeDescription description, CancellationToken cancellationToken)
+    public async Task<InstanceSpecResult> PullAsync(Guid instanceId, InstanceBuild build, TypeDescription description, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref pulls);
         pulled.TrySetResult();

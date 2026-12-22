@@ -17,7 +17,7 @@ public sealed class HostInstanceSpecsTests
     {
         var specs = new HostInstanceSpecs(new Failing(new PoolCallException(PoolCallCodes.RequestTooLarge, "too large")), new BindingHomes());
 
-        var result = await specs.PullAsync(Guid.NewGuid(), new InstanceBuild("fixture.plugin", "sha", null, 1), 1, new TypeDescription.Described(null), CancellationToken.None);
+        var result = await specs.PullAsync(Guid.NewGuid(), new InstanceBuild("fixture.plugin", "sha", null, 1), new TypeDescription.Described(null), CancellationToken.None);
 
         var refused = result.Should().BeOfType<InstanceSpecResult.Refused>().Subject;
         refused.Fault.Code.Should().Be(InstanceFaults.NotStartable);
@@ -31,7 +31,7 @@ public sealed class HostInstanceSpecsTests
         var specs = new HostInstanceSpecs(caller, new BindingHomes());
         var refusal = new DescribeRefusal(PluginCallCodes.TypeNotFound, "The assembly exports no plugin type 'fixture.plugin'.");
 
-        var result = await specs.PullAsync(Guid.NewGuid(), new InstanceBuild("fixture.plugin", "sha", null, 1), 1, new TypeDescription.NotExported(refusal), CancellationToken.None);
+        var result = await specs.PullAsync(Guid.NewGuid(), new InstanceBuild("fixture.plugin", "sha", null, 1), new TypeDescription.NotExported(refusal), CancellationToken.None);
 
         var refused = result.Should().BeOfType<InstanceSpecResult.Refused>().Subject;
         refused.Fault.Code.Should().Be(InstanceFaults.TypeNotFound);
@@ -44,7 +44,7 @@ public sealed class HostInstanceSpecsTests
     {
         var specs = new HostInstanceSpecs(new Failing(new PoolCallException(PoolCallCodes.SessionEnded, "cut")), new BindingHomes());
 
-        var pull = () => specs.PullAsync(Guid.NewGuid(), new InstanceBuild("fixture.plugin", "sha", null, 1), 1, new TypeDescription.Described(null), CancellationToken.None);
+        var pull = () => specs.PullAsync(Guid.NewGuid(), new InstanceBuild("fixture.plugin", "sha", null, 1), new TypeDescription.Described(null), CancellationToken.None);
 
         await pull.Should().ThrowAsync<PoolCallException>();
     }
