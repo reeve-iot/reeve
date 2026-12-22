@@ -317,69 +317,12 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
             .LastCheckedUtc.Should().BeNull("the subscription was not looked at; the next pass will");
     }
 
-    [Fact]
-    public async Task Two_installs_of_one_plugin_on_two_hosts_run_once()
-    {
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var proceed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var auditA = Substitute.For<IAuditWriter>();
-        auditA.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(async _ =>
-        {
-            entered.TrySetResult();
-            await proceed.Task;
-        });
-        var auditB = Substitute.For<IAuditWriter>();
-        var hostB = new PeerReplica(rig);
-
-        var first = Service(rig.Provider, auditA).InstallAsync(actorId, repoId, Request());
-        await entered.Task.WaitAsync(MutexRig.Bound);
-
-        var second = () => Service(hostB.Provider, auditB).InstallAsync(actorId, repoId, Request());
-        (await second.Should().ThrowAsync<PluginInstallFailedException>())
-            .Which.Reason.Should().Be(PluginInstallFailedException.InstallInProgressReason, "the second host is refused, not queued behind a finished install");
-
-        proceed.SetResult();
-        await FluentActions.Awaiting(() => first).Should().ThrowAsync<PluginInstallFailedException>();
-
-        await auditA.Received(1).WriteAsync(
-            Arg.Is<AuditEntry>(entry => entry.Action == "plugin.install.started"), Arg.Any<CancellationToken>());
-        await auditB.DidNotReceive().WriteAsync(
-            Arg.Is<AuditEntry>(entry => entry.Action == "plugin.install.started"), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task An_install_whose_lock_is_lost_stops_before_it_downloads_and_audits_no_failure()
-    {
-        var recorder = new RecordingMutexProvider(rig.Provider);
-        var audit = Substitute.For<IAuditWriter>();
-        audit.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(async _ =>
-        {
-            if (recorder.Last is { } mutex && !mutex.Lost.IsCancellationRequested)
-            {
-                rig.Phase.Set(ReplicaPhase.Draining);
-                await MutexRig.LostAsync(mutex);
-            }
-        });
-
-        var act = () => Service(recorder, audit).InstallAsync(actorId, repoId, Request());
-
-        (await act.Should().ThrowAsync<PluginInstallFailedException>())
-            .Which.Reason.Should().Be(PluginInstallFailedException.InstallInProgressReason);
-        await ociClient.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
-        await ociClient.DidNotReceiveWithAnyArgs().PullArtifactAsync(default!, default, default);
-        await audit.DidNotReceive().WriteAsync(
-            Arg.Is<AuditEntry>(entry => entry.Action == "plugin.install.failed"), Arg.Any<CancellationToken>());
-    }
-
     private async Task<OciPluginDescriptor> LoseLockThenFailAsync(RecordingMutexProvider recorder)
     {
         rig.Phase.Set(ReplicaPhase.Draining);
         await MutexRig.LostAsync(recorder.Last!);
         throw new InvalidOperationException("the registry dropped the connection");
     }
-
-    private static InstallPluginFromRepositoryRequest Request() =>
-        new(Version, "Matter", IsEnabled: false, GrantedPermissions: []);
 
     private static string ManifestJson(string version = Version) => $$"""
         { "pluginTypeId": "matter", "version": "{{version}}", "displayName": "Matter", "dllAssetName": "Matter.dll", "declared": {{PluginFixtureEntry.DeclaredSection}},
@@ -415,7 +358,7 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
         var db = scopeDb ?? NewDb();
         var authz = Substitute.For<IAuthorizationService>();
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
-        var pluginsOptions = Options.Create(new PluginsOptions { InstallLockWaitSeconds = 0 });
+        var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = [OciHost] }));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
 
@@ -436,8 +379,8 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
             ociClient,
             Substitute.For<IRepositoryCredentialStore>(),
             hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            Substitute.For<INativePluginTypeRegistrar>(),
+            Substitute.For<IPluginTypeView>(),
+            Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
             Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
@@ -450,18 +393,16 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
-            typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: Substitute.For<IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             timeProvider: timeProvider,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: replicaPhase ?? rig.Phase,
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());

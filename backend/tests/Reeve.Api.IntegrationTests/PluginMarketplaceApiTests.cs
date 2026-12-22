@@ -37,6 +37,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
         TestAuthHandler.UserId = defaultUserId;
         TestAuthHandler.UserName = defaultUserName;
         factory.GitHubHttpResponder = null;
+        factory.PoolsAcceptEveryBuild = false;
     }
 
     [Fact]
@@ -215,8 +216,9 @@ public sealed class PluginMarketplaceApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Install_ConcurrentInstallsOfSameVersion_ProduceCorrectFinalCount()
+    public async Task Concurrent_installs_of_one_plugin_succeed_or_are_refused_as_in_progress_and_only_the_successful_ones_count()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, version, _) = await SeedRepoWithRealReleaseAsync();
 
@@ -230,8 +232,8 @@ public sealed class PluginMarketplaceApiTests : IDisposable
                 AcknowledgedAnomalies: new[] { "unsigned_install" }))).ToArray();
 
         var responses = await Task.WhenAll(tasks);
-        responses.All(r => r.StatusCode == HttpStatusCode.Created)
-            .Should().BeTrue($"all {parallelism} concurrent installs must succeed (got: {string.Join(',', responses.Select(r => r.StatusCode))})");
+        responses.Select(r => r.StatusCode).Should().Contain(HttpStatusCode.Created)
+            .And.OnlyContain(status => status == HttpStatusCode.Created || status == HttpStatusCode.Conflict);
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -239,12 +241,13 @@ public sealed class PluginMarketplaceApiTests : IDisposable
             .Where(c => c.RepositoryId == repoId && c.Version == version)
             .Select(c => c.Count)
             .FirstOrDefaultAsync();
-        count.Should().Be(parallelism, "atomic INSERT ... ON CONFLICT DO UPDATE SET Count = Count + 1 must converge");
+        count.Should().Be(responses.Count(r => r.StatusCode == HttpStatusCode.Created));
     }
 
     [Fact]
     public async Task AutoUpdate_FollowLatestPatch_TriggersReinstallOnNewPatchRelease()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, _, dllBytes) = await SeedRepoWithRealReleaseAsync(version: "1.0.0");
         ConfigureGitHubResponderForAssetDownload(dllBytes);
@@ -291,6 +294,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
     [Fact]
     public async Task AutoUpdate_FollowLatestPatch_DoesNotTriggerOnNewMinorRelease()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, _, dllBytes) = await SeedRepoWithRealReleaseAsync(version: "1.0.0");
         ConfigureGitHubResponderForAssetDownload(dllBytes);
@@ -419,6 +423,7 @@ public sealed class PluginMarketplaceApiTests : IDisposable
     [Fact]
     public async Task AutoUpdate_IdempotentResyncDoesNotDoubleApply()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, _, dllBytes) = await SeedRepoWithRealReleaseAsync(version: "1.0.0");
         ConfigureGitHubResponderForAssetDownload(dllBytes);

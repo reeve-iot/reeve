@@ -26,5 +26,5 @@ retry apt-get "$@" update
 retry apt-get "$@" install -y --no-install-recommends libgssapi-krb5-2
 rm -rf /var/lib/apt/lists/* "$APT_SOURCES"
 
-mkdir -p /var/lib/reeve/plugins
+mkdir -p /var/lib/reeve
 chown -R app:app /var/lib/reeve

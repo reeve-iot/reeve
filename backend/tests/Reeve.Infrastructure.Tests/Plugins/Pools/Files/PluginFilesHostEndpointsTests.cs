@@ -93,7 +93,7 @@ public sealed class PluginFilesHostEndpointsTests
         rig.Write(Entry, "entry");
         var digest = await rig.DigestAsync();
         var other = FilesRig.ReplicaOf("another-pool");
-        rig.Paths.Barred.Add(other);
+        rig.Served.Barred.Add(other);
         var pair = await rig.ConnectAsync(other);
 
         var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
@@ -126,7 +126,7 @@ public sealed class PluginFilesHostEndpointsTests
         var secondEntry = Path.Combine(rig.Root, "second", Entry);
         Directory.CreateDirectory(Path.GetDirectoryName(secondEntry)!);
         File.WriteAllText(secondEntry, "second entry");
-        rig.Paths.Add(FilesRig.TypeId, secondEntry);
+        rig.Served.Add(FilesRig.TypeId, secondEntry);
         var second = (await counting.OfAsync(secondEntry, CancellationToken.None)).Digest;
         var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
         await FilesRig.ListAsync(pair, FilesRig.TypeId, second);
@@ -149,12 +149,59 @@ public sealed class PluginFilesHostEndpointsTests
         var other = Path.Combine(rig.Root, "other", Entry);
         Directory.CreateDirectory(Path.GetDirectoryName(other)!);
         File.WriteAllText(other, "other entry");
-        rig.Paths.Of[FilesRig.TypeId].Clear();
-        rig.Paths.Add(FilesRig.TypeId, other);
+        rig.Served.Of[FilesRig.TypeId].Clear();
+        rig.Served.Add(FilesRig.TypeId, other);
 
         var list = () => FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
 
         (await RefusalOf(list)).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
+    [Fact]
+    public async Task A_replica_without_the_files_serves_the_installed_build_to_the_pool_the_type_is_assigned_to()
+    {
+        await using var stored = new StoredBuild();
+        await using var rig = new FilesRig(lists: stored.Lists, builds: stored.Builds);
+        rig.Served.Installed[FilesRig.TypeId] = stored.Artifact;
+        var digest = (await stored.Builds.OpenAsync(stored.Artifact, CancellationToken.None)).Files.Digest;
+        var owner = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+        var other = FilesRig.ReplicaOf("another-pool");
+        rig.Served.Barred.Add(other);
+        var barred = await rig.ConnectAsync(other);
+
+        var listed = await FilesRig.ListAsync(owner, FilesRig.TypeId, digest);
+        var read = await FilesRig.ReadAsync(owner, FilesRig.TypeId, digest, StoredBuild.Entry, 0);
+
+        listed.Files.Select(file => file.Path).Should().Equal(StoredBuild.Entry, StoredBuild.Dependency);
+        read.Data.Should().Equal(stored.EntryBytes);
+        (await RefusalOf(() => FilesRig.ListAsync(barred, FilesRig.TypeId, digest))).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
+    [Fact]
+    public async Task An_installed_build_with_another_digest_than_the_pool_asked_for_is_not_served()
+    {
+        await using var stored = new StoredBuild();
+        await using var rig = new FilesRig(lists: stored.Lists, builds: stored.Builds);
+        rig.Write(Entry, "entry");
+        rig.Served.Installed[FilesRig.TypeId] = stored.Artifact;
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+
+        (await RefusalOf(() => FilesRig.ListAsync(pair, FilesRig.TypeId, new string('a', 64)))).Code.Should().Be(PluginFilesCodes.NotOffered);
+    }
+
+    [Fact]
+    public async Task An_installed_build_no_source_has_is_unreadable_and_the_pool_is_told_to_install_it_again()
+    {
+        await using var stored = new StoredBuild();
+        await using var rig = new FilesRig(lists: stored.Lists, builds: stored.Builds);
+        rig.Served.Installed[FilesRig.TypeId] = stored.Artifact;
+        await stored.Store.DeleteAsync(stored.Artifact.ArtifactSha256);
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+
+        var refusal = await RefusalOf(() => FilesRig.ListAsync(pair, FilesRig.TypeId, new string('a', 64)));
+
+        refusal.Code.Should().Be(PluginFilesCodes.Unreadable);
+        refusal.Message.Should().Contain(StoredBuild.TypeId).And.Contain("Install the plugin again");
     }
 
     [Fact]
@@ -283,7 +330,7 @@ public sealed class PluginFilesHostEndpointsTests
         var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
         var oversized = new string('t', 513);
         var digest = await rig.DigestAsync();
-        rig.Paths.Add(oversized, rig.EntryPath);
+        rig.Served.Add(oversized, rig.EntryPath);
         (await FilesRig.ListAsync(pair, FilesRig.TypeId, digest)).Files.Should().ContainSingle();
 
         var cases = new (string TypeId, string Digest)[]

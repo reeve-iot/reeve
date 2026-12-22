@@ -580,6 +580,7 @@ public sealed class DeviceModelLockOrderTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
+            Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>(),
             Substitute.For<IAuditWriter>(),
             IntegrationSettingsStoreTestFactory.Create(db, TestDbContextFactory.DataProtectionProvider,
                 NullLogger<IntegrationSettingsStore>.Instance),
@@ -596,11 +597,10 @@ public sealed class DeviceModelLockOrderTests
             historySweep: new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()),
             workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(
                 Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("lock-order-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),
-                activationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
-            distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
     }
 

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reeve.Cluster;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Persistence;
@@ -26,53 +27,6 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
         var state = await ReconcileAsync(previous: null);
 
         state.Types[typeId].InstalledVersion.Should().Be("1.2.0");
-        state.Types[typeId].IsInstalled.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task An_uninstalled_type_is_in_the_state_as_uninstalled()
-    {
-        await factory.ResetDatabaseAsync();
-        var typeId = $"state.gone.{Guid.NewGuid():N}";
-        await SeedTombstoneAsync(typeId);
-
-        var state = await ReconcileAsync(previous: null);
-
-        state.Types[typeId].IsInstalled.Should().BeFalse();
-        state.Types[typeId].UninstalledUtc.Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task A_reinstalled_type_is_installed_whatever_its_old_tombstone_says()
-    {
-        await factory.ResetDatabaseAsync();
-        var typeId = $"state.back.{Guid.NewGuid():N}";
-        await SeedTombstoneAsync(typeId);
-        await SeedInstallationAsync(typeId, "2.0.0");
-
-        var state = await ReconcileAsync(previous: null);
-
-        state.Types[typeId].InstalledVersion.Should().Be("2.0.0");
-        state.Types[typeId].UninstalledUtc.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task An_unchanged_type_keeps_the_object_of_the_previous_state()
-    {
-        await factory.ResetDatabaseAsync();
-        var kept = $"state.kept.{Guid.NewGuid():N}";
-        var moved = $"state.moved.{Guid.NewGuid():N}";
-        await SeedInstallationAsync(kept, "1.0.0");
-        await SeedInstallationAsync(moved, "1.0.0");
-        var first = await ReconcileAsync(previous: null);
-
-        await UpdateVersionAsync(moved, "1.1.0");
-        var second = await ReconcileAsync(previous: first);
-
-        ReferenceEquals(second.Types[kept], first.Types[kept]).Should().BeTrue(
-            "the deferred activation compares the key's state by reference");
-        ReferenceEquals(second.Types[moved], first.Types[moved]).Should().BeFalse();
-        second.Types[moved].InstalledVersion.Should().Be("1.1.0");
     }
 
     [Fact]
@@ -231,26 +185,9 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
         await db.SaveChangesAsync();
     }
 
-    private async Task SeedTombstoneAsync(string typeId)
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.PluginUninstallTombstones.Add(new PluginUninstallTombstone(typeId));
-        await db.SaveChangesAsync();
-    }
-
-    private async Task UpdateVersionAsync(string typeId, string version)
-    {
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var installation = await db.PluginInstallations.SingleAsync(i => i.PluginTypeId == typeId);
-        installation.SetInstalledVersion(version, DateTimeOffset.UtcNow);
-        await db.SaveChangesAsync();
-    }
-
     private async Task<PluginTypeState> ReconcileAsync(PluginTypeState? previous) =>
         (PluginTypeState)await ReconcileAsync(
-            new PluginTypeStateReconciler(Db(), factory.Services), PluginTypeCatchUp.AggregateType, previous);
+            new PluginTypeStateReconciler(Db(), factory.Services), PluginTypeState.AggregateType, previous);
 
     private async Task<object> ReconcileAsync(IReconciler reconciler, string aggregateType, object? previous)
     {

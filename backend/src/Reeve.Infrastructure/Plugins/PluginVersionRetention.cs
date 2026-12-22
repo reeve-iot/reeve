@@ -1,5 +1,4 @@
 using Reeve.Application.Versioning;
-using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -51,21 +50,8 @@ internal static class PluginVersionRetention
         return new PluginRetentionDecision(keep, delete);
     }
 
-    internal static string? ReplacedVersion(Func<TypeRuntimeState> readState, string target)
-    {
-        try
-        {
-            var state = readState();
-            return state.State is ReplicaTypeState.LoadedAt or ReplicaTypeState.LoadedAtNeedsRestart
-                       or ReplicaTypeState.RegisteredAtNothingRunning
-                   && !string.IsNullOrWhiteSpace(state.Version)
-                   && !string.Equals(state.Version, target, StringComparison.Ordinal)
-                ? state.Version
-                : null;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
+    internal static string? ReplacedVersion(string? registeredVersion, string target) =>
+        !string.IsNullOrWhiteSpace(registeredVersion) && !string.Equals(registeredVersion, target, StringComparison.Ordinal)
+            ? registeredVersion
+            : null;
 }

@@ -122,8 +122,6 @@ public sealed class ReservedPluginTypeIdRoutingTests(ReeveApiFactory factory) : 
         public PluginRuntimeHealthSnapshot GetHealthSnapshot(Guid instanceId) => throw new NotSupportedException();
         public string? GetPluginTypeId(Guid instanceId) => null;
         public Task<string?> GetPluginTypeIdAsync(Guid instanceId, CancellationToken ct = default) => Task.FromResult<string?>(null);
-        public void MarkRequiresRestart(Guid instanceId, string? reason) { }
-        public string? GetRequiresRestart(Guid instanceId) => null;
         public void MarkHostUpgradeRequired(Guid instanceId, string? reason) { }
         public string? GetHostUpgradeRequired(Guid instanceId) => null;
         public void MarkArtifactRejected(Guid instanceId, string? reason) { }

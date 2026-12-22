@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -63,12 +64,12 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
-    public async Task The_alert_bus_and_the_pooled_parts_boot_are_built_from_the_real_registration_with_a_pool_host()
+    public async Task The_alert_bus_and_the_pooled_parts_registrar_are_built_from_the_real_registration_with_a_pool_host()
     {
         await using var provider = BuildLeaseProvider(hostPath: typeof(PoolRegistrationTests).Assembly.Location);
 
         provider.GetRequiredService<ISystemAlertBus>().Should().BeOfType<SystemAlertBus>();
-        provider.GetRequiredService<IPooledPartsBoot>().Should().BeOfType<PooledPartsRegistrar>();
+        provider.GetRequiredService<PooledPartsRegistrar>().Should().NotBeNull();
     }
 
     [Fact]
@@ -98,7 +99,7 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
-    public async Task The_container_builds_the_registry_the_manager_the_pruner_the_verification_and_the_registrar()
+    public async Task The_container_builds_the_registry_the_manager_the_verification_and_the_registrar()
     {
         using var build = new WiredBuild();
         var wiredAssemblyPath = build.AssemblyPath;
@@ -126,20 +127,17 @@ public sealed class PoolRegistrationTests
 
         _ = provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
         var manager = provider.GetRequiredService<PluginInstanceManager>();
-        _ = provider.GetRequiredService<IPluginVersionPruner>();
-        var directoriesInUse = provider.GetRequiredService<PluginDirectoriesInUse>();
         provider.GetRequiredService<IPluginAssemblyHashes>().Should().BeSameAs(provider.GetRequiredService<PluginAssemblyHashes>());
         var verification = provider.GetRequiredService<IPooledTypeVerification>();
         var registrar = provider.GetRequiredService<PooledPartsRegistrar>();
         var records = provider.GetRequiredService<PluginRuntimeRecords>();
         verification.Should().BeOfType<PooledTypeVerification>();
 
-        var declared = PooledFactories.MinimalDeclaration;
-        var owner = new PooledPartsOwner(WiredTypeId, wiredAssemblyPath, "1.0.0", PluginManifestPermissions.Empty, declared);
-        registrar.CommitMakingCurrent(owner, RegistryCommits.Immediate)(() => { });
-        directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(wiredAssemblyPath))!));
+        var declared = PooledFactories.MinimalDeclaration with { Parts = new PluginPartsDescriptor([PooledPartsRig.FixtureBlock("pool-fixture.echo")], [], []) };
+        var owner = new PooledPartsOwner(WiredTypeId, new PluginBuildRef.InDirectory(wiredAssemblyPath), "1.0.0", PluginManifestPermissions.Empty, declared);
+        await registrar.RegisterAsync(owner, CancellationToken.None);
         var described = new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts);
-        var source = new PooledTypeSource(WiredTypeId, "1.0.0", wiredAssemblyPath, "a1b2c3", declared);
+        var source = new PooledTypeSource(WiredTypeId, "1.0.0", new PluginBuildRef.InDirectory(wiredAssemblyPath), "a1b2c3", declared);
         var refusal = provider.GetRequiredService<IPooledTypeJudge>().Judge(PoolIds.Default, source, described);
         refusal!.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         await registrar.Withdrawn(WiredTypeId).WaitAsync(TimeSpan.FromSeconds(60));
@@ -180,7 +178,6 @@ public sealed class PoolRegistrationTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         var store = Guid.NewGuid().ToString("N");
         services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(store).Options));
@@ -231,14 +228,12 @@ public sealed class PoolRegistrationTests
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
             ["Redis:ConnectionString"] = "127.0.0.1:1",
             ["Plugins:Pools:Default:HostPath"] = hostPath,
-            ["Plugins:PluginsDirectory"] = hostPath is null ? null : Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")),
         }.Concat(settings ?? new Dictionary<string, string?>()).ToDictionary()).Build();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());

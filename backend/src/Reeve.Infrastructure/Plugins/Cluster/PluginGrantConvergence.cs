@@ -15,7 +15,6 @@ internal sealed class PluginGrantConvergence(
     PluginGrantReconciler grantReconciler,
     IPooledInstances pooledInstances,
     PluginRuntimeRecords runtimeRecords,
-    IOptions<PluginsOptions> options,
     TimeProvider timeProvider,
     ILogger<PluginGrantConvergence> logger,
     IHostApplicationLifetime lifetime) : IPluginGrantConvergence
@@ -32,7 +31,7 @@ internal sealed class PluginGrantConvergence(
             pooledInstances.ResetBackoffs();
 
             var store = new GenerationPluginGrantStore(config.Grants);
-            await DeferredWorkRetry.RunAsync(_ => WalkAsync(store, interrupted.Token), options.Value, timeProvider, interrupted.Token)
+            await DeferredWorkRetry.RunAsync(_ => WalkAsync(store, interrupted.Token), timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (superseded.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested)

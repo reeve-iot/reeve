@@ -32,7 +32,6 @@ public sealed class ClusterCaptureReachTests
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         return services.BuildServiceProvider();
     }
 

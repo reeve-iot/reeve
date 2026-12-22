@@ -63,11 +63,6 @@ function verdictOf(
   return null
 }
 
-function shortenSha(sha: string | null | undefined): string {
-  if (!sha) return 'unknown'
-  return sha.slice(0, 12)
-}
-
 export function PluginReloadModal({
   open,
   instance,
@@ -223,42 +218,23 @@ export function PluginReloadModal({
 
           {preview && (
             <>
-              <Box>
-                <Typography variant="subtitle2" gutterBottom>Assembly versions</Typography>
-                <Stack spacing={0.5}>
-                  {preview.fromVersion ? (
-                    <Typography variant="body2">
-                      <strong>Current version:</strong> {preview.fromVersion}
-                    </Typography>
-                  ) : null}
-                  {preview.toVersion ? (
-                    <Typography variant="body2">
-                      <strong>New version:</strong> {preview.toVersion}
-                    </Typography>
-                  ) : null}
-                  {!preview.buildKnown ? (
-                    <Typography variant="body2" color="textSecondary" sx={{ fontSize: '0.75rem' }}>
-                      The loaded and pending builds could not be read from the replica that hosts this instance now.
-                    </Typography>
-                  ) : null}
-                  {preview.buildKnown ? (
-                    <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>
-                      <strong>Loaded SHA:</strong> {shortenSha(preview.loadedSha)}
-                    </Typography>
-                  ) : null}
-                  {!preview.buildKnown ? null : preview.pendingSha && preview.pendingSha !== preview.loadedSha ? (
-                    <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>
-                      <strong>Pending SHA:</strong> {shortenSha(preview.pendingSha)}
-                    </Typography>
-                  ) : (
-                    <Typography variant="body2" color="textSecondary" sx={{ fontSize: '0.75rem' }}>
-                      No pending SHA — DLL on disk matches loaded version.
-                    </Typography>
-                  )}
-                </Stack>
-              </Box>
-
-              <Divider />
+              {preview.fromVersion || preview.toVersion ? (
+                <>
+                  <Stack spacing={0.5}>
+                    {preview.fromVersion ? (
+                      <Typography variant="body2">
+                        <strong>Current version:</strong> {preview.fromVersion}
+                      </Typography>
+                    ) : null}
+                    {preview.toVersion ? (
+                      <Typography variant="body2">
+                        <strong>New version:</strong> {preview.toVersion}
+                      </Typography>
+                    ) : null}
+                  </Stack>
+                  <Divider />
+                </>
+              ) : null}
 
               <Box>
                 <Typography variant="subtitle2" gutterBottom>

@@ -1,7 +1,5 @@
 export const INSTANCE_A = '11111111-1111-4111-8111-111111111111'
 export const WORKLOAD_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-export const INTENT_ID = '22222222-2222-4222-8222-222222222222'
-export const HALT_ID = '33333333-3333-4333-8333-333333333333'
 
 export function wireVolume(overrides: Record<string, unknown> = {}) {
   return {
@@ -28,16 +26,6 @@ export function gatewayDetail(overrides: Record<string, unknown> = {}) {
     liveSessions: [], liveSessionCount: 0, recentHandshakeFailures: [], lastSeenConnectedFromDiagnostics: 0,
     totalInstancesWithDiagnostics: 0,
     workloads: [{ workloadInstanceId: WORKLOAD_A, pluginInstanceId: INSTANCE_A, workloadId: 'bridge', displayName: 'Matter hub' }], ...overrides,
-  }
-}
-
-export function wireRoll(overrides: Record<string, unknown> = {}) {
-  return {
-    intentId: INTENT_ID, pluginTypeId: 'matter', targetVersion: '3.2.0', turnId: '44444444-4444-4444-8444-444444444444',
-    replicaId: 'reeve-2', outcome: null, outcomeReason: null, live: true, released: false, fenceBoundUtc: null,
-    halted: true, haltId: HALT_ID, haltedReplicaId: 'reeve-2', haltedReason: 'The plugin failed to start twice.',
-    faults: [{ key: 'f1', replicaId: 'reeve-2', latestSequence: 4, count: 2, reason: 'load failed' }],
-    retriedAtUtc: null, givenUp: false, givenUpBy: null, givenUpAtUtc: null, ...overrides,
   }
 }
 

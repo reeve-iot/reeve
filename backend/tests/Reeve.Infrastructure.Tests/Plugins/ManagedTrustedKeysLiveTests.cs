@@ -1,12 +1,8 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
-using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.OAuth;
@@ -45,15 +41,16 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
         await harness.ValidateAsync();
     }
 
-    private async Task<(bool Verifies, string? Rejected)> VerifiesAsync(bool throughRepository = false)
+    private async Task<bool> VerifiesAsync(bool throughRepository = false)
     {
-        Directory.CreateDirectory(dir);
-        var dll = Path.Combine(dir, "Reeve.Plugins.Acme.dll");
+        var buildDirectory = Path.Combine(dir, Framework);
+        Directory.CreateDirectory(buildDirectory);
+        var dll = Path.Combine(buildDirectory, "Reeve.Plugins.Acme.dll");
         File.WriteAllText(dll, "dll-content");
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(dll))).ToLowerInvariant();
         var unsigned = $$"""{"pluginTypeId":"acme","version":"1.0.0","dllAssetName":"Reeve.Plugins.Acme.dll","builds":[{"targetFramework":"{{Framework}}","sha256":"{{hash}}","minSdkVersion":"1.0.0"}]}""";
         var root = JsonNode.Parse(unsigned)!.AsObject();
-        root["builds"]![0]!["signature"] = key.SignBuild(unsigned, Framework, dir, "Reeve.Plugins.Acme.dll");
+        root["builds"]![0]!["signature"] = key.SignBuild(unsigned, Framework, buildDirectory, "Reeve.Plugins.Acme.dll");
         var manifest = root.ToJsonString();
         var installation = new PluginInstallation(Guid.NewGuid(), "acme", "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         installation.SetSignature(throughRepository ? SignatureStatus.Unsigned : SignatureStatus.Verified, throughRepository ? null : PublicKey);
@@ -63,14 +60,10 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
             : null;
 
         var trusted = await harness.TrustedKeys.ReadAsync();
-        var info = InstalledPluginFiles.SigningInfoOf(
-            installation, manifest, repository, trusted,
-            new PluginEntry.Resolved(dll) { Build = Reeve.PluginPackaging.PluginBuildsReader.Read(manifest).Builds.Single() });
-        var loader = new InstalledPluginFiles(
-            NullLogger<InstalledPluginFiles>.Instance, Substitute.For<IServiceScopeFactory>(),
-            Options.Create(new PluginsOptions { RequireSignature = true }), HostRuntimeVersion.Current, trustedKeysSource: harness.TrustedKeys);
-        var map = new Dictionary<string, InstalledPluginFiles.DllSigningInfo> { [Path.GetFullPath(dll)] = info! };
-        return (loader.VerifyAssemblySignature(dll, map, "acme", out var rejected), rejected);
+        var candidates = repository is null
+            ? PluginSigningKeyResolver.ResolveWithoutRepository(installation.VerifyingPublicKeyMlDsa65, trusted)
+            : PluginSigningKeyResolver.ResolveForRepository(repository, trusted);
+        return PluginBuildVerifier.Revalidate(manifest, dir, "Reeve.Plugins.Acme.dll", signedBy: null, candidates).Status == SignatureStatus.Verified;
     }
 
     [Fact]
@@ -88,12 +81,12 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
     public async Task A_key_added_to_Revoked_stops_a_stored_installation_key_verifying_on_the_next_read_without_a_restart()
     {
         await BootAsync(Entry(OtherKey), "");
-        (await VerifiesAsync()).Verifies.Should().BeTrue("the stored installation key is not revoked");
+        (await VerifiesAsync()).Should().BeTrue("the stored installation key is not revoked");
 
         harness.Write("trusted-keys.json", Document(Entry(OtherKey), Entry(PublicKey)));
         harness.Poll();
 
-        (await VerifiesAsync()).Verifies.Should().BeFalse("the declared revocation is read on the next call");
+        (await VerifiesAsync()).Should().BeFalse("the declared revocation is read on the next call");
         harness.Error.Should().BeNull();
     }
 
@@ -101,12 +94,12 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
     public async Task A_declared_key_verifies_a_release_of_a_repository_without_a_pinned_key_and_stops_after_its_removal()
     {
         await BootAsync(Entry(PublicKey, "reeve"), "");
-        (await VerifiesAsync(throughRepository: true)).Verifies.Should().BeTrue("the declared key signed the release");
+        (await VerifiesAsync(throughRepository: true)).Should().BeTrue("the declared key signed the release");
 
         harness.Write("trusted-keys.json", Document(Entry(OtherKey), ""));
         harness.Poll();
 
-        (await VerifiesAsync(throughRepository: true)).Verifies.Should().BeFalse("the key is no longer declared");
+        (await VerifiesAsync(throughRepository: true)).Should().BeFalse("the key is no longer declared");
         harness.Error.Should().BeNull();
     }
 
@@ -114,12 +107,12 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
     public async Task A_revocation_in_the_same_change_as_an_unrelated_error_is_not_applied_and_the_alert_is_raised_until_the_file_is_fixed()
     {
         await BootAsync(Entry(OtherKey), "");
-        (await VerifiesAsync()).Verifies.Should().BeTrue();
+        (await VerifiesAsync()).Should().BeTrue();
 
         harness.Write("trusted-keys.json", Document(Entry(OtherKey) + "," + Entry("not-a-key-at-all"), Entry(PublicKey)));
         harness.Poll();
 
-        (await VerifiesAsync()).Verifies.Should().BeTrue("no part of an invalid change is applied, the revocation included");
+        (await VerifiesAsync()).Should().BeTrue("no part of an invalid change is applied, the revocation included");
         (await harness.TrustedKeys.ReadAsync()).Revoked.Should().BeEmpty();
         harness.Error!.Feature.Should().Be(FeatureKeys.TrustedKeys);
         harness.Error.Reason.Should().Contain("Trusted:1:Key").And.NotContain("not-a-key-at-all");
@@ -127,22 +120,8 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
         harness.Write("trusted-keys.json", Document(Entry(OtherKey), Entry(PublicKey)));
         harness.Poll();
 
-        (await VerifiesAsync()).Verifies.Should().BeFalse("the corrected file applies the revocation");
+        (await VerifiesAsync()).Should().BeFalse("the corrected file applies the revocation");
         harness.Error.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_reload_signals_the_key_change_only_after_the_new_lists_are_in_force()
-    {
-        await BootAsync(Entry(PublicKey), "");
-        var seen = new List<IReadOnlyList<string>>();
-        using var subscription = harness.Provider!.GetRequiredService<ITrustedKeysRevalidationSignal>()
-            .ListenForKeyChanges(() => seen.Add(harness.TrustedKeys.ReadAsync().GetAwaiter().GetResult().Revoked.ToArray()));
-
-        harness.Write("trusted-keys.json", Document(Entry(OtherKey), Entry(PublicKey)));
-        harness.Poll();
-
-        seen.Should().ContainSingle().Which.Should().Equal(PublicKey);
     }
 
     [Fact]
@@ -192,7 +171,7 @@ public sealed class ManagedTrustedKeysLiveTests : IDisposable
         harness.Poll();
 
         (await harness.TrustedKeys.ReadAsync()).Trusted.Select(t => t.PublicKeyMlDsa65).Should().Equal(OtherKey);
-        (await VerifiesAsync()).Verifies.Should().BeTrue("a key that is merely no longer trusted is not on the blocklist");
+        (await VerifiesAsync()).Should().BeTrue("a key that is merely no longer trusted is not on the blocklist");
     }
 
     [Fact]

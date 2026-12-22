@@ -21,11 +21,9 @@ internal static class PluginPoolHostedServices
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ManagerInstanceAssembly>>()));
         services.AddSingleton<PooledInstanceHosts>();
         services.AddSingleton<IPooledInstanceHosts>(sp => sp.GetRequiredService<PooledInstanceHosts>());
-        services.AddSingleton<IOpenScopePaths>(sp => sp.GetRequiredService<GrainTypeScopes>());
         services.AddSingleton<ITypeScopes>(sp => sp.GetRequiredService<GrainTypeScopes>());
         services.AddSingleton(sp => new GrainTypeScopes(
-            sp.GetRequiredService<PluginAssemblyHashes>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Files.IPluginFileLists>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Builds.IPluginBuilds>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Envelope.GrainPoolCallers>(),
             sp.GetRequiredService<PooledBindings>(),

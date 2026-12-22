@@ -37,6 +37,24 @@ public sealed class PluginRepositoriesControllerInstallConflictTests
         problem.Extensions["errorCode"].Should().Be(PluginInstallFailedException.InstallInProgressReason);
     }
 
+    [Fact]
+    public async Task Approving_a_parked_update_whose_operation_was_closed_is_a_409()
+    {
+        var service = Substitute.For<IPluginMarketplaceService>();
+        service.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), cancellationToken: Arg.Any<CancellationToken>())
+            .ThrowsAsyncForAnyArgs(new Reeve.Infrastructure.Plugins.Operations.PluginOperationEndedException());
+        var controller = new PluginAutoUpdateController(service)
+        {
+            ControllerContext = CreateController(Substitute.For<IPluginRepositoryService>()).ControllerContext,
+        };
+
+        var result = await controller.Approve("matter", new ResolveParkedAutoUpdateRequest("2.0.0"), CancellationToken.None);
+
+        var status = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        status.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        status.Value.Should().BeOfType<ProblemDetails>().Which.Status.Should().Be(StatusCodes.Status409Conflict);
+    }
+
     [Theory]
     [InlineData(PluginInstallFailedException.InstanceDeletedReason)]
     [InlineData(PluginInstallFailedException.PluginDirectoryNotWritableReason)]

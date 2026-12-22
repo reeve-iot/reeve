@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Cluster;
@@ -15,11 +14,10 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginHostedServiceServingGateTests : IDisposable
+public sealed class PluginHostedServiceServingGateTests
 {
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
 
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "reeve-serving-gate-" + Guid.NewGuid().ToString("N"));
     private readonly IPluginInstanceManager _manager = Substitute.For<IPluginInstanceManager>();
     private readonly IPluginInstanceRowStore _rows = Substitute.For<IPluginInstanceRowStore>();
     private readonly PluginStartupState _startup = new();
@@ -28,13 +26,10 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
 
     public PluginHostedServiceServingGateTests()
     {
-        Directory.CreateDirectory(_root);
         _rows.LoadEnabledAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<(Guid Id, string PluginTypeId)>>([(_first, "acme.driver"), (_second, "acme.driver")]));
         _manager.StartInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
     }
-
-    public void Dispose() => Directory.Delete(_root, recursive: true);
 
     [Theory]
     [InlineData(ReplicaPhase.Starting)]
@@ -106,20 +101,18 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
         var phase = new FakePhase(ReplicaPhase.Loading);
         var service = Service(phase);
         var records = Records();
-        var announcer = new Reeve.Infrastructure.Workloads.ModuleSwap.ModuleSwapBootAnnouncer(
-            Substitute.For<Reeve.Infrastructure.Workloads.ModuleSwap.IModuleSwapReporter>(), records, _startup,
-            NullLogger<Reeve.Infrastructure.Workloads.ModuleSwap.ModuleSwapBootAnnouncer>.Instance);
+        var finish = new PluginBootFinish(records, _startup);
 
         await service.StartAsync(CancellationToken.None);
-        await announcer.StartAsync(CancellationToken.None).WaitAsync(Bound);
+        await finish.StartAsync(CancellationToken.None).WaitAsync(Bound);
         await ParkedOnThePhaseAsync(phase);
-        records.IsBootFinished.Should().BeFalse("no instance has started, so the convergence and the roll must keep waiting");
+        records.IsBootFinished.Should().BeFalse("no instance has started, so the convergence must keep waiting");
 
         phase.Set(ReplicaPhase.Serving);
         await records.BootFinished.WaitAsync(Bound);
 
         _startup.IsSettled.Should().BeTrue();
-        await announcer.StopAsync(CancellationToken.None);
+        await finish.StopAsync(CancellationToken.None);
     }
 
     private static async Task ParkedOnThePhaseAsync(FakePhase phase)
@@ -127,19 +120,8 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
         await Spin.UntilAsync(() => phase.Waiting != 0, Bound);
     }
 
-    private PluginHostedService Service(IReplicaPhase phase)
-    {
-        var scopes = EmptyInstallRecords.Scopes();
-        var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
-        var options = Options.Create(new PluginsOptions { PluginsDirectory = _root });
-        return new PluginHostedService(
-            _manager, registry,
-            new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(), NullLogger<PluginArtifactBootReconciler>.Instance),
-            new PluginOrphanArtifactBootReporter(
-                new Reeve.Tests.Shared.Fakes.FakePluginInstallationRecords(), options, NullLogger<PluginOrphanArtifactBootReporter>.Instance),
-            scopes, _rows, _startup, phase, NullLogger<PluginHostedService>.Instance);
-    }
+    private PluginHostedService Service(IReplicaPhase phase) =>
+        new(_manager, _rows, _startup, phase, NullLogger<PluginHostedService>.Instance);
 
     private static PluginRuntimeRecords Records(PluginRegistry? registry = null)
     {
@@ -151,7 +133,7 @@ public sealed class PluginHostedServiceServingGateTests : IDisposable
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         return new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), identity, membership,
+            registry, identity, membership,
             Substitute.For<ISystemClock>(), lifetime);
     }
 }

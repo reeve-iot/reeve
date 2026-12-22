@@ -255,7 +255,6 @@ public sealed class PresenceSessionSeamsTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
-        services.WithFixedBackendSilos();
         services.RemoveAll<StackExchange.Redis.IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<StackExchange.Redis.IConnectionMultiplexer>());
         services.RemoveAll<Reeve.Workloads.Abstractions.IWorkloadClock>();

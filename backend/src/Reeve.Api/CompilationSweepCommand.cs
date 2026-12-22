@@ -63,11 +63,8 @@ internal static class CompilationSweepCommand
         return report.Invalid.Count == 0 && report.Failed.Count == 0 && report.Unsaved.Count == 0 ? 0 : 1;
     }
 
-    internal static async Task RegisterNativeTypesAsync(IServiceProvider services)
-    {
-        _ = services.GetRequiredService<PluginRegistry>();
-        await services.GetRequiredService<IPooledPartsBoot>().RegisterBootAsync(CancellationToken.None);
-    }
+    internal static Task RegisterNativeTypesAsync(IServiceProvider services) =>
+        services.GetRequiredService<IPluginTypeView>().RefreshAsync(CancellationToken.None);
 
     internal static IEnumerable<CurrentWorkflowVersion> Listing(IEnumerable<(Guid Id, WorkflowVersion? Current, WorkflowVersion? Draft)> workflows)
     {

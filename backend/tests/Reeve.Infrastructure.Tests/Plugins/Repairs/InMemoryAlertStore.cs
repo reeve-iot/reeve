@@ -43,17 +43,6 @@ internal sealed class InMemoryAlertStore : IAlertRegistry, IAlertLookup, IOpenAl
         }
     }
 
-    public Task<bool> ClearRollAsync(string fingerprint, Guid intentId, DateTimeOffset now, CancellationToken cancellationToken = default)
-    {
-        lock (gate)
-        {
-            if (!rows.TryGetValue(fingerprint, out var current) || current.Kind != "plugin.roll_incomplete") return Task.FromResult(false);
-            if (!RollAlertMetadata.Matches(current.Payload.MetadataJson, intentId)) return Task.FromResult(false);
-            rows[fingerprint] = AlertTransition.Clear(current, now);
-            return Task.FromResult(true);
-        }
-    }
-
     public Task<AlertRecord?> FindAsync(string fingerprint, CancellationToken cancellationToken = default)
     {
         lock (gate) return Task.FromResult(rows.GetValueOrDefault(fingerprint));

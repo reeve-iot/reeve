@@ -1,17 +1,19 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Files;
 
-internal sealed partial class PluginFilesHostEndpoints(IPluginFileLists lists, Func<IPooledTypePaths> paths, ILogger<PluginFilesHostEndpoints> logger) : IPoolHostEndpoints
+internal sealed partial class PluginFilesHostEndpoints(IPluginBuilds builds, Func<IServedPluginBuilds> served, ILogger<PluginFilesHostEndpoints> logger) : IPoolHostEndpoints
 {
     private const int MaxTypeIdChars = 512;
     private const int DigestChars = 64;
 
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, PluginFileList>> computed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<PluginBuildRef, PluginFileList>> computed = new(StringComparer.OrdinalIgnoreCase);
 
     public void Register(IPoolHandlers handlers, PoolReplicaId replicaId)
     {
@@ -83,29 +85,53 @@ internal sealed partial class PluginFilesHostEndpoints(IPluginFileLists lists, F
             throw Refused(replicaId);
         }
 
-        var current = paths().PathsOf(pluginTypeId, replicaId);
-        var held = computed.GetOrAdd(pluginTypeId, _ => new ConcurrentDictionary<string, PluginFileList>(StringComparer.Ordinal));
-        foreach (var stale in held.Keys.Where(path => !current.Contains(path, StringComparer.Ordinal)))
+        var current = served().BuildsOf(pluginTypeId, replicaId);
+        var held = computed.GetOrAdd(pluginTypeId, _ => new ConcurrentDictionary<PluginBuildRef, PluginFileList>());
+        foreach (var stale in held.Keys.Where(build => !current.Contains(build)))
         {
             held.TryRemove(stale, out _);
         }
 
-        if (held.Values.FirstOrDefault(list => list.Digest == digest) is { } cached)
+        if (current.Select(build => held.GetValueOrDefault(build)).FirstOrDefault(list => list?.Digest == digest) is { } cached)
         {
             return cached;
         }
 
-        foreach (var path in current)
+        PluginFilesUnreadableException? unreadable = null;
+        foreach (var build in current)
         {
-            var list = await lists.OfAsync(path, cancellationToken).ConfigureAwait(false);
-            held[path] = list;
-            if (list.Digest == digest)
+            if (await OpenedAsync(build).ConfigureAwait(false) is { } list)
             {
                 return list;
             }
         }
 
-        throw Refused(replicaId);
+        if (await served().InstalledAsync(pluginTypeId, replicaId, cancellationToken).ConfigureAwait(false) is { } installed
+            && await OpenedAsync(installed).ConfigureAwait(false) is { } fetched)
+        {
+            return fetched;
+        }
+
+        throw unreadable is null ? Refused(replicaId) : PluginFileFailures.UnreadableForPool(unreadable);
+
+        async Task<PluginFileList?> OpenedAsync(PluginBuildRef build)
+        {
+            try
+            {
+                var list = (await builds.OpenAsync(build, cancellationToken).ConfigureAwait(false)).Files;
+                if (build is PluginBuildRef.InDirectory)
+                {
+                    held[build] = list;
+                }
+
+                return list.Digest == digest ? list : null;
+            }
+            catch (PluginFilesUnreadableException exception)
+            {
+                unreadable = exception;
+                return null;
+            }
+        }
     }
 
     private PoolCallException Refused(PoolReplicaId replicaId)

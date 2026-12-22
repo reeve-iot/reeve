@@ -232,8 +232,7 @@ stop. A fault after the start exits with 75 as well.
 | The cluster library's join and first full load | `Hosting:StartupTimeoutSeconds` only; it retries without limit |
 | The silo of the backend cluster becoming active | `Hosting:StartupTimeoutSeconds` |
 
-Restoring installed plugin artifacts comes after the start, each download under its own timeout. A plugin instance starts
-in its pool, which gives each start 30 s.
+A plugin instance starts in its pool, which gives each start 30 s.
 
 The last three waits run inside the host's start, so `Hosting:StartupTimeoutSeconds` has to hold them together;
 start-up refuses a `Redis:StartupWaitSeconds` not at least 10 s below it. It counts from the host's start, but the
@@ -625,14 +624,9 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:SyncIntervalHours` | `6` | Background repository sync, run by the one replica that owns `plugin-repository-sync`, under a per-repository distributed lock shared with the manual sync. It starts 20 s into the tenure |
 | `Plugins:MaxReleasesPerRepo` | `50` | Releases kept per repository from one sync |
 | `Plugins:MaxAssetSizeBytes` | `52428800` | Artifact size cap, enforced while streaming |
-| `Plugins:PluginsDirectory` | `plugins` | The bundled plugin directory inside the image, relative to the application |
-| `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and in the chart | Install root. Installs go here when it is set, otherwise to the bundled directory; types load from the bundled directory first, then this one. Per-repository directories are made private to the backend user where the file system supports it. A type whose directories sit here with no installation record is refused at boot and its directories deleted; this does not apply when the install root is the image's own directory |
+| `Plugins:PluginsDirectory` | empty | Directory of development builds. Each plugin directory below it with a `reeve-plugin.json` is offered without an installation record and wins over the installed plugin of the same type. Leave it empty outside development |
 | `Plugins:GitHubToken` | unset | Token for the GitHub API, lifting the anonymous limit of 60 requests an hour. A GitHub plugin repository's own credential is used in its place for that repository. Any [secret source](#secret-settings-and-their-sources); never logged or stored |
-| `Plugins:TypeCatchUpTimeout` | `00:00:20` | How long a request for an installed type this replica has not loaded yet waits for it to load before answering a retryable 503. It covers fetching the artifact, and must stay under the ingress read timeout. A config-flow submit may spend it on top of the step's own timeout. A replica that keeps answering 503 for a type needs a restart |
-| `Plugins:TypeCatchUpRetryDelay`, `Plugins:TypeCatchUpRetryMaxDelay` | `00:00:15`, `00:05:00` | Backoff of a plugin-type or instance generation whose work failed: the wait doubles from the first value up to the second, until a pass finds nothing left to fix |
 | `Plugins:RuntimePublishWindow` | `00:00:00.250` | How long the runtime coalesces instance state changes before publishing them |
-| `Plugins:InstallLockWaitSeconds` | `120` | How long an operator install waits for the cluster-wide identity lock before refusing. An unattended auto-update never waits |
-| `Plugins:RetentionLockWaitSeconds` | `120` | How long artifact retention waits for writers; when it cannot get the lock it deletes nothing |
 | `Plugins:AutoUpdateMaxAttempts` | `3` | Rollouts an auto-update stages for one candidate, a rolled-back one included, before parking it for the operator. Values below one read as one |
 | `Plugins:Diagnostics:CollectTimeoutSeconds` | `3` | Bound on a plugin's own diagnostics contribution; a plugin that runs past it contributes `{ "_error": "timeout" }` |
 | `Plugins:Egress:LanOnlyThroughOwnerAddresses` | `false` | Off, a plugin reaches a private LAN address (RFC 1918, `fc00::/7`) through any host it is granted. On, a LAN address is reached only through a grant of `"*"`, an address the owner typed into an instance's configuration, or a `PrivateHost` or `IpAddress` entry of the egress allowlist. A fixed manifest name that resolves to the LAN is refused. Loopback, link-local, cloud metadata, carrier-grade NAT, multicast and unspecified addresses are closed to plugins either way. Not a chart value: set `Plugins__Egress__LanOnlyThroughOwnerAddresses` through `backend.extraEnv`. See [network egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan) |
@@ -650,16 +644,10 @@ embedded inside a free-text value is not caught.
 
 ### What the plugin host does on its own
 
-- **Artifact retention.** Once an update completes on the whole fleet, the stored artifacts of superseded
-  releases are deleted, once per update, because the store is shared. A digest named by any installation record,
-  a kept version or another release stays, because a restarting replica downloads the version its record names.
-- **Boot re-pull.** On a replica whose local plugin storage is empty, every repository-installed artifact that
-  has an installation record is pulled again before the on-disk scan. The step never aborts the start: an
-  unreachable source is retried later. A record that points at a deleted repository is refused for good; a
-  repository added again gets a new id and does not adopt the old record.
-- **Store reconciliation.** One replica stores missing artifacts in the
-  background, not at boot, so readiness does not wait for downloads. An offline source is a normal condition of
-  an old install.
+- **Artifact retention.** Once an update has committed, the stored artifacts of older versions are deleted, except the
+  version it replaced and the one before that ([version retention](../reference/plugin-installs.md#version-retention)).
+- **Missing artifacts.** A replica that needs a plugin's files and finds no usable copy in object storage downloads the
+  recorded release again and puts the copy back. A source that does not answer never stops a boot.
 
 ### Plugin pools
 
@@ -783,7 +771,7 @@ fails the step instead of holding it, and a failure returns a reason and never c
 
 ## Workloads
 
-The settings of the workload gateway, the orchestrator and the plugin roll are on the
+The settings of the workload gateway and the orchestrator are on the
 [workloads configuration](workloads-configuration.md) page.
 
 ## Discovery
@@ -1190,10 +1178,10 @@ Moving these values to a secret store is in [secrets](secrets.md).
 |---|---|
 | `timescaledb` | `timescale/timescaledb:2.32.1-pg18`. `PGDATA=/var/lib/postgresql/data/pgdata`, because PostgreSQL 18 refuses the volume root as its data directory. `max_connections=100` (raise it together with both pools) and `shared_buffers=128MB`. Memory limit 512 MiB, stop grace 1 minute |
 | `redis` | `redis:8.12.0-alpine`. RDB snapshots (`save 900 1`, `save 300 10`) and an append-only file synced every second; `maxmemory 256mb` with `noeviction`, which the backend requires |
-| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, `Plugins__CustomPluginsDirectory=/var/lib/reeve/plugins` on the `reeve-plugins` volume, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 55s`, which is `Hosting__ShutdownTimeoutSeconds` (45) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
+| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 55s`, which is `Hosting__ShutdownTimeoutSeconds` (45) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
 | `frontend` | Built from `frontend/`; nginx serves the application and proxies `/api` and `/hubs` to the backend (camera sockets live under `/api`). Health check `/healthz`, memory limit 64 MiB |
 
-Volumes: `postgres-data`, `redis-data` and `reeve-plugins`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
+Volumes: `postgres-data` and `redis-data`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
 Docker workloads overlay declares.
 
 **The Docker socket is root on the host.** The base backend has no socket and no docker group, and Automatic then
@@ -1254,12 +1242,9 @@ never serves them.
 
 ### The backend image
 
-The backend image runs `dotnet Reeve.Api.dll` as the unprivileged `app` user and exposes port 8080. `/app/plugins` is
-owned by that user, so installing into the bundled directory does not fail with Permission denied. The build takes
-`VERSION` and `FILE_VERSION` arguments and compiles ReadyToRun for the target platform. Mount persistent storage at
-`Plugins:CustomPluginsDirectory` (`/var/lib/reeve/plugins` in Compose; the chart
-mounts an empty directory there). Every value of the Helm chart is
-in [Helm chart values](#helm-chart-values).
+The backend image runs `dotnet Reeve.Api.dll` as the unprivileged `app` user and exposes port 8080. It holds no plugin and
+writes files only below `/tmp`, so its root filesystem can be read-only. The build takes `VERSION` and `FILE_VERSION`
+arguments and compiles ReadyToRun for the target platform. Every value of the Helm chart is in [Helm chart values](#helm-chart-values).
 
 ## Helm chart values
 
@@ -1296,7 +1281,7 @@ list item.
 | `securityContext.runAsNonRoot` | `true` | Container-level non-root guard. |
 | `securityContext.runAsUser` | `65532` | Container UID. |
 | `securityContext.allowPrivilegeEscalation` | `false` | Forbids privilege escalation. |
-| `securityContext.readOnlyRootFilesystem` | `true` | Read-only root. The chart mounts `emptyDir` volumes at the writable paths: `/tmp` and the plugin directory `/var/lib/reeve/plugins` on the backend; `/tmp` (the PID file) and `/var/cache/nginx` (which also holds the server config the frontend image renders at start) on the frontend. |
+| `securityContext.readOnlyRootFilesystem` | `true` | Read-only root. The chart mounts `emptyDir` volumes at the writable paths: `/tmp` on the backend; `/tmp` (the PID file) and `/var/cache/nginx` (which also holds the server config the frontend image renders at start) on the frontend. |
 | `securityContext.seccompProfile.type` | `RuntimeDefault` | Seccomp profile. |
 | `securityContext.capabilities.drop` | `[ALL]` | Drops every Linux capability. |
 | `nodeSelector` | `{}` | Node selector for backend and frontend pods. |
@@ -1519,8 +1504,7 @@ one.
 
 ### Plugins and workloads (`workloads`)
 
-Installed plugins live in an empty directory of each backend pod, `/var/lib/reeve/plugins`, which the backend fills at its
-start; the chart has no value for it ([plugin files](helm-values.md#plugin-files)).
+Installed plugins live in object storage, so the chart has no volume or value for them ([plugin files](helm-values.md#plugin-files)).
 
 | Key | Default | Effect |
 |---|---|---|

@@ -58,8 +58,7 @@ A deploy is refused, and writes nothing, when:
 | the requirements differ from the ones the preview returned | `409 requirements_changed` | preview again and review |
 | the requirements widen into a privileged install while the `privileged-install` switch is off | refused by the switch | turn the switch on, or change the parameters |
 | a workload provider switch is pending | `409 held` | deploy after the switch |
-| a single type is deployed already, including one recorded while this deploy materialized | `409 invalid` | change or remove the deployed one. The refused deploy's workloads have no owner; the [orphaned-workload sweep](../operations/troubleshooting.md#workload-rows-without-a-plugin-instance) removes them unless it is disabled or refuses its pass |
-| another deploy of the same single type is in progress | `409 busy` | try again once it finishes |
+| a single type is deployed already, or another deploy of it recorded its owner first | `409 invalid` | change or remove the deployed one |
 | a removed application of the same single type still has workloads being torn down | `409 busy` | deploy again once they are gone |
 | a `media-plane` parameter the plane cannot use (a host that is not bare, a STUN list that is not `stun:` URLs, a timeout out of range); the preview is refused the same way | `409 invalid`, naming the parameter | correct the parameter |
 | the library refuses the materialization | `409 invalid`, with the library's reason | correct the parameters |
@@ -68,11 +67,12 @@ The consent is derived from the manifest, the parameters and the effective provi
 ([the consented profile](workloads.md#the-consented-profile)), and recorded on the application. A deploy also
 records the manifest it deployed in `core.workload_application_releases`, keyed by type and version; a version
 recorded already keeps its record. A single type's
-owner is recorded in a transaction that holds a per-type advisory lock and checks again that none is recorded, so
-two deploys never both record one, even when the cluster lock held across the deploy expires. A deploy validates the
-application before it materializes anything, and stores each workload's share of the parameters before the reconciler
-first applies it and before it records the owner. A deploy whose parameters could not be stored records no
-application; its workloads have no owner and the orphaned-workload sweep removes them.
+owner is recorded in a transaction that holds a per-type advisory lock and checks again that none is recorded, so of
+two simultaneous deploys one is refused before it creates a workload. A deploy records the owner first, then creates
+the workloads and stores each workload's share of the parameters before the reconciler first applies it. When the
+workloads are refused or a step fails, the owner is removed again; workloads that exist already then have no owner, and the
+[orphaned-workload sweep](../operations/troubleshooting.md#workload-rows-without-a-plugin-instance) removes them. When
+the replica dies in between, the application is listed without workloads: remove it and deploy it again.
 
 ## Updating
 
@@ -93,17 +93,17 @@ one, and a rolled-back update stays covered by them. Operator networks are not j
 workload the new version declares are the ones its new values attach it to, and they stay recorded after a rollback.
 The joined consent is recorded before the update starts. When
 no update has started, whether the library refused it or its start failed, the consent the application had is put
-back, unless another change recorded a consent since, which is then kept. A version recorded already keeps its record
+back, unless an update that another request started runs or another change recorded a consent since; the recorded consent is
+then kept. A version recorded already keeps its record
 in `core.workload_application_releases`, and the build's version is recorded before the update starts.
 
-An update, a start or stop and a removal of one application are admitted one at a time across the cluster, and an
-application is neither started, stopped nor removed while an update of it runs: the request ends in `409 busy`. A
-replica that loses its hold on the application answers `409 busy` too. Before its first write it writes nothing.
-After an update recorded its consent it starts no update and keeps that consent, which covers the running version as
-well. After a removal began the teardown it leaves the application in place, and removing it again finishes it.
+One update of an application runs at a time: the workload library admits it. An application is neither updated again,
+started, stopped nor removed while an update of it runs: the request ends in `409 busy`. No lock is held across the
+other changes. Of two simultaneous ones the last write stands, and a change to an application removed meanwhile is
+refused.
 
 The update is a workload update: `api/workloads/updates` reads its progress by the application's id and abandons it,
-which needs `workloads.approve` and, unlike a plugin update, not the `PluginInstall` switch. The plugin roll stage of
+which needs `workloads.approve` and, unlike a plugin update, not the `PluginInstall` switch. The host stage of
 the walk passes at once for an application, which loads no plugin code into the backend; like that stage for a plugin, it is the
 update's point of no return.
 
@@ -114,7 +114,6 @@ An update is refused, and starts nothing, when:
 | this build has no type of the application | `409 invalid` | run a build that has the type, or remove the application |
 | the application runs the build's version already, or a version whose recorded manifest is the build's, or its workload group records no version | `409 invalid` | nothing to update; with no version recorded, remove the application and deploy it again |
 | what the new version requires of a workload conflicts with its recorded consent (kind, network mode, node-local state, group or volumes) | `409 invalid` | remove the application and deploy it again |
-| another change to the application is in progress | `409 busy` | try again once it finishes |
 | the application is stopped | `409 invalid` | start it, then update it |
 | a workload provider switch is pending | `409 held` | update after the switch |
 | the requirements differ from the ones the update preview returned, or changed while the update was staged | `409 requirements_changed` | preview again and review |
@@ -187,8 +186,7 @@ artifact refers to the Secret its one-liner creates.
 same deploy as above, with the same preview, consent and refusals; a refused deploy removes the row again. Deleting the
 pool tears the application down and then removes the row. A new token restarts the pool's workload, so the provider
 creates it again with the token; with the Manual provider the operator applies the artifact again. A new token is
-refused while the pools are being updated. A pool deploy and a pool delete hold the same change admission of the
-application, and a deploy whose pool row was deleted meanwhile is refused.
+refused while the pools are being updated. A deploy whose pool row was deleted meanwhile is refused.
 
 A pool's image follows the backend without an update: the default of the product image `plugin-pool` is tagged with
 the running Reeve version, computed again at every reconcile. An update is needed only when the built-in manifest of
@@ -196,7 +194,9 @@ the running Reeve version, computed again at every reconcile. An update is neede
 version per type, so the update of the type `plugin-pool` is one cohort of every pool's application, never one pool on
 its own.
 
-The cluster unit `plugin-pool-follower` (one replica) checks at its start and every minute. With no
+The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) (one replica) checks every minute. It does
+nothing while the active replicas run different builds, so a replica of the older build never moves the pools back. A pool
+without workloads is left out of the update. With no
 update of the pools running, when every pool is enabled, its consent is in order and it has a requirements
 fingerprint, and nothing widens a pool's consent or needs a privileged install, it starts the cohort as the system
 administrator user; otherwise the update waits for a review.

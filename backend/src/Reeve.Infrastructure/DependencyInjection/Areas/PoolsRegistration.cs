@@ -40,10 +40,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPooledCopyRule, Reeve.Infrastructure.Plugins.Pools.PooledCopyRule>();
         services.AddPooledInstances();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginTypes(
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Catalogue.NativePluginCatalogue>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>());

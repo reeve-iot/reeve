@@ -25,16 +25,11 @@ internal sealed class ManagerInstanceAssembly(Func<PluginInstanceManager> manage
     public PooledPluginFactory FactoryOf(Guid instanceId, string pluginTypeId)
     {
         var manager = managerOf();
-        return manager.ResolveAssemblyPathAndPin(pluginTypeId) switch
+        return manager.Registry.Find(pluginTypeId) switch
         {
-            PluginAssemblyPathSelection.Resolved selected => manager.SelectNativeType(instanceId, pluginTypeId, selected.Path) switch
-            {
-                PooledTypeSelection.Selected { Factory: PooledPluginFactory pooled } => pooled,
-                PooledTypeSelection.Refused refused => throw InstanceSpecAdmission.Unavailable(refused.Problem),
-                _ => throw InstanceSpecAdmission.Unavailable($"The plugin type '{pluginTypeId}' does not run in a pool."),
-            },
-            PluginAssemblyPathSelection.Refused refused => throw InstanceSpecAdmission.Unavailable(PluginInstanceManager.DescribeEntryRefusal(refused.Reason).Reason),
-            _ => throw InstanceSpecAdmission.Unavailable(manager.NotLoadedText(pluginTypeId)),
+            PooledPluginFactory pooled => pooled,
+            null => throw InstanceSpecAdmission.Unavailable(manager.NotLoadedText(pluginTypeId)),
+            _ => throw InstanceSpecAdmission.Unavailable($"The plugin type '{pluginTypeId}' does not run in a pool."),
         };
     }
 
@@ -61,7 +56,7 @@ internal sealed class ManagerInstanceAssembly(Func<PluginInstanceManager> manage
         var systemUserId = await manager.SystemUserResolver.GetSystemUserIdAsync(cancellationToken).ConfigureAwait(false);
         using var scope = manager.ScopeFactory.CreateScope();
         var (repositoryId, requested) = await PluginRequestedPermissionsResolver
-            .ResolveAsync(scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), pluginTypeId, PluginRequestedPermissionsResolver.FromFactory(factory), cancellationToken)
+            .ResolveAsync(scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), pluginTypeId, PluginRequestedPermissionsResolver.WithoutInstallation(factory), cancellationToken)
             .ConfigureAwait(false);
         var sink = manager.CreateEventSink(instanceId, pluginTypeId, scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>());
         try

@@ -2,10 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -27,8 +25,6 @@ internal static class TestPluginInstanceManagers
         PluginRegistry? registry = null,
         IPluginInstanceRowStore? rows = null,
         TimeProvider? time = null,
-        IPluginAssemblyPaths? paths = null,
-        IPooledPluginTypes? types = null,
         ReplicaEligibility? eligibility = null,
         ILogger<PluginInstanceManager>? logger = null,
         IPluginGenerationGuard? generationGuard = null,
@@ -52,9 +48,6 @@ internal static class TestPluginInstanceManagers
             eligibility ?? new ReplicaEligibility(),
             generationGuard ?? PermissivePluginGenerationGuard.Instance,
             records ?? TestPluginRuntimeRecords.Create(),
-            paths ?? new InstalledAssemblyPaths(
-                Options.Create(new PluginsOptions()), scopeFactory, HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance),
-            types ?? Substitute.For<IPooledPluginTypes>(),
             remote is null ? NoRemotePlugins.Lookup : () => remote,
             pooled ?? Substitute.For<IPooledInstances>(),
             lifetime: lifetime);

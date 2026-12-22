@@ -26,7 +26,7 @@ public sealed class PluginInstanceAndGrantStateTests
     }
 
     [Fact]
-    public void An_instance_with_no_row_reads_as_gone_and_a_removed_row_counts_as_changed()
+    public void An_instance_whose_row_was_removed_reads_as_gone()
     {
         var removed = Guid.NewGuid();
         var first = Instances(null, (removed, true, 1));
@@ -34,17 +34,8 @@ public sealed class PluginInstanceAndGrantStateTests
         var second = Instances(first);
 
         ReferenceEquals(second.KeyState(removed), PluginInstanceRowState.Gone).Should().BeTrue();
-        second.MembershipDiffers(first).Should().BeTrue();
     }
 
-    [Fact]
-    public void A_changed_setting_is_not_a_change_of_membership()
-    {
-        var id = Guid.NewGuid();
-        var first = Instances(null, (id, true, 1));
-
-        Instances(first, (id, false, 2)).MembershipDiffers(first).Should().BeFalse();
-    }
 
     private static PluginGrant Grant(Guid repository, string typeId, params string[] codes) =>
         new(repository, typeId, codes, [], [], DateTimeOffset.UtcNow);

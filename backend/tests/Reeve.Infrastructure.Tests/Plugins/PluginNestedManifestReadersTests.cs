@@ -34,40 +34,11 @@ public sealed class PluginNestedManifestReadersTests : IDisposable
     }
 
     [Fact]
-    public void The_install_root_scan_offers_a_layers_own_manifest_and_not_one_planted_below_it()
+    public void The_scan_offers_a_layers_own_manifest_and_not_one_planted_below_it()
     {
-        var found = InstalledPluginManifest.ScanInstallRoot(_root);
+        var found = InstalledPluginManifest.ScanDirectory(_root);
 
         found.Select(m => m.DirectoryPath).Should().BeEquivalentTo(RealDir, OtherLayerDir);
-    }
-
-    [Fact]
-    public void The_manifest_cache_scan_offers_the_same_set_as_the_direct_scan()
-    {
-        var cache = new InstalledPluginManifestCache();
-
-        cache.ScanInstallRoot(_root).Select(m => m.DirectoryPath).Should().BeEquivalentTo(RealDir, OtherLayerDir);
-    }
-
-    [Fact]
-    public void The_boot_pin_picks_the_types_own_directory_and_loads_nothing_for_a_version_only_a_planted_copy_claims()
-    {
-        var candidates = InstalledPluginManifest.ScanInstallRoot(_root).Where(m => m.PluginTypeId == NativeType).ToList();
-
-        InstalledPluginFiles.PickInstalledManifest(candidates, "1.0.0")!.DirectoryPath.Should().Be(RealDir);
-        InstalledPluginFiles.PickInstalledManifest(candidates, "2.1.0").Should().BeNull();
-    }
-
-    [Fact]
-    public void The_uninstall_sweep_deletes_only_the_types_own_directories()
-    {
-        var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(
-            new PluginsOptions { CustomPluginsDirectory = _root }, NativeType, onResult: null);
-
-        deleted.Should().Be(1);
-        Directory.Exists(RealDir).Should().BeFalse();
-        Directory.Exists(OtherLayerDir).Should().BeTrue("another type's layer is not this type's artifact");
-        Directory.Exists(PlantedDir).Should().BeTrue();
     }
 
     [Fact]
@@ -76,6 +47,6 @@ public sealed class PluginNestedManifestReadersTests : IDisposable
         var deep = Path.Combine(_root, "other", "a", "b", "c");
         Write(deep, NativeManifest("3.0.0"));
 
-        InstalledPluginManifest.ScanInstallRoot(_root).Select(m => m.DirectoryPath).Should().Contain(deep);
+        InstalledPluginManifest.ScanDirectory(_root).Select(m => m.DirectoryPath).Should().Contain(deep);
     }
 }

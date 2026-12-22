@@ -1,26 +1,24 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginInstanceConvergence
 {
-    Task RunAsync(PluginConfig config, bool membershipChanged, CancellationToken superseded);
+    Task RunAsync(PluginConfig config, CancellationToken superseded);
 }
 
 internal sealed class PluginInstanceConvergence(
     IPluginInstanceRefusals refusals,
     PluginRuntimeRecords runtimeRecords,
-    IOptions<PluginsOptions> options,
     TimeProvider timeProvider,
     ILogger<PluginInstanceConvergence> logger,
     IHostApplicationLifetime lifetime) : IPluginInstanceConvergence
 {
     public const string AggregateType = "plugin_instance";
 
-    public async Task RunAsync(PluginConfig config, bool membershipChanged, CancellationToken superseded)
+    public async Task RunAsync(PluginConfig config, CancellationToken superseded)
     {
         try
         {
@@ -28,11 +26,8 @@ internal sealed class PluginInstanceConvergence(
             if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
                 return;
 
-            if (membershipChanged)
-                runtimeRecords.NoteTargetableMayHaveChanged();
-
             var state = config.Instances;
-            await DeferredWorkRetry.RunAsync(_ => WalkAsync(state, interrupted.Token), options.Value, timeProvider, interrupted.Token)
+            await DeferredWorkRetry.RunAsync(_ => WalkAsync(state, interrupted.Token), timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (superseded.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested)

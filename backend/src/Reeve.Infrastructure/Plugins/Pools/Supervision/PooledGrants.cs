@@ -1,5 +1,7 @@
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
@@ -24,8 +26,8 @@ internal static class PooledGrants
             return null;
         }
 
-        var entry = config.Types.Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));
-        if (PluginTypeState.Uninstalled(entry))
+        var entry = config.Types.Find(pluginTypeId);
+        if (entry is null && factory is PooledPluginFactory { Build: PluginBuildRef.Artifact })
         {
             return null;
         }

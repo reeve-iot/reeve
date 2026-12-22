@@ -25,8 +25,6 @@ backend/tests/Reeve.Infrastructure.Tests/Plugins/ManagedTrustedKeysTests.cs:gene
 backend/tests/Reeve.Infrastructure.Tests/Plugins/ManagedTrustedKeysTests.cs:generic-api-key:12
 backend/tests/Reeve.Infrastructure.Tests/Plugins/PluginSigningKeyFingerprintTests.cs:generic-api-key:9
 backend/tests/Reeve.Infrastructure.Tests/Plugins/PluginSigningKeyResolverTests.cs:generic-api-key:11
-backend/tests/Reeve.Infrastructure.Tests/Plugins/TrustedKeysRevalidationJobTests.cs:generic-api-key:17
-backend/tests/Reeve.Infrastructure.Tests/Plugins/TrustedKeysRevalidationJobTests.cs:generic-api-key:18
 backend/tests/Reeve.Infrastructure.Tests/Plugins/TrustedKeysSourceTests.cs:generic-api-key:13
 backend/tests/Reeve.Infrastructure.Tests/Plugins/TrustedKeysSourceTests.cs:generic-api-key:14
 backend/tests/Reeve.Infrastructure.Tests/Repositories/ResourceIndexPublisherKeyPropagationTests.cs:generic-api-key:16

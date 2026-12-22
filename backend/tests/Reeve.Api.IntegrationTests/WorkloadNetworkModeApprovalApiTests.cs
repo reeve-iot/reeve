@@ -55,6 +55,7 @@ public sealed class WorkloadNetworkModeApprovalApiTests : IDisposable
         TestAuthHandler.UserName = defaultUserName;
         factory.Clock.Reset();
         factory.GitHubHttpResponder = null;
+        factory.PoolsAcceptEveryBuild = false;
     }
 
     [Fact]
@@ -179,6 +180,7 @@ public sealed class WorkloadNetworkModeApprovalApiTests : IDisposable
     [Fact]
     public async Task A_pool_refusal_of_an_install_covered_by_recorded_consent_writes_no_consent_audit_entry()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, dll) = await SeedReleaseAsync("octocat/pool-before-consent", "1.0.0", ManifestShape.AttachmentSlot);
         await SeedAdditionalReleaseAsync(repoId, "octocat/pool-before-consent", "1.1.0", dll, ManifestShape.AttachmentSlot);
@@ -308,10 +310,6 @@ public sealed class WorkloadNetworkModeApprovalApiTests : IDisposable
         (await db.PluginInstances.CountAsync(i => i.PluginTypeId == pluginTypeId))
             .Should().Be(0, "no plugin instance — GET /api/workloads therefore shows nothing for it");
         (await db.Workloads().WorkloadInstances.CountAsync()).Should().Be(0, "no workload row");
-
-        var options = scope.ServiceProvider.GetRequiredService<IOptions<PluginsOptions>>().Value;
-        var repoDir = Path.Combine(PluginRepositoryService.ResolveInstallRoot(options), repoId.ToString("D"));
-        Directory.Exists(repoDir).Should().BeFalse("the refusal precedes any on-disk write");
     }
 
     private async Task AssertForbiddenAuditedAsync(string reason)

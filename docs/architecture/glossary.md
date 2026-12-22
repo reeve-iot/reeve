@@ -170,18 +170,13 @@ signing key that verifies nothing until an operator pins it.
 **Update anomaly** — an identity or privilege change between versions that stops an install and demands
 an acknowledgement bound to that exact release.
 
-**Requires restart / Rejected / Backend too old** — the three outcomes an install reports for a version it left
-inactive, at most one per install or per instance: the response carries one, and the instance carries one marker, which
-a later judgement replaces or clears and a successful start clears. A peer's activation writes no *Requires restart* and
-no *Rejected* marker; a start or reload on any replica can write *Backend too old*. *Requires restart*: a restart of
-this replica could complete the install. *Rejected*: the replica refused the artifact in a way that repeats on boot, so
-a restart is not a promise, and the reason names the refusal; install a different version, or remove the conflict the
-reason names where it names one. *Backend too old*: this backend is outside the host range the version declares, or does
-not support the build, and the reason names the bound or the .NET version the build requires; run a backend the version
-supports, or install a version this backend supports, because a restart does not change what this backend supports. The
-conditions of each, including the case where the install reads none of the three and the instance's health shows the
-failure, are in [the table of an install's
-outcome](plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+**Rejected / Backend too old** — the two outcomes an install reports for an installed version this backend does not offer, at
+most one per install or per instance: the response carries one, and the instance carries one marker, which a later install
+replaces or clears and a successful start clears. *Backend too old*: this backend does not provide the SDK or the .NET
+version the build needs; run a backend the version supports, or install a version this backend supports. *Rejected*: the
+version is refused for another reason, which the marker names; install a different version. A restart cures neither. The
+conditions are in [the table of an install's
+outcome](plugins.md#an-install-reports-why-its-version-is-not-offered).
 
 **Config flow** — an opt-in multi-step interactive setup a plugin drives, in place of a flat form.
 **Flow owner** is the process that started a config or repair flow and runs its every submit; another
@@ -321,8 +316,8 @@ that its reconciler cannot apply.
 **Running replica** — one whose member row in the cluster library reads `joining` or `active` with a valid lease, or
 `fenced`. A stopped replica keeps a `draining` row and a crashed one an expired lease, and neither is running.
 
-**Process id** — the id `ReplicaProcessIdentity` draws once per process. It names one run of a replica for the plugin
-roll, the module-swap acknowledgement and requests between replicas, and unlike the library's epoch it survives a fence and rejoin.
+**Process id** — the id `ReplicaProcessIdentity` draws once per process. It names one run of a replica for
+requests between replicas, and unlike the library's epoch it survives a fence and rejoin.
 
 **Member ask** — the cluster library's request to one replica by its id, answered by that replica's one member handler;
 Reeve's flow steps and ends travel on it. **Keyed
@@ -343,28 +338,10 @@ operation locks are held mutexes.
 **Tenure** — one holding of exclusive work: a unit kind's ownership, with its fencing token, or a held mutex. It is never
 extended, and a readmitted replica takes a new one.
 
-**Turn** — one replica's reload of a plugin type during an update's plugin roll. The leader sends it; the
-replica runs it, claims it, and releases it with an outcome: succeeded, failed, interrupted, or did not run.
-
-**Claim** — a replica's lease on its turn, held in the plugin type's row of `integration.plugin_roll_turns` on the
-database clock. It is renewed while the turn runs, checked before each fence the turn raises, and released when
-the turn ends. A claim succeeds only on a released row of its own update that is neither halted nor given up.
-
-**Halt** — the plugin roll stopped at a failure: a failed turn, a turn that did not finish, or an
-unacknowledged fault at the target version. It is recorded in the claim row with a `haltId`; a restart, a
-crash or a leader failover leaves it standing, and an operator's Retry or Give up ends it.
-
-**Acknowledgement set** — the faults at the target version an operator has retried past, each with the highest
-sequence acknowledged. A fault in it does not halt again unless it recurs with a higher sequence. It belongs to
-one update and starts empty for the next.
-
-**Fleet size** — the number of active silos of the backend cluster, which is the number of live replicas the plugin roll waits for before
-it sends a turn or answers done. A replica that stopped gracefully leaves the silos, so the roll does not wait for it.
-
 ## Alerts and system status
 
 **Alert** — one row on the shared alert store for one problem that needs a person: a severity, a message, an
-optional fix route and the count of its repeats. Plugin issues, workload and roll conditions, egress denials,
+optional fix route and the count of its repeats. Plugin issues, workload conditions, egress denials,
 certificate rejections, cluster faults and disabled automations are all alerts. A **plugin issue** is the alert a
 plugin raises through the issue registry.
 

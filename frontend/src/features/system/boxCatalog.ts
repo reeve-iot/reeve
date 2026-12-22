@@ -12,7 +12,6 @@ const BOXES: ReadonlyArray<readonly [string, BoxInfo]> = [
   ['plugins', { label: 'Plugins', area: 'PluginsAndWorkloads' }],
   ['workloads', { label: 'Workloads', area: 'PluginsAndWorkloads' }],
   ['gateway', { label: 'Gateway', area: 'PluginsAndWorkloads' }],
-  ['roll', { label: 'Updates and plugin roll', area: 'PluginsAndWorkloads' }],
   ['version', { label: 'Version', area: 'PluginsAndWorkloads' }],
   ['automations', { label: 'Automations', area: 'AutomationsAndDevices' }],
   ['devices', { label: 'Devices', area: 'AutomationsAndDevices' }],

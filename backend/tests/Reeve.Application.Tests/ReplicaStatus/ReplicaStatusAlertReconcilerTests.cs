@@ -1050,14 +1050,6 @@ public sealed class ReplicaStatusAlertReconcilerTests
             return Task.FromResult(true);
         }
 
-        public Task<bool> ClearRollAsync(string fingerprint, Guid intentId, DateTimeOffset now, CancellationToken cancellationToken = default)
-        {
-            if (!rows.TryGetValue(fingerprint, out var current) || current.Kind != "plugin.roll_incomplete") return Task.FromResult(false);
-            if (!RollAlertMetadata.Matches(current.Payload.MetadataJson, intentId)) return Task.FromResult(false);
-            rows[fingerprint] = AlertTransition.Clear(current, now);
-            return Task.FromResult(true);
-        }
-
         public Task<IReadOnlyList<OpenAlertRef>> ListOpenAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<OpenAlertRef>>(rows.Values.Where(r => r.State == AlertState.Open && kinds.Contains(r.Kind))
                 .Select(r => new OpenAlertRef(r.Fingerprint, r.Kind, r.Parameters, r.Payload.MetadataJson)).ToList());

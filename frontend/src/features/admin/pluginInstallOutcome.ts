@@ -30,18 +30,15 @@ export function isRequiresConfirmationError(error: unknown): boolean {
 export interface InstallOutcomeSetters {
   setHostUpgradeReason: (reason: string) => void
   setArtifactRejectedReason: (reason: string) => void
-  setRestartSnackbarOpen: (open: boolean) => void
 }
 
 export function reportInstallOutcome(
-  outcome: { hostUpgradeReason?: string | null; artifactRejectedReason?: string | null; requiresRestart?: boolean },
+  outcome: { hostUpgradeReason?: string | null; artifactRejectedReason?: string | null },
   setters: InstallOutcomeSetters,
 ) {
   if (outcome.hostUpgradeReason) {
     setters.setHostUpgradeReason(outcome.hostUpgradeReason)
   } else if (outcome.artifactRejectedReason) {
     setters.setArtifactRejectedReason(outcome.artifactRejectedReason)
-  } else if (outcome.requiresRestart) {
-    setters.setRestartSnackbarOpen(true)
   }
 }

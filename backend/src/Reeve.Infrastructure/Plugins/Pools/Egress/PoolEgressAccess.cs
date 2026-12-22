@@ -13,7 +13,7 @@ internal sealed class PoolEgressAccess(
     IServiceScopeFactory scopeFactory)
 {
     public Task<bool> WouldRefuseStartAsync(IPluginFactory factory, string poolId, CancellationToken cancellationToken) =>
-        WouldRefuseStartAsync(factory.PluginTypeId, PluginRequestedPermissionsResolver.FromFactory(factory), poolId, cancellationToken);
+        WouldRefuseStartAsync(factory.PluginTypeId, PluginRequestedPermissionsResolver.WithoutInstallation(factory), poolId, cancellationToken);
 
     public async Task<bool> WouldRefuseStartAsync(
         string pluginTypeId, PluginManifestPermissions? loadedDeclaration, string poolId, CancellationToken cancellationToken)
