@@ -48,7 +48,7 @@
     <ProjectReference Include="..\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithDuplicateId\PluginWithDuplicateId.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithThrowingFactory\PluginWithThrowingFactory.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Fixtures\PluginWithTrigger\PluginWithTrigger.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithBlocksOnly\PluginWithBlocksOnly.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithLazyDependency\PluginWithLazyDependency.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad\PluginWithPartialTypeLoad.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
@@ -139,6 +139,7 @@
     <Compile Include="..\Shared\Fakes\FakeAlertSubscriberSlots.cs" Link="Shared\Fakes\FakeAlertSubscriberSlots.cs" />
     <Compile Include="..\Shared\Fakes\TestMeterFactory.cs" Link="Shared\Fakes\TestMeterFactory.cs" />
     <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />
+    <Compile Include="..\Shared\Fakes\AccessViews.cs" Link="Shared\Fakes\AccessViews.cs" />
     <Compile Include="..\Shared\Fakes\FakeGenerationStore.cs" Link="Shared\Fakes\FakeGenerationStore.cs" />
     <Compile Include="..\Shared\Fakes\FakePluginConfigView.cs" Link="Shared\Fakes\FakePluginConfigView.cs" />
     <Compile Include="..\Shared\Fakes\FakeEnabledPluginInstanceIds.cs" Link="Shared\Fakes\FakeEnabledPluginInstanceIds.cs" />

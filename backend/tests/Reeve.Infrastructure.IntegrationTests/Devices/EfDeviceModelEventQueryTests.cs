@@ -102,7 +102,7 @@ public sealed class EfDeviceModelEventQueryTests
         await db.SaveChangesAsync();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var query = Query(db, Now, new AuthorizationService(db, HomeConfigs.Over(db), clock));
+        var query = Query(db, Now, new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock));
 
         (await query.ReadDeviceAccessAsync(user.Id, hiddenId, CancellationToken.None)).Should().Be(DeviceHistoryAccess.Hidden);
         (await query.ReadDeviceAccessAsync(user.Id, visibleId, CancellationToken.None)).Should().Be(DeviceHistoryAccess.Visible);

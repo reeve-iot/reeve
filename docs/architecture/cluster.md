@@ -16,12 +16,13 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
           balancer / ingress (no affinity)
           /           |            \
     replica r1    replica r2    replica r3     each: every plugin, every hub, an applier,
-          \           |            /           a silo of the backend cluster (silo port, mTLS)
+          \           |            /           a silo of the backend cluster (silo port, mTLS),
+                                               which carries the hint bus
    PostgreSQL: members and leases, owned units, held slots, change log,
                status sections, command rows, boot state, roll turns,
                backend cluster membership and reminders (schema cluster)
-   Redis:      hint bus, member-ask transport, window claims, SignalR backplane,
-               sessions and sign-in flow stores, rate-limit counters
+   Redis:      member-ask transport, workflow signals, window claims,
+               SignalR backplane, sessions and sign-in flow stores, rate-limit counters
 ```
 
 ## The cluster library
@@ -293,8 +294,8 @@ while a peer takes over.
 - Instance create and delete take the update-start mutex for one commit and carry no `Lost` check.
 
 The database initialiser and the demo seed run before the replica serves, when every cluster primitive refuses an acquire.
-They take `BootLock`, a PostgreSQL session lock on its own connection, bounded at 60 attempts 2 s apart with an unguarded
-fallback ([constraint](constraints.md#advisory-locks)). Without the fallback a slow first boot would become a crash loop.
+They take `BootLock`, a PostgreSQL session lock on its own connection ([constraint](constraints.md#advisory-locks)). The
+initialiser waits for it as long as another replica holds it and never runs without it.
 
 ### Each at-most-once use names its store and its outage policy
 
@@ -336,14 +337,29 @@ the pool is not reachable, the call ended unconfirmed, or the instance holds no 
 
 ## The hint bus
 
-`IClusterBus` is one Redis pub/sub bus for every cross-replica hint. A broker fault never fails a caller. Publishes are best
-effort, and each channel has a database-authoritative backstop.
+`IClusterBus` carries every cross-replica hint over the [backend cluster](#the-backend-cluster). Each silo runs one grain
+service, the replica link, and a publish sends the message to the link of every other active silo. A publish never
+reaches the publishing replica, never fails a caller and does not wait for the replicas. Before the silo is active, on a
+single replica and in a composition without a silo it sends nothing.
+
+- **Order.** The messages of one sender reach a subscriber in the order they were published. The sender keeps a queue per
+  replica and sends the next message once that replica has taken the previous one, because Orleans does not keep the
+  order of calls that are under way at the same time. The receiver has a queue per subscription, so a slow
+  subscriber holds up nobody else.
+- **Loss.** A message that cannot be sent is logged and dropped, and nothing is repeated. A handler that throws is logged,
+  and the next message is handled. While a replica is frozen, the messages for it wait in the sender's memory and each
+  one is given up after 30 s; once the cluster declares the replica dead, its queue is dropped. The other replicas are
+  served meanwhile.
+- **Reconcile.** A subscriber that mirrors other state passes a callback that reads it again. It runs when it subscribes
+  and whenever a replica appears among the active ones.
+
+Publishes are best effort, and each channel has a database-authoritative backstop.
 
 | Hint | Backstop |
 |---|---|
 | Workload command nudge and completion | The caller's database poll of the command row |
 | Workload reconcile request | The leader's periodic drift pass |
-| Workload settings changed | The settings cache's short time to live and its reload on reconnect |
+| Workload settings changed | The settings cache's short time to live and its reload when a replica appears |
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Device ingest view changed | The view's absolute time to live |
 | Gateway presence events | The shared presence store |
@@ -352,9 +368,10 @@ effort, and each channel has a database-authoritative backstop.
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
 full-stop release ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-full-stop-release)), or a mixed-build
-fleet silently drops every hint. Each message carries the sender's replica id and a schema version. A receiver skips its own
-origin and tolerates payload changes, which the
-[overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window) keeps additive.
+fleet silently drops every hint. A message is the payload as JSON, and the
+[overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window) keeps its changes additive.
+
+The workflow library sends its restart and debugger signals over its own Redis publish/subscribe, not over this bus.
 
 ### Adapter commands use durable rows plus lossy hints
 
@@ -506,6 +523,23 @@ read it as running until its drain writes `draining`.
 **No request is a durable command.** The host registers no handler for the library's durable commands. Opening a Matter
 pairing window, rotating its code and removing a fabric need their answer now, and a replay after the fact is wrong.
 Redescribe stays a durable job of its own, and workload commands stay durable in the workloads library.
+
+### A request over the replica link
+
+`IReplicaRequests.AskAsync` asks one replica by its id over the replica link of the [backend cluster](#the-backend-cluster).
+A feature registers its handler with `AddReplicaRequestHandler<THandler, TRequest, TAnswer>()`. The request type is the
+key, a second handler for it is refused at registration, and the handler runs in a scope of its own in the main host. A
+request to the own replica runs the same handler without the network.
+
+| Answer | Meaning |
+|---|---|
+| `Answered` | The handler's answer, which may be null |
+| `Gone` | No active replica has the id, or the replica died before it answered |
+| `NoAnswer` | The timeout passed, the message was refused, or the replica has no handler or its handler failed. Both replicas log what they know |
+
+The caller's cancellation surfaces as an exception. The caller's timeout ends the wait, not the handler, and no
+caller waits longer than 10 minutes for another replica. A replica that crashed without a trace counts as active until the cluster declares it dead,
+so a request to it waits until then or until the timeout. Nothing is repeated: the caller decides whether to ask again.
 
 ### Flow submits are forwarded to the owning process
 
@@ -821,7 +855,7 @@ source repository, idempotently. It reloads nothing and never rolls back. Replic
 targetable type on `workload_module_swap_ack` and hand the same publish to their own coordinator, because the bus never
 delivers a replica its own publish. A blank version is the leader's re-announce nudge, not an acknowledgement. Reports of
 replicas the census has not listed for two intervals are forgotten, and a census fault skips the tick, so an unknown fleet
-never makes a peer look gone. After a reconnect a replica re-announces its own state and nudges the fleet to re-announce
+never makes a peer look gone. When a replica appears, each one re-announces its own state and nudges the fleet to re-announce
 theirs.
 
 **Halts, Retry and Give up.** A turn that fails, a turn that does not finish, and a fault at the new version reported from
@@ -889,9 +923,11 @@ nothing released inside it starts no stack and exits 0. See [end-to-end testing]
 A boot step (the database initializer, the demo seed) takes a Postgres session advisory lock on its own unpooled
 connection, held for that step only ([constraint](constraints.md#advisory-locks)). Closing the connection frees the lock,
 while a pooled connector would return to the pool still holding it. The advisory key of a lock name is derived with a
-stable scheme shared by every build in the window, so builds exclude each other during a rolling upgrade. The step retries
-a bounded number of times and then runs unguarded with a warning. It never waits without bound. The lock needs a database
-session that belongs to its client, so a pooler in front of PostgreSQL runs in session mode.
+stable scheme shared by every build in the window, so builds exclude each other during a rolling upgrade. The initializer
+tries every 2 s without a limit, logs at most every 30 s that it waits, and never runs without the lock. The connection of
+the lock sets short TCP keepalives on the server side, so PostgreSQL ends the session of a node that died, and frees its lock,
+after about 30 s. The lock needs a database session that belongs to its client, so a pooler in front of PostgreSQL runs in
+session mode.
 
 Transaction-scoped advisory keys serialise short critical sections across replicas: creating the first data-protection key,
 helper dependency-graph writes, workflow creation across the demo seeder and configuration import, and every writer of the

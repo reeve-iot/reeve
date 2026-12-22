@@ -188,7 +188,7 @@ public sealed class AuthorizationServiceTokenIdentityTests
     {
         var accessor = Substitute.For<ICurrentUserAccessor>();
         accessor.Principal.Returns(principal);
-        return new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), _clock, currentUserAccessor: accessor);
+        return new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), _clock, currentUserAccessor: accessor);
     }
 
     private static ClaimsPrincipal PatPrincipal(Guid userId, params string[] permissionCodes)

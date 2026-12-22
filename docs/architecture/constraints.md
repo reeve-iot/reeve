@@ -392,9 +392,7 @@ open of a scope, the start and ended calls of a flow, the menu read, a discovery
 30 s. The camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The
 open and the sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or
 data frame carries 30 s and its failure leaves the session open, and the gateway's own bound on a stalled dispatch
-closes a session only when one envelope's dispatch outlasts it. An observation and a gap notice carry 30 s, and a
-failure of either is recorded by the reader as a failed observer. A checkpoint create or restore carries the handover
-drain timeout plus 10 s and at least 30 s, so the proxy never reports a timeout before the bound its caller waits. The
+closes a session only when one envelope's dispatch outlasts it. The
 capture of drain state carries the manager's capture budget plus 10 s and at least 30 s, its restore 30 s, and either
 failing leaves the reload going without the state. A flow's submit, a view build, a diagnostics collection, a
 diagnostics view and an onboarding context or commission carry the caller's bound plus 10 s and at least 30 s (for the
@@ -841,6 +839,25 @@ of its feature. The silo's own `TimeProvider` is the wall clock Orleans needs, a
 explicit case of [one clock](#one-clock), as is the certificate of the silo, issued on the wall clock. `IApplicationScopes.Open()` returns a full
 scope, so a grain resolves from it only the scoped services of its own feature, and review holds that ([the bridge](cluster.md#the-bridge-to-application-services)).
 
+### Exactly one in the home is a home singleton
+
+Work that must run once in the home, whatever the number of replicas, lives in a grain with the key 0 that derives
+from `HomeSingletonGrain`. A new one needs three things: a grain interface of its own that extends
+`IHomeSingletonGrain`, a class that names its work in `Configure()` with `Every(name, period, work)`, and one
+`AddHomeSingleton<TGrain>()` with that interface where the feature registers its services. Every replica then makes
+sure the grain runs, at its start and whenever the set of active replicas changes, and a reminder wakes it every
+minute besides. No feature adds a lease, an ownership row or an election of its own.
+
+A piece of work runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
+`Report()` and runs again at its next period. It passes on the token it receives: the token is cancelled when the
+grain stops, and the stop waits for the work to end, so work that ignores it holds up the stop of the replica. What a
+grain needs around its work goes into `OnStartingAsync` and `OnStoppingAsync`; a start that throws fails the
+activation, is not followed by a stop and is tried again.
+
+Two copies can run for a moment while a silo is dying, because the replica that is cut off does not know yet that it
+was replaced. Work whose effect must not happen twice therefore claims it with a conditional `UPDATE` in the database
+first. No secret goes into the state of a grain, which is stored in plain text.
+
 ### The silo never starts in safe mode
 
 A replica in safe mode starts no silo of the backend cluster, for the whole life of the process. In every other replica the
@@ -867,7 +884,7 @@ Persist correctness-critical state to shared infrastructure. A local cache is fi
 
 ### Access data is read from the `access` state
 
-What a user may see or do is decided from the `access` state of the generation the action reads, through `IConfigView<AccessState>`. Device access goes through `DeviceAccessContextProvider`, and a feature service keeps no copy. The cached context is keyed by the state's version, so a change is visible as soon as the replica applies it. Entries also expire after `Authorization:Cache:AccessContextTtl` (default 5 s, at most 5 min), which only bounds how long a superseded entry stays in memory. The household time zone is the one input read live, from the home feature. A replica that does not serve refuses an access check and skips a push.
+What a user may see or do is decided from the `access` state of the generation the action reads, through `IConfigView<AccessState>`. The rules live on `AccessState` alone; `IAuthorizationService` and `DeviceAccessContextProvider` ask it, and a feature service neither repeats a rule nor keeps a copy, so a change is visible as soon as the replica applies it. A user the state does not hold has no rights; only the session's grant source asks the database for such a user. The household time zone is the one input read live, from the home feature. A replica without a loaded state refuses an access check and skips a push.
 
 ### Exclusive work is placed by the cluster library
 

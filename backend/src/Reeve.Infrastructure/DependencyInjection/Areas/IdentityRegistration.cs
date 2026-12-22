@@ -10,9 +10,12 @@ using Microsoft.IdentityModel.Tokens;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
 using Reeve.Application.Authorization;
+using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RateLimiting;
@@ -31,7 +34,12 @@ public static partial class ServiceCollectionExtensions
         services.AddDataProtectionKekEncryptor();
         services.AddMemoryCache();
 
-        services.AddAuthorizationCaches(configuration);
+        services.AddSingleton<DeviceViewerSnapshotProvider>();
+        services.AddSingleton<IDeviceViewerSnapshotProvider>(sp => sp.GetRequiredService<DeviceViewerSnapshotProvider>());
+        services.AddSingleton<DeviceAccessChangeSource>();
+        services.AddSingleton<IDeviceAccessChangeSource>(sp => sp.GetRequiredService<DeviceAccessChangeSource>());
+        services.AddSingleton<IAdminPermissionRecheckNotifier, AdminPermissionRecheckNotifier>();
+        services.AddScoped<DeviceAccessContextProvider>();
     }
 
     private static void RegisterSessions(IServiceCollection services)
@@ -43,7 +51,7 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Application.Abstractions.ISystemClock>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Authentication.AlertSignInSessionStore>>()));
         services.AddSingleton<SessionSlideThrottle>();
-        services.AddScoped<IUserGrantSource, DatabaseUserGrantSource>();
+        services.AddScoped<IUserGrantSource, SnapshotUserGrantSource>();
         services.AddSingleton<OidcRoleSyncGate>();
         services.AddScoped<Reeve.Application.Configuration.IOidcSettingsReader, OidcSettingsReader>();
         services.AddSingleton(sp => new OidcSettingsResolver(
@@ -224,6 +232,7 @@ public static partial class ServiceCollectionExtensions
             .Bind(configuration.GetSection(OidcOptions.SectionName))
             .ValidateAnnotations<OidcOptions, OidcOptionsAnnotationsValidator>(OidcOptions.SectionName)
             .ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<OidcOptions>, AdministratorPasswordSignInWarning>());
         return services;
     }
 

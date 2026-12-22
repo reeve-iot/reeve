@@ -140,7 +140,7 @@ internal static class ReeveMachinePostgresWorlds
                 services.AddScoped<IAuthorizationService>(provider =>
                 {
                     var db = provider.GetRequiredService<ReeveDbContext>();
-                    return new AuthorizationService(db, HomeConfigs.Over(db), provider.GetRequiredService<ISystemClock>());
+                    return new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), provider.GetRequiredService<ISystemClock>());
                 });
                 options.Configure?.Invoke(services, built);
             },

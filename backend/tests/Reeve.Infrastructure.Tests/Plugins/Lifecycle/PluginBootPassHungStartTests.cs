@@ -267,7 +267,7 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
             new PluginArtifactBootReconciler(scopes, Substitute.For<IPluginArtifactRePull>(), NullLogger<PluginArtifactBootReconciler>.Instance),
             new PluginOrphanArtifactBootReporter(
                 new Reeve.Tests.Shared.Fakes.FakePluginInstallationRecords(), options, NullLogger<PluginOrphanArtifactBootReporter>.Instance),
-            scopes, _rows, new SafeModeState(false, null), _startup, new FakePhase(ReplicaPhase.Serving), _bootTime, _log)
+            scopes, _rows, _startup, new FakePhase(ReplicaPhase.Serving), _bootTime, _log)
         {
             StartParallelism = startParallelism,
         };

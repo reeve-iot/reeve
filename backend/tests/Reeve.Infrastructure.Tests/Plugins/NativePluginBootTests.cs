@@ -37,7 +37,6 @@ public sealed class NativePluginBootTests : IDisposable
     private const string BlocksType = "blocks-only";
     private const string EchoBlock = "pool-fixture.echo";
     private const string CountingBlock = "blocks-only.counting";
-    private const string TriggerType = "trigger-only";
     private const string FixtureTrigger = "fixture.trigger";
 
     private readonly string root = Path.Combine(Path.GetTempPath(), "native-boot-" + Guid.NewGuid().ToString("N"));
@@ -158,18 +157,17 @@ public sealed class NativePluginBootTests : IDisposable
     }
 
     [Fact]
-    public async Task Boot_registers_the_triggers_of_a_triggers_only_plugin_without_a_pool()
+    public async Task Boot_registers_the_block_beside_a_declared_trigger_type_and_names_the_trigger_in_one_warning()
     {
-        Install("PluginWithTrigger", TriggerType);
+        Install("PluginWithBlocksOnly", BlocksType, adjust: WithTrigger);
         await using var provider = Provider();
 
-        var registry = provider.GetRequiredService<PluginRegistry>();
+        _ = provider.GetRequiredService<PluginRegistry>();
         await provider.GetRequiredService<IPooledPartsBoot>().RegisterBootAsync(CancellationToken.None);
 
-        registry.Find(TriggerType).Should().BeNull();
-        registry.IsInstanceless(TriggerType, "1.0.0").Should().BeTrue();
-        provider.GetRequiredService<NativePluginBoot>().PartsOwners.Should().ContainSingle(owner => owner.PluginTypeId == TriggerType);
-        provider.GetRequiredService<TriggerPluginRegistry>().OwnedBy(TriggerType).Should().Equal(FixtureTrigger);
+        provider.GetRequiredService<WorkflowBlockRegistry>().Find(CountingBlock).Should().NotBeNull();
+        provider.GetRequiredService<TriggerPluginRegistry>().Find(FixtureTrigger).Should().BeNull();
+        logs.Warnings.Should().ContainSingle(entry => entry.Contains(FixtureTrigger)).Which.Should().Contain(BlocksType);
     }
 
     [Fact]
@@ -242,13 +240,13 @@ public sealed class NativePluginBootTests : IDisposable
     [Fact]
     public async Task Boot_notes_a_plugin_without_a_factory_at_its_version_and_records_no_occurrence()
     {
-        Install("PluginWithTrigger", TriggerType);
+        Install("PluginWithBlocksOnly", BlocksType);
         await using var provider = Provider();
 
         _ = provider.GetRequiredService<PluginRegistry>();
 
         var ledger = provider.GetRequiredService<NativeBootLedger>();
-        ledger.TypesWithoutFactory.Should().Contain(TriggerType, "1.0.0");
+        ledger.TypesWithoutFactory.Should().Contain(BlocksType, "1.0.0");
         ledger.Occurrences.Should().BeEmpty();
     }
 
@@ -306,15 +304,22 @@ public sealed class NativePluginBootTests : IDisposable
         }
     }
 
-    private string Install(string fixture, string pluginTypeId, string version = "1.0.0", string? describedAs = null, string? under = null)
+    private string Install(string fixture, string pluginTypeId, string version = "1.0.0", string? describedAs = null, string? under = null,
+        Func<PluginTypeDescriptor, PluginTypeDescriptor>? adjust = null)
     {
         var source = PoolFixtureAssemblies.PathOf(fixture);
         var directory = Path.Combine(under ?? Path.Combine(root, pluginTypeId), version);
         Directory.CreateDirectory(directory);
         File.Copy(source, Path.Combine(directory, Path.GetFileName(source)), overwrite: true);
-        DeclaredManifests.Write(directory, source, pluginTypeId, version, describedAs: describedAs);
+        DeclaredManifests.Write(directory, source, pluginTypeId, version, adjust, describedAs);
         return directory;
     }
+
+    private static PluginTypeDescriptor WithTrigger(PluginTypeDescriptor descriptor) =>
+        descriptor with
+        {
+            Parts = descriptor.Parts with { Triggers = [new TriggerTypeDescriptor(FixtureTrigger, "Fixture", "Fixture", [], [])] },
+        };
 
     private static void Edit(string directory, Action<JsonObject> change)
     {

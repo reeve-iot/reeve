@@ -2,7 +2,6 @@ using System.Security.Claims;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -783,7 +782,7 @@ public sealed class PhysicalDeviceServiceTests
     private PhysicalDeviceService CreateReadService(ReeveDbContext dbContext)
     {
         var accessContexts = TestAccessContexts.Create(dbContext,
-            new MemoryCache(new MemoryCacheOptions()), _authorizationService, _currentUserAccessor);
+            _authorizationService, _currentUserAccessor);
 
         return new PhysicalDeviceService(
             dbContext, _clock, _currentUserAccessor, _authorizationService, accessContexts,

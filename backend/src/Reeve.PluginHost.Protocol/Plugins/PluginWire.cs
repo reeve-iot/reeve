@@ -30,8 +30,6 @@ public sealed record InstanceFacts(
     string? DiscoveryProviderType,
     string? OnboardingKind,
     string? OnboardingDisplayName,
-    IReadOnlyList<string>? ObservedDataKinds,
-    int? ObservedTelemetry,
     string? PluginVersion);
 
 public sealed record InstanceCapabilities(IReadOnlyList<string> Contracts, InstanceFacts Facts);

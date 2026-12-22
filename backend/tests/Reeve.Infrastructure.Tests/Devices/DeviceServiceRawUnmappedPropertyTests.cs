@@ -4,7 +4,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -84,7 +83,7 @@ public sealed class DeviceServiceRawUnmappedPropertyTests : IDisposable
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.GetInputPlugin(instanceId).Returns(plugin);
         manager.GetPluginTypeId(instanceId).Returns("test.plugin");
-        var authorization = new AuthorizationService(db, HomeConfigs.Over(db), clock);
+        var authorization = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         accessor.Principal.Returns((ClaimsPrincipal?)null);
         return new DeviceService(
@@ -96,7 +95,7 @@ public sealed class DeviceServiceRawUnmappedPropertyTests : IDisposable
             Substitute.For<IAuditWriter>(),
             authorizationService: authorization,
             currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(db, new MemoryCache(new MemoryCacheOptions()), authorization, accessor),
+            accessContexts: TestAccessContexts.Create(db, authorization, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
             sessionLoss: TestSessionLoss.None());

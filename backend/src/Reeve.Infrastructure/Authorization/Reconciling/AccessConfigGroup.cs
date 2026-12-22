@@ -11,7 +11,7 @@ public static class AccessConfigGroup
         .AddConfigSnapshot<AccessRows, AccessState>(
             ConfigGroup.Access,
             (read, ct) => AccessStateLoader.LoadAsync(read.Db, ct),
-            (rows, previous) => AccessState.Build(rows, (previous?.Version ?? 0) + 1))
+            (rows, _) => AccessState.Build(rows))
         .AddConfigReaction<AccessState>(sp =>
         {
             var recheck = sp.GetRequiredService<IAdminPermissionRecheckNotifier>();

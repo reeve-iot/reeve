@@ -90,9 +90,6 @@ internal sealed class InstalledPluginTypeResolver(
             throw new PluginTypeNotLoadedException(pluginTypeId);
         if (registry.IsInstanceless(pluginTypeId.Trim(), installation.InstalledVersion))
             throw new PluginTypeNotFoundException(pluginTypeId);
-
-        if (runtimeRecords.SafeMode != Runtime.SafeModeCause.Off)
-            throw PluginTypeNotLoadedException.InSafeMode(pluginTypeId);
     }
 
     private async Task<IPluginFactory> AwaitCatchUpAsync(

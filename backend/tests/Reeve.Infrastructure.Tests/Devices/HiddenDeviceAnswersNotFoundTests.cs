@@ -2,7 +2,6 @@ using System.Security.Claims;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Authorization;
@@ -56,7 +55,7 @@ public sealed class HiddenDeviceAnswersNotFoundTests : IDisposable
     public void Dispose() => db.Dispose();
 
     private DeviceAreaLabelService AreaLabels() => new(
-        db, authz, TestAccessContexts.Create(db, new MemoryCache(new MemoryCacheOptions()), authz, accessor), new TestClock(Now));
+        db, authz, TestAccessContexts.Create(db, authz, accessor), new TestClock(Now));
 
     private void TokenScopeCovers(Guid deviceId)
     {

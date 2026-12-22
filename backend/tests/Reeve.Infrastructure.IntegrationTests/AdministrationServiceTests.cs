@@ -960,7 +960,7 @@ public sealed class AdministrationServiceTests
         var aBroad = await CreateUserAsync(dbContext, "a_broad", aBroadRoleId, now);
         var sysAdmin = await CreateUserAsync(dbContext, "sysadmin", SeedIds.AdministratorRoleId, now);
         var uView = await CreateUserAsync(dbContext, "u_view", SeedIds.HouseholdMemberRoleId, now);
-        var authService = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), new TestClock(now));
+        var authService = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), new TestClock(now));
         var service = CreateService(dbContext, authService);
         dbContext.ClearBoth();
         return (service, aBroad, sysAdmin, uView);
@@ -1118,7 +1118,7 @@ public sealed class AdministrationServiceTests
         var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, now);
         var scene = AddScene(dbContext, admin.Id, "Movie");
         await dbContext.SaveChangesAsync();
-        var service = CreateService(dbContext, new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), new TestClock(now)));
+        var service = CreateService(dbContext, new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), new TestClock(now)));
         dbContext.ClearBoth();
 
         var revoked = await service.UpdateUserSceneAccessAsync(admin.Id, member.Id, scene.Id, new UpdateUserSceneAccessRequest("Hidden"));
@@ -1144,7 +1144,7 @@ public sealed class AdministrationServiceTests
         var revokedScene = AddScene(dbContext, admin.Id, "Movie");
         dbContext.SceneAccessOverrides.Add(new SceneAccessOverride(member.Id, revokedScene.Id, SceneAccessOverrideMode.Hidden, now));
         await dbContext.SaveChangesAsync();
-        var service = CreateService(dbContext, new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), new TestClock(now)));
+        var service = CreateService(dbContext, new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), new TestClock(now)));
         dbContext.ClearBoth();
 
         var result = await service.GetUserSceneAccessAsync(admin.Id, member.Id);
@@ -1164,7 +1164,7 @@ public sealed class AdministrationServiceTests
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, now);
         var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, now);
         await dbContext.SaveChangesAsync();
-        var service = CreateService(dbContext, new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), new TestClock(now)));
+        var service = CreateService(dbContext, new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), new TestClock(now)));
 
         var act = async () => await service.UpdateUserSceneAccessAsync(admin.Id, member.Id, Guid.NewGuid(), new UpdateUserSceneAccessRequest("Hidden"));
 
@@ -1182,7 +1182,7 @@ public sealed class AdministrationServiceTests
         var deviceId = Guid.NewGuid();
         LogicalDeviceTestBuilder.AddLogicalDevice(dbContext, deviceId, "zigbee/window-shape", "Lamp", "Light", null, DeviceAvailability.Online, now);
         await dbContext.SaveChangesAsync();
-        var service = CreateService(dbContext, new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), new TestClock(now)));
+        var service = CreateService(dbContext, new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), new TestClock(now)));
 
         var emptyDevice = async () => await service.SetUserDeviceTimeWindowsAsync(admin.Id, member.Id, deviceId,
             new SetDeviceAccessTimeWindowsRequest(new[] { new DeviceAccessTimeWindowRequest("Monday", "09:00", "09:00") }));
@@ -1209,7 +1209,7 @@ public sealed class AdministrationServiceTests
         var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, now);
         var scene = AddScene(dbContext, admin.Id, "Movie");
         await dbContext.SaveChangesAsync();
-        var service = CreateService(dbContext, new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), new TestClock(now)));
+        var service = CreateService(dbContext, new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), new TestClock(now)));
         dbContext.ClearBoth();
 
         var set = await service.SetUserSceneTimeWindowsAsync(admin.Id, member.Id, scene.Id,
@@ -1255,7 +1255,7 @@ public sealed class AdministrationServiceTests
         var pending = new List<Func<Task>>();
         var followUps = Substitute.For<Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp>();
         followUps.AfterAcknowledgementAsync(Arg.Do<Func<Task>>(pending.Add)).Returns(Task.CompletedTask);
-        var service = CreateService(dbContext, new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), new TestClock(now)), revocations: revocations, followUps: followUps);
+        var service = CreateService(dbContext, new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), new TestClock(now)), revocations: revocations, followUps: followUps);
 
         await service.UpdateUserDeviceAccessAsync(admin.Id, member.Id, deviceId, new UpdateUserDeviceAccessRequest("Hidden"));
         await service.SetUserDeviceTimeWindowsAsync(admin.Id, member.Id, deviceId,

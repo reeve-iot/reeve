@@ -15,6 +15,7 @@ using Reeve.Application.Authentication;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -178,12 +179,13 @@ public sealed class SessionGrantRefreshTests : IDisposable
     }
 
     [Fact]
-    public async Task A_database_that_refuses_the_connection_through_ef_core_skips_the_slide()
+    public async Task A_database_that_refuses_the_connection_while_an_unknown_user_is_looked_up_skips_the_slide()
     {
         await using var unreachable = new ReeveDbContext(
             new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=127.0.0.1;Port=1;Timeout=5;Pooling=false").Options);
 
-        var result = await TryAuthenticateAsync(new DatabaseUserGrantSource(unreachable));
+        var result = await TryAuthenticateAsync(new SnapshotUserGrantSource(
+            AccessViews.Of(AccessState.Build(new AccessRows([], [], [], [], []))), unreachable));
 
         result.Succeeded.Should().BeTrue();
         await sessionStore.DidNotReceive().RefreshSessionTtlAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
