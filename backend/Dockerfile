@@ -44,12 +44,10 @@ COPY tools/third-party-notices/ tools/third-party-notices/
 COPY services/adapter-protocol/ services/adapter-protocol/
 ARG VERSION=""
 ARG FILE_VERSION=""
-ARG REEVE_ROLL_FROM=""
 WORKDIR "/src/backend/src/Reeve.Api"
 RUN set --; \
     if [ -n "$VERSION" ]; then set -- "$@" "-p:Version=${VERSION%%+*}" "-p:InformationalVersion=$VERSION"; fi; \
     if [ -n "$FILE_VERSION" ]; then set -- "$@" "-p:FileVersion=$FILE_VERSION"; fi; \
-    if [ -n "$REEVE_ROLL_FROM" ]; then set -- "$@" "-p:ReeveRollFrom=$REEVE_ROLL_FROM"; fi; \
     dotnet publish "Reeve.Api.csproj" -c Release -r "$(cat /src/.rid)" \
       --no-self-contained \
       -p:PublishReadyToRun=true -o /app/publish "$@"
@@ -60,7 +58,6 @@ FROM build AS e2e-build
 RUN set --; \
     if [ -n "$VERSION" ]; then set -- "$@" "-p:Version=${VERSION%%+*}" "-p:InformationalVersion=$VERSION"; fi; \
     if [ -n "$FILE_VERSION" ]; then set -- "$@" "-p:FileVersion=$FILE_VERSION"; fi; \
-    if [ -n "$REEVE_ROLL_FROM" ]; then set -- "$@" "-p:ReeveRollFrom=$REEVE_ROLL_FROM"; fi; \
     dotnet publish "/src/backend/src/Reeve.Api.E2E/Reeve.Api.E2E.csproj" -c Release -r "$(cat /src/.rid)" \
       --no-self-contained \
       -o /app/e2e "$@"
@@ -68,7 +65,7 @@ RUN set --; \
 FROM runtime-base AS final
 LABEL org.opencontainers.image.licenses="MIT"
 WORKDIR /app
-EXPOSE 8080
+EXPOSE 8080 11111
 COPY LICENSE /usr/share/licenses/reeve/LICENSE
 COPY --from=sdk-runtimes /sdk-runtimes /opt/reeve-base/sdk-runtimes
 COPY backend/docker/runtime-deps.sh backend/docker/prepare-runtime.sh /opt/reeve-base/

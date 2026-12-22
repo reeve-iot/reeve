@@ -219,9 +219,9 @@ camera's path stays on the replica that registered it while that replica runs, w
 [replicas share one path](../architecture/camera-webrtc-signalling.md#replicas-share-one-path-per-camera)), and the
 Compose files set it to the backend service: `http://backend:8080/` in the base file, `http://reeve-backend:8080/`
 (the backend's alias on the `reeve-workloads` network) with the Docker workloads overlay. The multi-replica overlay
-sets `http://backend2:8080/` and `http://backend3:8080/` for its other replicas, but the Docker workload provider runs
-only with a single backend ([running multiple replicas](running-multiple-replicas.md)), so a multi-replica Compose
-install cannot deploy the plane. A backend without it
+sets `http://backend2:8080/` and `http://backend3:8080/` for its other replicas, but it mounts no Docker socket on
+them ([running multiple replicas](running-multiple-replicas.md)), so a multi-replica Compose install cannot deploy the
+plane. A backend without it
 registers no such camera, and the camera keeps the transport it had.
 
 It opens one more path: the plane reaches the backend's port 8080, in the direction the backend's own calls to the

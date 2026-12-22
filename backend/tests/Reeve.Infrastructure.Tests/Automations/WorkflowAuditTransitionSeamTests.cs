@@ -81,7 +81,7 @@ public sealed class WorkflowAuditTransitionSeamTests : IDisposable
                 Arg.Any<CancellationToken>())
             .Returns((IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>());
 
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("noop");
         factory.DisplayName.Returns("Noop");
         factory.Create().Returns(plugin);

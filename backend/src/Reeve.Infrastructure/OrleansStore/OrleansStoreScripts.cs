@@ -4,7 +4,7 @@ internal static class OrleansStoreScripts
 {
     public const string Tag = "10.4.2";
 
-    private static readonly string[] Names = ["PostgreSQL-Main", "PostgreSQL-Clustering", "PostgreSQL-Persistence"];
+    private static readonly string[] Names = ["PostgreSQL-Main", "PostgreSQL-Clustering", "PostgreSQL-Persistence", "PostgreSQL-Reminders"];
 
     public static IReadOnlyList<string> InOrder() => Names.Select(Read).ToArray();
 

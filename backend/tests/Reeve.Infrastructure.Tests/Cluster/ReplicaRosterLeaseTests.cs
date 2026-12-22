@@ -28,12 +28,10 @@ public sealed class ReplicaRosterLeaseTests
         status.ReadAsync(Arg.Any<CancellationToken>()).Returns(new ClusterStatusRead { ReadAt = DateTimeOffset.UnixEpoch, Members = members });
         var identity = Substitute.For<IRecoveryReplicaIdentity>();
         identity.ReplicaId.Returns("r1");
-        var coordination = Substitute.For<IOwnershipCoordinationMode>();
-        coordination.IsClustered.Returns(true);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
         var reader = new ReplicaRosterReader(
-            bootState, status, new FakeTimeProvider(), identity, coordination, Options.Create(new CoordinationOptions()), clock, NullLogger<ReplicaRosterReader>.Instance);
+            bootState, status, new FakeTimeProvider(), identity, Options.Create(new CoordinationOptions()), clock, NullLogger<ReplicaRosterReader>.Instance);
         return await reader.ReadAsync();
     }
 

@@ -403,7 +403,7 @@
     },
     "pools": {
       "title": "Plugin pools",
-      "description": "The extra plugin pools and the plugin types each one runs. When this section is present it is the whole wanted state: at start the database is made to hold exactly these pools and assignments, a pool that is not declared is removed with its assignments, and the pool API refuses create, rotate, delete and assign with 409. The section is read once at start; a change applies at the next restart. A clustered host refuses any declared pool. A token is rpt_ followed by 43 URL-safe base64 characters and may be given as Token, Token_FILE or Token_REF.",
+      "description": "The extra plugin pools and the plugin types each one runs. When this section is present it is the whole wanted state: at start the database is made to hold exactly these pools and assignments, a pool that is not declared is removed with its assignments, and the pool API refuses create, rotate, delete and assign with 409. The section is read once at start; a change applies at the next restart. A token is rpt_ followed by 43 URL-safe base64 characters and may be given as Token, Token_FILE or Token_REF.",
       "type": "object",
       "properties": {
         "Pools": {

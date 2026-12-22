@@ -40,10 +40,8 @@ public sealed class PluginFlowsRoutingTests
     }
 
     private PluginFlows Build() => new(
-        new InProcessPluginFlows(registry, instances),
         new PooledPluginFlows(scopes, instances, registry, TimeProvider.System, NullLogger<PooledPluginFlows>.Instance),
-        registry,
-        instances);
+        registry);
 
     private PooledPluginFactory RegisterPooled(string? version = "2.1.0")
     {
@@ -74,41 +72,6 @@ public sealed class PluginFlowsRoutingTests
     }
 
     [Fact]
-    public async Task A_type_whose_factory_a_host_registered_runs_in_process()
-    {
-        var factory = Substitute.For<IPluginFactory, IConfigFlowFactory>();
-        factory.PluginTypeId.Returns(TypeId);
-        ((IConfigFlowFactory)factory).StartStep.Returns(ConfigFlowStep.InfoMessage("in-process", "In process"));
-        registry.Register(factory, "1.0.0");
-
-        var answer = await Build().ConfigStartAsync(TypeId, factory, Guid.NewGuid(), CancellationToken.None);
-
-        answer.Value!.Id.Should().Be("in-process");
-        await scopes.DidNotReceiveWithAnyArgs().OpenAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task An_in_process_instance_runs_in_process()
-    {
-        var instanceId = Guid.NewGuid();
-        var plugin = Substitute.For<IReevePlugin, IInstanceActionFlowProvider>();
-        var flow = Substitute.For<IInstanceActionFlow>();
-        flow.ActionId.Returns("action");
-        flow.Label.Returns("Action");
-        flow.StartStep.Returns(ConfigFlowStep.InfoMessage("action-step", "Action"));
-        ((IInstanceActionFlowProvider)plugin).InstanceActionFlows.Returns([flow]);
-        instances.GetPlugin(instanceId).Returns(plugin);
-        instances.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
-        var flows = Build();
-
-        var answer = await flows.ActionStartAsync(instanceId, "action", CancellationToken.None);
-
-        answer.Value!.Id.Should().Be("action-step");
-        flows.Actions(instanceId).Should().ContainSingle().Which.ActionId.Should().Be("action");
-        await scopes.DidNotReceiveWithAnyArgs().OpenAsync(default!, default);
-    }
-
-    [Fact]
     public async Task A_repair_of_a_pooled_type_goes_to_the_pool_though_its_instance_is_not_running()
     {
         RegisterPooled();
@@ -124,16 +87,6 @@ public sealed class PluginFlowsRoutingTests
             Arg.Any<CancellationToken>());
     }
 
-    private static InstanceActionContext ActionContext(Guid instanceId) => new()
-    {
-        FlowId = "flow",
-        UserId = Guid.NewGuid(),
-        PluginInstanceId = instanceId,
-        ActionId = "action",
-        PriorStepAnswers = new Dictionary<string, IReadOnlyDictionary<string, object?>>(),
-        HostServices = Substitute.For<IPluginHostServices>(),
-    };
-
     private static RepairFlowContext RepairContext(Guid instanceId) => new()
     {
         FlowId = "flow",
@@ -146,32 +99,4 @@ public sealed class PluginFlowsRoutingTests
     };
 
     private sealed class ReachedThePool : Exception;
-
-    private sealed class ActionsCaller : IPoolCaller
-    {
-        private static readonly ConcurrentQueue<string> Seen = new();
-
-        public static IReadOnlyCollection<string> Targets => Seen.ToArray();
-
-        public Task<TResponse> CallAsync<TRequest, TResponse>(
-            string target,
-            TRequest request,
-            JsonTypeInfo<TRequest> requestInfo,
-            JsonTypeInfo<TResponse> responseInfo,
-            PoolCallOptions options,
-            CancellationToken cancellationToken)
-        {
-            Seen.Enqueue(target);
-            var menu = new InstanceMenu(null, null, [new ActionFlowEntry("action", "Action", null)], []);
-            object reply = target switch
-            {
-                LifecycleTargets.Create => new CreateInstanceResponse(new InstanceCapabilities([InstanceContracts.Actions], new InstanceFacts(null, null, null, null, null, null))),
-                LifecycleTargets.Start => new StartInstanceResponse(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), menu),
-                LifecycleTargets.Menu => menu,
-                FlowTargets.ActionStart => new FlowStepAnswer(new FlowStep("first", "First", null, FlowStepMode.InfoMessage, null, null, null, false, null, null, null)),
-                _ => new PoolEmpty(),
-            };
-            return Task.FromResult((TResponse)reply);
-        }
-    }
 }

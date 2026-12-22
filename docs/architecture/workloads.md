@@ -16,7 +16,7 @@ extension, the `adapter-session` health mode, consent, and the plugin swap at th
 | Provider | Targets | Notes |
 |---|---|---|
 | `kubernetes` | in-cluster, or a remote cluster by saved kubeconfig | the multi-node answer |
-| `docker` | one local daemon socket | a single backend instance; a clustered host refuses it |
+| `docker` | one local daemon socket | the daemon the backend reaches; no replicas |
 | `manual` | nothing; Reeve renders artifacts, the operator runs them | needs an externally reachable gateway URL |
 
 One active provider per installation, overridable per instance. All three consume the same typed
@@ -50,21 +50,12 @@ auth-provider credential plugins, and skip-TLS-verify are refused at save time.
 
 Inspecting a remote cluster degrades per read. A `403` means the identity is RBAC-limited but the cluster is reachable, so only that field is unavailable and the remaining reads still run. A `401` or a transport failure (a TLS or certificate-authority error is named separately) ends the inspection at once, instead of stacking every read's timeout against an unreachable API server.
 
-### The Docker provider runs on one backend, and a clustered host refuses it
+### The Docker provider drives the one daemon its backend reaches
 
-The Docker provider drives the one daemon its backend reaches. A second backend, or a leader that moves
-machine, would fork containers and their gateway sessions onto another daemon. A clustered host
-(`Coordination:Clustered=true`) therefore:
-
-- does not register Docker's auto-detect probe, so Automatic resolves to Kubernetes in a cluster and to
-  Manual elsewhere;
-- answers 400 to a settings save that selects Docker;
-- refuses to boot, with exit code 75, when the active provider is Docker or a workload row bound to
-  Docker is not frozen.
-
-The boot check reads the stored `workload-providers` and `workload-orchestrator` snapshots before the
-replica serves. Frozen rows (externally managed after a switch to Manual) do not count, a row mid-switch
-does. A single backend is unaffected.
+Reeve registers Docker's auto-detect probe on every backend, so Automatic resolves to Docker where the socket is
+reachable, and accepts a settings save that selects Docker. Docker has no replicas, and Reeve writes no rule of its own
+about it. Only the leader applies container workloads, and a leader that moves to a machine with another daemon cannot
+adopt the previous host's containers or volumes. Run Docker where every backend replica reaches the same daemon.
 
 ## The manifest
 
@@ -136,7 +127,8 @@ degradation.
 `workload.replicas` is reserved by the workloads library for a `service` workload. Reeve offers it for the plugin pool
 alone, through the pool's replica count ([a pool's replicas](../operations/plugin-pools.md#a-pools-replicas)); for every
 other workload the install and edit forms do not show it and the provider feature list leaves it out, so every workload
-runs one replica.
+runs one replica. A provider without the workloads library's
+`WorkloadFeature.Replicas`, such as Docker, is not offered a pool's replica count, so a pool there runs one process.
 
 `security.runAsUser`, `security.runAsGroup` and `security.fsGroup` set the user, the primary group and the volume
 group a workload's container runs with, on every provider. They are the operator's choice: a manifest may suggest
@@ -566,11 +558,11 @@ replicas](../operations/running-multiple-replicas.md).
 ### A plugin with one copy replicates nothing
 
 Replication exists so that several copies of a plugin see one session. A pooled plugin has one copy when the
-installation is clustered and its type is placed in a pool
-([plugins](plugins.md#a-pooled-instances-adapter-observation-and-checkpoints)). For such an owner the opt-in
+installation's type is placed in a pool
+([plugins](plugins.md#a-pooled-instances-view-of-its-adapter-session)). For such an owner the opt-in
 resolves Off on every backend: no session appends a frame and builds no checkpointer and no
 dispatch gate, no replica follows its workloads, and the plugin gets no observation, gap notice or checkpoint call. No
-frames are replicated. An in-process plugin and an installation of one backend keep the setting's answer.
+frames are replicated.
 
 The observation view follows from the same fact. For a plugin with one copy it answers `Local` while any backend holds
 the session, and `Unavailable` while none is known to hold it. It cannot know the holes of a session another backend
@@ -856,14 +848,14 @@ relocation, per-instance commands and the pause are never held.
 ### The settings are judged on write
 
 The library's settings judge decides and the host acts on its verdict. The host hands it the proposed
-settings and the providers that cannot be a target: Docker is one while the backend runs clustered. A
+settings and the providers that cannot be a target, which Reeve leaves empty. A
 refusal writes nothing.
 
 | Judge rule | Answer |
 |---|---|
 | A provider switch while non-terminating instances run on the current provider (`provider_switch_blocked`) | 409, with the blocking instances |
 | An entry dropped or relocated while instances or retained volumes are bound to it, or the active provider's entry dropped (`provider_in_use`) | 409, each entry with its reason, instances and retained volumes |
-| A target that is unavailable (`target_not_configured`), such as Docker while clustered | 400 |
+| A target that is unavailable (`target_not_configured`), such as a provider with no configured entry | 400 |
 
 The 409 body is `WorkloadSettingsRefusalResponse`, whose `code` names the rule. A save that keeps the
 provider and moves nothing is never refused, and instances bound to a third provider do not block. The
@@ -914,19 +906,15 @@ it.
 ## The chart and plugin artifact storage
 
 The chart is restricted by default (non-root, read-only root filesystem, default seccomp, no capabilities).
-Built-in plugins ship inside the image. Marketplace installs need a writable directory, offered two ways:
-
-| Shape | Behaviour |
-|---|---|
-| per-replica scratch directory (`ephemeral`) | self-healed at boot by re-pulling the recorded installed set |
-| per-replica persistent volume (`perReplica`) | through a stateful workload kind |
+Built-in plugins ship inside the image. Marketplace installs need a writable directory: the chart gives every backend pod
+an empty one, which heals itself at boot by pulling the recorded installed set again.
 
 ## The container provider
 
 Only the leader, the holder of the `workloads-engine` mutex, applies container workloads. There is no
 failover: a leader on another machine would talk to a different daemon and could not adopt the previous
-host's containers or volumes, so a clustered host refuses this provider
-([above](#the-docker-provider-runs-on-one-backend-and-a-clustered-host-refuses-it)). A remote TCP daemon is
+host's containers or volumes, so run it where every backend replica reaches the same daemon
+([above](#the-docker-provider-drives-the-one-daemon-its-backend-reaches)). A remote TCP daemon is
 not supported. Capabilities start from a full drop and add back exactly the consented set. With root not
 consented, the image default decides the user.
 
@@ -950,7 +938,6 @@ Rules a change to this sequence must keep:
 
 | Symptom | Cause |
 |---|---|
-| A clustered backend exits with code 75 at boot | The stored provider is Docker, or a non-frozen workload row is bound to Docker. Switch to Kubernetes or Manual. |
 | Adapter pods run but never reach healthy in a default-deny cluster | Sidecar pod labels match no existing policy, so egress to the backend is denied. Host-network adapters are not covered by pod-selector rules. |
 | A workload waits for its adapter session forever | Read the last connection outcome: no attempt, a TLS failure, a bad token, an instance-id mismatch, or connected without handshake. |
 | A Docker workload's session never opens though the preflight passed | The gateway URL is well-formed but the Docker workload network cannot route to it. |

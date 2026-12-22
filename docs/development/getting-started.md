@@ -27,7 +27,7 @@ version in `ReeveSdkVersion`.
 | `mobile/Reeve.Mobile` | MAUI UI bound to Core view models. Android |
 | `services/` | The Matter bridge microservice and its wire-protocol contract |
 | `deploy/` | Docker Compose stacks, Helm chart, operator scripts |
-| `tools/` | Repository tooling: benchmarks, the roll harness, conformance generators |
+| `tools/` | Repository tooling: benchmarks, conformance generators |
 | `docs/` | Architecture, operations, reference and development documentation |
 
 `Reeve.slnx` references the backend, service, tool and test projects and the mobile core and test projects; the two Android workload projects under `mobile/` are built separately. There is no plugin source in this tree. Every
@@ -75,7 +75,7 @@ two builds may fail, and the pool is named in an alert after 10 minutes.
 
 ## Running the backend from source
 
-The backend needs the application database only. It keeps the plugin pools' cluster store in the schema `cluster` of that
+The backend needs the application database only. It keeps the cluster store (the plugin pools' clusters, and the membership and reminders of the backend cluster) in the schema `cluster` of that
 database and creates the schema itself, so the role of `ConnectionStrings:PrimaryDatabase` needs `CREATE` on the
 database (its owner has it). Set `ConnectionStrings:ClusterStore` to put the store in another database.
 
@@ -224,6 +224,11 @@ a path it depends on. Update the documentation the change affects: new behaviour
 [requirements](../reference/requirements.md), a hard rule in [constraints](../architecture/constraints.md), component
 detail on the matching [reference](../reference/README.md) page, an operator procedure under
 [operations](../operations/README.md).
+
+The same workflow can be started by hand on any branch. `gh workflow run ci.yml --ref <branch> -f areas=backend,helm`
+runs only the named areas, without the SonarQube Cloud analysis, and a wrong name fails with the list of areas; without
+`areas` every job runs except the [failure suite](e2e-testing.md), which starts only as `-f areas=failure`. Add
+`-f arm64=false` to leave out the arm64 jobs.
 
 ## Writing a plugin
 

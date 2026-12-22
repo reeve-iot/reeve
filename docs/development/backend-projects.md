@@ -24,7 +24,7 @@ builds.
 | `Reeve.Api.Contracts` | The remaining DTOs on the wire between the backend and the SPA or the mobile app: REST request and response shapes, realtime event payloads, the workload and plugin-repository DTOs, serializer options. Same namespaces as the SDK's `Reeve.Contracts`. Not published. | the SDK `Reeve.Contracts` package (packages `ReeveWorkflow.Abstractions`, `Reeve.Workloads.Abstractions`) | `Devices/`, `Cameras/`, `Automations/`, `Workloads/`, `Serialization/`, `Validation/` |
 | `Reeve.Domain` | Entities, aggregate invariants, the permission catalog, the authorization policy evaluator. | the SDK `Reeve.Contracts` package, Api.Contracts | `Entities/`, `Authorization/`, `Permissions/`, `Alerts/`, `Workloads/`, `Serialization/` |
 | `Reeve.Application` | Use cases: service interfaces, command and query objects, validation, per-feature exceptions, the audit-writer abstraction. | Domain, the SDK packages, Api.Contracts | one folder per feature area, for example `Devices/`, `Automations/`, `Plugins/`, `Workloads/`, `Security/`, and `Serialization/` for the generated JSON contexts |
-| `Reeve.Infrastructure` | Every implementation: EF Core persistence and migrations, identity, the plugin host (including the pool clients and the registry that connect the replicas to the pool clusters, the endpoints that answer a pool's host calls, the SOCKS5 proxy that carries a pooled plugin's HTTP egress, and the proxies that stand in for plugins running in a pool), the workflow engine integration, object storage, cluster locks, health checks, telemetry writes. | Application, Domain, Api.Contracts, PluginHost.Protocol, Egress, the SDK packages | `Persistence/`, `Migrations/`, `Plugins/`, `Automations/`, `Cluster/`, `Locks/`, `ObjectStorage/`, `HealthChecks/` |
+| `Reeve.Infrastructure` | Every implementation: EF Core persistence and migrations, identity, the plugin host (including the pool clients and the registry that connect the replicas to the pool clusters, the endpoints that answer a pool's host calls, the SOCKS5 proxy that carries a pooled plugin's HTTP egress, and the proxies that stand in for plugins running in a pool), the silo of the backend cluster and its bridge to the application's services (`BackendCluster/`; see [the backend cluster](../architecture/cluster.md#the-backend-cluster)), the workflow engine integration, object storage, cluster locks, health checks, telemetry writes. | Application, Domain, Api.Contracts, PluginHost.Protocol, PluginHost.Grains, Egress, the SDK packages | `Persistence/`, `Migrations/`, `Plugins/`, `BackendCluster/`, `Automations/`, `Cluster/`, `Locks/`, `ObjectStorage/`, `HealthChecks/` |
 | `Reeve.Api` | The HTTP and realtime entry point: controllers, hubs, authentication handlers, rate limiting, exception-to-ProblemDetails mapping, the cluster pipeline (`UseReeveCluster` runs first, after request logging, security headers and CORS) and its error writer in `ClusterHost/`, and the composition root. | Application, Infrastructure, Api.Contracts, the SDK packages | `Controllers/`, `Hubs/`, `Realtime/`, `RateLimiting/`, `ExceptionHandling/`, `Swagger/` |
 | `Reeve.Api.E2E` | The end-to-end test surface: the anonymous `api/test` controller, the settable clock, the plugin release-asset fixture, and the module that registers them. Only the E2E image contains it; the host loads it under the `E2E` environment. | Api | none |
 | `ContractsCodegen` (`backend/contracts-codegen`) | The generator that writes the frontend's Zod mirrors of the contract types into `frontend/src/contracts/generated/`. CI fails when the committed files differ from its output. | the SDK `Reeve.Contracts` package, Api.Contracts | `Areas/`, `Zod/` |
@@ -70,6 +70,11 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 - Api's `Controllers/` is grouped by feature, not versioned by folder. Device routes live under `api/devices/*`.
   A shared `ReeveControllerBase` carries the common pieces, and unmatched or bodiless error responses are
   normalised to `application/problem+json` with a trace id.
+- A service of `Reeve.Infrastructure` is registered in the file of its area,
+  `DependencyInjection/Areas/<Area>Registration.cs`, each a part of the same partial class. `AddInfrastructure` holds
+  only the ordered list of calls into the areas, and that order decides which registration wins and in which order the
+  hosted services start. A registration that belongs to the HTTP and realtime entry point goes into
+  `backend/src/Reeve.Api/Registration/`, and `Program.cs` keeps only the visible order of the start.
 - The test-support controller under `api/test` lives in `Reeve.Api.E2E`, which only the E2E image carries. See
   [e2e-testing.md](e2e-testing.md#running-the-end-to-end-suite).
 
@@ -78,7 +83,9 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 `Reeve.Infrastructure` and `Reeve.Api` set `EnableConfigurationBindingGenerator`, so every call that binds
 configuration (`Bind`, `Get<T>`, `GetValue<T>`, `Configure<T>`) is compiled into generated code rather than resolved by
 reflection. The host is prepared for NativeAOT this way, and a configuration value reaches an options type the same
-way on both runtimes. Rules that keep it that way:
+way on both runtimes. `Reeve.Api` cannot be published as NativeAOT while it hosts the silo of the backend cluster,
+because Orleans does not support NativeAOT; the preparation is kept for the code that does not depend on Orleans and is
+not worked around. Rules that keep it that way:
 
 - An options type has settable properties (`{ get; set; }`). The generator skips an `init`-only property without a
   diagnostic, which leaves it at its default whatever the configuration says. A property whose accessor validates the
@@ -105,6 +112,7 @@ registration. A new options type gets a row there.
 | `Reeve.Domain.Tests`, `Reeve.Application.Tests`, `Reeve.Api.Tests`, `Reeve.Api.E2E.Tests`, `Reeve.Infrastructure.Tests`, `ContractsCodegen.Tests`, `Reeve.MatterBridge.Protocol.Tests`, `Reeve.PluginHost.Protocol.Tests`, `Reeve.PluginHost.Tests` | unit | nothing external; parts run on the in-memory persistence provider |
 | `Reeve.Api.IntegrationTests` | integration | containerised PostgreSQL/TimescaleDB and Redis (Docker). The `ClusterAcceptance` collection runs three replicas against one database to exercise failover, rolling restarts and cross-replica requests |
 | `Reeve.Infrastructure.IntegrationTests` | integration | a throwaway database per test with the real migration applied (Docker) |
+| `Reeve.Failure.IntegrationTests` | failure | a Compose stack of its own that it starts, breaks and removes (Docker, `oras`), see [the failure suite](e2e-testing.md#failure-suite) |
 
 `backend/tests/Fixtures/` holds small plugin projects that the plugin-host tests load. `Reeve.TestInfrastructure`
 is the shared test harness.
@@ -117,10 +125,41 @@ and the integration tests of `Reeve.Infrastructure.IntegrationTests` add the poo
 without a pool deletes the pool rows first.
 
 Run the cluster acceptance tests alone with `--filter FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.`.
-Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`. A reset between
-scenarios removes every integration setting except the row of the pool certificate authority. A replica holds the
-authority it read for as long as it runs, so the long-lived replica of the factory and the replicas a scenario starts
-trust the same silos.
+Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`.
+
+A test of a grain or of several replicas uses `BackendTestCluster`
+(`backend/tests/Reeve.Infrastructure.IntegrationTests/BackendCluster/`), which starts real silos over a throwaway
+database. A test names the number of silos and the services of each replica's main container:
+
+```csharp
+await using var cluster = await BackendTestCluster.StartAsync(3, services =>
+{
+    services.AddSingleton<IDoorbell>(doorbell);
+    services.AddBackendSiloService<IDoorbell>();
+});
+await cluster.Silos[0].Grains.GetGrain<IDoorGrain>("front").Ring();
+await cluster.KillAsync(cluster.Silos[2]);
+```
+
+The callback runs once per replica, and `AddBackendCluster()` has run before it. The grains of `Reeve.Infrastructure`
+and of the test assembly are admitted. Hosted services registered in the callback start once the silo of their replica
+is active and stop before it, as in production. `AddSiloAsync` adds a replica, `StopAsync` stops one gracefully and
+`KillAsync` ends one without a hand-over; a silo that ended with a fatal error says so in `FatalError`. A start returns
+when every replica lists the others as active and grains can be placed on all of them. Orleans chooses the silo of a
+grain by load, so a test that needs a grain on a certain silo sets `IPlacementDirector.PlacementHintKey` in the
+`RequestContext` of the first call to the address of that silo. A `SiloSetup` in place of the callback takes the rest:
+`Silo` for more silo settings, and `Clock`, a `FakeTimeProvider` that drives grain timers, reminders,
+`IApplicationClock` and the `TimeProvider` of the main container, while membership, messages and the silo's own
+`TimeProvider` stay on real time. Orleans arms a reminder in the background, so a test advances the clock to just before
+the reminder and then in small steps until it has fired. A dead silo is noticed after about two seconds and a reminder
+may be as short as one second; `ProductionMembership` restores the values of production.
+
+Every host of `ReeveApiFactory` and `TotpReplicaApiFactory` runs its own silo on `127.0.0.1` with a port of its own, so a
+second host over the same database joins the cluster of the first. A silo that ends with a fatal error does not end the
+test process: the next reset or the disposal of the factory fails and names the error. A reset leaves the schema `cluster`
+alone, so grain state and reminders outlive it, and removes every integration setting except the row of the pool
+certificate authority: a host holds the authority it read for as long as it runs, and the hosts a test starts later must
+trust its silo.
 
 The unit-test job and each integration job pass `--blame-hang-timeout 300s --blame-hang-dump-type none`: a test that
 hangs fails the run after five minutes and aborts the rest of its assembly.
@@ -172,25 +211,29 @@ Analyzer severities come from the root `.editorconfig`, which does not set `Trea
 
 ## The Orleans store
 
-`backend/src/Reeve.Infrastructure/OrleansStore/` installs the store of the plugin pools' clusters and has no migration
-chain. Operators know it as the cluster store: its setting is `ConnectionStrings:ClusterStore`, optional, falling back to
+`backend/src/Reeve.Infrastructure/OrleansStore/` installs the store of the plugin pools' clusters and of the backend
+cluster ([the backend cluster](../architecture/cluster.md#the-backend-cluster)) and has no migration chain. Operators know it as the cluster store: its setting is `ConnectionStrings:ClusterStore`, optional, falling back to
 `ConnectionStrings:PrimaryDatabase`. Every object of the store is in the PostgreSQL schema `cluster`.
 `OrleansDatabaseOptions.InSchema` sets `Search Path=cluster` on the connection string the store resolves, so the unqualified
 names in Orleans' own scripts and statements, the data source `PoolClusterStores` hands to Orleans' ADO.NET providers and
 the raw SQL that purges a pool's grain state all land in that schema, and nothing else is on the path. `Scripts/` holds
-Orleans' own PostgreSQL scripts (`PostgreSQL-Main.sql`, `PostgreSQL-Clustering.sql` and `PostgreSQL-Persistence.sql`) as
-the upstream repository ships them at a tag, because the NuGet packages do not carry them; they are embedded in the
+Orleans' own PostgreSQL scripts (`PostgreSQL-Main.sql`, `PostgreSQL-Clustering.sql`, `PostgreSQL-Persistence.sql` and
+`PostgreSQL-Reminders.sql`, the last from `Orleans.Reminders.AdoNet`) as the upstream repository ships them at a tag, in
+that order, because the NuGet packages do not carry them; they are embedded in the
 assembly and never edited. `OrleansStoreDecision.Decide` turns the version found in the store (the one-row table
-`cluster.reeve_cluster_store`), the version this build expects and whether another replica is leased into `Install`,
+`cluster.reeve_cluster_store`), the version this build expects and whether another replica is alive (`LiveBackends`) into `Install`,
 `Keep`, `Recreate` or `Refuse`, and `OrleansStoreInstaller` carries it out in one transaction behind an advisory lock of
 the database, so concurrent replicas install once. `Install` creates the schema when it is missing; `Recreate` drops the
 schema `cluster` with `CASCADE` and installs again, which also drops whatever was made to depend on it. The installer
 refuses a connection whose `search_path` does not start with `cluster` (a pooler dropped the startup parameter) and checks
-nothing else in the database. The model puts no table in `cluster`, and a test proves that the application's tables survive a reinstall. The expected version is the tag the scripts come from (`OrleansStoreScripts.Tag`) plus
-`StoreVersion.Revision`. A test fails when the Orleans assembly of the build is not that tag, so a package bump stays red
+nothing else in the database. The model puts no table in `cluster`, and a test proves that the application's tables survive a reinstall. The expected version is a hash of the scripts plus
+`StoreVersion.Revision`, which a change of the installer itself raises: a store at another version is dropped and
+installed again at the full stop, and a package bump that leaves the scripts as they are keeps the store. The backend cluster's silo reads and writes the membership and reminder tables under the `ClusterId` and
+`ServiceId` `backend`, and the plugin pools' clusters use `pool:{pool id}`. A test fails when the Orleans assembly of the build is not the tag the scripts come from (`OrleansStoreScripts.Tag`), so a package bump stays red
 until the scripts are replaced, and Renovate leaves `Microsoft.Orleans.*` to a manual pull request. The installer
-recreates only while the startup window check finds no other leased member. Changing the Orleans package or
-`StoreVersion.Revision` therefore makes the release a full stop. The test reset of the integration suites leaves the
+recreates only while `LiveBackends` finds no other replica: no other silo of the backend cluster with a heartbeat of the last
+30 seconds and no other unexpired lease in `reeve_cluster.member`. Changing the scripts or `StoreVersion.Revision` therefore
+makes the release a full stop. The test reset of the integration suites leaves the
 schema `cluster` out of its truncation (`TestResetTablePolicy`).
 
 ## Database migrations
@@ -229,11 +272,11 @@ The idempotent-script generator wraps every `migrationBuilder.Sql()` body in a P
 
 The idempotent-script test checks both.
 
-### Builds in a rolling window
+### Migrations and running replicas
 
-A migration that drops, renames or tightens something the previous build reads is a contract step. It carries a
-`// CONTRACT (expand X.Y.Z)` comment, and its release raises `ReeveRollFrom` above that core version. See
-[the overlap rule](../architecture/constraints.md#a-change-is-measured-against-every-build-in-the-window).
+A release with a migration needs every replica stopped, so a migration may drop, rename or tighten what the previous
+build reads. A change of a message between replicas stays additive, or its release ships an empty migration, which
+keeps builds from running side by side.
 
 ## Workflow context tooling
 

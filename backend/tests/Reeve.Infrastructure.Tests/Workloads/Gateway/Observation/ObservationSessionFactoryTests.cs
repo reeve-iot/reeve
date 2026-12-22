@@ -31,12 +31,11 @@ public sealed class ObservationSessionFactoryTests
     private int _replicationFailures;
     private ManualResetEventSlim? _replicationBlocked;
 
-    private ObservationSessionFactory Build(bool multiReplica = true, TimeProvider? time = null,
+    private ObservationSessionFactory Build(bool enabled = true, TimeProvider? time = null,
         IObservationOptInResolver? resolver = null)
     {
         var mode = Substitute.For<IObservationReplicationMode>();
-        mode.Enabled.Returns(multiReplica);
-        mode.AnnouncesSessions.Returns(multiReplica);
+        mode.Enabled.Returns(enabled);
         var store = new RedisObservationStore(Substitute.For<IConnectionMultiplexer>(), ObservationTestTelemetry.Metrics(), NullLogger<RedisObservationStore>.Instance);
         var shares = new ObservationShareProvider(_ => Task.FromResult(1L), Microsoft.Extensions.Options.Options.Create(Options),
             TimeProvider.System,
@@ -94,29 +93,6 @@ public sealed class ObservationSessionFactoryTests
         new(Guid.NewGuid().ToString(), SessionFrameType.CommandResponse, JsonElement.Parse("{}"));
 
     [Fact]
-    public async Task A_single_replica_host_gets_the_no_op_session_without_resolving_anything_replication_needs()
-    {
-        Resolves(Replicating);
-
-        var session = await CreateAsync(Build(multiReplica: false));
-
-        session.Should().BeSameAs(NoObservationSession.Instance);
-        _replicationResolved.Should().Be(0, "a single-replica host may run without Redis");
-        await _resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default, default);
-    }
-
-    [Fact]
-    public async Task A_single_replica_session_never_holds_a_frame_back()
-    {
-        Resolves(Replicating);
-        ConsumedBy(new FakeConsumer());
-
-        var session = await CreateAsync(Build(multiReplica: false));
-
-        (await session.TryBufferAsync(State(), 1, () => Task.CompletedTask)).Should().BeFalse();
-    }
-
-    [Fact]
     public async Task A_session_that_replicates_nothing_never_holds_a_frame_back()
     {
         Resolves(ObservationOptIn.Off);
@@ -149,17 +125,6 @@ public sealed class ObservationSessionFactoryTests
         (await session.TryBufferAsync(State(), 1, () => Task.CompletedTask)).Should().BeTrue();
         (await session.TryBufferAsync(Snapshot(), 1, () => Task.CompletedTask)).Should().BeTrue();
         (await session.TryBufferAsync(CommandResponse(), 1, () => Task.CompletedTask)).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_single_replica_host_reserves_no_generation_and_resolves_nothing_replication_needs()
-    {
-        var session = Guid.NewGuid();
-
-        var registration = await Build(multiReplica: false).ReserveAsync(Instance, session, 77, CancellationToken.None);
-
-        registration.Should().Be(new ObservationRegistration(Instance, session, 77, null));
-        _replicationResolved.Should().Be(0);
     }
 
     [Fact]
@@ -446,18 +411,6 @@ public sealed class ObservationSessionFactoryTests
         var session = Guid.NewGuid();
 
         await using var off = await CreateAsync(Build(), session);
-
-        _localSessions.IsLive(Instance).Should().BeFalse();
-        _localSessions.Produced(Instance, session).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_single_replica_session_is_never_live_locally()
-    {
-        Resolves(Replicating);
-        var session = Guid.NewGuid();
-
-        await using var none = await CreateAsync(Build(multiReplica: false), session);
 
         _localSessions.IsLive(Instance).Should().BeFalse();
         _localSessions.Produced(Instance, session).Should().BeFalse();

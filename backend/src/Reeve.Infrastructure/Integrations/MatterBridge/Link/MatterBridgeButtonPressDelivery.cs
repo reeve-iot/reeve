@@ -12,18 +12,16 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 internal sealed partial class MatterBridgeButtonPressDelivery
 {
     private readonly Func<bool> pressesOpen;
-    private readonly bool clustered;
     private readonly Func<bool> isOwner;
     private readonly DomainMetrics metrics;
     private readonly MatterBridgeStateDelivery delivery;
     private readonly MatterBridgeLinkSender sender;
     private readonly MatterBridgeLinkSequence sequence;
-    private readonly Lazy<MatterBridgeButtonPressDedup?> pressDedup;
+    private readonly Lazy<MatterBridgeButtonPressDedup> pressDedup;
     private readonly ILogger logger;
 
     internal MatterBridgeButtonPressDelivery(
         Func<bool> pressesOpen,
-        bool clustered,
         Func<bool> isOwner,
         Func<TimeProvider> time,
         DomainMetrics metrics,
@@ -33,14 +31,13 @@ internal sealed partial class MatterBridgeButtonPressDelivery
         ILogger logger)
     {
         this.pressesOpen = pressesOpen;
-        this.clustered = clustered;
         this.isOwner = isOwner;
         this.metrics = metrics;
         this.delivery = delivery;
         this.sender = sender;
         this.sequence = sequence;
         this.logger = logger;
-        pressDedup = new Lazy<MatterBridgeButtonPressDedup?>(() => clustered ? new MatterBridgeButtonPressDedup(time()) : null);
+        pressDedup = new Lazy<MatterBridgeButtonPressDedup>(() => new MatterBridgeButtonPressDedup(time()));
     }
 
     internal Task HandleDeviceEventAsync(DeviceEventSnapshot snapshot, CancellationToken ct)
@@ -60,9 +57,9 @@ internal sealed partial class MatterBridgeButtonPressDelivery
     {
         if (!delivery.ExposedVisibleDevices.TryGetValue(deviceId, out var type) || type != DeviceType.SceneController) return;
 
-        if (clustered && !isOwner()) return;
+        if (!isOwner()) return;
 
-        if (pressDedup.Value is { } dedup && !dedup.Admit(dedupKey(), origin))
+        if (!pressDedup.Value.Admit(dedupKey(), origin))
         {
             metrics.RecordMatterBridgeButtonPress("deduplicated");
             LogDuplicateButtonPress(logger, deviceId);

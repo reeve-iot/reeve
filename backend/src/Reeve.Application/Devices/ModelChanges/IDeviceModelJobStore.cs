@@ -20,7 +20,6 @@ public interface IDeviceModelJobStore
     Task<DeviceModelJobRetryOutcome> ScheduleRetryAsync(Guid jobId, string workerId, TimeSpan delay, CancellationToken cancellationToken);
     Task<bool> ReleaseClaimAsync(Guid jobId, string workerId, CancellationToken cancellationToken);
     Task<int> DeleteExpiredAsync(TimeSpan retention, CancellationToken cancellationToken);
-    Task<int> RecoverOnStartupAsync(string workerPrefix, bool clustered, CancellationToken cancellationToken);
     Task<TimeSpan?> GetNextWakeDelayAsync(CancellationToken cancellationToken);
     Task<DeviceModelJobRead?> ReadWithRevalidationAsync(Guid jobId, CancellationToken cancellationToken);
 }

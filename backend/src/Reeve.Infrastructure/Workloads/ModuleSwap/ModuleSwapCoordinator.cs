@@ -41,7 +41,6 @@ public sealed class ModuleSwapCoordinator : IModuleSwapCoordinator, IDisposable
         IServiceScopeFactory scopes,
         ILogger<ModuleSwapCoordinator> logger,
         IPluginRollCensus census,
-        IOwnershipCoordinationMode coordinationMode,
         IOptions<PluginRollOptions>? rollOptions = null,
         TimeProvider? timeProvider = null)
     {
@@ -63,7 +62,7 @@ public sealed class ModuleSwapCoordinator : IModuleSwapCoordinator, IDisposable
 
         _reporter.FoldPublishesInto(OnAckAsync);
 
-        if (coordinationMode.IsClustered && rollOptions is not null)
+        if (rollOptions is not null)
         {
             var liveness = rollOptions.Value.ReplicaLiveness;
             _pruneTimer = new PeriodicTimer(liveness, time);

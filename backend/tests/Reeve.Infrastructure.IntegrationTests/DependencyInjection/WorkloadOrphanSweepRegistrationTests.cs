@@ -45,6 +45,7 @@ public sealed class WorkloadOrphanSweepRegistrationTests
         services.AddSingleton<ISafeModeState>(new NotSafeMode());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         return services;
     }

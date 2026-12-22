@@ -30,7 +30,7 @@ public sealed class RedisReplicaIdConflictClaimTests(RedisContainerFixture redis
     [Fact]
     public async Task Two_process_claims_for_one_replica_id_share_a_redis_hash_with_the_membership_ttl()
     {
-        var options = Options.Create(new CoordinationOptions { Clustered = true, PeerGrace = TimeSpan.FromSeconds(45) });
+        var options = Options.Create(new CoordinationOptions { PeerGrace = TimeSpan.FromSeconds(45) });
         var time = new ManualTimeProvider();
         var first = Reporter(options, time);
         var second = Reporter(options, time);
@@ -58,7 +58,7 @@ public sealed class RedisReplicaIdConflictClaimTests(RedisContainerFixture redis
     [Fact]
     public async Task A_claim_is_pruned_only_after_three_peer_graces_without_an_observed_change()
     {
-        var options = Options.Create(new CoordinationOptions { Clustered = true, PeerGrace = TimeSpan.FromSeconds(45) });
+        var options = Options.Create(new CoordinationOptions { PeerGrace = TimeSpan.FromSeconds(45) });
         var time = new ManualTimeProvider();
         var reporter = Reporter(options, time);
         var database = redis.GetDatabase();

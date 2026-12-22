@@ -30,7 +30,7 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
     }
 
     [Fact]
-    public async Task A_clustered_host_whose_database_holds_a_pool_boots_and_serves()
+    public async Task A_host_whose_database_holds_a_pool_boots_and_serves()
     {
         using (var scope = factory.Services.CreateScope())
         {
@@ -47,9 +47,8 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
             AutoDetected = false,
             Providers = [],
         });
-        using var clustered = factory.WithWebHostBuilder(builder =>
+        using var booted = factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Coordination:Clustered", "true");
             builder.UseSetting("Workflow:Engine:ReplicaId", $"extra-pools-refusal-{Guid.NewGuid():N}");
             builder.ConfigureTestServices(services =>
             {
@@ -58,8 +57,8 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
             });
         });
 
-        using var client = clustered.CreateClient();
-        await clustered.Services.WaitUntilServingAsync();
+        using var client = booted.CreateClient();
+        await booted.Services.WaitUntilServingAsync();
 
         (await client.GetAsync("/health/ready")).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
     }

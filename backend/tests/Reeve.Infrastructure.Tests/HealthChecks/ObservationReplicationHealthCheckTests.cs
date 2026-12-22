@@ -47,7 +47,7 @@ public sealed class ObservationReplicationHealthCheckTests
     }
 
     [Fact]
-    public async Task An_unset_flag_with_replication_on_is_judged_rather_than_waved_through()
+    public async Task A_default_replication_setting_is_judged_rather_than_waved_through()
     {
         var options = Options(maxmemory: 64 * MiB);
         _instances = 40;
@@ -56,8 +56,8 @@ public sealed class ObservationReplicationHealthCheckTests
 
         result.Status.Should().Be(HealthStatus.Degraded);
         result.Description.Should().Contain("MinShareBytes");
-        result.Description.Should().Contain("Coordination:Clustered");
-        result.Data["source"].ToString().Should().Contain("Coordination:Clustered");
+        result.Description.Should().Contain("source: default");
+        result.Data["source"].ToString().Should().Be("default");
     }
 
     [Fact]

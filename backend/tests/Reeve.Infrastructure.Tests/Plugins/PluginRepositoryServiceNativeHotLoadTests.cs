@@ -88,20 +88,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task A_start_answered_by_a_restart_of_the_previous_build_is_reloaded_onto_the_update_and_blocks_nothing()
-    {
-        var instanceId = Guid.NewGuid();
-        var manager = new RecordingInstanceManager { StartResult = new Rt.CallResult.Ok("1.0.0") };
-
-        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
-            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
-
-        manager.ReloadedIds.Should().Equal(instanceId);
-        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
-        manager.MarkedRequiresRestartIds.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Reload_whose_failure_carries_no_pool_marks_requires_restart()
     {
         var instanceId = Guid.NewGuid();
@@ -386,22 +372,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             "Native plugin updated but could not be loaded without a service restart.");
     }
 
-    [Fact]
-    public async Task In_safe_mode_alert_subscribers_that_answered_after_restart_still_need_a_restart()
-    {
-        var instanceId = Guid.NewGuid();
-        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
-
-        var outcome = await PluginHotActivation.HotLoadNativeInstancesAsync(
-            manager, [instanceId], [instanceId], "com.example.native", Target, Registered, NullLogger.Instance,
-            CancellationToken.None, inSafeMode: true, afterLoads: AfterRestartTail);
-
-        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
-        manager.StartedIds.Should().BeEmpty();
-        manager.ReloadedIds.Should().BeEmpty();
-        manager.MarkedRequiresRestartIds.Should().Equal(instanceId);
-    }
-
     [Theory]
     [InlineData(Rt.ActivationRemedy.None, false, false, false)]
     [InlineData(Rt.ActivationRemedy.Restart, true, false, false)]
@@ -449,41 +419,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             ids.Should().BeEmpty();
             reasons.Should().BeEmpty();
         }
-    }
-
-    [Fact]
-    public async Task In_safe_mode_a_hot_load_starts_and_reloads_nothing_and_a_registration_at_the_target_succeeds()
-    {
-        var running = Guid.NewGuid();
-        var fresh = Guid.NewGuid();
-        var manager = new RecordingInstanceManager { RunningIds = { running } };
-
-        var reloaded = await PluginHotActivation.HotLoadNativeInstanceAsync(
-            manager, running, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None, inSafeMode: true);
-        var started = await PluginHotActivation.HotLoadNativeInstanceAsync(
-            manager, fresh, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None, inSafeMode: true);
-
-        manager.ReloadedIds.Should().BeEmpty();
-        manager.StartedIds.Should().BeEmpty();
-        reloaded.Remedy.Should().Be(Rt.ActivationRemedy.None);
-        started.Remedy.Should().Be(Rt.ActivationRemedy.None);
-        manager.MarkedRequiresRestartIds.Should().BeEmpty();
-        reloaded.ReloadFailed.Should().BeFalse("a skipped reload did not run");
-    }
-
-    [Fact]
-    public async Task In_safe_mode_a_failed_registration_badges_the_type_not_the_skipped_load()
-    {
-        var instanceId = Guid.NewGuid();
-        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
-
-        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
-            manager, instanceId, isEnabled: true, Target, Registration(new Rt.CallResult.Failed("no_plugin_factory", Target)),
-            NullLogger.Instance, CancellationToken.None, inSafeMode: true);
-
-        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
-        manager.RequiresRestartReasons.Should().Equal(
-            "Native plugin updated, but its type could not be registered without a service restart.");
     }
 
     [Fact]
@@ -548,14 +483,18 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task After_stopping_a_skipped_load_interrupts_the_install_instead_of_succeeding()
+    public async Task After_stopping_a_load_that_did_not_start_interrupts_the_install_instead_of_succeeding()
     {
         var instanceId = Guid.NewGuid();
-        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadResult = new Rt.CallResult.NotStarted(Rt.NotStartedReason.RowGone),
+        };
 
         var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
-            inSafeMode: true, stopping: true);
+            stopping: true);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart, "after stopping, a result other than ok is a refusal");
     }
@@ -563,9 +502,9 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     [Fact]
     public async Task Only_a_reload_that_ran_and_did_not_come_back_ok_is_a_failed_reload()
     {
-        async Task<bool> ReloadFailed(RecordingInstanceManager manager, Guid id, bool inSafeMode = false) =>
+        async Task<bool> ReloadFailed(RecordingInstanceManager manager, Guid id) =>
             (await PluginHotActivation.HotLoadNativeInstanceAsync(
-                manager, id, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None, inSafeMode)).ReloadFailed;
+                manager, id, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None)).ReloadFailed;
         var id = Guid.NewGuid();
 
         (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id }, ReloadThrows = new InvalidOperationException("x") }, id))
@@ -573,7 +512,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id }, ReloadResult = FloorRefused }, id)).Should().BeTrue();
         (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id }, LoadedVersion = "1.0.0" }, id))
             .Should().BeFalse("a reload that came back Ok did not fail");
-        (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id } }, id, inSafeMode: true)).Should().BeFalse();
         (await ReloadFailed(new RecordingInstanceManager { StartThrows = new InvalidOperationException("x") }, id)).Should().BeFalse();
         (await ReloadFailed(new RecordingInstanceManager { StartResult = FloorRefused }, id)).Should().BeFalse();
     }
@@ -893,10 +831,10 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task The_install_door_needs_no_restart_for_a_pooled_plugin_whose_only_parts_are_triggers()
+    public async Task The_install_door_needs_no_restart_for_a_pooled_plugin_whose_only_parts_are_blocks()
     {
         var manager = new RecordingInstanceManager();
-        var (registry, registration) = PreparedPooledTrigger(new Rt.CallResult.NotApplicable());
+        var (registry, booted, registration) = PreparedBlocksWithoutFactory(new Rt.CallResult.NotApplicable());
 
         var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
@@ -904,14 +842,14 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.None);
-        registry.OwnedBy("com.example.native").Should().Equal(PooledTriggerTypeId);
+        registry.Find(SwapBlock).Should().NotBeSameAs(booted);
     }
 
     [Fact]
-    public async Task The_install_door_still_asks_for_a_restart_when_the_trigger_swap_of_a_pooled_plugin_fell_short()
+    public async Task The_install_door_still_asks_for_a_restart_when_the_block_swap_of_a_plugin_without_a_factory_fell_short()
     {
         var manager = new RecordingInstanceManager();
-        var (registry, registration) = PreparedPooledTrigger(new Rt.CallResult.Ok("1.0.0"));
+        var (registry, booted, registration) = PreparedBlocksWithoutFactory(new Rt.CallResult.Ok("1.0.0"));
 
         var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
@@ -919,14 +857,14 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
-        registry.OwnedBy("com.example.native").Should().BeEmpty();
+        registry.Find(SwapBlock).Should().BeSameAs(booted);
     }
 
     [Fact]
-    public async Task The_install_door_still_asks_for_a_restart_when_the_trigger_swap_of_a_pooled_plugin_was_superseded()
+    public async Task The_install_door_still_asks_for_a_restart_when_the_block_swap_of_a_plugin_without_a_factory_was_superseded()
     {
         var manager = new RecordingInstanceManager();
-        var (registry, registration) = PreparedPooledTrigger(new Rt.CallResult.NotApplicable());
+        var (registry, booted, registration) = PreparedBlocksWithoutFactory(new Rt.CallResult.NotApplicable());
 
         var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
@@ -939,29 +877,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             });
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
-        registry.OwnedBy("com.example.native").Should().BeEmpty();
-    }
-
-    private const string PooledTriggerTypeId = "com.example.native.described-trigger";
-
-    private static (Reeve.Infrastructure.Automations.TriggerPluginRegistry Registry, NativeRegisterOutcome Registration)
-        PreparedPooledTrigger(Rt.CallResult result)
-    {
-        var owner = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsOwner(
-            "com.example.native", "/plugins/Native.dll", Target, PluginManifestPermissions.Empty,
-            Pools.Pooled.PooledPartsRig.NoParts);
-        var factory = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerFactory(
-            owner, Pools.Pooled.PooledTriggerFactoryTests.Descriptor(PooledTriggerTypeId), Pools.Pooled.InertTriggerServices.Create());
-        var registry = new Reeve.Infrastructure.Automations.TriggerPluginRegistry([], []);
-        var swap = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerSwap(
-            "com.example.native", Target, [factory], registry,
-            new Reeve.Infrastructure.Automations.AutomationTriggerReloader(), NullLogger.Instance);
-        return (registry, new NativeRegisterOutcome(false, "com.example.native", "no_plugin_factory")
-        {
-            Instanceless = true,
-            Result = result,
-            Triggers = swap,
-        });
+        registry.Find(SwapBlock).Should().BeSameAs(booted);
     }
 
     private const string SwapBlock = "com.example.block";
@@ -981,6 +897,18 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         {
             Result = new Rt.CallResult.Ok(Target),
             Blocks = swap,
+        });
+    }
+
+    private static (Reeve.Infrastructure.Automations.WorkflowBlockRegistry Registry, ReeveWorkflow.Abstractions.IWorkflowBlockFactory Booted, NativeRegisterOutcome Registration)
+        PreparedBlocksWithoutFactory(Rt.CallResult result)
+    {
+        var (registry, booted, prepared) = PreparedBlocks(TestBlockFactory.Int(SwapBlock, "Count"));
+        return (registry, booted, new NativeRegisterOutcome(false, "com.example.native", "no_plugin_factory")
+        {
+            Instanceless = true,
+            Result = result,
+            Blocks = prepared.Blocks,
         });
     }
 
@@ -1030,9 +958,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             return Task.FromResult(StartResult ?? ResultOf(StartThrows));
         }
 
-        public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StopInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
         public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken)
         {
             ReloadedIds.Add(instanceId);
@@ -1078,9 +1003,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         public Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task RestartInstanceAsync(Guid instanceId, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> RestartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public ValueTask<IAsyncDisposable> BeginSwapAsync(IReadOnlyCollection<Guid> instanceIds, CancellationToken cancellationToken)
-            => ValueTask.FromResult<IAsyncDisposable>(NoPluginReloadGuard.Nothing);
         public IInputPlugin? GetInputPlugin(Guid instanceId) => null;
         public IOutputPlugin? GetOutputPlugin(Guid instanceId) => null;
         public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() => Array.Empty<(Guid, IOutputPlugin)>();
@@ -1091,15 +1013,11 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         public string? GetPluginTypeId(Guid instanceId) => null;
         public Task<string?> GetPluginTypeIdAsync(Guid instanceId, CancellationToken ct = default) => Task.FromResult<string?>(null);
         public IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId) => RunningIds;
-        public Task StopAllAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public string? GetLoadedAssemblySha(string assemblyPath) => null;
-        public IEnumerable<string> GetLoadedAssemblyPaths() => Array.Empty<string>();
         public string? GetRequiresRestart(Guid instanceId) => null;
         public string? GetHostUpgradeRequired(Guid instanceId) => null;
         public string? GetArtifactRejected(Guid instanceId) => null;
         public IReevePlugin? GetPlugin(Guid instanceId) => null;
         public PluginIncarnation? GetPluginIncarnation(Guid instanceId) => null;
-        public Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId) => null;
         public IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId) => null;
     }
 }

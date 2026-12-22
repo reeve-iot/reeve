@@ -38,16 +38,12 @@ Stored password values are encrypted with the host's Data Protection key ring, s
 together with every database backup. See [upgrading](../operations/upgrading.md) and
 [backup and restore](../operations/backup-and-restore.md).
 
-## Docker runs on one backend
+## Docker drives one daemon
 
-The Docker provider acts on the one daemon its backend reaches and has no identity for that daemon, so it is supported
-on a single backend instance only. A clustered host (`Coordination:Clustered=true`) does not register Docker's
-auto-detect probe, so Automatic resolves to Kubernetes in a cluster and to Manual elsewhere, identically on every
-replica. A save that selects Docker answers 400. At boot, before the engine starts, the host reads the stored provider
-and the workload rows and exits with code 75 when the selection is Docker or a row bound to Docker is not frozen.
-Frozen rows belong to the operator's runtime and do not count: rows that are externally managed after the operator's
-switch to Manual, or held by the host while externally managed. A row in the middle of a switch does count. A single
-backend is unaffected.
+The Docker provider acts on the one daemon its backend reaches and has no identity for that daemon. Reeve registers its
+auto-detect probe and accepts a save that selects it on every backend. Only the leader applies container workloads, so
+run Docker where every backend replica reaches the same daemon. Docker has no replicas: a plugin pool may not run more
+than one replica on a provider that lacks the workloads library's `WorkloadFeature.Replicas`.
 
 ## Cross-replica command rows
 

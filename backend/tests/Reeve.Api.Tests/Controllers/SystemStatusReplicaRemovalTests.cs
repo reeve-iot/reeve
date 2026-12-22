@@ -640,12 +640,10 @@ public sealed class SystemStatusReplicaRemovalTests
             running = Substitute.For<IRunningReplicas>();
             running.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlySet<string>>(liveMembers.ToHashSet(StringComparer.Ordinal)));
         }
-        var mode = Substitute.For<IOwnershipCoordinationMode>();
-        mode.IsClustered.Returns(true);
         var identity = new RecoveryReplicaIdentity(recoveryId);
         var options = Options.Create(new CoordinationOptions());
         var controller = new SystemStatusController(
-            bootState, roster ?? new ReplicaRosterReader(bootState, ClusterStatusOf(liveMembers, running, reportStore), TimeProvider.System, identity, mode, options,
+            bootState, roster ?? new ReplicaRosterReader(bootState, ClusterStatusOf(liveMembers, running, reportStore), TimeProvider.System, identity, options,
                 SystemNow(), NullLogger<ReplicaRosterReader>.Instance), running, identity, relay!,
             null!, Substitute.For<IAuditWriter>(), alerts, null!, null!, null!, null!, null!, null!, null!, null!,
             null!, null!, new StartupLogBuffer(), Substitute.For<Reeve.Infrastructure.Plugins.IPluginHealthView>(), null!,

@@ -72,7 +72,7 @@ public sealed class WorkflowEngineTests
         blockPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["output1"] = "val1" });
 
-        var blockFactory = Substitute.For<IWorkflowBlockFactory>();
+        var blockFactory = SubstituteBlockFactory.Create();
         blockFactory.BlockTypeId.Returns("test-block");
         blockFactory.DisplayName.Returns("Test Block");
         blockFactory.Create().Returns(blockPlugin);
@@ -137,12 +137,12 @@ public sealed class WorkflowEngineTests
         targetPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["out2"] = "final-result" });
 
-        var sourceFactory = Substitute.For<IWorkflowBlockFactory>();
+        var sourceFactory = SubstituteBlockFactory.Create();
         sourceFactory.BlockTypeId.Returns("source-block");
         sourceFactory.Create().Returns(sourcePlugin);
         Declare(sourceFactory, [], ["out1"]);
 
-        var targetFactory = Substitute.For<IWorkflowBlockFactory>();
+        var targetFactory = SubstituteBlockFactory.Create();
         targetFactory.BlockTypeId.Returns("target-block");
         targetFactory.Create().Returns(targetPlugin);
         Declare(targetFactory, ["in1"], ["out2"]);
@@ -202,13 +202,13 @@ public sealed class WorkflowEngineTests
         targetPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["out2"] = "done" });
 
-        var sourceFactory = Substitute.For<IWorkflowBlockFactory>();
+        var sourceFactory = SubstituteBlockFactory.Create();
         sourceFactory.BlockTypeId.Returns("source-block");
         sourceFactory.DisplayName.Returns("Source");
         sourceFactory.Create().Returns(sourcePlugin);
         Declare(sourceFactory, [], ["out1"]);
 
-        var targetFactory = Substitute.For<IWorkflowBlockFactory>();
+        var targetFactory = SubstituteBlockFactory.Create();
         targetFactory.BlockTypeId.Returns("target-block");
         targetFactory.DisplayName.Returns("Target");
         targetFactory.Create().Returns(targetPlugin);
@@ -264,7 +264,7 @@ public sealed class WorkflowEngineTests
         blockPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<IReadOnlyDictionary<string, object?>>(new Exception("Block failed intentionally")));
 
-        var blockFactory = Substitute.For<IWorkflowBlockFactory>();
+        var blockFactory = SubstituteBlockFactory.Create();
         blockFactory.BlockTypeId.Returns("fail-block");
         blockFactory.Create().Returns(blockPlugin);
 
@@ -330,7 +330,7 @@ public sealed class WorkflowEngineTests
         logicPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["logicOut"] = "processed-data" });
 
-        var logicFactory = Substitute.For<IWorkflowBlockFactory>();
+        var logicFactory = SubstituteBlockFactory.Create();
         logicFactory.BlockTypeId.Returns("logic-block");
         logicFactory.Create().Returns(logicPlugin);
         Declare(logicFactory, ["logicIn"], ["logicOut"]);
@@ -469,7 +469,7 @@ public sealed class WorkflowEngineTests
                 return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
             });
 
-        var blockFactory = Substitute.For<IWorkflowBlockFactory>();
+        var blockFactory = SubstituteBlockFactory.Create();
         blockFactory.BlockTypeId.Returns("plain-block");
         blockFactory.DisplayName.Returns("Plain Block");
         blockFactory.SubCanvasNames.Returns([]);
@@ -605,7 +605,7 @@ public sealed class WorkflowEngineTests
         logicPlugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["logicOut"] = "processed-sensor" });
 
-        var logicFactory = Substitute.For<IWorkflowBlockFactory>();
+        var logicFactory = SubstituteBlockFactory.Create();
         logicFactory.BlockTypeId.Returns("logic-block");
         logicFactory.DisplayName.Returns("Logic Block");
         logicFactory.Create().Returns(logicPlugin);
@@ -765,7 +765,7 @@ public sealed class WorkflowEngineTests
             var plugin = Substitute.For<IWorkflowBlockPlugin>();
             plugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
                 .Returns(outputs);
-            var factory = Substitute.For<IWorkflowBlockFactory>();
+            var factory = SubstituteBlockFactory.Create();
             factory.BlockTypeId.Returns(typeId);
             factory.DisplayName.Returns(typeId);
             factory.Create().Returns(plugin);
@@ -830,7 +830,7 @@ public sealed class WorkflowEngineTests
         var plugin = Substitute.For<IWorkflowBlockPlugin>();
         plugin.ExecuteAsync(Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["result"] = "ok" });
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("secret-block");
         factory.DisplayName.Returns("Secret Block");
         factory.Create().Returns(plugin);
@@ -885,7 +885,7 @@ public sealed class WorkflowEngineTests
                 return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
             });
 
-        var blockFactory = Substitute.For<IWorkflowBlockFactory>();
+        var blockFactory = SubstituteBlockFactory.Create();
         blockFactory.BlockTypeId.Returns("sleep-block");
         blockFactory.DisplayName.Returns("Sleep Block");
         blockFactory.Create().Returns(blockPlugin);
@@ -934,7 +934,7 @@ public sealed class WorkflowEngineTests
                 return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
             });
 
-        var blockFactory = Substitute.For<IWorkflowBlockFactory>();
+        var blockFactory = SubstituteBlockFactory.Create();
         blockFactory.BlockTypeId.Returns("blocking-block");
         blockFactory.DisplayName.Returns("Blocking Block");
         blockFactory.Create().Returns(blockPlugin);
@@ -1163,7 +1163,7 @@ public sealed class WorkflowEngineTests
                 Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?>());
 
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("notify-block");
         factory.DisplayName.Returns("Notify");
         factory.Create().Returns(plugin);
@@ -1251,7 +1251,7 @@ public sealed class WorkflowEngineTests
                 Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?>());
 
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("notify-block");
         factory.DisplayName.Returns("Notify");
         factory.Create().Returns(plugin);

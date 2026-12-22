@@ -116,7 +116,7 @@ public sealed class WorkflowResumeCharacterisationTests
                     new Dictionary<string, object?> { ["out1"] = CarriedValue });
             });
 
-        var sourceFactory = Substitute.For<IWorkflowBlockFactory>();
+        var sourceFactory = SubstituteBlockFactory.Create();
         sourceFactory.BlockTypeId.Returns("source-block");
         sourceFactory.Create().Returns(sourcePlugin);
         Declare(sourceFactory, [], ["out1"]);
@@ -132,7 +132,7 @@ public sealed class WorkflowResumeCharacterisationTests
                     ["echoed"] = call.Arg<IReadOnlyDictionary<string, object?>>().GetValueOrDefault("Value")
                 }));
 
-        var echoFactory = Substitute.For<IWorkflowBlockFactory>();
+        var echoFactory = SubstituteBlockFactory.Create();
         echoFactory.BlockTypeId.Returns("echo-block");
         echoFactory.Create().Returns(echoPlugin);
         Declare(echoFactory, ["Value"], ["echoed"]);

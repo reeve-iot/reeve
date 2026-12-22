@@ -237,7 +237,7 @@ public sealed class FireDedupGateTests
 
             var countingPlugin = new CountingPlugin();
 
-            var countingFactory = Substitute.For<IWorkflowBlockFactory>();
+            var countingFactory = SubstituteBlockFactory.Create();
             countingFactory.BlockTypeId.Returns("counting-block");
             countingFactory.DisplayName.Returns("Counting");
             countingFactory.Description.Returns("Counting");

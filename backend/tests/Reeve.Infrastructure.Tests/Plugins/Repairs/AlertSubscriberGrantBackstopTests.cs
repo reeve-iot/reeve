@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -11,13 +12,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Repairs;
@@ -45,7 +44,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
 
     private readonly string _databaseName = $"alert-subscriber-grant-backstop-scope-{Guid.NewGuid():N}";
     private readonly MutableGrantStore _store = new();
-    private readonly FakeGenerationStore _generations = new();
+    private readonly FakePluginConfigView _generations = new();
     private readonly RecordingLogger _logs = new();
     private ServiceProvider _provider = null!;
     private ReeveDbContext _db = null!;
@@ -66,9 +65,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         var systemUsers = Substitute.For<IPluginSystemUserResolver>();
         systemUsers.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
         services.AddSingleton(systemUsers);
-        var scopes = Substitute.For<IClusterScopeAccessor>();
-        scopes.Current.Returns((IClusterScope?)null);
-        services.AddSingleton<IPluginGenerationGuard>(new PluginGenerationGuard(_generations, scopes));
+        services.AddSingleton<IPluginGenerationGuard>(new PluginGenerationGuard(_generations));
         _provider = services.BuildServiceProvider();
 
         _db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
@@ -78,8 +75,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
 
         _alertBus = new SystemAlertBus([], _logs, _provider, null, new InProcessAlertSubscribers(_provider));
 
-        _reconciler = new PluginGrantReconciler(
-            NoRunningInstances.Instance, _alertBus, _logs);
+        _reconciler = new PluginGrantReconciler(_alertBus, _logs);
         return ValueTask.CompletedTask;
     }
 
@@ -166,14 +162,15 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         RaisedAtUtc: DateTimeOffset.UtcNow));
     }
 
-    private Task<int> PassAsync() => _reconciler.ReconcileAsync(_store, CancellationToken.None);
+    private async Task<int> PassAsync() => (await _reconciler.PassAsync(_store, CancellationToken.None)).Rebuilt;
 
     private void FullRow() =>
         _store.Codes = [PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound];
 
     private void PublishGrant(params string[] codes) =>
-        _generations.Publish((PluginGrantConvergence.AggregateType, PluginGrantState.Build(
-            [new PluginGrant(PluginGrant.BundledRepositoryId, TypeId, codes, [], [], DateTimeOffset.UtcNow)], null)));
+        _generations.Publish(
+            grants: PluginGrantState.Build(
+            [new PluginGrant(PluginGrant.BundledRepositoryId, TypeId, codes, [], [], DateTimeOffset.UtcNow)], null));
 
     private static async Task WaitForAsync(Func<bool> condition)
     {
@@ -499,7 +496,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         _factory.HoldNextCreate(held);
         _store.Codes = [];
         using var shutdown = new CancellationTokenSource();
-        var pass = Task.Run(() => _reconciler.ReconcileAsync(_store, shutdown.Token));
+        var pass = Task.Run(() => _reconciler.PassAsync(_store, shutdown.Token));
         await _factory.Held.WaitAsync(TimeSpan.FromSeconds(5));
 
         await shutdown.CancelAsync();
@@ -522,26 +519,11 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         identity.ReplicaId.Returns("replica-A");
         var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var records = new PluginRuntimeRecords(
-            registry, new NativeBootLedger(), new SafeModeState(isActive: false, reason: null),
+            registry, new NativeBootLedger(),
             identity, membership, Substitute.For<ISystemClock>(),
             Substitute.For<IHostApplicationLifetime>());
         records.MarkBootFinished();
         return records;
-    }
-
-    private sealed class NoRunningInstances : IRunningPluginGrants
-    {
-        public static readonly NoRunningInstances Instance = new();
-
-        public IReadOnlyList<RunningPluginGrant> RunningGrants() => [];
-
-        public bool TryRequestReloadForGrant(Guid instanceId, PluginEffectiveGrant current,
-            out Task<PluginInstanceManager.LaneAnswer> completion)
-        {
-            completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(new CallResult.NotApplicable(),
-                PluginInstanceManager.AnswerThrow.None, null));
-            return false;
-        }
     }
 
     private sealed class HoldableHostFactory(IPluginHostServicesFactory inner) : IPluginHostServicesFactory

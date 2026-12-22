@@ -28,8 +28,7 @@ public sealed class PluginRollCensusTests
 
     private Guid Self => process.Local.ProcessId;
 
-    private PluginRollCensus Census(bool clustered = true) => new(status, process,
-        new OwnershipCoordinationMode(Options.Create(new CoordinationOptions { Clustered = clustered })), new FakeTimeProvider(Now));
+    private PluginRollCensus Census() => new(status, process, new FakeTimeProvider(Now));
 
     private void Members(params ClusterMemberStatus[] members) =>
         status.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(new ClusterStatusRead { ReadAt = Now, Members = members }));
@@ -67,15 +66,6 @@ public sealed class PluginRollCensusTests
         Sections = sections,
         Fences = [],
     };
-
-    [Fact]
-    public async Task An_unclustered_census_is_this_process_without_reading_the_members()
-    {
-        var census = await Census(clustered: false).ReadAsync();
-
-        census.Should().Equal(new RollCensusMember("reeve-0", Self));
-        await status.DidNotReceiveWithAnyArgs().ReadAsync(default);
-    }
 
     [Fact]
     public async Task A_single_member_census_is_this_process_whatever_its_own_section_says()

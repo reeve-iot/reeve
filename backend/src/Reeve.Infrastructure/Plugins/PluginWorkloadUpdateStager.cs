@@ -37,7 +37,6 @@ internal sealed partial class PluginWorkloadUpdateStager(
     Reeve.Workloads.Core.WorkloadParameterSecretCodec workloadParameterSecretCodec,
     ILogger<PluginRepositoryService> logger,
     Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder attachmentPins,
-    IHostBuildConsensus hostBuilds,
     IActivePluginUpdates activeUpdates,
     Reeve.Workloads.Abstractions.IWorkloadRequirementsService? workloadRequirements,
     Reeve.Infrastructure.Workloads.Update.IWorkloadUpdateReviewService? updateReview,
@@ -338,8 +337,6 @@ internal sealed partial class PluginWorkloadUpdateStager(
 
     internal async Task<UpdateStaging> InitiateWorkloadUpdateCohortAsync(
         Guid actorUserId,
-        PluginRepository repo,
-        PluginRepositoryRelease release,
         Guid repositoryId,
         string pluginTypeId,
         string version,
@@ -357,8 +354,6 @@ internal sealed partial class PluginWorkloadUpdateStager(
         await using var updateStart = await locks.HoldUpdateStartAsync(pluginTypeId, clickedInstanceId, isAutoUpdate, cancellationToken);
         await EnsurePreparedWorkloadMembersUnchangedAsync(
             pluginTypeId, members.Select(member => member.Instance.Id).ToArray(), cancellationToken);
-
-        await RefuseSplitHostBuildsAsync(actorUserId, repo, release, pluginTypeId, cancellationToken);
 
         if (await LandedCohortAnswerAsync(
                 repositoryId, pluginTypeId, version, clickedInstanceId, members.Select(member => member.Instance.Id).ToArray(),
@@ -404,24 +399,6 @@ internal sealed partial class PluginWorkloadUpdateStager(
         }
 
         return new UpdateStaging(UpdateStagingAnswer.Initiated, initiation);
-    }
-
-    private async Task RefuseSplitHostBuildsAsync(
-        Guid actorUserId, PluginRepository repo, PluginRepositoryRelease release, string pluginTypeId, CancellationToken cancellationToken)
-    {
-        if (await hostBuilds.FindSplitAsync(cancellationToken) is not { } split)
-            return;
-
-        var reason = split.IsMissingSelf
-            ? PluginInstallFailedException.HostMembershipUnconfirmedReason
-            : PluginInstallFailedException.HostBuildsMixedReason;
-        await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, PluginRepositoryService.InstallFailedAction, PluginRepositoryService.RepositoryReleaseEntityType, release.Id,
-                new { repo.Slug, release.Version, manifestPluginTypeId = pluginTypeId, reason }),
-            cancellationToken);
-        throw new PluginInstallFailedException(
-            reason,
-            $"{split.Description} A workload update cohort is not started until every replica runs this host build; retry then.");
     }
 
     private async Task<UpdateStaging?> LandedCohortAnswerAsync(

@@ -5,7 +5,7 @@ public interface IPooledCopyRule
     bool SingleCopyFor(string pluginTypeId);
 }
 
-public sealed class PooledCopyRule(Reeve.Infrastructure.Cluster.IOwnershipCoordinationMode coordination, IPoolAssignments assignments) : IPooledCopyRule
+public sealed class PooledCopyRule(IPoolAssignments assignments) : IPooledCopyRule
 {
-    public bool SingleCopyFor(string pluginTypeId) => coordination.IsClustered && assignments.PoolOf(pluginTypeId) is not null;
+    public bool SingleCopyFor(string pluginTypeId) => assignments.PoolOf(pluginTypeId) is not null;
 }

@@ -60,7 +60,7 @@ public sealed class WaitBlocksSayTheyCanParkTests
 
     private static WorkflowBlockRegistry Blocks()
     {
-        var container = Substitute.For<IWorkflowBlockFactory>();
+        var container = SubstituteBlockFactory.Create();
         container.BlockTypeId.Returns(ContainerTypeId);
         container.SubCanvasNames.Returns(["Body"]);
         container.OnlyDrivesItsSubCanvases.Returns(false);

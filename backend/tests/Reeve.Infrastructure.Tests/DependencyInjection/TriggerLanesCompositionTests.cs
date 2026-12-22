@@ -20,10 +20,8 @@ namespace Reeve.Infrastructure.Tests.DependencyInjection;
 
 public sealed class TriggerLanesCompositionTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task The_runner_and_both_loops_resolve_over_one_set_of_lanes(bool clustered)
+    [Fact]
+    public async Task The_runner_and_both_loops_resolve_over_one_set_of_lanes()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -33,13 +31,13 @@ public sealed class TriggerLanesCompositionTests
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
             ["Redis:ConnectionString"] = "127.0.0.1:1",
-            ["Coordination:Clustered"] = clustered.ToString().ToLowerInvariant(),
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         services.WithoutNativeBootLoad();
         services.RemoveAll<ITriggerSyncSource>();

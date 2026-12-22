@@ -33,6 +33,7 @@ public sealed class HandBuiltContextOptionsTests
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         return services.BuildServiceProvider();
     }

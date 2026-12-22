@@ -16,20 +16,17 @@ namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 public sealed class DockerAutoDetectRegistrationTests
 {
     [Fact]
-    public async Task Automatic_can_pick_docker_on_a_single_backend_and_never_on_a_clustered_one()
+    public async Task Automatic_can_pick_docker_on_every_backend()
     {
-        await using var single = Compose(clustered: false);
-        await using var clustered = Compose(clustered: true);
+        await using var provider = Compose();
 
-        single.GetServices<IWorkloadProviderAutoDetect>().Select(a => a.Provider).Should().Contain(DockerProvider.Id);
-        clustered.GetServices<IWorkloadProviderAutoDetect>().Select(a => a.Provider).Should().NotContain(DockerProvider.Id);
+        provider.GetServices<IWorkloadProviderAutoDetect>().Select(a => a.Provider).Should().Contain(DockerProvider.Id);
     }
 
-    private static ServiceProvider Compose(bool clustered)
+    private static ServiceProvider Compose()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Coordination:Clustered"] = clustered ? "true" : "false",
             ["Workflow:Engine:ReplicaId"] = "registration-test-replica",
             ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
             ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
@@ -45,6 +42,7 @@ public sealed class DockerAutoDetectRegistrationTests
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         return services.BuildServiceProvider();
     }

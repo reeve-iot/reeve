@@ -1,6 +1,6 @@
 # Reeve Helm chart
 
-Deploys Reeve to Kubernetes: the backend, the web frontend, a database migration Job and, optionally, a built-in
+Deploys Reeve to Kubernetes: the backend, the web frontend and, optionally, a built-in
 Redis. The chart runs against a PostgreSQL you provide. The Matter bridge and the camera media plane are not part of
 the chart: Reeve deploys each as an application, the bridge as described in
 [the Matter bridge guide](../../../docs/operations/matter-bridge.md#deploying-it) and the media plane from
@@ -18,7 +18,7 @@ this page covers installation and the settings that need explaining.
 - A PostgreSQL 18 database with the TimescaleDB extension (the Community edition, not `-oss`). The chart deploys no
   database. By default it connects to a CloudNativePG cluster named `reeve-db` in the release namespace: the
   read-write Service `reeve-db-rw` and the application Secret `reeve-db-app`, from which it reads host, port, database
-  name, user and password. Until the database answers, the backend pods and the migration Job wait in
+  name, user and password. Until the database answers, the backend pods wait in
   `wait-for-postgres`.
 - An ingress controller, if you want to reach Reeve from outside the cluster. The chart's ingress annotations assume
   ingress-nginx.
@@ -81,7 +81,7 @@ spec:
     size: 20Gi
 ```
 
-The plugin pools' cluster store needs nothing more here: the backend creates the schema `cluster` in the `reeve`
+The cluster store (the plugin pools' clusters, and the membership and reminders of the backend cluster) needs nothing more here: the backend creates the schema `cluster` in the `reeve`
 database with the application role, which owns it. To keep the store in a database of its own instead, see
 [the cluster store](../../../docs/operations/helm-values.md#the-cluster-store).
 
@@ -111,11 +111,6 @@ kubectl -n reeve create secret generic reeve-app-secrets \
 redis:
   builtin:
     enabled: true
-
-persistence:
-  plugins:
-    enabled: true
-    mode: ephemeral
 
 secrets:
   jwtSigningKey:
@@ -154,10 +149,6 @@ ingress:
 Without `/hubs`, the real-time connections go through the frontend and are cut at the ordinary 120-second Ingress
 timeout. The frontend does not proxy `/ws/workloads`, so without that path workloads
 cannot connect.
-`persistence.plugins` gives the backend a writable folder for the plugins you install. The chart leaves it off, and its
-root filesystem is read-only, so without it every install and update of a plugin from a repository is refused with
-`plugin_directory_not_writable`. `ephemeral` restores the installed plugins at each start and `perReplica` keeps them on a
-volume per replica (see [Plugin storage](../../../docs/operations/helm-values.md#plugin-storage-across-replicas)).
 `values.example.yaml` next to the chart is a larger starting point.
 
 The values file sets no image tags. The chart runs the images of its own `appVersion`, so installing a newer chart
@@ -197,8 +188,9 @@ values most installs set:
 | `postgresql.external.*` | A PostgreSQL other than the default CloudNativePG cluster |
 | `redis.builtin.enabled`, `redis.external.*` | The built-in Redis or your own |
 | `secrets.*`, `database.password.*` | Where the signing keys and the passwords come from |
-| `replicaCount`, `coordination.clustered` | More than one backend replica |
-| `persistence.plugins.enabled`, `persistence.plugins.mode` | Storage for installed plugins, off by default; needed to install or update a plugin from a repository |
+| `replicaCount` | More than one backend replica |
+| `backend.strategy` | How an update replaces the backend pods: `Recreate` (default) or `RollingUpdate` |
+| `backend.silo.port` | The port of the backend cluster's silo, which the replicas reach on each other (default 11111) |
 | `backend.poolEgressProxy.port` | The port of the proxy the plugin pools reach the network through |
 | `backend.environment` | The ASP.NET Core environment of the backend pods, `Production` by default |
 
@@ -222,8 +214,14 @@ helm upgrade reeve oci://ghcr.io/reeve-iot/charts/reeve \
   -f values.yaml
 ```
 
+An update stops every backend pod before the new ones start, and the first new pod migrates the database. Reeve is away
+for that time. For a release without a migration, `backend.strategy: RollingUpdate` replaces the pods one by one
+([updates of the backend](../../../docs/operations/helm-values.md#updates-of-the-backend)).
+
+The chart refuses a value that it no longer has, with a message that names the value and what to do instead.
+
 Changing a ConfigMap-backed setting (`managed.existingConfigMap`, `tls.trustedCaCertificatesFrom`) does not roll the
-pods. Restart the backend workload yourself.
+pods. Restart the backend yourself: `kubectl rollout restart deployment/reeve-backend`.
 
 ## Uninstalling
 
@@ -231,8 +229,7 @@ pods. Restart the backend workload yourself.
 helm uninstall reeve --namespace reeve
 ```
 
-The database and the persistent volume claims of the built-in Redis and the plugin volumes are not removed with the
-release.
+The database and the persistent volume claim of the built-in Redis are not removed with the release.
 
 ## Troubleshooting
 
@@ -240,9 +237,8 @@ release.
 kubectl describe pod -n reeve <pod-name>
 kubectl logs -n reeve <pod-name>
 
-# migration Job
-kubectl get jobs -n reeve
-kubectl logs -n reeve -l app.kubernetes.io/component=db-migration
+# the backend pods, one of which migrates the database at its start
+kubectl logs -n reeve -l app.kubernetes.io/component=backend --prefix --tail=200
 
 # reach the backend from your machine
 kubectl port-forward -n reeve svc/reeve-backend 8080:80
@@ -252,14 +248,13 @@ More in [Troubleshooting](../../../docs/operations/troubleshooting.md).
 
 ## More examples
 
-High availability, three replicas and a disruption budget:
+High availability, three replicas (each on its own node where possible, with a disruption budget):
 
 ```bash
 helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.1.0 \
   --namespace reeve \
   -f values.yaml \
-  --set replicaCount=3 \
-  --set podDisruptionBudget.enabled=true
+  --set replicaCount=3
 ```
 
 An external PostgreSQL and Redis:

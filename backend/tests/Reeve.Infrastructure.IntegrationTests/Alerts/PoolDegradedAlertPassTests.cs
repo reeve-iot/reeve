@@ -86,7 +86,7 @@ public sealed class PoolDegradedAlertPassTests
         clock.UtcNow.Returns(_ => time.GetUtcNow());
         var roster = Substitute.For<IReplicaRosterReader>();
         roster.ReadAsync(default).ReturnsForAnyArgs(_ => Task.FromResult(
-            ReplicaRoster.Compose(Own, false, [], [], new Dictionary<string, ReplicaStatusReport>(), time.GetUtcNow(), TimeSpan.FromHours(24))));
+            ReplicaRoster.Compose(Own, [], [], new Dictionary<string, ReplicaStatusReport>(), time.GetUtcNow(), TimeSpan.FromHours(24))));
         return new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), store, new EfOpenAlertReader(scopes),
             new PoolAlertFactsReader(scopes, membership, time), clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
     }

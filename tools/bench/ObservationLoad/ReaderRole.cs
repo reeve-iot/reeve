@@ -37,10 +37,7 @@ internal static class ReaderRole
             new BenchOptInResolver(args.WorkloadId, consumer, router.Checkpoints), host.Store,
             new ObservationLocalSessions(TimeProvider.System), gate, new BenchSessionRegistry(), Options.Create(options),
             TimeProvider.System, host.Metrics, host.Loggers);
-        var coordination = Options.Create(new CoordinationOptions { Clustered = true });
-        var ownership = new OwnershipCoordinationMode(coordination);
-        var replicationMode = new ObservationReplicationMode(Options.Create(new WorkloadObservationReplicationOptions { Enabled = options.Enabled }),
-            coordination, ownership);
+        var replicationMode = new ObservationReplicationMode(Options.Create(new WorkloadObservationReplicationOptions { Enabled = options.Enabled }));
         var service = new ObservationReaderService(replicationMode, followSet, host.Store, shares, host.Bus,
             Options.Create(options), TimeProvider.System, host.Metrics, host.Loggers.CreateLogger<ObservationReaderService>());
 

@@ -31,6 +31,7 @@ public sealed class SigningKeyCompositionTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment(), migrateOnly);
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
     }
 
     [Theory]

@@ -14,14 +14,24 @@ using Xunit;
 namespace Reeve.Api.IntegrationTests.PoolCluster;
 
 [Collection("IntegrationTests")]
-public sealed class PoolClusterCertificateTests : IClassFixture<PoolClusterHost>
+public sealed class PoolClusterCertificateTests : IClassFixture<PoolClusterHost>, IAsyncDisposable
 {
     private readonly PoolClusterRig rig;
+    private readonly string authorityOfTheRunningSilos;
 
     public PoolClusterCertificateTests(ReeveApiFactory factory, PoolClusterHost host)
     {
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
         rig = new PoolClusterRig(factory, host);
+        authorityOfTheRunningSilos = StoredAuthorityAsync().GetAwaiter().GetResult()!;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        using var scope = rig.Host.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().IntegrationSettings
+            .Where(setting => setting.IntegrationKey == PoolCaStore.IntegrationKey && setting.SettingKey == PoolCaStore.SettingKey)
+            .ExecuteUpdateAsync(update => update.SetProperty(setting => setting.ValueJson, authorityOfTheRunningSilos));
     }
 
     [Fact]
@@ -123,6 +133,20 @@ public sealed class PoolClusterCertificateTests : IClassFixture<PoolClusterHost>
         farFromTheEnd.NotAfter.Should().BeBefore(ca.NotAfter);
         nearTheEnd.NotAfter.Should().Be(ca.NotAfter);
         await past.Should().ThrowAsync<PoolCaExpiredException>();
+    }
+
+    [Fact]
+    public async Task The_backend_silo_leaf_is_issued_on_the_wall_clock_whatever_the_workflow_clock_says()
+    {
+        await ClearAuthorityAsync();
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddYears(30));
+        var authority = new PoolCertificateAuthority(NewStore(TimeProvider.System), clock);
+
+        using var leaf = (await authority.IssueBackendSiloAsync(CancellationToken.None)).LoadCertificate();
+        var pool = () => authority.IssueForPoolAsync("garage", "0123456789abcdef", CancellationToken.None);
+
+        leaf.NotBefore.ToUniversalTime().Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(10));
+        await pool.Should().ThrowAsync<PoolCaExpiredException>();
     }
 
     [Fact]

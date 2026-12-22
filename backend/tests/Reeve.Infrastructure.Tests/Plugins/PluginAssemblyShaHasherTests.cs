@@ -158,7 +158,7 @@ public sealed class PluginAssemblyShaHasherTests
     }
 
     [Fact]
-    public async Task Helper_and_PluginAssemblyWatcher_wrapper_produce_byte_identical_hex_T_61()
+    public async Task Both_entry_points_produce_the_reference_hash()
     {
         var content = new byte[4096];
         Random.Shared.NextBytes(content);
@@ -171,12 +171,9 @@ public sealed class PluginAssemblyShaHasherTests
 
             var viaHelper = await PluginAssemblyShaHasher.ComputeAsync(path, CancellationToken.None);
             var viaHelperTry = await PluginAssemblyShaHasher.TryComputeAsync(path, CancellationToken.None);
-            var viaWatcher = await PluginAssemblyWatcher.ComputeSha256Async(path, CancellationToken.None);
 
             viaHelper.Should().Be(expected, "helper ComputeAsync must match the .NET reference SHA-256");
             viaHelperTry.Should().Be(expected, "helper TryComputeAsync must match the .NET reference SHA-256");
-            viaWatcher.Should().Be(expected, "watcher's ComputeSha256Async wrapper must match the reference SHA-256");
-            viaHelper.Should().Be(viaWatcher, "helper and watcher entry points must be byte-equal (no format divergence)");
         }
         finally
         {

@@ -87,6 +87,24 @@ public sealed class HostRegistryGrainTests
     }
 
     [Fact]
+    public async Task The_live_list_names_each_replica_with_its_proxy_address_drops_an_expired_one_and_says_when_it_is_complete()
+    {
+        var grain = new HostRegistryGrain(clock, new LocalMigrants());
+        var observer = Substitute.For<IPoolHostObserver>();
+        await grain.Register(new BackendRegistration("replica-b", "10.0.0.2:1080", observer, "second"));
+        (await grain.Live()).Complete.Should().BeFalse();
+        clock.Advance(HostRegistryTimings.Expiry - TimeSpan.FromSeconds(1));
+        await grain.Register(new BackendRegistration("replica-a", null, observer, "first"));
+
+        var both = await grain.Live();
+        both.Complete.Should().BeTrue();
+        both.Replicas.Should().Equal(new LiveReplica("replica-a", "first", null, observer), new LiveReplica("replica-b", "second", "10.0.0.2:1080", observer));
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        (await grain.Live()).Replicas.Should().Equal(new LiveReplica("replica-a", "first", null, observer));
+    }
+
+    [Fact]
     public async Task An_unregistered_replica_is_gone_at_once_and_unregistering_an_unknown_one_changes_nothing()
     {
         var grain = new HostRegistryGrain(clock, new LocalMigrants());

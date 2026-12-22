@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
@@ -8,9 +10,9 @@ internal static class PoolSupervisionRegistration
 {
     internal static IServiceCollection AddPoolSupervision(this IServiceCollection services)
     {
-        services.AddSingleton(sp => new PooledProxies(sp.GetRequiredService<PluginRegistry>(), () => sp.GetRequiredService<GrainPoolCallers>(), sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new PooledProxies(sp.GetRequiredService<PluginRegistry>(), () => sp.GetRequiredService<GrainPoolCallers>(), sp.GetRequiredService<IConfigView<PluginConfig>>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<PoolEnsureSignal>();
-        services.AddSingleton(sp => new PooledFeedScopes(sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>(), sp.GetRequiredService<PluginRegistry>()));
+        services.AddSingleton(sp => new PooledFeedScopes(sp.GetRequiredService<IConfigView<PluginConfig>>(), sp.GetRequiredService<PluginRegistry>()));
         services.AddSingleton<PoolBackoffResets>();
         services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>>(sp => () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster>());
         services.AddSingleton<Func<IPoolSupervisors>>(sp => () => sp.GetRequiredService<IPoolSupervisors>());
@@ -39,7 +41,8 @@ internal static class PoolSupervisionRegistration
         services.AddSingleton<IPoolLossAlerts>(sp => new OpenPoolLossAlerts(sp.GetRequiredService<Reeve.Application.Alerts.IOpenAlertReader>()));
         services.AddSingleton<IPoolObservationSink>(sp => new PoolObservationApplier(
             () => sp.GetRequiredService<PluginInstanceManager>(),
-            sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>(),
+            sp.GetRequiredService<IConfigView<PluginConfig>>(),
+            sp.GetRequiredService<Reeve.Application.Telemetry.DomainMetrics>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PoolObservationApplier>>()));
         return services;
     }

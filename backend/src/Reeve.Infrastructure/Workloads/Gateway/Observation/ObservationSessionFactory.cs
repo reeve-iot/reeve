@@ -57,7 +57,6 @@ internal sealed class ObservationSessionFactory : IObservationSessionFactory
         CancellationToken ct)
     {
         var registration = new ObservationRegistration(instanceId, sessionId, registeredAtTimestamp, null);
-        if (!_replicationMode.AnnouncesSessions) return registration;
         try
         {
             var generation = await Task.Run(() => Replication().Store.ReserveGenerationAsync(instanceId, sessionId, ct), ct)
@@ -79,8 +78,6 @@ internal sealed class ObservationSessionFactory : IObservationSessionFactory
     public async Task<IObservationSession> CreateAsync(ObservationRegistration registration,
         Func<CancellationToken, Task<bool>> stillRegistered, Func<string, Task> closeConnection, CancellationToken ct)
     {
-        if (!_replicationMode.AnnouncesSessions) return NoObservationSession.Instance;
-
         var replication = Replication();
 
         var instanceId = registration.InstanceId;

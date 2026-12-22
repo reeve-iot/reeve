@@ -40,7 +40,7 @@ public sealed class ConfigurationBindingTests
 
     private static readonly Case[] Cases =
     [
-        Setting<CoordinationOptions>("Coordination:Clustered", "false", o => o.Clustered, false),
+        Setting<CoordinationOptions>("Coordination:PeerGrace", "00:05:00", o => o.PeerGrace, TimeSpan.FromMinutes(5)),
         Setting<RedisOptions>("Redis:SessionLifetimeDays", "7", o => o.SessionLifetimeDays, 7),
         Setting<RedisOptions>("Redis:ConnectionString", "127.0.0.1:2,connectTimeout=100", o => o.ConnectionString, "127.0.0.1:2,connectTimeout=100"),
         Setting<RateLimitingStorageOptions>("RateLimiting:KeyPrefix", "rl-test", o => o.KeyPrefix, "rl-test"),
@@ -224,6 +224,7 @@ public sealed class ConfigurationBindingTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
+        services.WithFixedBackendSilos();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         return services.BuildServiceProvider();
     }

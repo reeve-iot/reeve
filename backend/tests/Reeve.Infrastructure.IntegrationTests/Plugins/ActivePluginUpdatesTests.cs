@@ -1,6 +1,7 @@
 using System.Reflection;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Tests.Shared;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.EntityFrameworkCore;
@@ -83,8 +84,9 @@ public sealed class ActivePluginUpdatesTests
         found.Should().NotBeNull();
         found!.IntentId.Should().Be(intentId);
         found.ToVersion.Should().Be("2.1.0");
-        found.IsProgressing(Now.AddMinutes(1)).Should().BeTrue();
-        found.IsProgressing(Now.AddDays(1)).Should().BeFalse("a phase past every budget the walk grants has stalled");
+        var budget = await Checker(workloads).PhaseBudgetAsync(CancellationToken.None);
+        found.IsProgressing(Now.AddMinutes(1), budget).Should().BeTrue();
+        found.IsProgressing(Now.AddDays(1), budget).Should().BeFalse("a phase past every budget the walk grants has stalled");
         (await Checker(workloads).ForTypeAsync("zwave", CancellationToken.None)).Should().BeNull();
     }
 
@@ -153,5 +155,5 @@ public sealed class ActivePluginUpdatesTests
     }
 
     private static ActivePluginUpdates Checker(WorkloadsDbContext workloads)
-        => new(workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)));
+        => new(workloads, new WorkloadActiveIntentProvider(new WorkloadUpdateIntentRepository(workloads)), new FixedBackendSilos(1));
 }

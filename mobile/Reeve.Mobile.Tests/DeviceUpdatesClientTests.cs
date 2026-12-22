@@ -1,3 +1,4 @@
+using System.Net;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Logging;
@@ -9,11 +10,21 @@ namespace Reeve.Mobile.Tests;
 
 public sealed class DeviceUpdatesClientTests
 {
-    private static DeviceUpdatesClient CreateClient(FakeDeviceHubConnectionFactory factory, FakeMainThreadDispatcher? dispatcher = null, RecordingLogger<DeviceUpdatesClient>? logger = null)
-    {
-        var session = new FakeSessionManager { BaseUrl = "https://home.example.com" };
-        return new DeviceUpdatesClient(session, new FakeCookieSessionStore(), factory, dispatcher ?? new FakeMainThreadDispatcher(), logger ?? new RecordingLogger<DeviceUpdatesClient>());
-    }
+    private static DeviceUpdatesClient CreateClient(
+        FakeDeviceHubConnectionFactory factory, FakeMainThreadDispatcher? dispatcher = null, RecordingLogger<DeviceUpdatesClient>? logger = null,
+        TimerObservingClock? clock = null, FakeNetworkAvailability? network = null, FakeSessionManager? session = null) =>
+        new(session ?? new FakeSessionManager { BaseUrl = "https://home.example.com" }, new FakeCookieSessionStore(), factory,
+            dispatcher ?? new FakeMainThreadDispatcher(), network ?? new FakeNetworkAvailability(), clock ?? new TimerObservingClock(),
+            logger ?? new RecordingLogger<DeviceUpdatesClient>());
+
+    private static FakeDeviceHubConnection Failing(Exception? error = null) =>
+        new() { StartFault = () => error ?? new InvalidOperationException("hub down") };
+
+    private static FakeDeviceHubConnection Refusing() =>
+        Failing(new HttpRequestException("refused", null, HttpStatusCode.Unauthorized));
+
+    private static Task WaitingForVisibleRetryAsync(TimerObservingClock clock, int tries) =>
+        clock.ArmedAsync(DeviceUpdatesClient.VisibleRetryDelay, tries + 1);
 
     private static DeviceStateChangedEvent SampleStateEvent(Guid? deviceId = null) =>
         new(deviceId ?? Guid.NewGuid(), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh");
@@ -66,64 +77,6 @@ public sealed class DeviceUpdatesClientTests
         await client.StartAsync();
 
         logger.Entries.Should().ContainSingle(entry => entry.Exception == cause && entry.Level >= LogLevel.Warning);
-    }
-
-    [Fact]
-    public async Task A_dropped_connection_and_a_reconnect_that_gives_up_are_reported_to_the_app_log()
-    {
-        var factory = new FakeDeviceHubConnectionFactory();
-        var logger = new RecordingLogger<DeviceUpdatesClient>();
-        var client = CreateClient(factory, logger: logger);
-        await client.StartAsync();
-        var dropped = new IOException("connection reset");
-        var gaveUp = new TimeoutException("reconnect gave up");
-
-        factory.Created[0].RaiseReconnecting(dropped);
-        factory.Created[0].RaiseClosed(gaveUp);
-        factory.Created[0].RaiseClosed(null);
-
-        logger.Entries.Where(entry => entry.Level >= LogLevel.Warning).Select(entry => entry.Exception)
-            .Should().Equal(dropped, gaveUp);
-    }
-
-    [Fact]
-    public async Task StartAsync_AfterAFailedNegotiate_RebuildsOnTheNextCall()
-    {
-        var factory = new FakeDeviceHubConnectionFactory();
-        factory.Enqueue(new FakeDeviceHubConnection { StartFault = () => new InvalidOperationException("hub down") });
-        var healthy = factory.Enqueue(new FakeDeviceHubConnection());
-        var client = CreateClient(factory);
-
-        await client.StartAsync();
-        await client.StartAsync();
-
-        Assert.Equal(2, factory.CreateCalls);
-        Assert.Same(healthy, factory.Created[1]);
-        Assert.Equal(HubConnectionState.Connected, healthy.State);
-    }
-
-    [Fact]
-    public async Task StartAsync_AfterConnectionPermanentlyDisconnected_RebuildsAndReSubscribes()
-    {
-        var factory = new FakeDeviceHubConnectionFactory();
-        var first = factory.Enqueue(new FakeDeviceHubConnection());
-        var second = factory.Enqueue(new FakeDeviceHubConnection());
-        var client = CreateClient(factory);
-
-        await client.StartAsync();
-        first.SimulatePermanentDisconnect();
-
-        await client.StartAsync();
-
-        Assert.Equal(2, factory.CreateCalls);
-        Assert.Equal(1, first.DisposeCalls);
-
-        DeviceStateChangedEvent? received = null;
-        client.DeviceStateChanged += e => received = e;
-        var expected = SampleStateEvent();
-        second.Raise("deviceStateChanged", expected);
-
-        Assert.Equal(expected.DeviceId, received?.DeviceId);
     }
 
     [Fact]
@@ -232,25 +185,6 @@ public sealed class DeviceUpdatesClientTests
     }
 
     [Fact]
-    public async Task After_a_reconnect_an_availability_push_older_than_one_applied_before_it_is_applied()
-    {
-        var factory = new FakeDeviceHubConnectionFactory();
-        var conn = factory.Enqueue(new FakeDeviceHubConnection());
-        var client = CreateClient(factory);
-        var received = new List<DeviceAvailabilityChangedEvent>();
-        client.DeviceAvailabilityChanged += received.Add;
-        await client.StartAsync();
-        var device = Guid.NewGuid();
-        var at = DateTimeOffset.UtcNow;
-
-        conn.Raise("deviceAvailabilityChanged", new DeviceAvailabilityChangedEvent(device, "Offline", at));
-        conn.RaiseReconnected();
-        conn.Raise("deviceAvailabilityChanged", new DeviceAvailabilityChangedEvent(device, "Online", at.AddSeconds(-5)));
-
-        received.Select(e => e.Availability).Should().Equal("Offline", "Online");
-    }
-
-    [Fact]
     public async Task TheNotificationFrame_ForwardsToSubscribers()
     {
         var factory = new FakeDeviceHubConnectionFactory();
@@ -287,25 +221,6 @@ public sealed class DeviceUpdatesClientTests
     }
 
     [Fact]
-    public async Task StopAsync_StopsAndDisposes_AndAllowsAFreshStart()
-    {
-        var factory = new FakeDeviceHubConnectionFactory();
-        var first = factory.Enqueue(new FakeDeviceHubConnection());
-        factory.Enqueue(new FakeDeviceHubConnection());
-        var client = CreateClient(factory);
-
-        await client.StartAsync();
-        await client.StopAsync();
-
-        Assert.Equal(1, first.StopCalls);
-        Assert.Equal(1, first.DisposeCalls);
-
-        await client.StartAsync();
-
-        Assert.Equal(2, factory.CreateCalls);
-    }
-
-    [Fact]
     public async Task StopAsync_WithNoConnection_IsANoOp()
     {
         var factory = new FakeDeviceHubConnectionFactory();
@@ -314,22 +229,6 @@ public sealed class DeviceUpdatesClientTests
         await client.StopAsync();
 
         Assert.Equal(0, factory.CreateCalls);
-    }
-
-    [Fact]
-    public async Task StartAsync_WhenReconnecting_DoesNotRebuild()
-    {
-        var factory = new FakeDeviceHubConnectionFactory();
-        var conn = factory.Enqueue(new FakeDeviceHubConnection());
-        var client = CreateClient(factory);
-
-        await client.StartAsync();
-        conn.State = HubConnectionState.Reconnecting;
-
-        await client.StartAsync();
-
-        Assert.Equal(1, factory.CreateCalls);
-        Assert.Equal(0, conn.DisposeCalls);
     }
 
     [Fact]
@@ -359,5 +258,394 @@ public sealed class DeviceUpdatesClientTests
         await client.StartAsync(cts.Token);
 
         Assert.Equal(0, factory.CreateCalls);
+    }
+
+    [Fact]
+    public async Task A_failed_first_start_is_tried_again_after_five_seconds()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        factory.Enqueue(Failing());
+        var clock = new TimerObservingClock();
+        var client = CreateClient(factory, clock: clock);
+        await client.StartAsync();
+        await WaitingForVisibleRetryAsync(clock, tries: 1);
+
+        clock.Advance(TimeSpan.FromSeconds(5) - TimeSpan.FromMilliseconds(1));
+        factory.CreateCalls.Should().Be(1);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+
+        await factory.CreatedAsync(2);
+        await factory.Activity.UntilAsync(() => factory.Created[1].State == HubConnectionState.Connected);
+        factory.Created[0].DisposeCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Every_failed_try_is_followed_by_another_however_long_the_outage_lasts()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        const int outage = 20;
+        for (var i = 0; i < outage; i++)
+        {
+            factory.Enqueue(Failing());
+        }
+
+        var clock = new TimerObservingClock();
+        var logger = new RecordingLogger<DeviceUpdatesClient>();
+        var client = CreateClient(factory, logger: logger, clock: clock);
+        await client.StartAsync();
+
+        for (var tries = 1; tries <= outage; tries++)
+        {
+            await WaitingForVisibleRetryAsync(clock, tries);
+            clock.Advance(DeviceUpdatesClient.VisibleRetryDelay);
+            await factory.CreatedAsync(tries + 1);
+        }
+
+        await factory.Activity.UntilAsync(() => factory.Created[outage].State == HubConnectionState.Connected);
+        logger.Entries.Count(entry => entry.Level >= LogLevel.Warning).Should().Be(1, "an outage is reported once, not every five seconds");
+    }
+
+    [Fact]
+    public async Task While_the_app_is_hidden_the_next_try_waits_thirty_seconds()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        factory.Enqueue(Failing());
+        var clock = new TimerObservingClock();
+        var client = CreateClient(factory, clock: clock);
+        await client.SetAppVisibleAsync(false);
+        await client.StartAsync();
+        await clock.ArmedAsync(DeviceUpdatesClient.HiddenRetryDelay, 1);
+
+        clock.Advance(TimeSpan.FromSeconds(29));
+        factory.CreateCalls.Should().Be(1);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        await factory.CreatedAsync(2);
+    }
+
+    [Theory]
+    [InlineData("network")]
+    [InlineData("foreground")]
+    [InlineData("start")]
+    public async Task A_wake_signal_cuts_the_wait_short_and_starts_exactly_one_connection(string signal)
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        factory.Enqueue(Failing());
+        var release = new TaskCompletionSource();
+        factory.Enqueue(new FakeDeviceHubConnection { StartBlocker = release.Task });
+        var clock = new TimerObservingClock();
+        var network = new FakeNetworkAvailability();
+        var client = CreateClient(factory, clock: clock, network: network);
+        await client.SetAppVisibleAsync(false);
+        await client.StartAsync();
+        await clock.ArmedAsync(DeviceUpdatesClient.HiddenRetryDelay, 1);
+
+        switch (signal)
+        {
+            case "network":
+                network.RaiseAvailable();
+                break;
+            case "foreground":
+                await client.SetAppVisibleAsync(true);
+                break;
+            default:
+                await client.StartAsync();
+                break;
+        }
+
+        await factory.CreatedAsync(2);
+        network.RaiseAvailable();
+        await client.SetAppVisibleAsync(true);
+        await client.StartAsync();
+        factory.CreateCalls.Should().Be(2, "signals during a try must not start a second connection beside it");
+
+        release.SetResult();
+        await factory.Activity.UntilAsync(() => factory.Created[1].State == HubConnectionState.Connected);
+        factory.CreateCalls.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_wake_signal_during_a_try_that_fails_starts_the_next_try_at_once()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        var release = new TaskCompletionSource();
+        factory.Enqueue(new FakeDeviceHubConnection { StartBlocker = release.Task, StartFault = () => new IOException("no route") });
+        var network = new FakeNetworkAvailability();
+        var client = CreateClient(factory, network: network);
+        var start = client.StartAsync();
+        await factory.CreatedAsync(1);
+
+        network.RaiseAvailable();
+        release.SetResult();
+        await start;
+
+        await factory.CreatedAsync(2);
+    }
+
+    [Fact]
+    public async Task A_try_that_never_answers_is_given_up_and_repeated()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        factory.Enqueue(new FakeDeviceHubConnection { StartBlocker = new TaskCompletionSource().Task });
+        var clock = new TimerObservingClock();
+        var client = CreateClient(factory, clock: clock);
+        var start = client.StartAsync();
+        await clock.ArmedAsync(DeviceUpdatesClient.ConnectLimit, 1);
+
+        clock.Advance(DeviceUpdatesClient.ConnectLimit);
+        await start;
+        await WaitingForVisibleRetryAsync(clock, tries: 1);
+        clock.Advance(DeviceUpdatesClient.VisibleRetryDelay);
+
+        await factory.CreatedAsync(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_closed_connection_is_replaced_whether_it_broke_or_the_server_ended_it(bool broke)
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        var clock = new TimerObservingClock();
+        var logger = new RecordingLogger<DeviceUpdatesClient>();
+        var client = CreateClient(factory, clock: clock, logger: logger);
+        var received = new List<Guid>();
+        client.DeviceStateChanged += e => received.Add(e.DeviceId);
+        await client.StartAsync();
+        var error = broke ? new IOException("connection reset") : null;
+
+        factory.Created[0].Lose(error);
+        await clock.ArmedAsync(DeviceUpdatesClient.VisibleRetryDelay, 3);
+        clock.Advance(DeviceUpdatesClient.VisibleRetryDelay);
+        await factory.Activity.UntilAsync(() => factory.CreateCalls == 2 && factory.Created[1].State == HubConnectionState.Connected);
+
+        factory.Created[0].DisposeCalls.Should().Be(1);
+        var pushed = SampleStateEvent();
+        factory.Created[1].Raise("deviceStateChanged", pushed);
+        received.Should().Equal(pushed.DeviceId);
+        logger.Entries.Where(entry => entry.Level >= LogLevel.Warning).Select(entry => entry.Exception)
+            .Should().Equal(broke ? [error] : []);
+    }
+
+    [Fact]
+    public async Task A_replacement_applies_an_availability_push_older_than_one_the_lost_connection_applied()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        var client = CreateClient(factory);
+        var received = new List<DeviceAvailabilityChangedEvent>();
+        client.DeviceAvailabilityChanged += received.Add;
+        await client.StartAsync();
+        var device = Guid.NewGuid();
+        var at = DateTimeOffset.UtcNow;
+
+        factory.Created[0].Raise("deviceAvailabilityChanged", new DeviceAvailabilityChangedEvent(device, "Offline", at));
+        factory.Created[0].Lose();
+        await client.StartAsync();
+        await factory.Activity.UntilAsync(() => factory.CreateCalls == 2 && factory.Created[1].State == HubConnectionState.Connected);
+        factory.Created[1].Raise("deviceAvailabilityChanged", new DeviceAvailabilityChangedEvent(device, "Online", at.AddSeconds(-5)));
+
+        received.Select(e => e.Availability).Should().Equal("Offline", "Online");
+    }
+
+    [Fact]
+    public async Task A_401_ends_the_loop_and_the_session()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        factory.Enqueue(Refusing());
+        var clock = new TimerObservingClock();
+        var network = new FakeNetworkAvailability();
+        var session = new FakeSessionManager { BaseUrl = "https://home.example.com" };
+        var client = CreateClient(factory, clock: clock, network: network, session: session);
+
+        await client.StartAsync();
+        await client.StopAsync();
+        network.RaiseAvailable();
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        session.UnauthorizedNotifications.Should().Be(1);
+        factory.CreateCalls.Should().Be(1);
+        clock.Armed(DeviceUpdatesClient.VisibleRetryDelay).Should().Be(1, "only the interruption watch was armed, never a next try");
+        client.IsInterrupted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_401_without_a_session_ends_the_loop_and_leaves_a_sign_in_under_way_alone()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        factory.Enqueue(Refusing());
+        var session = new FakeSessionManager { BaseUrl = "https://home.example.com", IsAuthenticated = false };
+        var client = CreateClient(factory, session: session);
+
+        await client.StartAsync();
+        await client.StopAsync();
+
+        session.UnauthorizedNotifications.Should().Be(0);
+        factory.CreateCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_401_for_the_session_before_a_sign_in_does_not_end_the_new_one()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        var release = new TaskCompletionSource();
+        var refusing = Refusing();
+        refusing.StartBlocker = release.Task;
+        factory.Enqueue(refusing);
+        var session = new FakeSessionManager { BaseUrl = "https://home.example.com" };
+        var client = CreateClient(factory, session: session);
+        var beforeSignIn = client.StartAsync();
+        await factory.CreatedAsync(1);
+
+        session.SessionEpoch++;
+        var afterSignIn = client.StartAsync();
+        release.SetResult();
+        await Task.WhenAll(beforeSignIn, afterSignIn);
+
+        await factory.Activity.UntilAsync(() => factory.CreateCalls == 2 && factory.Created[1].State == HubConnectionState.Connected);
+        session.UnauthorizedNotifications.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_start_after_a_401_connects_again()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        factory.Enqueue(Refusing());
+        var client = CreateClient(factory);
+        await client.StartAsync();
+
+        await client.StartAsync();
+
+        client.IsConnected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task StopAsync_closes_the_connection_and_a_later_start_opens_a_fresh_one()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        var client = CreateClient(factory);
+
+        await client.StartAsync();
+        await client.StopAsync();
+
+        factory.Created[0].DisposeCalls.Should().Be(1);
+        client.IsConnected.Should().BeFalse();
+
+        await client.StartAsync();
+
+        factory.CreateCalls.Should().Be(2);
+        client.IsConnected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task StopAsync_ends_the_loop_while_it_waits_for_the_next_try()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        factory.Enqueue(Failing());
+        var clock = new TimerObservingClock();
+        var network = new FakeNetworkAvailability();
+        var client = CreateClient(factory, clock: clock, network: network);
+        await client.StartAsync();
+        await WaitingForVisibleRetryAsync(clock, tries: 1);
+
+        await client.StopAsync();
+        network.RaiseAvailable();
+        await client.SetAppVisibleAsync(true);
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        factory.CreateCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task StopAsync_ends_a_try_under_way_and_releases_the_caller_of_the_start()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        factory.Enqueue(new FakeDeviceHubConnection { StartBlocker = new TaskCompletionSource().Task });
+        var client = CreateClient(factory);
+        var start = client.StartAsync();
+        await factory.CreatedAsync(1);
+
+        await client.StopAsync();
+        await start;
+
+        factory.Created[0].DisposeCalls.Should().Be(1);
+        factory.CreateCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_start_right_after_a_stop_connects_only_once_the_old_connection_is_closed()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        var client = CreateClient(factory);
+        await client.StartAsync();
+
+        var stop = client.StopAsync();
+        var start = client.StartAsync();
+        await Task.WhenAll(stop, start);
+
+        client.IsConnected.Should().BeTrue();
+        factory.CreateCalls.Should().Be(2);
+        factory.Created[0].DisposeCalls.Should().Be(1);
+        factory.OpenAtCreate.Should().Equal(0, 0);
+    }
+
+    [Fact]
+    public async Task A_caller_that_gives_up_waiting_does_not_end_the_loop()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        var release = new TaskCompletionSource();
+        factory.Enqueue(new FakeDeviceHubConnection { StartBlocker = release.Task });
+        var client = CreateClient(factory);
+        using var leaving = new CancellationTokenSource();
+        var start = client.StartAsync(leaving.Token);
+        await factory.CreatedAsync(1);
+
+        await leaving.CancelAsync();
+        await start;
+        release.SetResult();
+
+        await factory.Activity.UntilAsync(() => factory.Created[0].State == HubConnectionState.Connected);
+        factory.Created[0].DisposeCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_outage_longer_than_five_seconds_is_announced_and_ends_with_the_next_connection()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        var clock = new TimerObservingClock();
+        var network = new FakeNetworkAvailability();
+        var client = CreateClient(factory, clock: clock, network: network);
+        var announced = new ActivitySignal();
+        client.InterruptedChanged += announced.Pulse;
+        await client.StartAsync();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        client.IsInterrupted.Should().BeFalse("a connected phone has no outage");
+
+        factory.Enqueue(Failing());
+        factory.Created[0].Lose();
+        await clock.ArmedAsync(DeviceUpdatesClient.InterruptionGrace, 3);
+        clock.Advance(DeviceUpdatesClient.InterruptionGrace - TimeSpan.FromMilliseconds(1));
+        client.IsInterrupted.Should().BeFalse();
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        client.IsInterrupted.Should().BeTrue();
+
+        await clock.ArmedAsync(DeviceUpdatesClient.VisibleRetryDelay, 4);
+        network.RaiseAvailable();
+        await announced.UntilAsync(() => !client.IsInterrupted);
+        client.IsConnected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_stopped_client_announces_no_outage()
+    {
+        var factory = new FakeDeviceHubConnectionFactory();
+        factory.Enqueue(Failing());
+        var clock = new TimerObservingClock();
+        var client = CreateClient(factory, clock: clock);
+        await client.StartAsync();
+        await client.StopAsync();
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        client.IsInterrupted.Should().BeFalse();
     }
 }

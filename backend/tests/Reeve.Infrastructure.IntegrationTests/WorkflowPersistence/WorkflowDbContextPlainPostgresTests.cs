@@ -12,6 +12,10 @@ public sealed class WorkflowDbContextPlainPostgresTests(PlainPostgresFixture fix
     private static readonly string[] ExpectedTables =
     [
         "execution_node_log",
+        "machine_run_budgets",
+        "machine_run_pins",
+        "machine_run_waits",
+        "machine_runs",
         "workflow_compilations",
         "workflow_debug_blobs",
         "workflow_debug_sessions",

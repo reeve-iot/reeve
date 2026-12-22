@@ -184,11 +184,10 @@ registry, one per workload of the update, coded `workload.{workloadId}.…`.
 | `workload.{id}.module_swap_incomplete` | `Warning` while waiting; `Error` when halted | A call of the plugin roll that has not finished the fleet, when the roll's detail, halt or named replica changed since the stage last raised it, or the stage's leadership tenure is new; metadata holds the latest update intent | When that intent is terminal, or an intent-less clear matches the instance and workload. |
 | `workload.{id}.rollback_failed` | `Error` | The instance's latest update ended `RollbackFailed`, a Give up included | When a later update of the instance supersedes it |
 
-Cluster diagnostics use current membership only when `Coordination:Clustered` is enabled. An unclustered
-host keeps its single-host behavior without reading membership. In a cluster, the census is the cluster
+Cluster diagnostics use current membership. The census is the cluster
 library's leased members that are not fenced or draining, each named by the process id in its fresh `reeve` status
 section. A gracefully stopped replica leaves the census immediately. After a crash, its row stays in the census for at most
-the library's lease, `Cluster:LeaseTtl` (30 s), and the roll then waits for the fleet below `FleetSize`. A peer
+the library's lease, `Cluster:LeaseTtl` (30 s), and the roll then waits for the fleet below the number of active silos. A peer
 without a `reeve` section at most 45 seconds old makes the census incomplete. Each stage call refreshes the census
 before choosing a turn. A membership read failure or a census without this replica leaves the roll waiting.
 

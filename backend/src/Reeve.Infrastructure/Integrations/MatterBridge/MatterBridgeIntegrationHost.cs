@@ -55,7 +55,6 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         IMatterBridgeLiveStateRelay liveStateRelay,
         IMatterBridgeButtonPressRelay buttonPressRelay,
         IMatterBridgeLiveStateReader liveStateReader,
-        IOwnershipCoordinationMode coordinationMode,
         IDeviceAccessChangeSource accessChangeSource,
         IClusterGenerations generations,
         IClusterScopeAccessor scopes,
@@ -78,7 +77,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             new MatterBridgeLinkFactory.Relays(sessionChannel, liveStateRelay, buttonPressRelay, liveStateReader),
             new MatterBridgeLinkFactory.Services(
                 serviceScopeFactory, loggerFactory, hostServicesFactory, systemUserResolver, systemClock, metrics, systemAlertBus),
-            new MatterBridgeLinkFactory.Cluster(linkGate, generations, scopes, coordinationMode.IsClustered),
+            new MatterBridgeLinkFactory.Cluster(linkGate, generations, scopes),
             RebuildIfLinkedAsync,
             time,
             logger);
@@ -224,7 +223,6 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         private readonly InfrastructureTypedDeviceStateFeed typedDeviceStateFeed;
         private readonly IMatterBridgeLiveStateRelay liveStateRelay;
         private readonly IMatterBridgeButtonPressRelay pressRelay;
-        private readonly bool clustered;
         private int disposed;
         private readonly Func<CancellationToken, Task> reconcileExposure;
         private readonly InfrastructureTypedDeviceStateFeed.CanonicalStateHandler stateHandler;
@@ -273,7 +271,6 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             IMatterBridgeLiveStateReader liveStateReader,
             IClusterGenerations generations,
             IClusterScopeAccessor scopes,
-            bool clustered,
             Action ensureOwner,
             Func<bool> isOwner,
             DomainMetrics metrics,
@@ -288,7 +285,6 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             this.typedDeviceStateFeed = typedDeviceStateFeed;
             this.liveStateRelay = liveStateRelay;
             this.pressRelay = pressRelay;
-            this.clustered = clustered;
             this.reconcileExposure = reconcileExposure;
             this.logger = logger;
 
@@ -296,9 +292,9 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             sender = new MatterBridgeLinkSender(sessionChannel);
             delivery = new MatterBridgeStateDelivery(() => LinkActive, sender, sequence, logger);
             healer = new MatterBridgeLiveStateHealer(
-                () => LinkActive, clustered, sessionChannel, liveStateReader, delivery, () => TimeProvider, logger);
+                () => LinkActive, sessionChannel, liveStateReader, delivery, () => TimeProvider, logger);
             presses = new MatterBridgeButtonPressDelivery(
-                () => PressesOpen, clustered, isOwner, () => TimeProvider, metrics, delivery, sender, sequence, logger);
+                () => PressesOpen, isOwner, () => TimeProvider, metrics, delivery, sender, sequence, logger);
             exposure = new MatterBridgeExposureBuilder(
                 options, () => GrantState, () => DeviceRead, generations, scopes, liveStateReader, sequence, delivery);
             commissioning = new MatterBridgeCommissioning(
@@ -380,7 +376,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                         initialHealPending = false;
                         await HealLiveStateAsync(token, force: true).ConfigureAwait(false);
                     }
-                    else if (periodic && clustered)
+                    else if (periodic)
                     {
                         await HealLiveStateAsync(token, force: healer.ForcedResyncDue(ForcedResyncInterval)).ConfigureAwait(false);
                     }

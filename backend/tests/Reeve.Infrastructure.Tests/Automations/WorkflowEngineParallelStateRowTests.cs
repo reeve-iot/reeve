@@ -138,7 +138,7 @@ public sealed class WorkflowEngineParallelStateRowTests : IDisposable
                 return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
             });
 
-        var barrierFactory = Substitute.For<IWorkflowBlockFactory>();
+        var barrierFactory = SubstituteBlockFactory.Create();
         barrierFactory.BlockTypeId.Returns("barrier-block");
         barrierFactory.DisplayName.Returns("Barrier");
         barrierFactory.Create().Returns(barrierPlugin);
@@ -151,7 +151,7 @@ public sealed class WorkflowEngineParallelStateRowTests : IDisposable
                 Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?>());
 
-        var fastFactory = Substitute.For<IWorkflowBlockFactory>();
+        var fastFactory = SubstituteBlockFactory.Create();
         fastFactory.BlockTypeId.Returns("fast-block");
         fastFactory.DisplayName.Returns("Fast");
         fastFactory.Create().Returns(fastPlugin);

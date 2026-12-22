@@ -11,6 +11,7 @@ using Reeve.Application.Telemetry;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.IntegrationTests.Cluster;
 using Reeve.Infrastructure.IntegrationTests.Workloads.Observation;
 using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
@@ -40,6 +41,7 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
     private static readonly Guid PluginInstanceId = Guid.NewGuid();
     private static readonly Guid SecondPluginInstanceId = Guid.NewGuid();
 
+    private readonly LinkedClusterBuses _buses = new();
     private readonly List<Replica> _replicas = [];
     private IConnectionMultiplexer _probe = null!;
 
@@ -125,49 +127,10 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
         List<Unit> units = [new(Instance, PluginInstanceId, Device)];
         if (second) units.Add(new Unit(Second, SecondPluginInstanceId, SecondDevice));
         var replica = new Replica(replicaId, units, options, pluginDelay ?? TimeSpan.Zero, enabled,
-            await ConnectNamedAsync(ClientName(replicaId)), await redis.ConnectAsync());
+            _buses.Add(), await redis.ConnectAsync(), await redis.ConnectAsync());
         _replicas.Add(replica);
         await replica.StartAsync(reading);
         return replica;
-    }
-
-    internal async Task<int> KillSubscriptionsAsync()
-    {
-        await using var admin = await AdminAsync();
-        var server = admin.GetServer(admin.GetEndPoints()[0]);
-        var killed = 0;
-        foreach (var client in await SubscribersAsync(server, ClientName(string.Empty)))
-            killed += (int)await server.ClientKillAsync(id: client.Id);
-        return killed;
-    }
-
-    internal async Task<long?> SubscribedChannelsAsync(string replicaId)
-    {
-        await using var admin = await AdminAsync();
-        var mine = await SubscribersAsync(admin.GetServer(admin.GetEndPoints()[0]), ClientName(replicaId));
-        return mine.Count == 0 ? null : mine.Sum(client => (long)client.SubscriptionCount);
-    }
-
-    private static async Task<IReadOnlyList<ClientInfo>> SubscribersAsync(IServer server, string namePrefix) =>
-        [.. (await server.ClientListAsync()).Where(client => client.ClientType == ClientType.PubSub
-                                                             && client.Name?.StartsWith(namePrefix, StringComparison.Ordinal) == true)];
-
-    private string ClientName(string replicaId) => $"xrep-{Instance:N}-{replicaId}";
-
-    private async Task<IConnectionMultiplexer> ConnectNamedAsync(string name)
-    {
-        var config = ConfigurationOptions.Parse(redis.ConnectionString);
-        config.AbortOnConnectFail = false;
-        config.ClientName = name;
-        return await ConnectionMultiplexer.ConnectAsync(config);
-    }
-
-    private async Task<IConnectionMultiplexer> AdminAsync()
-    {
-        var config = ConfigurationOptions.Parse(redis.ConnectionString);
-        config.AllowAdmin = true;
-        config.AbortOnConnectFail = false;
-        return await ConnectionMultiplexer.ConnectAsync(config);
     }
 
     internal static async Task EventuallyAsync(Func<Task<bool>> condition, string what)
@@ -193,7 +156,6 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
         private readonly ObservationMeterProbe _meters = new();
         private readonly IConnectionMultiplexer _app;
         private readonly IConnectionMultiplexer _observation;
-        private readonly RedisClusterBus _redisBus;
         private readonly ServiceProvider _rows;
         private readonly WorkloadSessionClusterListener _listener;
         private readonly ObservationSessionFactory _factory;
@@ -202,7 +164,7 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
         private bool _killed;
 
         public Replica(string replicaId, IReadOnlyList<Unit> units, WorkloadObservationReplicationOptions options,
-            TimeSpan pluginDelay, bool enabled, IConnectionMultiplexer app, IConnectionMultiplexer observation)
+            TimeSpan pluginDelay, bool enabled, IClusterBus linked, IConnectionMultiplexer app, IConnectionMultiplexer observation)
         {
             _units = units;
             _plugins = [.. units.Select(unit => new Plugin(pluginDelay, unit.Device))];
@@ -212,11 +174,9 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
 
             var identity = Substitute.For<IReplicaIdentity>();
             identity.ReplicaId.Returns(replicaId);
-            var mode = ObservationReplicationTestMode.Create(enabled, clustered: true);
-            _redisBus = new RedisClusterBus(app, identity, new DomainMetrics(new NoOpMeterFactory()),
-                NullLogger<RedisClusterBus>.Instance);
-            var bus = new LossyBus(new WorkloadClusterBus(new Lazy<IClusterBus>(() => _redisBus)), Nudges);
-            var hintBus = new LossyHintBus(_redisBus, Nudges);
+            var mode = ObservationReplicationTestMode.Create(enabled);
+            var bus = new LossyBus(new WorkloadClusterBus(new Lazy<IClusterBus>(() => linked)), Nudges);
+            var hintBus = new LossyHintBus(linked, Nudges);
             var notifier = new WorkloadPresenceNotifier(bus, NullLogger<WorkloadPresenceNotifier>.Instance);
             Registry = new RedisWorkloadSessionRegistry(
                 new RedisWorkloadPresenceStore(new Lazy<IConnectionMultiplexer>(() => app), NullLogger<RedisWorkloadPresenceStore>.Instance), identity, bus, notifier,
@@ -326,7 +286,6 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
 
             Readers.Dispose();
             await _rows.DisposeAsync();
-            _redisBus.Dispose();
             _app.Dispose();
             _observation.Dispose();
             _meters.Dispose();
@@ -868,11 +827,5 @@ internal sealed class CrossReplicaObservationHarness(RedisContainerFixture redis
     private sealed class StubClock(DateTimeOffset now) : ISystemClock, IWorkloadClock
     {
         public DateTimeOffset UtcNow => now;
-    }
-
-    private sealed class NoOpMeterFactory : System.Diagnostics.Metrics.IMeterFactory
-    {
-        public System.Diagnostics.Metrics.Meter Create(System.Diagnostics.Metrics.MeterOptions options) => new(options);
-        public void Dispose() { }
     }
 }

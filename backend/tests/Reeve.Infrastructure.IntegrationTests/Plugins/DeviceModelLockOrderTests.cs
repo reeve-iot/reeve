@@ -582,7 +582,6 @@ public sealed class DeviceModelLockOrderTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), instancelessPluginTypeIds: null),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
-            Substitute.For<IPluginAssemblyChangeStore>(),
             Substitute.For<IAuditWriter>(),
             IntegrationSettingsStoreTestFactory.Create(db, TestDbContextFactory.DataProtectionProvider,
                 NullLogger<IntegrationSettingsStore>.Instance),

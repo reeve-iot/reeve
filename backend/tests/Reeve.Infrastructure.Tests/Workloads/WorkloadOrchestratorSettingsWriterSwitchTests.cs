@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.Tests.Workloads;
 public sealed class WorkloadOrchestratorSettingsWriterSwitchTests
 {
     private static WorkloadOrchestratorSettingsWriter Writer(IDeploymentCapabilities capabilities) => new(
-        null!, null!, null!, null!, null!, null!, null!, null!, null!, null!,
+        null!, null!, null!, null!, null!, null!, null!, null!, null!,
         NullLogger<WorkloadOrchestratorSettingsWriter>.Instance, capabilities);
 
     [Fact]

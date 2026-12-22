@@ -246,7 +246,7 @@ public sealed class ModuleSwapCoordinatorCommitTests
             new TestClock(Now),
             ScopeFactoryForTests.Handing(db),
             NullLogger<ModuleSwapCoordinator>.Instance,
-            Substitute.For<IPluginRollCensus>(), Substitute.For<IOwnershipCoordinationMode>());
+            Substitute.For<IPluginRollCensus>());
     }
 
     private static PluginRepository Repository(Guid id) => new(

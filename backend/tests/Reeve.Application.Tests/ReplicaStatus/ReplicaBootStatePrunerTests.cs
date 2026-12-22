@@ -40,7 +40,7 @@ public sealed class ReplicaBootStatePrunerTests
     private void Given(string[] live, params ReplicaBootStateRow[] rows)
     {
         bootState.ReadAllAsync(default).ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<ReplicaBootStateRow>>(rows));
-        rosterReader.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, rows,
+        rosterReader.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", rows,
             live.Select(id => new ReplicaMember(id, "1.0.0", Now)).ToArray(), new Dictionary<string, ReplicaStatusReport>(), Now, Window)));
     }
 
@@ -131,7 +131,7 @@ public sealed class ReplicaBootStatePrunerTests
         var store = new List<ReplicaBootStateRow> { Row("reeve-0"), Row("reeve-2", bootedAgo: Days(99), failedAgo: Days(30)) };
         bootState.ReadAllAsync(default).ReturnsForAnyArgs(_ => Task.FromResult<IReadOnlyList<ReplicaBootStateRow>>(store.ToArray()));
         bootState.RemoveIfUnchangedAsync(default!, default).ReturnsForAnyArgs(call => Task.FromResult(store.Remove(call.Arg<ReplicaBootStateRow>())));
-        rosterReader.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, store,
+        rosterReader.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", store,
             [new ReplicaMember("reeve-0", "1.0.0", Now)], new Dictionary<string, ReplicaStatusReport>(), Now, Window)));
         var fingerprint = AlertFingerprint.Create(AlertKindCatalog.All["cluster.boot_failing"], new Dictionary<string, string?> { ["replica"] = "reeve-2" });
         var (reconciler, alerts) = BootAlertReconciler(open: [new OpenAlertRef(fingerprint.Hash, fingerprint.Kind, fingerprint.Parameters, null)]);

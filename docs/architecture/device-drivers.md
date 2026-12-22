@@ -122,14 +122,16 @@ What the host checks before a command reaches the driver, and how it answers.
   and the write is audited.
 - Alias spellings of canonical tokens are rewritten to the canonical token before validation.
 
-### Idempotency
+### A command outlives its caller
 
-With an `Idempotency-Key` header, the command-log id is a deterministic, UUIDv5-style derivation scoped
-by device, principal and (when named) target physical device. Two replicas handling a retry compute
-the same primary key and the database collapses the race; a read-before-insert fast path exists, and a
-collision surfaces the winner, so nothing is dispatched twice. Without a key every request inserts its
-own row. A replay answers what the original did, except that a replayed `Failed` row re-runs the live
-refusal checks, because it may have been a refusal.
+The command endpoints, scene activation and the phone's location report run under a limit of their own of 30 seconds
+(`AcceptedAction` in `Reeve.Api/Http`), linked neither to the HTTP request nor to the host's stop. A request already
+cancelled when the action starts is not accepted. After that, a closed connection stops nothing: the command reaches
+the device and its log entry is completed. When the limit ends the action the answer is `504`.
+
+Every request is a command of its own with its own log row. There is no deduplication, so a client asks for the
+device's state before it repeats a command whose answer it did not see. The `idempotencyKey` parameter of the plugin
+SDK's `IDeviceService` is accepted and ignored.
 
 ### Error classes
 
@@ -140,7 +142,7 @@ refusal checks, because it may have been a refusal.
 | `403` / `404` | Access denied; an unknown or invisible device |
 | `422` | The plugin has not opted in to typed commands |
 | `502` | The plugin reported the command `Failed`; the problem carries `device.command.failed` and `commandLogId`, so a client tells it from a proxy's bare 502 and never reads it as success |
-| `504` | The adapter deadline passed (a timeout, or an `HttpClient` cancellation while the caller's token is still live). The command log is marked `TimedOut` first, as outcome unknown, so it never shows as pending |
+| `504` | The adapter deadline passed (a timeout, or an `HttpClient` cancellation while the caller's token is still live). The command log is marked `TimedOut` first, as outcome unknown, so it never shows as pending. Or the 30-second limit of the request passed; then the command cleanup marks the log entry |
 | `500` | Any other infrastructure fault propagates, so a real server problem is never masked |
 
 A serialization failure or deadlock (SQLSTATE 40001/40P01) raised while recording a dispatched command
@@ -304,7 +306,7 @@ A plugin may re-read a source's current model through `RedescribeDeviceAsync`, a
 overriding `SupportsRedescribe` to `true`. It is a replica-level call: a replica that does not hold the
 source's connection lease returns `NotOwner`, so the host can ask the owner. A plugin never returns
 `Unreachable` for a peer-owned connection; a plugin without a per-source lease never returns
-`NotOwner`, and a non-clustered host reads `NotOwner` as `Unreachable`. Returned descriptors follow
+`NotOwner`. Returned descriptors follow
 the ordinary discovery validation and application path, and the result runs through the model change
 pipeline ([device-model.md](device-model.md#device-model-changes)).
 
@@ -412,7 +414,7 @@ All three are published NuGet packages; a plugin compiles against a released ver
 ## See also
 
 - [device-model.md](device-model.md): the vocabulary and its invariants.
-- [plugins.md](plugins.md): plugin lanes, loading and distribution.
+- [plugins.md](plugins.md): plugin pools, loading and distribution.
 - [integrations.md](integrations.md): sidecars, the session plane and protocol-level traps.
 - [development/plugin-authoring.md](../development/plugin-authoring.md): the authoring guide, lifecycle,
   configuration and discovery matchers.

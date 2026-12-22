@@ -118,7 +118,7 @@ commands and notifications. The job has one leg with its own compose project, ne
 `.github/workflows/e2e-kubernetes.yml` is a second job, started by hand, that runs the specs tagged `@replicas` on a `kind` cluster:
 `kubernetes-up.sh cluster` creates it, `kubernetes-up.sh deploy` installs the chart with `kubernetes/values.yaml`, and
 `push-pool-image.sh` (which `up.sh` also calls) pushes the pool image to the mirror and prints its digest, and
-`push-probe-plugin.sh` pushes the built probe fixture there
+`push-probe-plugin.sh` pushes the probe fixture that `probe-plugin/build.sh` built there
 ([the Kubernetes job](../../docs/development/e2e-testing.md#the-kubernetes-job)).
 
 `up.sh` and the log and teardown steps take the compose files from `COMPOSE_FILE`, which defaults to
@@ -144,7 +144,7 @@ The full suite runs every night, on a pull request or a push to `main` or a `rel
 one Redis, a plugin pool and a registry for the fixture. The script builds the plugin pool image from the same sources
 as the backend, selects the Manual workload provider, deploys the pool through
 `POST /api/plugins/pools`, reads the pool's token from its revealed `env` artifact and runs the pool container on the
-stack's network, waits until it is connected and makes it the default before it installs the fixture. Observation replication follows `Coordination__Clustered=true`, and the poll
+stack's network, waits until it is connected and makes it the default before it installs the fixture. Observation replication is on by default, and the poll
 and checkpoint intervals are shortened. No CI job runs it. Run it by hand.
 
 **It is destructive.** See [What it destroys](#what-it-destroys) before the first run.

@@ -133,7 +133,7 @@ public sealed class TriggerDataSecretSinksTests
             {
                 ["Echo"] = call.Arg<IReadOnlyDictionary<string, object?>>()["Wired"]
             });
-        var readerFactory = Substitute.For<IWorkflowBlockFactory>();
+        var readerFactory = SubstituteBlockFactory.Create();
         readerFactory.BlockTypeId.Returns("reader-block");
         readerFactory.DisplayName.Returns("Reader");
         readerFactory.Create().Returns(reader);

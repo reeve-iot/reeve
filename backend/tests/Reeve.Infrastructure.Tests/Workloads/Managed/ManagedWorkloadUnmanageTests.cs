@@ -155,7 +155,7 @@ public sealed class ManagedWorkloadUnmanageTests
 
         unrelated.Provider.Should().Be(KubernetesProvider.Id);
         var verdict = await Reeve.Infrastructure.Tests.Workloads.HostSettings.WorkloadSettingsKit.Judge(rows, instances)
-            .JudgeAsync(reentered, WorkloadHostFactsFactory.For(false), CancellationToken.None);
+            .JudgeAsync(reentered, new WorkloadSettingsHostFacts(), CancellationToken.None);
         verdict.Blocks.Should().NotContain(block => block.Code == WorkloadSettingsBlockCodes.ProviderInUse);
     }
 

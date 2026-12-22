@@ -33,6 +33,9 @@ public sealed class PoolCertificateValidator
     public static PoolCertificateValidator ForBackendClient(string poolId, string tokenFingerprint, X509Certificate2 ca, TimeProvider? clock = null) =>
         new(ca, new Dictionary<string, string?> { [PoolCertificateSubjects.ForPool(poolId)] = tokenFingerprint }, clock);
 
+    public static PoolCertificateValidator ForBackendSilo(X509Certificate2 ca, TimeProvider? clock = null) =>
+        new(ca, new Dictionary<string, string?> { [PoolCertificateSubjects.BackendSilo] = null }, clock);
+
     public CertificateVerdict Validate(X509Certificate2? certificate)
     {
         if (certificate is null)

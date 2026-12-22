@@ -24,13 +24,13 @@ public sealed class ReplicaIdConflictCheckHostedServiceTests
             return Task.CompletedTask;
         });
 
-    private ReplicaIdConflictCheckHostedService Service(bool? clustered) => new(reporter,
-        Options.Create(new CoordinationOptions { Clustered = clustered, HeartbeatInterval = Interval }), time);
+    private ReplicaIdConflictCheckHostedService Service() => new(reporter,
+        Options.Create(new CoordinationOptions { HeartbeatInterval = Interval }), time);
 
     [Fact]
-    public async Task A_clustered_host_checks_at_once_and_again_every_interval()
+    public async Task A_host_checks_at_once_and_again_every_interval()
     {
-        var service = Service(clustered: true);
+        var service = Service();
         await service.StartAsync(CancellationToken.None);
 
         (await checks.Reader.ReadAsync().AsTask().WaitAsync(Patience)).Should().Be(1);
@@ -43,25 +43,10 @@ public sealed class ReplicaIdConflictCheckHostedServiceTests
         await reporter.Received(1).StopAsync(Arg.Any<CancellationToken>());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(null)]
-    public async Task An_unclustered_host_neither_checks_nor_withdraws_a_claim(bool? clustered)
-    {
-        var service = Service(clustered);
-        await service.StartAsync(CancellationToken.None);
-        await service.ExecuteTask!.WaitAsync(Patience);
-        time.Advance(Interval * 3);
-
-        await service.StopAsync(CancellationToken.None);
-
-        reporter.ReceivedCalls().Should().BeEmpty();
-    }
-
     [Fact]
     public async Task Stopping_ends_the_checks()
     {
-        var service = Service(clustered: true);
+        var service = Service();
         await service.StartAsync(CancellationToken.None);
         await checks.Reader.ReadAsync().AsTask().WaitAsync(Patience);
 

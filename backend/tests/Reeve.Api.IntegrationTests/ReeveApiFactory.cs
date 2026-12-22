@@ -19,6 +19,7 @@ using Microsoft.Extensions.Hosting;
 using Npgsql;
 using NSubstitute;
 using Reeve.Api;
+using Reeve.Api.IntegrationTests.BackendCluster;
 using Reeve.Application.Authentication;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.Devices;
@@ -32,11 +33,14 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Flows;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Workloads;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.Tests.Shared;
 using Reeve.Plugins.ESPHome;
 using Reeve.Plugins.HaMqttDiscovery;
 using Reeve.Plugins.Notifications;
@@ -67,9 +71,10 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly int mediaPlanePort = GetFreeTcpPort();
     private FakeMediaPlane? mediaPlane;
     private readonly SemaphoreSlim resetLock = new(1, 1);
-    private readonly System.Collections.Concurrent.ConcurrentBag<Guid> runningTestPlugins = [];
+    private readonly RunningPluginInstances runningPluginInstances = new();
     private readonly string rateLimitKeyRoot = $"it-{Guid.NewGuid():N}";
     private int rateLimitHostCount;
+    private readonly ApiSilos silos = new();
 
     private static string? CiPostgresHost => Environment.GetEnvironmentVariable("CI_POSTGRES_HOST");
     private static string? CiRedisHost => Environment.GetEnvironmentVariable("CI_REDIS_HOST");
@@ -120,6 +125,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        silos.AddTo(builder);
         builder.UseSetting("Bootstrap:WatchdogEnabled", "false");
         builder.UseSetting("BootstrapAdmin:InitialPassword", "TestPassword123!");
         builder.UseSetting("BabyMonitor:Enabled", "true");
@@ -212,6 +218,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             }
 
             UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
+
+            AddTestPlugins(services);
 
             services.RemoveAll<Reeve.Infrastructure.Security.IEgressAllowlistProvider>();
             services.AddSingleton<Reeve.Infrastructure.Security.IEgressAllowlistProvider>(sp =>
@@ -336,6 +344,21 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         });
     }
 
+    private static void AddTestPlugins(IServiceCollection services)
+    {
+        services.AddSingleton(sp => new AddedRemotePlugins(sp.GetRequiredService<PooledProxies>()));
+        services.RemoveAll<IRemotePlugins>();
+        services.AddSingleton<IRemotePlugins>(sp => sp.GetRequiredService<AddedRemotePlugins>());
+        services.RemoveAll<IPooledInstances>();
+        services.AddSingleton<IPooledInstances>(sp => new AddedPooledInstances(
+            ActivatorUtilities.CreateInstance<PooledInstances>(sp), sp.GetRequiredService<AddedRemotePlugins>()));
+        services.RemoveAll<IPluginFlows>();
+        services.AddSingleton<IPluginFlows>(sp => new HostedPluginFlows(
+            ActivatorUtilities.CreateInstance<PluginFlows>(sp),
+            ActivatorUtilities.CreateInstance<DirectPluginFlows>(sp),
+            sp.GetRequiredService<AddedRemotePlugins>()));
+    }
+
     private string MediaPlaneAddress =>
         $"http://127.0.0.1:{mediaPlanePort.ToString(CultureInfo.InvariantCulture)}/";
 
@@ -378,16 +401,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public new async ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);
-        if (mediaPlane is not null)
-        {
-            await mediaPlane.DisposeAsync();
-        }
-
-        if (!UseCiServices)
-        {
-            await StopContainerAsync(redisContainerName);
-            await StopContainerAsync(postgresContainerName);
-        }
         try
         {
             await base.DisposeAsync();
@@ -398,6 +411,21 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         catch (ObjectDisposedException)
         {
         }
+        finally
+        {
+            if (mediaPlane is not null)
+            {
+                await mediaPlane.DisposeAsync();
+            }
+
+            if (!UseCiServices)
+            {
+                await StopContainerAsync(redisContainerName);
+                await StopContainerAsync(postgresContainerName);
+            }
+        }
+
+        silos.AssertNoneDied();
     }
 
     protected override void Dispose(bool disposing)
@@ -675,7 +703,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public async Task ResetDatabaseAsync()
     {
-        while (runningTestPlugins.TryTake(out var instanceId)) UnregisterOnboardingProviderForTests(instanceId);
+        await runningPluginInstances.StopAllAsync();
         BlueprintHttpResponder = null;
         WidgetHttpResponder = null;
         VirtualDevicesHttpResponder = null;
@@ -683,6 +711,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         DiscordWebhookHttpResponder = null;
         InstallFaultInjector.Disarm();
         WorkflowInsertFaultInjector.Disarm();
+        silos.AssertNoneDied();
         await resetLock.WaitAsync();
         var devicesMayBeStale = false;
         try
@@ -748,8 +777,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             resetLock.Release();
         }
     }
-
-    protected virtual bool KeepsPoolAuthorityAcrossResets => false;
 
     private async Task DeleteRateLimitCountersAsync()
     {
@@ -886,7 +913,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                   -- The host's data-protection ring is cached in memory and never follows a key made later, so wiping
                   -- the keys under it leaves ciphertext written with the old key unreadable after the next reload.
                   AND {{TestResetTablePolicy.ExclusionPredicate}}
-                  {{(KeepsPoolAuthorityAcrossResets ? "AND format('%I.%I', schemaname, tablename) <> 'integration.integration_settings'" : "")}};
+                  AND format('%I.%I', schemaname, tablename) <> 'integration.integration_settings';
                 """,
                 connection))
             await using (var reader = await list.ExecuteReaderAsync())
@@ -906,9 +933,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             truncateStatement =
                 $"TRUNCATE TABLE {string.Join(", ", tables)} RESTART IDENTITY CASCADE;"
-                + (KeepsPoolAuthorityAcrossResets
-                    ? $" DELETE FROM integration.integration_settings WHERE \"IntegrationKey\" <> '{Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey}';"
-                    : "");
+                + $" DELETE FROM integration.integration_settings WHERE \"IntegrationKey\" <> '{Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey}';";
         }
 
         await using (var lockTimeout = new NpgsqlCommand("SET lock_timeout = '15s';", connection))
@@ -1209,16 +1234,25 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     internal async Task<Guid> CreateRunningPluginInstanceAsync(string pluginTypeId, string displayName, IReevePlugin plugin)
     {
         var instanceId = Guid.NewGuid();
-        await RegisterTestPluginAsync(Services, instanceId, plugin, pluginTypeId);
-        runningTestPlugins.Add(instanceId);
+        await AwaitAppliedAsync();
+        runningPluginInstances.Add(Services, instanceId, pluginTypeId, plugin);
         await CreatePluginInstanceAsync(pluginTypeId, displayName, isEnabled: true, instanceId);
         return instanceId;
     }
 
-    internal async Task RegisterTestPluginAsync(IServiceProvider host, Guid instanceId, IReevePlugin plugin, string pluginTypeId)
+    internal async Task RunPluginInstanceAsync(Guid instanceId, params IEnumerable<IServiceProvider> hosts)
+    {
+        await PublishPluginInstanceAsync(instanceId);
+        foreach (var host in hosts.DefaultIfEmpty(Services))
+        {
+            await runningPluginInstances.RunAsync(host, instanceId);
+        }
+    }
+
+    internal async Task AddTestPluginAsync(IServiceProvider host, Guid instanceId, IReevePlugin plugin, string pluginTypeId)
     {
         await AwaitAppliedAsync();
-        host.GetRequiredService<PluginInstanceManager>().RegisterTestPlugin(instanceId, plugin, pluginTypeId);
+        host.GetRequiredService<AddedRemotePlugins>().Add(instanceId, pluginTypeId, plugin);
     }
 
     public async Task<Guid> CreateStoppedPluginInstanceAsync(string pluginTypeId, string displayName)
@@ -1251,7 +1285,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     public void UnregisterOnboardingProviderForTests(Guid instanceId)
-        => Services.GetRequiredService<PluginInstanceManager>().UnregisterTestPlugin(instanceId);
+        => Services.GetRequiredService<AddedRemotePlugins>().Remove(instanceId);
 
     public async Task<Guid> CreateDeviceWithPluginInstanceAsync(string sourceId, string friendlyName, Guid pluginInstanceId)
     {

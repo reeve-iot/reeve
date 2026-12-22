@@ -145,7 +145,7 @@ public sealed class WaitForTriggerLargePayloadTests
                     Arg.Do<IReadOnlyDictionary<string, object?>>(readerInputs.Add),
                     Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
                 .Returns(new Dictionary<string, object?>());
-            var readerFactory = Substitute.For<IWorkflowBlockFactory>();
+            var readerFactory = SubstituteBlockFactory.Create();
             readerFactory.BlockTypeId.Returns("reader-block");
             readerFactory.DisplayName.Returns("Reader");
             readerFactory.Create().Returns(reader);

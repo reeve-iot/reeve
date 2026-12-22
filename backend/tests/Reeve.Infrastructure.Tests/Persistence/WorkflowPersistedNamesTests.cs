@@ -88,13 +88,17 @@ public sealed class WorkflowPersistedNamesTests
             column failure_reason
             column id
             column outputs_json
+            column owner_user_id
             column result_outputs_json
+            column start_chain
+            column start_kind
             column started_at_utc
             column status
             column trigger_id
             column workflow_id
             column workflow_version_id
         automation.workflow_execution_log_entries <- WorkflowExecutionLogEntry
+            column AttemptNumber
             column BlockTypeId
             column CallStackJson
             column DataJson
@@ -125,6 +129,7 @@ public sealed class WorkflowPersistedNamesTests
             column workflow_version
             check CK_workflow_executions_state_status = status IN ('Pending','Running','Sleeping','Waiting','Completed','Failed','Cancelled','Suspended')
         automation.execution_node_log <- WorkflowExecutionStep
+            column AttemptNumber
             column DurationMs
             column EndedAt
             column ErrorJson

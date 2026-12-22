@@ -13,16 +13,11 @@ public interface IPluginRollCensus
 public sealed class PluginRollCensus(
     IClusterStatus status,
     ReplicaProcessIdentity process,
-    IOwnershipCoordinationMode coordinationMode,
     TimeProvider time) : IPluginRollCensus
 {
     public async Task<IReadOnlyList<RollCensusMember>> ReadAsync(CancellationToken cancellationToken = default)
     {
         var self = process.Local;
-        if (!coordinationMode.IsClustered)
-        {
-            return [new RollCensusMember(self.ReplicaId, self.ProcessId)];
-        }
 
         var read = await ClusterStatusReads.ReadBoundedAsync(status, time, cancellationToken).ConfigureAwait(false);
         var counted = read.Members.Where(ReplicaCounted.IsCounted).ToList();

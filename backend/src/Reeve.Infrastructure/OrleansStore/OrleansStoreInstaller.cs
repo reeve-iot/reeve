@@ -2,13 +2,13 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
-using Reeve.Infrastructure.Cluster.HostWindow;
+using Reeve.Infrastructure.Startup;
 
 namespace Reeve.Infrastructure.OrleansStore;
 
 public sealed partial class OrleansStoreInstaller(
     IOptions<OrleansDatabaseOptions> options,
-    IHostWindowCheck window,
+    LiveBackends backends,
     ILogger<OrleansStoreInstaller> logger)
 {
     private const string VersionTable = $"{OrleansDatabaseOptions.SchemaName}.reeve_cluster_store";
@@ -30,8 +30,8 @@ public sealed partial class OrleansStoreInstaller(
         await transaction.AdvisoryXactLockAsync(InstallLock, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         var found = await ReadVersionAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
-        var otherMembersLive = await window.OtherMembersLiveAsync(cancellationToken).ConfigureAwait(false);
-        var action = OrleansStoreDecision.Decide(found, expected, otherMembersLive);
+        var others = await backends.ReadOthersAsync(cancellationToken).ConfigureAwait(false);
+        var action = OrleansStoreDecision.Decide(found, expected, others.Count > 0);
         await ApplyAsync(action, connection, transaction, expected, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
@@ -94,7 +94,7 @@ public sealed partial class OrleansStoreInstaller(
         OrleansStoreAction.Keep => Task.CompletedTask,
         OrleansStoreAction.Install => InstallAsync(connection, transaction, expected, cancellationToken),
         OrleansStoreAction.Recreate => RecreateAsync(connection, transaction, expected, cancellationToken),
-        OrleansStoreAction.Refuse refusal => throw new HostWindowRefusedException(refusal.Reason),
+        OrleansStoreAction.Refuse refusal => throw new StartRefusedException(refusal.Reason),
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
 
@@ -164,7 +164,7 @@ public sealed partial class OrleansStoreInstaller(
         return tableExists
             && await ScalarAsync(connection, transaction, $"SELECT version FROM {VersionTable} LIMIT 1", cancellationToken)
                 .ConfigureAwait(false) is string text
-            ? new StoreVersion(text)
+            ? StoreVersion.Stored(text)
             : null;
     }
 
