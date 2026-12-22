@@ -54,6 +54,7 @@ public sealed class WorkloadNetworkAttachmentInstallGateApiTests : IDisposable
         TestAuthHandler.UserName = defaultUserName;
         factory.Clock.Reset();
         factory.GitHubHttpResponder = null;
+        factory.PoolsAcceptEveryBuild = false;
     }
 
     [Fact]
@@ -269,6 +270,7 @@ public sealed class WorkloadNetworkAttachmentInstallGateApiTests : IDisposable
     [Fact]
     public async Task An_auto_update_of_an_operatorNetwork_workload_proceeds_without_refusing()
     {
+        factory.PoolsAcceptEveryBuild = true;
         await SeedAdministratorAsync();
         var (repoId, dll) = await SeedDeploymentReleaseAsync("octocat/autoupdate-plugin", "1.0.0");
         ConfigureAssetDownload(dll);
