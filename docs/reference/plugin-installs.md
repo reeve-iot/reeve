@@ -88,8 +88,8 @@ that left a static, a thread or a subscribed handler behind keeps that context a
 assembly stays loaded in the pool process — records gone, artifact gone, registry entry gone, code still running —
 until the pool process ends. The removal itself is durable across a restart on every replica that deleted the
 artifact: with no installation record, boot self-heal re-pulls nothing and the boot scan finds nothing to register. It
-is the running pool process that may still be holding the plugin, so restart the pool's container when a native
-plugin has to actually stop, which also empties the files directory where the pool keeps what it fetched.
+is the running pool process that may still be holding the plugin, so restart the pool, every replica of it, when
+a native plugin has to actually stop, which also empties the files directories where the pool keeps what it fetched.
 
 ### Auto-update and permissions are addressed by the type
 
@@ -456,7 +456,7 @@ A disk pass runs once per completed update per replica, and it waits for the wri
 3. It skips every version directory that this process still uses, and logs that it kept it with the text `a running
    plugin, an open scope or a registered type still uses it`. A version directory is in use when it holds (or, for a
    build loaded from `<version>/<framework>/`, holds below it) the assembly of a running instance, of a registered
-   pooled type, of the current owner of a pooled type's workflow blocks, triggers and alert subscribers, or of an open
+   pooled type, of the current owner of a pooled type's workflow blocks and alert subscribers, or of an open
    scope. A scope holds its directory from the moment it opens until it is closed or the pool process that ran it is
    lost. This replica's registry is what protects the running code of this replica, whatever versions the
    records named before.
