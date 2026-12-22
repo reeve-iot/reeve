@@ -9,6 +9,9 @@ checked against.
 
 Added:
 
+- **A page for one plugin pool.** The name of a pool on the Pools tab opens its page: its replicas and their state, which
+  instances run on each with their health and fault, the pool's open alerts, its actions, its deployment and its log. The
+  pool alerts lead there ([the page of one pool](docs/operations/plugin-pools.md#the-page-of-one-pool)).
 - **Spread plugins evenly over a pool's replicas.** A button on the card of a pool with more than one active replica
   moves running plugins until the replicas' counts differ by at most one; each moved plugin restarts once
   ([spreading the plugins](docs/operations/plugin-pools.md#spreading-the-plugins-over-the-replicas)).
