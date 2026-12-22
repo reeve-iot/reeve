@@ -21,7 +21,7 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
                status sections, command rows, boot state, roll turns,
                backend cluster membership and reminders (schema cluster)
    Redis:      hint bus, member-ask transport, window claims, SignalR backplane,
-               sessions and sign-in flow stores, rate-limit counters
+               sessions and sign-in flow stores
 ```
 
 ## The cluster library
@@ -59,11 +59,10 @@ nothing whose loss breaks correctness. Each Redis use states what happens when R
 
 ### State kept in Redis has no in-memory twin
 
-Repair-flow sessions and widget previews live in Redis at every replica count. There is no in-memory implementation in
-production and no backend switch. Nothing pins a follow-up request to the replica that served the first one, so a
-per-replica store would break the flow. While Redis is down these flows fail closed, as sessions do. The second-factor,
-passkey, step-up and OIDC hand-off stores follow the same rule on PostgreSQL. A new store for cross-request state is
-written against Redis or PostgreSQL
+Repair-flow sessions live in Redis at every replica count. There is no in-memory implementation in production and no
+backend switch. Nothing pins a follow-up request to the replica that served the first one, so a per-replica store would
+break the flow. While Redis is down these flows fail closed. The second-factor, passkey, step-up and OIDC hand-off stores
+follow the same rule on PostgreSQL. A new store for cross-request state is written against Redis or PostgreSQL
 ([no correctness-critical state in one replica's memory](constraints.md#no-correctness-critical-state-in-one-replicas-memory)).
 
 ## The backend cluster
@@ -303,7 +302,6 @@ fallback ([constraint](constraints.md#advisory-locks)). Without the fallback a s
 |---|---|---|
 | Fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
 | Workflow run slots (`Parallel`, `Queued`), camera viewer and event-media slots | PostgreSQL held slot | Admits |
-| OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
 Fire de-duplication and cooldowns are best effort, so they are not worth a database write per event. A slot is held by

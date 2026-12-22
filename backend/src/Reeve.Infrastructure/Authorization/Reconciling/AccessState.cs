@@ -36,7 +36,9 @@ public sealed class AccessState
     public DeviceViewers ViewersOf(Guid logicalDeviceId) =>
         deviceViewers.TryGetValue(logicalDeviceId, out var viewers) ? viewers : defaultViewers;
 
-    internal IReadOnlyCollection<string> RoleCodesOf(Guid userId) =>
+    public UserStatus? StatusOf(Guid userId) => users.TryGetValue(userId, out var user) ? user.Status : null;
+
+    public IReadOnlyCollection<string> RoleCodesOf(Guid userId) =>
         users.TryGetValue(userId, out var user) ? user.RoleCodes : EmptyCodes;
 
     internal UserAccessContext ContextOf(Guid userId, IReadOnlyCollection<string> codes)

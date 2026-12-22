@@ -19,12 +19,10 @@ public sealed class DeviceUpdatesHub : Hub
     public const string DeviceEventOccurredMethod = "deviceEventOccurred";
     public const string PhysicalDeviceRemovedMethod = "physicalDeviceRemoved";
 
-    private readonly IUserConnectionRegistry userConnections;
     private readonly ILogger<DeviceUpdatesHub> logger;
 
-    public DeviceUpdatesHub(IUserConnectionRegistry userConnections, ILogger<DeviceUpdatesHub> logger)
+    public DeviceUpdatesHub(ILogger<DeviceUpdatesHub> logger)
     {
-        this.userConnections = userConnections;
         this.logger = logger;
     }
 
@@ -39,7 +37,6 @@ public sealed class DeviceUpdatesHub : Hub
 
         if (TryGetUserId(out var userId))
         {
-            userConnections.Add(userId, Context.ConnectionId);
             await Groups.AddToGroupAsync(Context.ConnectionId, Reeve.Application.Devices.DeviceViewers.GroupName(userId));
             if (!TokenPrincipalScope.IsToken(Context.User))
             {
@@ -47,15 +44,6 @@ public sealed class DeviceUpdatesHub : Hub
             }
         }
         await base.OnConnectedAsync();
-    }
-
-    public override async Task OnDisconnectedAsync(Exception? exception)
-    {
-        if (TryGetUserId(out var userId))
-        {
-            userConnections.Remove(userId, Context.ConnectionId);
-        }
-        await base.OnDisconnectedAsync(exception);
     }
 
     public async Task SetDeviceStream(bool enabled)

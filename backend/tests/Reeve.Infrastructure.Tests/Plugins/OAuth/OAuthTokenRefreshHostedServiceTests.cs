@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Auditing;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.OAuth;
@@ -76,7 +75,6 @@ public sealed class OAuthTokenRefreshHostedServiceTests : IDisposable
             serviceProvider.GetRequiredService<IServiceScopeFactory>(),
             httpClientFactory,
             Options.Create(options),
-            new SafeModeState(false, null),
             new OAuthReauthAlert(Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), Substitute.For<IServiceScopeFactory>(), Substitute.For<ILogger<OAuthReauthAlert>>()),
             new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
             logger);
@@ -145,7 +143,6 @@ public sealed class OAuthTokenRefreshHostedServiceTests : IDisposable
                 MaxTransientRefreshFailures = 3,
                 MinSecondsBetweenRefreshAttempts = minSecondsBetweenAttempts,
             }),
-            new SafeModeState(false, null),
             new OAuthReauthAlert(Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), Substitute.For<IServiceScopeFactory>(), Substitute.For<ILogger<OAuthReauthAlert>>()),
             new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
             logger);
@@ -327,39 +324,6 @@ public sealed class OAuthTokenRefreshHostedServiceTests : IDisposable
         var decryptedRefresh = dataProtector.Unprotect(tokenRecord.RefreshTokenEncrypted!);
         decryptedRefresh.Should().Be("brand-new-refresh",
             because: "rotated refresh token from provider must replace the old one");
-    }
-
-    [Fact]
-    public async Task RefreshDueTokens_is_idle_when_safe_mode_is_active()
-    {
-        await SeedInstanceWithTokenAsync(DateTimeOffset.UtcNow.AddMinutes(4));
-
-        var callCount = 0;
-        tokenHttpHandler.ResponseFactory = _ =>
-        {
-            callCount++;
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(
-                    "{\"access_token\":\"tok\",\"expires_in\":3600,\"token_type\":\"Bearer\"}",
-                    System.Text.Encoding.UTF8, "application/json"),
-            };
-        };
-
-        var logger = LoggerFactory.Create(_ => { }).CreateLogger<OAuthClientTokenRefreshRunner>();
-        var safeModeRunner = new OAuthClientTokenRefreshRunner(
-            serviceProvider.GetRequiredService<IServiceScopeFactory>(),
-            httpClientFactory,
-            Options.Create(options),
-            new SafeModeState(true, null),
-            new OAuthReauthAlert(Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), Substitute.For<IServiceScopeFactory>(), Substitute.For<ILogger<OAuthReauthAlert>>()),
-            new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
-            logger);
-
-        await safeModeRunner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
-
-        callCount.Should().Be(0,
-            because: "safe mode must prevent any OAuth refresh");
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

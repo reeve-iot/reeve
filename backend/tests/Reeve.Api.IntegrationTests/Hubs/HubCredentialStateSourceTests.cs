@@ -3,7 +3,7 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Api.Hubs;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
@@ -25,10 +25,6 @@ public sealed class HubCredentialStateSourceTests(ReeveApiFactory factory)
         var anotherActiveUser = await factory.CreateUserAsync($"hub-state-other-{Guid.NewGuid():N}", SeedIds.HouseholdMemberRoleId);
         var disabledUser = await factory.CreateUserAsync($"hub-state-disabled-{Guid.NewGuid():N}", SeedIds.HouseholdMemberRoleId);
         var deletedUser = await factory.CreateUserAsync($"hub-state-deleted-{Guid.NewGuid():N}", SeedIds.HouseholdMemberRoleId);
-        using var sessionScope = factory.Services.CreateScope();
-        var sessionStore = sessionScope.ServiceProvider.GetRequiredService<ISessionStore>();
-        var sessionId = await sessionStore.CreateSessionAsync(activeUser,
-            new CurrentUserResponse(activeUser, "state-user", "State User", null, false, [], []));
         var livePatId = Guid.NewGuid();
         var expiredPatId = Guid.NewGuid();
         var revokedPatId = Guid.NewGuid();
@@ -48,35 +44,74 @@ public sealed class HubCredentialStateSourceTests(ReeveApiFactory factory)
                 PersonalAccessToken.Create(disabledPatId, disabledUser, "disabled-user", new string('d', 64), "12345678", now, null),
                 PersonalAccessToken.Create(deletedPatId, deletedUser, "deleted-user", new string('e', 64), "12345678", now, null));
             db.Users.Remove(db.Users.Single(x => x.Id == deletedUser));
+            db.UserSessions.AddRange(
+                Session("live", activeUser, now.AddHours(1)),
+                Session("expired", activeUser, now.AddMinutes(-1)),
+                Session("disabled", disabledUser, now.AddHours(1)));
             await db.SaveChangesAsync();
         }
 
         using var checkScope = factory.Services.CreateScope();
         var source = checkScope.ServiceProvider.GetRequiredService<IHubCredentialStateSource>();
-        var connections = new (string ConnectionId, HubCredential Credential, string? SessionStoreId)[]
+        var connections = new Dictionary<string, HubCredential>
         {
-            ("live-session", new HubCredential(activeUser, HubCredentialKind.Session, SessionCredentialFingerprint.Create(sessionId)), sessionId),
-            ("session-user-mismatch", new HubCredential(anotherActiveUser, HubCredentialKind.Session, SessionCredentialFingerprint.Create(sessionId)), sessionId),
-            ("live-pat", new HubCredential(activeUser, HubCredentialKind.PersonalAccessToken, livePatId.ToString()), null),
-            ("expired-pat", new HubCredential(activeUser, HubCredentialKind.PersonalAccessToken, expiredPatId.ToString()), null),
-            ("revoked-pat", new HubCredential(activeUser, HubCredentialKind.PersonalAccessToken, revokedPatId.ToString()), null),
-            ("disabled-user", new HubCredential(disabledUser, HubCredentialKind.PersonalAccessToken, disabledPatId.ToString()), null),
-            ("deleted-user", new HubCredential(deletedUser, HubCredentialKind.PersonalAccessToken, deletedPatId.ToString()), null),
-            ("missing-session", new HubCredential(activeUser, HubCredentialKind.Session, SessionCredentialFingerprint.Create("absent")), "absent"),
+            ["live-session"] = new(activeUser, HubCredentialKind.Session, SessionCredentialFingerprint.Create("live")),
+            ["expired-session"] = new(activeUser, HubCredentialKind.Session, SessionCredentialFingerprint.Create("expired")),
+            ["disabled-user-session"] = new(disabledUser, HubCredentialKind.Session, SessionCredentialFingerprint.Create("disabled")),
+            ["session-user-mismatch"] = new(anotherActiveUser, HubCredentialKind.Session, SessionCredentialFingerprint.Create("live")),
+            ["missing-session"] = new(activeUser, HubCredentialKind.Session, SessionCredentialFingerprint.Create("absent")),
+            ["live-pat"] = new(activeUser, HubCredentialKind.PersonalAccessToken, livePatId.ToString()),
+            ["expired-pat"] = new(activeUser, HubCredentialKind.PersonalAccessToken, expiredPatId.ToString()),
+            ["revoked-pat"] = new(activeUser, HubCredentialKind.PersonalAccessToken, revokedPatId.ToString()),
+            ["disabled-user"] = new(disabledUser, HubCredentialKind.PersonalAccessToken, disabledPatId.ToString()),
+            ["deleted-user"] = new(deletedUser, HubCredentialKind.PersonalAccessToken, deletedPatId.ToString()),
         };
         var aborted = new HashSet<string>(StringComparer.Ordinal);
         var registry = new CredentialConnectionRegistry();
-        var connectedAt = checkScope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().Subtract(TimeSpan.FromMinutes(3));
-        foreach (var (connectionId, credential, rawSessionId) in connections)
-            registry.Add(connectionId, credential, () => aborted.Add(connectionId), connectedAt, rawSessionId);
-        var revalidator = new HubCredentialRevalidationService(registry, source,
-            Options.Create(new HubCredentialRevalidationOptions { Interval = TimeSpan.FromSeconds(60) }),
-            checkScope.ServiceProvider.GetRequiredService<TimeProvider>(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<HubCredentialRevalidationService>.Instance);
+        foreach (var (connectionId, credential) in connections)
+            registry.Add(connectionId, credential, () => aborted.Add(connectionId));
+        var revalidator = new HubCredentialRevalidationService(registry, source, NullLogger<HubCredentialRevalidationService>.Instance);
         await revalidator.RunTickAsync();
 
-        aborted.Should().BeEquivalentTo("expired-pat", "revoked-pat", "disabled-user", "deleted-user", "session-user-mismatch", "missing-session");
+        aborted.Should().BeEquivalentTo("expired-pat", "revoked-pat", "disabled-user", "deleted-user", "session-user-mismatch", "missing-session",
+            "expired-session", "disabled-user-session");
     }
+
+    [Fact]
+    public async Task A_deleted_session_row_closes_its_socket_at_the_next_check_and_spares_the_users_other_session()
+    {
+        await factory.ResetDatabaseAsync();
+        var user = await factory.CreateUserAsync($"hub-session-{Guid.NewGuid():N}", SeedIds.HouseholdMemberRoleId);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var expiresAt = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow.AddHours(1);
+        db.UserSessions.AddRange(Session("signed-out", user, expiresAt), Session("kept", user, expiresAt));
+        await db.SaveChangesAsync();
+        var closed = new List<string>();
+        var registry = new CredentialConnectionRegistry();
+        foreach (var session in new[] { "signed-out", "kept" })
+            registry.Add(session, new HubCredential(user, HubCredentialKind.Session, SessionCredentialFingerprint.Create(session)), () => closed.Add(session));
+        var revalidator = new HubCredentialRevalidationService(registry,
+            scope.ServiceProvider.GetRequiredService<IHubCredentialStateSource>(), NullLogger<HubCredentialRevalidationService>.Instance);
+
+        await revalidator.RunTickAsync();
+        closed.Should().BeEmpty();
+
+        var key = SessionCredentialFingerprint.Create("signed-out");
+        await db.UserSessions.Where(session => session.Key == key).ExecuteDeleteAsync();
+        await revalidator.RunTickAsync();
+
+        closed.Should().Equal("signed-out");
+    }
+
+    private static UserSession Session(string id, Guid userId, DateTimeOffset expiresAt) => new()
+    {
+        Key = SessionCredentialFingerprint.Create(id),
+        UserId = userId,
+        UserName = "state-user",
+        CreatedAt = expiresAt.AddHours(-2),
+        ExpiresAt = expiresAt,
+    };
 
     [Fact]
     public async Task Production_host_tracks_and_removes_authenticated_hub_connections()

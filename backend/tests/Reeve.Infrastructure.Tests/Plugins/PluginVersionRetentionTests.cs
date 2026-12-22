@@ -138,7 +138,7 @@ public sealed class PluginVersionRetentionTests
     public void The_replaced_version_is_what_this_replica_ran_before_and_not_the_target(
         ReplicaTypeState state, string? version, string? expected)
     {
-        var read = new TypeRuntimeState("acme", state, version, SafeModeCause.Off, []);
+        var read = new TypeRuntimeState("acme", state, version, []);
 
         PluginVersionRetention.ReplacedVersion(() => read, target: "1.3.0").Should().Be(expected);
     }

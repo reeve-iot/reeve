@@ -12,8 +12,8 @@ using NSubstitute;
 using Reeve.Api.Controllers;
 using Reeve.Application.Auditing;
 using Reeve.Application.Secrets;
+using Reeve.Infrastructure.Authentication.OneTime;
 using Reeve.Infrastructure.Plugins.OAuth;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Api.Tests.Controllers;
@@ -65,7 +65,7 @@ public sealed partial class PluginOAuthCallbackPageTests
     [Fact]
     public async Task A_provider_error_for_a_pending_state_announces_its_flow_and_step_under_the_page_policy_only()
     {
-        var (controller, httpContext, database) = Controller();
+        var (controller, httpContext, oneTimeTokens) = Controller();
 
         var result = await controller.Callback(null, KnownState, "access_denied", "The user denied access", null, CancellationToken.None);
 
@@ -76,7 +76,7 @@ public sealed partial class PluginOAuthCallbackPageTests
         announcement.Message.GetProperty("stepId").GetString().Should().Be("connect");
         httpContext.Response.Headers.ContentSecurityPolicy.Should().ContainSingle()
             .Which.Should().Contain($"'sha256-{ScriptHash(html)}'");
-        await database.DidNotReceiveWithAnyArgs().StringGetDeleteAsync(default, default);
+        await oneTimeTokens.DidNotReceiveWithAnyArgs().TakeAsync(default!, default!, default);
     }
 
     [Theory]
@@ -126,15 +126,14 @@ public sealed partial class PluginOAuthCallbackPageTests
             Arg.Any<CancellationToken>());
     }
 
-    private static (PluginOAuthCallbackController Controller, HttpContext HttpContext, IDatabase Database) Controller(IAuditWriter? audit = null)
+    private static (PluginOAuthCallbackController Controller, HttpContext HttpContext, IOneTimeTokens OneTimeTokens) Controller(IAuditWriter? audit = null)
     {
-        var database = Substitute.For<IDatabase>();
-        database.StringGetAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns(RedisValue.Null);
-        database.StringGetAsync(OAuthStepHandler.BuildStateKey(KnownState), Arg.Any<CommandFlags>())
-            .Returns(new RedisValue(JsonSerializer.Serialize(PendingState(), new JsonSerializerOptions(JsonSerializerDefaults.Web))));
-        var redis = Substitute.For<IConnectionMultiplexer>();
-        redis.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(database);
-        var handler = new OAuthStepHandler(redis, Options.Create(new PluginOAuthOptions()), Substitute.For<IAuditWriter>(),
+        var oneTimeTokens = Substitute.For<IOneTimeTokens>();
+        oneTimeTokens.PeekAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((byte[]?)null);
+        oneTimeTokens.TakeAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((byte[]?)null);
+        oneTimeTokens.PeekAsync(Arg.Any<string>(), OAuthStepHandler.BuildStateKey(KnownState), Arg.Any<CancellationToken>())
+            .Returns(JsonSerializer.SerializeToUtf8Bytes(PendingState(), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var handler = new OAuthStepHandler(oneTimeTokens, Options.Create(new PluginOAuthOptions()), Substitute.For<IAuditWriter>(),
             NullLogger<OAuthStepHandler>.Instance, Substitute.For<IPluginOAuthEgress>());
         var httpContext = new DefaultHttpContext();
         httpContext.Response.Headers.Append("Content-Security-Policy", "default-src 'self'; script-src 'self'");
@@ -144,7 +143,7 @@ public sealed partial class PluginOAuthCallbackPageTests
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
-        return (controller, httpContext, database);
+        return (controller, httpContext, oneTimeTokens);
     }
 
     private static OAuthStateRecord PendingState() => new()

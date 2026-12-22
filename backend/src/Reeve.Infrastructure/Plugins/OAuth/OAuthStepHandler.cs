@@ -7,15 +7,15 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Auditing;
 using Reeve.Application.Common;
 using Reeve.Application.Plugins.ConfigFlow;
+using Reeve.Infrastructure.Authentication.OneTime;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
-using StackExchange.Redis;
 
 using Reeve.Application.Secrets;
 namespace Reeve.Infrastructure.Plugins.OAuth;
 
 public sealed partial class OAuthStepHandler(
-    IConnectionMultiplexer redis,
+    IOneTimeTokens oneTimeTokens,
     IOptions<PluginOAuthOptions> options,
     IAuditWriter auditWriter,
     ILogger<OAuthStepHandler> logger,
@@ -23,8 +23,12 @@ public sealed partial class OAuthStepHandler(
 {
     public const string RedirectPath = "/api/plugins/oauth/callback";
 
+    private const string StatePurpose = "plugin-oauth-state";
+    private const string PendingTokensPurpose = "plugin-oauth-tokens";
+
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
     private readonly PluginOAuthOptions opts = options.Value;
+    private readonly TimeSpan lifetime = TimeSpan.FromSeconds(options.Value.StateTtlSeconds);
 
     public string? ValidateDefinition(OAuth2StepDefinition definition, string pluginTypeId)
     {
@@ -95,9 +99,7 @@ public sealed partial class OAuthStepHandler(
             ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(opts.StateTtlSeconds),
         };
 
-        var json = JsonSerializer.Serialize(record, JsonOpts);
-        var db = redis.GetDatabase();
-        await db.StringSetAsync(BuildStateKey(state), json, TimeSpan.FromSeconds(opts.StateTtlSeconds));
+        await oneTimeTokens.PutAsync(StatePurpose, BuildStateKey(state), JsonSerializer.SerializeToUtf8Bytes(record, JsonOpts), lifetime, cancellationToken);
 
         var queryParams = new Dictionary<string, string?>
         {
@@ -182,32 +184,13 @@ public sealed partial class OAuthStepHandler(
     public async Task<OAuthStateRecord?> ConsumeStateAsync(string state, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(state);
-        var key = BuildStateKey(state);
-        return ReadStateRecord(key, await redis.GetDatabase().StringGetDeleteAsync(key));
+        return Read<OAuthStateRecord>(await oneTimeTokens.TakeAsync(StatePurpose, BuildStateKey(state), cancellationToken));
     }
 
     public async Task<OAuthStateRecord?> PeekStateAsync(string state, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(state);
-        var key = BuildStateKey(state);
-        return ReadStateRecord(key, await redis.GetDatabase().StringGetAsync(key));
-    }
-
-    private OAuthStateRecord? ReadStateRecord(string key, RedisValue value)
-    {
-        if (value.IsNullOrEmpty)
-        {
-            return null;
-        }
-        try
-        {
-            return JsonSerializer.Deserialize<OAuthStateRecord>(((string)value)!, JsonOpts);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "OAuth state record at key {Key} could not be deserialised.", LogValue.Safe(key));
-            return null;
-        }
+        return Read<OAuthStateRecord>(await oneTimeTokens.PeekAsync(StatePurpose, BuildStateKey(state), cancellationToken));
     }
 
     public async Task SavePendingTokensAsync(string flowId, string stepId, PendingOAuthTokens tokens, CancellationToken cancellationToken)
@@ -215,36 +198,26 @@ public sealed partial class OAuthStepHandler(
         ArgumentException.ThrowIfNullOrWhiteSpace(flowId);
         ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
         ArgumentNullException.ThrowIfNull(tokens);
-        var db = redis.GetDatabase();
-        var json = JsonSerializer.Serialize(tokens, JsonOpts);
-        await db.StringSetAsync(BuildPendingTokensKey(flowId, stepId), json, TimeSpan.FromSeconds(opts.StateTtlSeconds));
+        await oneTimeTokens.PutAsync(
+            PendingTokensPurpose, BuildPendingTokensKey(flowId, stepId), JsonSerializer.SerializeToUtf8Bytes(tokens, JsonOpts), lifetime, cancellationToken);
     }
 
     public async Task<PendingOAuthTokens?> ConsumePendingTokensAsync(string flowId, string stepId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(flowId);
         ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
-        var db = redis.GetDatabase();
-        var value = await db.StringGetDeleteAsync(BuildPendingTokensKey(flowId, stepId));
-        if (value.IsNullOrEmpty) return null;
-        try
-        {
-            return JsonSerializer.Deserialize<PendingOAuthTokens>(((string)value)!, JsonOpts);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Pending OAuth tokens for flow {FlowId} step {StepId} could not be deserialised.", LogValue.Safe(flowId), LogValue.Safe(stepId));
-            return null;
-        }
+        return Read<PendingOAuthTokens>(await oneTimeTokens.TakeAsync(PendingTokensPurpose, BuildPendingTokensKey(flowId, stepId), cancellationToken));
     }
 
     public async Task<bool> HasPendingTokensAsync(string flowId, string stepId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(flowId);
         ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
-        var db = redis.GetDatabase();
-        return await db.KeyExistsAsync(BuildPendingTokensKey(flowId, stepId));
+        return await oneTimeTokens.PeekAsync(PendingTokensPurpose, BuildPendingTokensKey(flowId, stepId), cancellationToken) is not null;
     }
+
+    private static T? Read<T>(byte[]? payload) where T : class =>
+        payload is null ? null : JsonSerializer.Deserialize<T>(payload, JsonOpts);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "OAuth flow {FlowId} for plugin type {PluginTypeId}: built authorisation URL (PKCE={Pkce}, scopes={Scopes}).")]
     private static partial void LogAuthorisationUrlBuilt(ILogger logger, string flowId, string pluginTypeId, bool pkce, string scopes);

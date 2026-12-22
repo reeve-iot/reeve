@@ -32,8 +32,6 @@ internal sealed partial class PluginInstallActivator(
 
     private bool IsStopping => runtimeRecords.IsStopping;
 
-    private bool InSafeMode => runtimeRecords.SafeMode != SafeModeCause.Off;
-
     public Task<ActivationOutcome> EnsureLocalAndActivateAsync(PluginInstallEvent installEvent, CancellationToken cancellationToken) =>
         EnsureLocalAndActivateAsync(installEvent, RegistryCommits.Immediate, cancellationToken);
 
@@ -157,15 +155,6 @@ internal sealed partial class PluginInstallActivator(
                 pluginTypeId);
             hostFailure = $"the enabled instances could not be read: {ex.Message}";
             notRunning = [];
-        }
-
-        if (InSafeMode)
-        {
-            calls.AddRange(runningIds.Select(id => new ActivationCall(
-                CallKind.Reload, new FaultSubject.Instance(id), new CallResult.SkippedSafeMode())));
-            calls.AddRange(notRunning.Select(id => new ActivationCall(
-                CallKind.Start, new FaultSubject.Instance(id), new CallResult.SkippedSafeMode())));
-            return hostFailure;
         }
 
         foreach (var instanceId in runningIds)

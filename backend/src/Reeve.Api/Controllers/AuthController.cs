@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authentication;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
@@ -21,7 +20,6 @@ public sealed partial class AuthController(
     IAuthService authService,
     ISessionStore sessionStore,
     IAuditWriter auditWriter,
-    ISafeModeState safeModeState,
     IOidcHandoffStore oidcHandoffStore,
     IDeploymentCapabilities deploymentCapabilities) : ReeveControllerBase
 {
@@ -33,16 +31,8 @@ public sealed partial class AuthController(
     private readonly IAuthService authService = authService;
     private readonly ISessionStore sessionStore = sessionStore;
     private readonly IAuditWriter auditWriter = auditWriter;
-    private readonly ISafeModeState safeModeState = safeModeState;
     private readonly IOidcHandoffStore oidcHandoffStore = oidcHandoffStore;
     private readonly IDeploymentCapabilities deploymentCapabilities = deploymentCapabilities;
-
-    private ObjectResult OidcDisabledInSafeMode()
-    {
-        return StatusCode(
-            StatusCodes.Status503ServiceUnavailable,
-            CreateProblem(StatusCodes.Status503ServiceUnavailable, "OIDC is disabled while the host is running in safe mode."));
-    }
 
     /// <summary>Authenticates a user and creates a new session.</summary>
     [HttpPost("login")]
@@ -148,10 +138,6 @@ public sealed partial class AuthController(
     [ProducesResponseType<IReadOnlyCollection<OidcProviderSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyCollection<OidcProviderSummaryResponse>>> GetOidcProviders(CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            return Ok(Array.Empty<OidcProviderSummaryResponse>());
-        }
         return Ok(await authService.GetOidcProvidersAsync(cancellationToken));
     }
 
@@ -160,10 +146,6 @@ public sealed partial class AuthController(
     [ProducesResponseType<LoginOptionsResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<LoginOptionsResponse>> GetLoginOptions(CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            return Ok(new LoginOptionsResponse(true, []));
-        }
         return Ok(await authService.GetLoginOptionsAsync(cancellationToken));
     }
 
@@ -174,12 +156,6 @@ public sealed partial class AuthController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<OidcChallengeClientResponse>> CreateOidcChallenge([FromBody] OidcChallengeRequest request, CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            return StatusCode(
-                StatusCodes.Status503ServiceUnavailable,
-                CreateProblem(StatusCodes.Status503ServiceUnavailable, "OIDC is disabled while the host is running in safe mode."));
-        }
         try
         {
             var response = await authService.CreateOidcChallengeAsync(request, cancellationToken);
@@ -210,11 +186,6 @@ public sealed partial class AuthController(
         [FromQuery] string? bindingChallenge,
         CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            return OidcDisabledInSafeMode();
-        }
-
         if (!string.Equals(client, NativeOidcDefaults.NativeClient, StringComparison.Ordinal))
         {
             return BadRequest(CreateProblem(
@@ -263,10 +234,6 @@ public sealed partial class AuthController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> OidcCallback([FromQuery] OidcCallbackQuery query, CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            return OidcDisabledInSafeMode();
-        }
         try
         {
             if (ValidateOidcCookies(query, out var signedPkce) is { } invalidCookies)
@@ -380,11 +347,6 @@ public sealed partial class AuthController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> ExchangeNativeOidcHandoff([FromBody] OidcNativeExchangeRequest request, CancellationToken cancellationToken)
     {
-        if (safeModeState.IsActive)
-        {
-            return OidcDisabledInSafeMode();
-        }
-
         OidcHandoffTicket ticket;
         try
         {
