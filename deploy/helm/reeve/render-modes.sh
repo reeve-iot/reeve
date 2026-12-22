@@ -10,7 +10,6 @@ SETS=(
   --set "secrets.oidcStateSigningKey.value=render-modes-harness-oidc-state-key-48chars-x"
   --set redis.builtin.enabled=true
   --set redis.builtin.allowNoPassword=true
-  --set "cluster.ask.keySource.value=render-modes-harness-cluster-ask-key-48-chars-xx"
   --set "assetlinks.releaseFingerprint=00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
 )
 
@@ -26,7 +25,6 @@ K_RE_BACKEND='-backend$'
 K_REPLICA_ID_NAME='name: REPLICA_ID'
 K_FIELD_PATH_NAME='fieldPath: metadata.name'
 K_RE_REL_BACKEND='^rel-reeve-backend$'
-K_RE_REL_CLUSTER_ASK='^rel-reeve-cluster-ask$'
 
 pass=0 fail=0
 ok()   { echo "  PASS: $1"; pass=$((pass+1)); }
@@ -199,9 +197,9 @@ ONLY=""
 if [[ "${1:-}" = "--only" ]]; then
   ONLY="${2:-}"
   case "$ONLY" in
-    r|s|t|u|redismem|sd|gw|fh|rm|be|fe|er|cl|ask|pool|silo|mp) ;;
+    r|s|t|u|redismem|sd|gw|fh|rm|be|fe|er|cl|pool|silo|mp) ;;
     "") echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2 ;;
-    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, redismem, sd, gw, fh, rm, be, fe, er, cl, ask, pool, silo, mp)" >&2; exit 2 ;;
+    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, redismem, sd, gw, fh, rm, be, fe, er, cl, pool, silo, mp)" >&2; exit 2 ;;
   esac
 elif [[ -n "${1:-}" ]]; then
   echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2
@@ -699,6 +697,7 @@ refuses "(be-7) persistence.plugins.enabled=false is refused" "persistence.plugi
 refuses "(be-7) databaseMigration.enabled=true is refused" "databaseMigration was removed in 1.6.0" "${SETS[@]}" --set databaseMigration.enabled=true
 refuses "(be-7) cluster.fullStopUpgrade=false is refused, naming backend.strategy" "cluster.fullStopUpgrade was removed in 1.6.0: .*backend.strategy=RollingUpdate" "${SETS[@]}" --set cluster.fullStopUpgrade=false
 refuses "(be-7) cluster.rollingUpdate.partition is refused" "cluster.rollingUpdate was removed in 1.6.0" "${SETS[@]}" --set cluster.rollingUpdate.partition=0
+refuses "(be-7) a cluster.ask block left in the values is refused" "cluster.ask was removed in 1.6.0: .*Remove the cluster.ask block" "${SETS[@]}" --set cluster.ask.allowNoKey=true
 fi
 
 if [[ -z "$ONLY" ]]; then
@@ -1613,105 +1612,6 @@ cl_ing_short="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=tr
 [[ "$(ann "$(doc "$cl_ing_short" Ingress '^rel-reeve$')" proxy-read-timeout)" = 60 ]] \
   && ok "(cl-6) the /api read timeout follows cluster.proxyReadTimeoutSeconds" \
   || bad "(cl-6) the /api read timeout must equal cluster.proxyReadTimeoutSeconds"
-fi
-
-if want ask; then
-echo "== (ask) the replicas' Ask relay is authenticated by default =="
-ASK_NONE=(--set cluster.ask.keySource.value=)
-askenv() { printf '%s\n' "$2" | grep -A1 "name: $1\$" | sed -n 's/^ *value: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' | head -n1; }
-hasenv() { grep -q "name: $1\$" <<<"$2"; }
-askvol() { grep -A4 -- "- name: secret-$2\$" <<<"$1"; }
-
-ask_default="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" 2>&1)"
-ask_default_backend="$(doc "$ask_default" Deployment "$K_RE_REL_BACKEND")"
-if grep -qE '^  key: "[A-Za-z0-9]{64}"$' <<<"$(doc "$ask_default" Secret "$K_RE_REL_CLUSTER_ASK")" \
-  && [[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_default_backend")" = /run/reeve-secrets/cluster-ask/key ]] \
-  && grep -q 'secretName: rel-reeve-cluster-ask$' <<<"$(askvol "$ask_default_backend" cluster-ask)" \
-  && grep -q 'mountPath: /run/reeve-secrets/cluster-ask$' <<<"$ask_default_backend" \
-  && ! hasenv Cluster__Redis__AllowNoAskAuthenticationKey "$ask_default_backend" \
-  && ! hasenv Cluster__Redis__AcceptUnauthenticatedAsks "$ask_default_backend"; then
-  ok "(ask) default: a generated 64-character key in rel-reeve-cluster-ask, mounted and read by the backend as a file"
-else
-  bad "(ask) by default the chart must generate the Ask key into rel-reeve-cluster-ask and hand it to the backend as a file"
-fi
-refuses "(ask) under ArgoCD with no keySource the render is refused, naming the out-of-band Secret" \
-  "cannot keep a generated key across syncs" "${SETS[@]}" "${ASK_NONE[@]}" --set argocd.enabled=true
-ask_argocd="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set argocd.enabled=true \
-  --set cluster.ask.keySource.existingSecret.name=rel-reeve-cluster-ask-auth --set cluster.ask.keySource.existingSecret.key=key 2>&1)"
-if grep -q 'secretName: rel-reeve-cluster-ask-auth$' <<<"$(askvol "$(doc "$ask_argocd" Deployment "$K_RE_REL_BACKEND")" cluster-ask)" \
-  && [[ -z "$(doc "$ask_argocd" Secret "$K_RE_REL_CLUSTER_ASK")" ]]; then
-  ok "(ask) under ArgoCD an out-of-band existingSecret renders and the chart creates no key of its own"
-else
-  bad "(ask) under ArgoCD an existingSecret keySource must render and replace the generated Secret"
-fi
-
-ask_value_backend="$(tmpl backend-deployment.yaml)"
-[[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_value_backend")" = /run/reeve-secrets/cluster-ask/key ]] \
-  && grep -q 'key: "render-modes-harness-cluster-ask-key-48-chars-xx"' <<<"$(tmpl secret.yaml)" \
-  && ok "(ask) a keySource.value goes into rel-reeve-cluster-ask and is read as a file" \
-  || bad "(ask) a keySource.value must be stored in rel-reeve-cluster-ask and read through the mounted file"
-
-ask_existing="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.existingSecret.name=ask-auth --set cluster.ask.keySource.existingSecret.key=k 2>&1)"
-ask_existing_vol="$(askvol "$(doc "$ask_existing" Deployment "$K_RE_REL_BACKEND")" cluster-ask)"
-grep -q 'secretName: ask-auth$' <<<"$ask_existing_vol" && grep -q 'key: k$' <<<"$ask_existing_vol" \
-  && [[ -z "$(doc "$ask_existing" Secret "$K_RE_REL_CLUSTER_ASK")" ]] \
-  && ok "(ask) an existingSecret keySource mounts the named Secret and key" \
-  || bad "(ask) an existingSecret keySource must mount ask-auth/k and render no generated Secret"
-ask_existing_string="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.existingSecret=ask-auth-plain 2>&1)"
-grep -q 'secretName: ask-auth-plain$' <<<"$(askvol "$(doc "$ask_existing_string" Deployment "$K_RE_REL_BACKEND")" cluster-ask)" \
-  && ok "(ask) the string form of existingSecret names the Secret with the default key" \
-  || bad "(ask) existingSecret as a string must name the mounted Secret"
-
-ask_external="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.externalSecret.storeRef.name=vault --set cluster.ask.keySource.externalSecret.remoteRef.key=reeve/cluster-ask 2>&1)"
-ask_external_doc="$(doc "$ask_external" ExternalSecret "$K_RE_REL_CLUSTER_ASK")"
-grep -q 'key: "reeve/cluster-ask"' <<<"$ask_external_doc" && grep -q 'secretKey: key$' <<<"$ask_external_doc" \
-  && grep -q 'secretName: rel-reeve-cluster-ask$' <<<"$(askvol "$(doc "$ask_external" Deployment "$K_RE_REL_BACKEND")" cluster-ask)" \
-  && [[ -z "$(doc "$ask_external" Secret "$K_RE_REL_CLUSTER_ASK")" ]] \
-  && ok "(ask) an externalSecret keySource renders the ExternalSecret the backend mounts" \
-  || bad "(ask) an externalSecret keySource must render rel-reeve-cluster-ask as an ExternalSecret and mount it"
-
-ask_file="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.file=/run/csi/ask-key -s templates/backend-deployment.yaml 2>&1)"
-[[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_file")" = /run/csi/ask-key ]] \
-  && ! grep -q 'name: secret-cluster-ask$' <<<"$ask_file" \
-  && ok "(ask) a file keySource is passed through and mounts nothing" \
-  || bad "(ask) a file keySource must set the _FILE path and mount no Secret"
-ask_ref="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.ref=home:reeve/cluster#ask-key -s templates/backend-deployment.yaml 2>&1)"
-[[ "$(askenv Cluster__Redis__AskAuthenticationKey_REF "$ask_ref")" = 'home:reeve/cluster#ask-key' ]] \
-  && ! hasenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_ref" \
-  && ok "(ask) a ref keySource reaches the backend as _REF" \
-  || bad "(ask) a ref keySource must render Cluster__Redis__AskAuthenticationKey_REF"
-refuses "(ask) two sources for the key are refused" "cluster.ask.keySource has multiple secret sources" \
-  "${SETS[@]}" --set cluster.ask.keySource.file=/run/csi/ask-key
-
-ask_rotate="$(helm template rel "$CHART" "${SETS[@]}" --set cluster.ask.previousKeySource.value=render-modes-previous-cluster-ask-key-48-chars-x 2>&1)"
-ask_rotate_backend="$(doc "$ask_rotate" Deployment "$K_RE_REL_BACKEND")"
-[[ "$(askenv Cluster__Redis__AskAuthenticationPreviousKey_FILE "$ask_rotate_backend")" = /run/reeve-secrets/cluster-ask-previous/key ]] \
-  && grep -q 'secretName: rel-reeve-cluster-ask-previous$' <<<"$(askvol "$ask_rotate_backend" cluster-ask-previous)" \
-  && grep -q 'key: "render-modes-previous-cluster-ask-key-48-chars-x"' <<<"$(doc "$ask_rotate" Secret '^rel-reeve-cluster-ask-previous$')" \
-  && [[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_rotate_backend")" = /run/reeve-secrets/cluster-ask/key ]] \
-  && ok "(ask) a previousKeySource is mounted beside the key for a rotation" \
-  || bad "(ask) a previousKeySource must reach the backend as Cluster__Redis__AskAuthenticationPreviousKey_FILE"
-
-ask_intro="$(tmpl backend-deployment.yaml --set cluster.ask.acceptUnauthenticated=true)"
-[[ "$(askenv Cluster__Redis__AcceptUnauthenticatedAsks "$ask_intro")" = true ]] \
-  && [[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_intro")" = /run/reeve-secrets/cluster-ask/key ]] \
-  && ok "(ask) acceptUnauthenticated keeps the key and also accepts unsigned Asks during the introducing roll" \
-  || bad "(ask) acceptUnauthenticated=true must render Cluster__Redis__AcceptUnauthenticatedAsks=true beside the key"
-
-ask_open="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true 2>&1)"
-ask_open_backend="$(doc "$ask_open" Deployment "$K_RE_REL_BACKEND")"
-[[ "$(askenv Cluster__Redis__AllowNoAskAuthenticationKey "$ask_open_backend")" = true ]] \
-  && ! grep -q 'AskAuthenticationKey_' <<<"$ask_open_backend" \
-  && [[ -z "$(doc "$ask_open" Secret "$K_RE_REL_CLUSTER_ASK")" ]] \
-  && ok "(ask) allowNoKey runs the relay unauthenticated, says so to the backend and generates nothing" \
-  || bad "(ask) allowNoKey=true must render Cluster__Redis__AllowNoAskAuthenticationKey=true and no key"
-ask_open_argocd="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true --set argocd.enabled=true 2>&1)" \
-  && ok "(ask) allowNoKey also renders under ArgoCD" \
-  || bad "(ask) allowNoKey must render under ArgoCD: ${ask_open_argocd:0:200}"
-refuses "(ask) a previous key without a key is refused" "previousKeySource only verifies during a rotation" \
-  "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true --set cluster.ask.previousKeySource.value=render-modes-previous-cluster-ask-key-48-chars-x
-refuses "(ask) accepting unsigned Asks without a key is refused" "acceptUnauthenticated only applies while introducing" \
-  "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true --set cluster.ask.acceptUnauthenticated=true
 fi
 
 echo "== (managed) the managed configuration directory =="

@@ -10,7 +10,6 @@ SECRET_SETTINGS = (
     "BootstrapAdmin__InitialPassword", "Metrics__BearerToken", "Plugins__GitHubToken",
     "REEVE_POOL_TOKEN", "Plugins__Pools__Default__Token",
     "DataProtection__Kek", "DataProtection__KekPrevious",
-    "Cluster__Redis__AskAuthenticationKey", "Cluster__Redis__AskAuthenticationPreviousKey",
 )
 
 
