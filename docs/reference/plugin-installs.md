@@ -158,7 +158,11 @@ waiting its turn, or waiting at the commit barrier, keeps an old stamp while ano
 newest start is within the time a healthy phase is expected to take, the sweep waits quietly at information
 level. That time is the larger of the orchestrator's health-gate budget and its rollback timeout. Past it the update is stalled: every pass logs a
 warning and writes a failed `plugin.autoupdate.applied` audit row (`update_stalled`), and takes no candidate
-behind it. A candidate equal to the version already rolling is not waited behind; the install joins it.
+behind it.
+
+An open operation of the type is waited out as well, whatever its version. So is an install that finds one
+(`install_in_progress`) or a plugin pool that does not answer (`install_pool_not_answering`): the sweep logs the reason,
+writes no audit row, counts no attempt and parks nothing. The next pass tries again.
 
 A staged rollout is an attempt, not an application. The decision unit is a plugin type and a version, not one workload
 intent: an update fans out to one intent per instance, an approve starts rollouts the sweep never staged, and an
@@ -198,8 +202,7 @@ One rule decides exhaustion: spent attempts are always parked. Whoever finds a v
 for instance after a mode change cleared the park, creates the park again with one audit, so a version is never skipped
 without the operator being told. A newer candidate has its own budget and retires the older park; approve or reject also
 resets it. An install that fails before staging is not counted, but a rollout the install had already started is adopted
-so that a repeating fault cannot stage a new one on every pass. An operator's in-flight update to the same version is
-part of the attempt, so a candidate that joins it counts it. A fault while settling one subscription skips only that subscription for the pass.
+so that a repeating fault cannot stage a new one on every pass. A fault while settling one subscription skips only that subscription for the pass.
 
 The walk does not bound every phase: parameter staging and operator redeploy have no timer, so the expected time is a reporting threshold, not a point at which
 the walk gives up. The stage journal is not consulted, and the comparison uses the sweeping replica's clock

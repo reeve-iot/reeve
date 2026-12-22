@@ -20,7 +20,10 @@ using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Infrastructure.Plugins.Providers;
 using Reeve.Infrastructure.Repositories;
 using Xunit;
@@ -64,6 +67,8 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
     private Reeve.Application.Configuration.IDeploymentCapabilities capabilities =
         Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All;
 
+    private PluginPoolCheck poolCheck = Reeve.Tests.Shared.TestPoolChecks.Accepting;
+
     [Fact]
     public async Task A_background_auto_update_still_installs_with_the_plugin_install_switch_off()
     {
@@ -94,6 +99,58 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
                 && AuditMetadataReader.Reason(e) == "An instance of the type is disabled."),
             Arg.Any<CancellationToken>());
         await oci.ReceivedWithAnyArgs(1).PullBlobAsync(default!, default!, default, default, default);
+    }
+
+    [Fact]
+    public async Task A_silent_pool_is_waited_out_and_the_next_pass_installs()
+    {
+        Seed("Light", "Light", "");
+        var pool = Substitute.For<IPooledTypeVerification>();
+        pool.EnsureAsync(default!, default!, default).ReturnsForAnyArgs(
+            Task.FromException(new TimeoutException("no answer")), Task.CompletedTask);
+        poolCheck = Reeve.Tests.Shared.TestPoolChecks.Over(pool);
+
+        await RunSweepAsync();
+
+        InstalledNow().Should().Be(InstalledVersion);
+        await AssertNothingWasReportedAsync();
+
+        await RunSweepAsync();
+
+        InstalledNow().Should().Be(CandidateVersion);
+    }
+
+    [Fact]
+    public async Task A_running_operation_of_the_type_is_waited_out_and_the_next_pass_installs()
+    {
+        Seed("Light", "Light", "");
+        var operations = new Reeve.Tests.Shared.StoredPluginOperations(db);
+        var running = await operations.BeginAsync(
+            new PluginOperationStart(PluginOperationKind.Update, PluginTypeId, repoId, InstalledVersion, CandidateVersion, actorId),
+            CancellationToken.None);
+
+        await RunSweepAsync();
+
+        InstalledNow().Should().Be(InstalledVersion);
+        await AssertNothingWasReportedAsync();
+        await oci.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
+
+        await operations.FailAsync(running.Id, "interrupted", "The server restarted.", CancellationToken.None);
+        await RunSweepAsync();
+
+        InstalledNow().Should().Be(CandidateVersion);
+    }
+
+    private string InstalledNow() => db.PluginInstallations.AsNoTracking().Single(row => row.PluginTypeId == PluginTypeId).InstalledVersion;
+
+    private async Task AssertNothingWasReportedAsync()
+    {
+        var sub = await db.PluginAutoUpdateSubscriptions.AsNoTracking().SingleAsync();
+        sub.PendingApprovalVersion.Should().BeNull();
+        sub.AutoUpdateAttempts.Should().Be(0);
+        await audit.DidNotReceive().WriteAsync(
+            Arg.Is<AuditEntry>(e => e.Action == "plugin.autoupdate.applied" || e.Action == "plugin.autoupdate.blocked"),
+            Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -324,7 +381,7 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             pluginInstallGate: new PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
-            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
+            poolCheck: poolCheck,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
