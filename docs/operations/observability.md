@@ -207,6 +207,7 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
 | `Reeve.Cluster` | The cluster library (membership, ownership, fencing), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
+| `Microsoft.Orleans` | The Orleans silo of the backend: messages, membership, grains, storage and reminders. The instruments and names are Orleans' own |
 | `Reeve.Plugins.*` | Any loaded plugin, by wildcard; a plugin is collected from its pool process |
 
 ### Plugin meters

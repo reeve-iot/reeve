@@ -56,7 +56,7 @@ internal sealed partial class BackendSilo : IAsyncDisposable
         }
         catch
         {
-            await StopQuietlyAsync(host, plan, logger).ConfigureAwait(false);
+            await StopQuietlyAsync(host, plan, logger, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
 
@@ -75,7 +75,9 @@ internal sealed partial class BackendSilo : IAsyncDisposable
         return builder.Build();
     }
 
-    public ValueTask DisposeAsync() => new(StopQuietlyAsync(host, plan, logger));
+    public Task StopAsync(CancellationToken cancellationToken) => StopQuietlyAsync(host, plan, logger, cancellationToken);
+
+    public ValueTask DisposeAsync() => new(StopAsync(CancellationToken.None));
 
     private static void Configure(ISiloBuilder silo, BackendSiloPlan plan, ILoggerFactory loggers)
     {
@@ -128,13 +130,13 @@ internal sealed partial class BackendSilo : IAsyncDisposable
         grainAssemblies.Contains(grainClass.Assembly)
         || grainClass.Assembly == OrleansRuntime;
 
-    private static async Task StopQuietlyAsync(IHost? host, BackendSiloPlan plan, ILogger logger)
+    private static async Task StopQuietlyAsync(IHost? host, BackendSiloPlan plan, ILogger logger, CancellationToken cancellationToken)
     {
         try
         {
-            if (host is not null && !await BoundedHostStop.StopAsync(host, StopBudget, StopGrace).ConfigureAwait(false))
+            if (host is not null && !await BoundedHostStop.StopAsync(host, StopBudget, StopGrace, cancellationToken).ConfigureAwait(false))
             {
-                LogStopAbandoned(logger, (int)(StopBudget + StopGrace).TotalSeconds);
+                LogStopAbandoned(logger);
                 return;
             }
         }
@@ -154,6 +156,6 @@ internal sealed partial class BackendSilo : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "The Orleans silo of the backend cluster did not stop cleanly: {Reason}")]
     private static partial void LogStopFailed(ILogger logger, string reason);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The Orleans silo of the backend cluster did not stop within {Seconds} s and is left behind; the other replicas declare it dead.")]
-    private static partial void LogStopAbandoned(ILogger logger, int seconds);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The Orleans silo of the backend cluster did not stop in time and is left behind; the other replicas declare it dead.")]
+    private static partial void LogStopAbandoned(ILogger logger);
 }

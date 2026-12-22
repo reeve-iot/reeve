@@ -128,8 +128,8 @@ the cluster declares a running silo dead, Orleans' own fatal-error handler ends 
 runtime starts the replica again; nothing restarts a silo inside a living process.
 
 The silo stops in the `StoppedAsync` step, after every other hosted service has stopped, so a service can still call grains
-while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and that time is part of what the one
-`Hosting:ShutdownTimeoutSeconds` budget (45 s) spends. A host that fails to start after
+while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and ends with the one
+`Hosting:ShutdownTimeoutSeconds` budget (45 s), of which it is a part. A host that fails to start after
 its silo joined takes the silo out of the cluster when it is disposed.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'

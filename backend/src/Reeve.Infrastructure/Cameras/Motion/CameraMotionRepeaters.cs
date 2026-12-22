@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Devices;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Cameras.Motion;
@@ -12,6 +13,7 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
     private readonly Guid _instanceId;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DeviceIngestViewCache _views;
+    private readonly Func<Guid, CancellationToken, Task<bool>> _stillMoves;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly object _gate = new();
@@ -22,12 +24,14 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
         Guid instanceId,
         IServiceScopeFactory scopeFactory,
         DeviceIngestViewCache views,
+        Func<Guid, CancellationToken, Task<bool>> stillMoves,
         TimeProvider time,
         ILogger logger)
     {
         _instanceId = instanceId;
         _scopeFactory = scopeFactory;
         _views = views;
+        _stillMoves = stillMoves;
         _time = time;
         _logger = logger;
     }
@@ -144,7 +148,8 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
                 view = await _views.GetAsync(placement.LogicalDeviceId, repeater.Token).ConfigureAwait(false);
             }
 
-            if (view is null || !MotionGateDecision.IsCameraType(view.DeviceType)) return Ends(repeater);
+            if (view is null || !MotionGateDecision.IsCameraType(view.DeviceType) || IsOffline(view, placement.DeviceSourceId)) return Ends(repeater);
+            if (!await _stillMoves(placement.DeviceSourceId, repeater.Token).ConfigureAwait(false)) return Ends(repeater);
 
             repeater.Token.ThrowIfCancellationRequested();
             await scope.ServiceProvider.GetRequiredService<ICameraMotionGate>()
@@ -168,15 +173,10 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
         return true;
     }
 
-    private static bool Holds(DeviceIngestView view, Guid deviceSourceId)
-    {
-        foreach (var source in view.Sources)
-        {
-            if (source.Id == deviceSourceId) return true;
-        }
+    private static bool Holds(DeviceIngestView view, Guid deviceSourceId) => view.Sources.Any(source => source.Id == deviceSourceId);
 
-        return false;
-    }
+    private static bool IsOffline(DeviceIngestView view, Guid deviceSourceId) =>
+        view.Sources.Any(source => source.Id == deviceSourceId && source.Health == SourceHealth.Offline);
 
     private static bool Ends(Repeater repeater)
     {

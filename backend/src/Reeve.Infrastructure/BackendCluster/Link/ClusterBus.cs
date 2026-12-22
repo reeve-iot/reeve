@@ -140,7 +140,9 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
 
             foreach (var appeared in others.Where(silo => !peers.ContainsKey(silo)))
             {
-                peers.Add(appeared, OpenPeer(appeared));
+                var peer = OpenPeer(appeared);
+                peers.Add(appeared, peer);
+                peer.Add(new Message(ClusterChannels.MessagesMissed, string.Empty));
             }
         }
 

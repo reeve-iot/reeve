@@ -29,7 +29,8 @@ public static class ReeveMetricStreams
         builder
             .AddReeveMetricStreams(configuredCardinalityLimit)
             .AddAspNetCoreInstrumentation()
-            .AddRuntimeInstrumentation();
+            .AddRuntimeInstrumentation()
+            .AddMeter("Microsoft.Orleans");
 
     public static MeterProviderBuilder AddReeveMetricStreams(this MeterProviderBuilder builder, int? configuredCardinalityLimit)
     {

@@ -17,7 +17,7 @@ public sealed class BoundedHostStopTests
     {
         host.StopAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 
-        (await BoundedHostStop.StopAsync(host, TimeSpan.FromMinutes(1), Short)).Should().BeTrue();
+        (await BoundedHostStop.StopAsync(host, TimeSpan.FromMinutes(1), Short, CancellationToken.None)).Should().BeTrue();
     }
 
     [Fact]
@@ -26,7 +26,7 @@ public sealed class BoundedHostStopTests
         var token = CancellationToken.None;
         host.StopAsync(Arg.Do<CancellationToken>(given => token = given)).Returns(new TaskCompletionSource().Task);
 
-        (await BoundedHostStop.StopAsync(host, Short, Short)).Should().BeFalse();
+        (await BoundedHostStop.StopAsync(host, Short, Short, CancellationToken.None)).Should().BeFalse();
         token.CanBeCanceled.Should().BeTrue();
     }
 
@@ -35,7 +35,15 @@ public sealed class BoundedHostStopTests
     {
         host.StopAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("no")));
 
-        await FluentActions.Awaiting(() => BoundedHostStop.StopAsync(host, TimeSpan.FromMinutes(1), Short))
+        await FluentActions.Awaiting(() => BoundedHostStop.StopAsync(host, TimeSpan.FromMinutes(1), Short, CancellationToken.None))
             .Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task A_host_is_given_up_when_the_time_of_the_whole_stop_is_spent()
+    {
+        host.StopAsync(Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource().Task);
+
+        (await BoundedHostStop.StopAsync(host, TimeSpan.FromMinutes(1), Short, new CancellationToken(true))).Should().BeFalse();
     }
 }

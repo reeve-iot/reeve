@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Link;
@@ -131,14 +132,31 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
         await cluster.StopAsync(cluster.Silos[2]);
         await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 2, Generous, "the subscriber did not reconcile for the stopped replica");
         await cluster.AddSiloAsync();
-        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 3, Generous, "the subscriber did not reconcile for the new replica");
+        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) >= 3, Generous, "the subscriber did not reconcile for the new replica");
+    }
+
+    [Fact]
+    public async Task A_replica_that_sees_a_new_one_makes_it_read_its_state()
+    {
+        Bus(cluster.Silos[0]);
+        var told = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await cluster.AddSiloAsync(new SiloSetup
+        {
+            Services = services =>
+            {
+                services.AddClusterBus();
+                services.AddSingleton<IHostedService>(provider => new Listener(provider.GetRequiredService<ReplicaLink>(), told));
+            },
+        });
+
+        await told.Task.WaitAsync(Generous);
     }
 
     [Fact]
     public async Task A_replica_that_missed_a_message_reconciles_once_it_can_be_reached()
     {
         var refused = 0;
-        var away = true;
+        var away = false;
         cluster.Silos[1].Main.GetRequiredService<ReplicaLink>().Received += (_, _) =>
         {
             if (Volatile.Read(ref away))
@@ -149,17 +167,20 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
         };
         var reconciled = 0;
         var inbox = new Inbox(Bus(cluster.Silos[1]), onReconcile: () => Interlocked.Increment(ref reconciled));
-        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 1, Generous, "the subscriber did not reconcile at first");
+        await Bus(cluster.Silos[0]).PublishAsync(Channel, "ready");
+        await inbox.HoldsAsync(1);
+        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 2, Generous, "the subscriber did not reconcile at first and when the sender met its replica");
+        Volatile.Write(ref away, true);
 
         await Bus(cluster.Silos[0]).PublishAsync(Channel, "missed");
         await Bus(cluster.Silos[0]).PublishAsync(Channel, "after it");
         await Spin.UntilAsync(() => Volatile.Read(ref refused) >= 3, Generous, "the notice was not repeated");
-        Volatile.Read(ref reconciled).Should().Be(1);
+        Volatile.Read(ref reconciled).Should().Be(2);
         Volatile.Write(ref away, false);
 
-        await inbox.HoldsAsync(1);
-        inbox.Received.Should().Equal("after it");
-        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 2, Generous, "the notice did not reconcile the subscriber");
+        await inbox.HoldsAsync(2);
+        inbox.Received.Should().Equal("ready", "after it");
+        await Spin.UntilAsync(() => Volatile.Read(ref reconciled) == 3, Generous, "the notice did not reconcile the subscriber");
     }
 
     [Fact]
@@ -269,6 +290,17 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
 
         public Task HoldsAsync(int count) =>
             Spin.UntilAsync(() => received.Count >= count, Generous, $"{count} messages did not arrive");
+    }
+
+    private sealed class Listener : BackgroundService
+    {
+        public Listener(ReplicaLink link, TaskCompletionSource told) =>
+            link.Received += (channel, _) =>
+            {
+                if (channel == ClusterChannels.MessagesMissed) told.TrySetResult();
+            };
+
+        protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
     }
 
     private sealed record Host(string Name);

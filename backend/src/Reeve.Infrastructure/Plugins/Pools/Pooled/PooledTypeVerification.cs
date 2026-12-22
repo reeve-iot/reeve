@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Auditing;
+using Reeve.Application.Common;
 using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -362,7 +363,7 @@ internal sealed class PooledTypeVerification(
     {
         logger.LogError(
             "The plugin type '{PluginTypeId}' is refused ({Code}): {Problem}",
-            refusal.PluginTypeId, refusal.Code, refusal.Problem);
+            LogValue.Safe(refusal.PluginTypeId), refusal.Code, LogValue.Safe(refusal.Problem));
         try
         {
             records().RecordOccurrence(

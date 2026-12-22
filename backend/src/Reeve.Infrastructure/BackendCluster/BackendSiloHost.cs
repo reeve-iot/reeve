@@ -28,23 +28,23 @@ internal sealed class BackendSiloHost(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task StoppedAsync(CancellationToken cancellationToken) => StopSiloAsync();
+    public Task StoppedAsync(CancellationToken cancellationToken) => StopSiloAsync(cancellationToken);
 
     public async ValueTask DisposeAsync()
     {
-        await StopSiloAsync().ConfigureAwait(false);
+        await StopSiloAsync(CancellationToken.None).ConfigureAwait(false);
         stopping.Dispose();
     }
 
-    private Task StopSiloAsync()
+    private Task StopSiloAsync(CancellationToken cancellationToken)
     {
         lock (stopGate)
         {
-            return stop ??= StopOnceAsync();
+            return stop ??= StopOnceAsync(cancellationToken);
         }
     }
 
-    private async Task StopOnceAsync()
+    private async Task StopOnceAsync(CancellationToken cancellationToken)
     {
         if (silo is null)
         {
@@ -52,7 +52,7 @@ internal sealed class BackendSiloHost(
         }
 
         await stopping.CancelAsync().ConfigureAwait(false);
-        await silo.DisposeAsync().ConfigureAwait(false);
+        await silo.StopAsync(cancellationToken).ConfigureAwait(false);
         await following.ConfigureAwait(false);
     }
 }

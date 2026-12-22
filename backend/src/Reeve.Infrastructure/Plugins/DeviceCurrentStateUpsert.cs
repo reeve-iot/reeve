@@ -88,6 +88,11 @@ internal static class DeviceCurrentStateUpsert
             s => s.Id == resolution.DeviceSourceId && EF.Property<Guid?>(s, "LogicalDeviceId") == resolution.LogicalDeviceId,
             cancellationToken);
 
+    internal static Task<bool> IsMovingAsync(ReeveDbContext dbContext, Guid deviceSourceId, CancellationToken cancellationToken) =>
+        dbContext.DeviceCurrentStates.AnyAsync(
+            state => state.DeviceSourceId == deviceSourceId && state.TypedStateJson!.RootElement.GetProperty("motion").GetString() == "true",
+            cancellationToken);
+
     internal sealed record StorableState(string? RawForDb, JsonElement? StateElement, string? TypedStateJson);
 
     internal sealed record StateUpsert(long StateVersion, string? ReplacedTypedStateJson, CameraStateUpsertResult? ReplacedPtz);

@@ -119,6 +119,29 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
         h.BeatsFor(h.CamId).Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_end_reported_to_another_replica_ends_the_repeater_at_the_next_tick(bool offline)
+    {
+        await using var h = await Harness.CreateAsync();
+        await h.ReportAsync(Cam, motion: true, observed: At);
+        h.ClearBeats();
+
+        if (offline)
+        {
+            await h.MarkOfflineBehindTheSinksBackAsync();
+        }
+        else
+        {
+            await h.ReportOnAnotherSinkAsync(Cam, motion: false, observed: At.AddSeconds(1));
+        }
+
+        await h.SettleAsync();
+
+        h.BeatsFor(h.CamId).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_removed_device_stops_its_repeater()
     {
@@ -531,7 +554,17 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
 
         public async Task ReportAsync(string source, bool? motion, DateTimeOffset observed, double? pan = null)
         {
-            var sink = source == Barrier && barrierSink is not null ? barrierSink : Sink;
+            await ReportOnAsync(source == Barrier && barrierSink is not null ? barrierSink : Sink, source, motion, observed, pan);
+        }
+
+        public async Task ReportOnAnotherSinkAsync(string source, bool? motion, DateTimeOffset observed)
+        {
+            await using var other = NewSink(pluginTypeId: null);
+            await ReportOnAsync(other, source, motion, observed);
+        }
+
+        private static async Task ReportOnAsync(InfrastructureDeviceEventSink sink, string source, bool? motion, DateTimeOffset observed, double? pan = null)
+        {
             var state = new CameraDevice(Guid.NewGuid(), source, "Camera", Online: true, LastUpdateUtc: observed, Motion: motion, Pan: pan);
             await sink.DeviceStateChangedAsync(source, state, rawVendorPayload: null, CancellationToken.None);
             await sink.WaitForSinkFlushAsync();

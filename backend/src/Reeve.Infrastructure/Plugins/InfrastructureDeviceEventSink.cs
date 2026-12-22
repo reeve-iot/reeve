@@ -136,7 +136,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             new Repairs.PluginIssueRegistry(instanceId, serviceScopeFactory, systemClock, logger, ResolveAlertBus(serviceScopeFactory)),
             ResolveOpenAlertReader(serviceScopeFactory), systemClock, logger);
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _motionRepeaters = new CameraMotionRepeaters(instanceId, serviceScopeFactory, ingestViewCache, _timeProvider, logger);
+        _motionRepeaters = new CameraMotionRepeaters(instanceId, serviceScopeFactory, ingestViewCache, StoredMotionAsync, _timeProvider, logger);
         _sources = new PluginSourceResolutions(instanceId, ingestViewCache);
         _health = new SourceHealthLedger(ingestViewCache, _sources);
         _payloads = new DeviceEventPayloadSanitiser(instanceId, logger);
@@ -1021,6 +1021,13 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
 
         await StopMotionRepeaterAsync(update.DeviceSourceId);
+    }
+
+    private async Task<bool> StoredMotionAsync(Guid deviceSourceId, CancellationToken cancellationToken)
+    {
+        using var scope = serviceScopeFactory.CreateScope();
+        return await DeviceCurrentStateUpsert.IsMovingAsync(
+            scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), deviceSourceId, cancellationToken);
     }
 
     private async Task SignalPtzWindowAsync(Guid cameraId, DateTimeOffset movedAt, CancellationToken cancellationToken)

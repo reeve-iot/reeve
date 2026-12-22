@@ -8,11 +8,13 @@ namespace Reeve.Infrastructure.BackendCluster;
 /// </summary>
 internal static class BoundedHostStop
 {
-    public static async Task<bool> StopAsync(IHost host, TimeSpan budget, TimeSpan grace)
+    public static async Task<bool> StopAsync(IHost host, TimeSpan budget, TimeSpan grace, CancellationToken cancellationToken)
     {
-        using var ending = new CancellationTokenSource(budget);
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        ending.CancelAfter(budget);
         var stop = host.StopAsync(ending.Token);
-        if (await Task.WhenAny(stop, Task.Delay(budget + grace, CancellationToken.None)).ConfigureAwait(false) != stop)
+        await Task.WhenAny(stop, Task.Delay(Timeout.InfiniteTimeSpan, ending.Token)).ConfigureAwait(false);
+        if (await Task.WhenAny(stop, Task.Delay(grace, CancellationToken.None)).ConfigureAwait(false) != stop)
         {
             _ = stop.ContinueWith(static late => late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             return false;
