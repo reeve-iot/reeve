@@ -19,11 +19,11 @@ internal abstract record InstancePhase
 
     public sealed record Absent : InstancePhase;
 
-    public sealed record Starting(int Attempts, InstanceBuild On, long At) : InstancePhase;
+    public sealed record Starting(int Attempts, InstanceBuild On, long At, bool Moved = false) : InstancePhase;
 
     public sealed record Running(InstanceState.Running Observed) : InstancePhase;
 
-    public sealed record Confirming(Running Previous, bool ReloadAfter = false) : InstancePhase;
+    public sealed record Confirming(Running Previous, bool ReloadAfter = false, bool Moved = false) : InstancePhase;
 
     public sealed record Reloading(InstanceBuild On, long At) : InstancePhase;
 

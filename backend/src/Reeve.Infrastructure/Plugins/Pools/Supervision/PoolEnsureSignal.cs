@@ -2,7 +2,7 @@ using System.Threading.Channels;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
-internal sealed class PoolEnsureSignal
+public sealed class PoolEnsureSignal
 {
     private readonly Channel<byte> channel = Channel.CreateBounded<byte>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
