@@ -283,7 +283,6 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         var cluster = Substitute.For<IBackendCluster>();
         cluster.Grains.Returns(silo.Grains);
         services.AddSingleton(cluster);
-        services.Configure<WorkflowRunGrainOptions>(options => options.RetryInterval = settings.RetryInterval);
         if (authorization is not null)
         {
             services.AddSingleton(authorization);
@@ -541,6 +540,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.RemoveAll<TimeProvider>();
         services.AddSingleton<TimeProvider>(Clock);
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        services.AddSingleton<ILogger<WorkflowRunCalls>>(new Logger<WorkflowRunCalls>(Logs));
+        services.Configure<WorkflowRunGrainOptions>(options => options.RetryInterval = settings.RetryInterval);
         AddDatabase(services);
         services.AddSingleton<IMachineRunStore>(provider => new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()));
 
