@@ -1,14 +1,12 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Contracts.Applications;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Tests.Shared;
 
@@ -120,30 +118,6 @@ public sealed class PluginPoolFollowerTests
         var outcome = await Follower().FollowAsync(TestContext.Current.CancellationToken);
 
         outcome.Should().Be(PluginPoolFollowOutcome.Refused);
-    }
-
-    [Fact]
-    public async Task The_unit_follows_the_build_when_it_starts_and_again_every_minute()
-    {
-        var time = new FakeTimeProvider();
-        var rounds = new SemaphoreSlim(0);
-        PreviewReturns(null);
-        applications.ListAsync(Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            rounds.Release();
-            return Task.FromResult<IReadOnlyList<ApplicationDto>>([Pool(GarageId)]);
-        });
-        var unit = new PluginPoolFollowerOwnedUnit(Follower(), time, NullLogger<PluginPoolFollowerOwnedUnit>.Instance);
-        var ct = TestContext.Current.CancellationToken;
-
-        await unit.StartAsync(ct);
-        await rounds.WaitAsync(ct);
-        rounds.CurrentCount.Should().Be(0);
-        time.Advance(PluginPoolFollowerOwnedUnit.Interval);
-        await rounds.WaitAsync(ct);
-        await unit.StopAsync(ct);
-
-        await applications.Received(2).ListAsync(Arg.Any<CancellationToken>());
     }
 
     private PluginPoolFollower Follower()

@@ -215,7 +215,7 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
         ["PluginInstance.SignatureStatus"] = new(
             Load((w, db) => db.PluginInstances.SingleAsync(p => p.Id == w.PluginInstanceId)), "SignatureStatus", null, _ => null),
         ["PluginInstallation.SignatureStatus"] = new(
-            Load((w, db) => db.PluginInstallations.SingleAsync(i => i.PluginTypeId == w.InstallationTypeId)), "SignatureStatus", null, _ => null),
+            Load((w, db) => db.PluginInstallations.SingleAsync(i => i.PluginTypeId == w.InstallationTypeId)), "SignatureStatus", "plugin_type", w => w.InstallationTypeId),
         ["PluginGrant.UpdatedAtUtc"] = new(
             Load((w, db) => db.PluginGrants.SingleAsync(g => g.PluginTypeId == w.GrantTypeId)), "UpdatedAtUtc", null, _ => null),
         ["PluginGrant.UpdateRestorePointJson"] = new(

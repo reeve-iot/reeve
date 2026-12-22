@@ -292,8 +292,8 @@ An update is needed only when the built-in manifest of `plugin-pool` changes bet
 pools together, as one cohort of the type `plugin-pool`: the workloads keep one installed version for the type, so one
 pool is never updated apart from the others.
 
-- **On its own.** The cluster unit `plugin-pool-follower` runs on one replica, not in safe mode, at its start and every
-  minute ([placed unit kinds](running-multiple-replicas.md#placed-unit-kinds)). When the active replicas run one build, the pools lag the manifest, no
+- **On its own.** The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) looks every minute, on one replica that
+  is not in safe mode. When the active replicas run one build, the pools lag the manifest, no
   update of them runs, every pool is started, its consent is in order and it has a requirements fingerprint, and the
   new version widens no pool's consent and needs no privileged install, it starts the update as the system
   administrator user. The Pools tab says that Reeve updates the pools on its own, and while the update runs that they

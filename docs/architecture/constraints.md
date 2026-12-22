@@ -918,7 +918,7 @@ A tenure is a unit kind's ownership with its fencing token, or a held mutex. A h
 How each kind of holder learns of the loss:
 
 - A unit with an external effect (the Matter bridge link, the OAuth refresh, alert delivery, the secret fetch) calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
-- The applied snapshot executor, the plugin grant restore, the trusted keys revalidation and the object-storage migration use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect, reconcile or revalidation repeats.
+- The applied snapshot executor and the object-storage migration use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect or reconcile repeats.
 - Idempotent units and the trigger host rely on the stop token.
 - Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
 - Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.

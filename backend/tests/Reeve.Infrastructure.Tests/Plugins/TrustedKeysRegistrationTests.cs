@@ -70,7 +70,7 @@ public sealed class TrustedKeysRegistrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Either_way_the_revalidation_job_gets_its_ledger_and_its_wake_signal_as_singletons(bool managed)
+    public void Either_way_the_signature_check_gets_its_ledger_and_the_replicas_their_signal_as_singletons(bool managed)
     {
         var settings = new Dictionary<string, string?>();
         if (managed) settings["Managed:TrustedKeys:Trusted:0:Key"] = Declared;

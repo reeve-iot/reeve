@@ -1,4 +1,3 @@
-using System.Threading.Channels;
 using Reeve.Application.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -7,36 +6,21 @@ public interface ITrustedKeysRevalidationSignal
 {
     void Request();
 
-    Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken);
-
-    IDisposable ListenForPeers();
-
     void KeysChanged();
 
     IDisposable ListenForKeyChanges(Action onChange);
 }
 
-public sealed class TrustedKeysRevalidationSignal(TimeProvider timeProvider, IClusterBus bus) : ITrustedKeysRevalidationSignal
+public sealed class TrustedKeysRevalidationSignal(IClusterBus bus) : ITrustedKeysRevalidationSignal
 {
-    private readonly Channel<bool> channel = Channel.CreateBounded<bool>(
-        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
-
     private readonly Lock gate = new();
     private readonly List<Action> keyChangeListeners = [];
 
     public void Request()
     {
         KeysChanged();
-        channel.Writer.TryWrite(true);
         _ = PublishAsync();
     }
-
-    public IDisposable ListenForPeers() =>
-        bus.Subscribe<ClusterSignal>(ClusterChannels.TrustedKeysRevalidationRequested, (_, _) =>
-        {
-            channel.Writer.TryWrite(true);
-            return Task.CompletedTask;
-        });
 
     public void KeysChanged()
     {
@@ -57,19 +41,6 @@ public sealed class TrustedKeysRevalidationSignal(TimeProvider timeProvider, ICl
             return Task.CompletedTask;
         });
         return new KeyChangeSubscription(this, onChange, peers);
-    }
-
-    public async Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        using var expiry = new CancellationTokenSource(timeout, timeProvider);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
-        try
-        {
-            await channel.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-        }
     }
 
     private async Task PublishAsync()

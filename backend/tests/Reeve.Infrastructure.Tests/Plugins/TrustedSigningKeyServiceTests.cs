@@ -4,7 +4,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -40,11 +39,9 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
 
     private static readonly DateTimeOffset Now = new(2026, 7, 31, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly string dbName = Guid.NewGuid().ToString();
     private readonly ReeveDbContext db;
-    private readonly ITrustedKeysRevalidationLedger ledger = Substitute.For<ITrustedKeysRevalidationLedger>();
+    private readonly BuildDirectories builds = new();
     private readonly Reeve.Infrastructure.Tests.Cluster.FakeClusterBus bus = new();
-    private readonly Reeve.Infrastructure.Tests.Cluster.Units.CountingTime time = new();
     private readonly ITrustedKeysRevalidationSignal signal;
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
     private readonly string pluginsRoot;
@@ -55,9 +52,9 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
 
     public TrustedSigningKeyServiceTests()
     {
-        signal = new TrustedKeysRevalidationSignal(time, bus);
+        signal = new TrustedKeysRevalidationSignal(bus);
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseInMemoryDatabase(dbName)
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options);
 
@@ -113,6 +110,8 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
         var installation = new PluginInstallation(repoId, pluginTypeId, Version, actorId, DateTimeOffset.UnixEpoch);
         installation.SetSignature(
             recordedStatus, recordedStatus == SignatureStatus.Verified ? repositoryKey : null);
+        installation.SetArtifactSnapshot(dllSha256, signedManifest.ToJsonString());
+        builds[dllSha256] = Path.GetDirectoryName(versionDir)!;
         db.PluginInstallations.Add(installation);
 
         db.SaveChanges();
@@ -177,19 +176,10 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }
 
-    private async Task SettleAsync()
-    {
-        var source = Substitute.For<ITrustedKeysSource>();
-        source.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => TrustedKeysConfigLoader.LoadAsync(db));
-        using var provider = new ServiceCollection()
-            .AddSingleton<IInstalledSignatureRevalidator>(CreateService())
-            .BuildServiceProvider();
-        var job = new TrustedKeysRevalidationJob(
-            provider.GetRequiredService<IServiceScopeFactory>(), source, ledger, signal, TimeProvider.System,
-            NullLogger<TrustedKeysRevalidationJob>.Instance);
-
-        await job.RunOnceAsync(new TestOwnedContext(TrustedKeysRevalidationJob.Key), default);
-    }
+    private async Task SettleAsync() =>
+        await new InstalledSignatureRevalidation(
+                db, builds, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledSignatureRevalidation>.Instance)
+            .RevalidateAsync(await TrustedKeysConfigLoader.LoadAsync(db), default);
 
     private async Task<TrustedSigningKeyDto> TrustAsync(string key, string? note = null)
     {
@@ -218,110 +208,16 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
             + "it for every repository, which is the defect this list replaces");
     }
 
-    private sealed class MemoryLedger : ITrustedKeysRevalidationLedger
-    {
-        private string? recorded;
-
-        public string? Recorded => Volatile.Read(ref recorded);
-
-        public Task<bool> HoldsAsync(TrustedKeysConfig config, CancellationToken cancellationToken) =>
-            Task.FromResult(string.Equals(Recorded, ManagedTrustedKeys.Digest(config), StringComparison.Ordinal));
-
-        public Task RecordAsync(TrustedKeysConfig config, CancellationToken cancellationToken)
-        {
-            Volatile.Write(ref recorded, ManagedTrustedKeys.Digest(config));
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class GatedRevalidator(IInstalledSignatureRevalidator inner) : IInstalledSignatureRevalidator
-    {
-        private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int calls;
-
-        public int Calls => Volatile.Read(ref calls);
-
-        public bool Gated { get; set; }
-
-        public Task Started => started.Task;
-
-        public void Release() => release.TrySetResult();
-
-        public async Task<int> RevalidateAsync(TrustedKeysConfig trusted, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref calls);
-            if (Gated)
-            {
-                Gated = false;
-                started.TrySetResult();
-                await release.Task.WaitAsync(cancellationToken);
-            }
-
-            return await inner.RevalidateAsync(trusted, cancellationToken);
-        }
-    }
-
-    private async Task<(Reeve.Infrastructure.Tests.Cluster.Units.OwnedJobRun<TrustedKeysRevalidationJob> Run, MemoryLedger Ledger, GatedRevalidator Revalidator)>
-        StartJobAsync()
-    {
-        var source = Substitute.For<ITrustedKeysSource>();
-        source.ReadAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
-        {
-            await using var reader = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-                .UseInMemoryDatabase(dbName).ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
-            return await TrustedKeysConfigLoader.LoadAsync(reader);
-        });
-        var revalidator = new GatedRevalidator(CreateService());
-        var memory = new MemoryLedger();
-        var provider = new ServiceCollection().AddSingleton<IInstalledSignatureRevalidator>(revalidator).BuildServiceProvider();
-        var job = new TrustedKeysRevalidationJob(
-            provider.GetRequiredService<IServiceScopeFactory>(), source, memory, signal, time, NullLogger<TrustedKeysRevalidationJob>.Instance);
-        var run = new Reeve.Infrastructure.Tests.Cluster.Units.OwnedJobRun<TrustedKeysRevalidationJob>(job, time, TrustedKeysRevalidationJob.Key);
-        await Reeve.Infrastructure.Tests.Cluster.Units.CountingTime.UntilAsync(
-            () => memory.Recorded is not null && time.Timers == 1, "the first pass after the tenure started ran");
-        return (run, memory, revalidator);
-    }
-
     [Fact]
-    public async Task A_write_through_the_api_is_revalidated_exactly_once_by_the_job_and_the_recorded_hash_is_that_of_the_list()
+    public async Task A_change_of_the_list_is_announced_to_the_peers_once()
     {
-        SeedRepositoryWithInstalledPlugin("alpha");
-        var (run, ledger, revalidator) = await StartJobAsync();
-        var before = revalidator.Calls;
-
         await CreateService().TrustSigningKeyAsync(actorId, new TrustSigningKeyRequest(publicKeyBase64, "reeve", null), default);
-        await Reeve.Infrastructure.Tests.Cluster.Units.CountingTime.UntilAsync(
-            () => time.Timers == 2, "the write woke the job and the loop waits again");
 
-        revalidator.Calls.Should().Be(before + 1, "the write revalidated nothing inline and the job revalidated once");
-        (await StatusOfAsync("alpha")).Should().Be(SignatureStatus.Verified);
-        ledger.Recorded.Should().Be(ManagedTrustedKeys.Digest(await TrustedKeysConfigLoader.LoadAsync(db)));
         bus.Published.Should().ContainSingle(sent => sent.Channel == ClusterChannels.TrustedKeysRevalidationRequested);
-        await run.LoseAsync();
     }
 
     [Fact]
-    public async Task Two_quick_writes_end_with_the_verdicts_and_the_hash_of_the_last_list()
-    {
-        SeedRepositoryWithInstalledPlugin("alpha");
-        var (run, ledger, revalidator) = await StartJobAsync();
-        revalidator.Gated = true;
-
-        var trusted = await CreateService().TrustSigningKeyAsync(actorId, new TrustSigningKeyRequest(publicKeyBase64, "reeve", null), default);
-        await revalidator.Started.WaitAsync(TimeSpan.FromSeconds(30));
-        await CreateService().RevokeTrustedSigningKeyAsync(actorId, trusted.Id, default);
-        revalidator.Release();
-        await Reeve.Infrastructure.Tests.Cluster.Units.CountingTime.UntilAsync(
-            () => time.Timers == 3, "the pass for the first list and the pass for the last list both finished");
-
-        (await StatusOfAsync("alpha")).Should().Be(SignatureStatus.Unsigned, "the last list revokes the key");
-        ledger.Recorded.Should().Be(ManagedTrustedKeys.Digest(await TrustedKeysConfigLoader.LoadAsync(db)));
-        await run.LoseAsync();
-    }
-
-    [Fact]
-    public async Task A_failure_to_wake_the_job_does_not_fail_the_write_and_the_audit_entry_exists()
+    public async Task A_failed_announcement_does_not_fail_the_write_and_the_audit_entry_exists()
     {
         var wake = Substitute.For<ITrustedKeysRevalidationSignal>();
         wake.When(s => s.Request()).Do(_ => throw new InvalidOperationException("bus down"));
