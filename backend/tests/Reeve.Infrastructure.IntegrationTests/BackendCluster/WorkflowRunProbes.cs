@@ -1,5 +1,6 @@
 #pragma warning disable RWMACHINE001
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Orleans;
 using Reeve.Infrastructure.Plugins;
@@ -59,7 +60,13 @@ internal sealed class LeafBoard
     private readonly ConcurrentDictionary<string, LeafHold> holds = new(StringComparer.Ordinal);
     private readonly ConcurrentBag<LeafHold> all = [];
 
+    private readonly ConcurrentQueue<string> resumed = new();
+
     public IReadOnlyList<(string Silo, string Node)> Executions => [.. executions];
+
+    public IReadOnlyCollection<string> Resumed => resumed;
+
+    public void Resume(JsonElement outcome) => resumed.Enqueue(outcome.GetRawText());
 
     public int CountOf(string node) => executions.Count(execution => execution.Node == node);
 
@@ -144,6 +151,61 @@ internal sealed class HostProbeBlock(string silo, LeafBoard board) : IWorkflowBl
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         await board.ExecuteAsync(silo, context.NodeId!, cancellationToken);
+        return new Dictionary<string, object?>();
+    }
+}
+
+internal sealed class CheckedWaitBlock(string typeId, string? itemType, string silo, LeafBoard board)
+    : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
+{
+    public const string FlagAndNumber = "checked-wait-flag";
+
+    public const string TextAndNumber = "checked-wait-text";
+
+    public const string Unchecked = "unchecked-wait";
+
+    public const string Predicate = "Predicate";
+
+    public string BlockTypeId => typeId;
+
+    public string DisplayName => typeId;
+
+    public string Description => "";
+
+    public string Category => "Actions";
+
+    public bool IsIdempotent => true;
+
+    public bool CanSuspend => true;
+
+    public IReadOnlyCollection<BlockPortDefinition> Inputs =>
+    [
+        new(Predicate, Predicate, PortValueType.OfDeclaration("Expression<Boolean>"), false)
+        {
+            ScopeVariables = itemType is null
+                ? []
+                : [new ExpressionScopeVariable("item", itemType), new ExpressionScopeVariable("value", "Int")],
+        },
+    ];
+
+    public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+
+    public IWorkflowBlockPlugin Create() => this;
+
+    public async Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        await board.ExecuteAsync(silo, context.NodeId!, cancellationToken);
+        return WorkflowLeafAnswer.Wait(new WorkflowWaitTrigger(["k"], itemType is null ? null : new WorkflowWaitCheck(Predicate), null, null));
+    }
+
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context)
+    {
+        board.Resume(outcome);
         return new Dictionary<string, object?>();
     }
 }

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Runtime.Placement;
 using Orleans.Runtime;
+using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Machine.Kernel;
 
@@ -16,14 +17,20 @@ internal sealed partial class WorkflowRunGrain(
     IOptions<WorkflowRunGrainOptions> options,
     ILogger<WorkflowRunGrain> logger) : Grain, IWorkflowRunGrain, IRemindable, IWorkflowRunAlarms
 {
+    [SingleNodeState("Lives in the run's one activation. It only stops a delivery from being handed back for ever between activations that lose the run; without it the delivery gets another try.")]
     private readonly HashSet<MachineRunDelivery> receivedAfterLost = new(ReferenceEqualityComparer.Instance);
+
+    [SingleNodeState("Lives in the run's one activation. It holds signals the closed kernel refused until the step that closed it is applied; a lost silo loses them like any queued signal.")]
+    private readonly WorkflowRunMissedSignals missed = new();
+
     private readonly TimeSpan retryInterval = options.Value.RetryInterval;
     private TaskScheduler scheduler = null!;
     private IGrainTimer stepTimer = null!;
     private IGrainTimer wakeTimer = null!;
     private WorkflowRunKernel? run;
     private Closure closure;
-    private bool stepping;
+    private bool scheduled;
+    private bool ticking;
     private bool firstStepDelayed;
     private bool wakeBeforeStep;
 
@@ -58,7 +65,7 @@ internal sealed partial class WorkflowRunGrain(
         switch (activation)
         {
             case MachineRunActivation.Step:
-                StartFirstStep();
+                StepUnlessIneligible();
                 break;
             case MachineRunActivation.Idle:
                 break;
@@ -80,7 +87,7 @@ internal sealed partial class WorkflowRunGrain(
             return;
         }
 
-        var wasStepping = stepping;
+        var wasStepping = scheduled || ticking;
         run = null;
         closure = Closure.Resend;
         try
@@ -88,7 +95,7 @@ internal sealed partial class WorkflowRunGrain(
             var drained = await open.Kernel.StepAsync(new CancellationToken(canceled: true));
             LogFailures(drained.Failures);
             if (drained is MachineRunStep.Stopped stopped
-                && (wasStepping || stopped.Undelivered.Count > 0 || stopped.CancelPending))
+                && (wasStepping || stopped.Undelivered.Count > 0 || stopped.CancelPending || missed.Any))
             {
                 HandOver(stopped.Undelivered, stopped.CancelPending, afterLost: false);
             }
@@ -133,7 +140,7 @@ internal sealed partial class WorkflowRunGrain(
             return Task.CompletedTask;
         }
 
-        Follow(open.Kernel.Deliver(WorkflowRunDeliveries.ToKernel(delivery)));
+        Follow(Receive(open, WorkflowRunDeliveries.ToKernel(delivery)), StepNow);
         return Task.CompletedTask;
     }
 
@@ -153,7 +160,7 @@ internal sealed partial class WorkflowRunGrain(
                 receivedAfterLost.Add(delivery);
             }
 
-            Follow(open.Kernel.Deliver(delivery));
+            Follow(Receive(open, delivery), StepUnlessIneligible);
         }
 
         if (handBack.CancelPending)
@@ -172,7 +179,7 @@ internal sealed partial class WorkflowRunGrain(
             return Task.CompletedTask;
         }
 
-        Follow(open.Kernel.Wake());
+        Follow(open.Kernel.Wake(), StepNow);
         return Task.CompletedTask;
     }
 
@@ -208,17 +215,17 @@ internal sealed partial class WorkflowRunGrain(
     {
         if (run is { } open)
         {
-            Follow(open.Kernel.Wake());
+            Follow(open.Kernel.Wake(), StepNow);
         }
 
         return Task.CompletedTask;
     }
 
-    private void StartFirstStep()
+    private void StepUnlessIneligible()
     {
         if (kernels.Eligibility.HostEligible)
         {
-            StepAfter(TimeSpan.Zero);
+            StepNow();
             return;
         }
 
@@ -226,21 +233,34 @@ internal sealed partial class WorkflowRunGrain(
         firstStepDelayed = true;
     }
 
+    private void StepNow() => StepAfter(TimeSpan.Zero);
+
     private void StepAfter(TimeSpan due)
     {
-        stepping = true;
+        scheduled = true;
         firstStepDelayed = false;
         stepTimer.Change(due, Timeout.InfiniteTimeSpan);
     }
 
-    private void Follow(MachineRunSignal signal)
+    private MachineRunSignal Receive(WorkflowRunKernel open, MachineRunDelivery delivery)
+    {
+        var signal = open.Kernel.Deliver(delivery);
+        if (ticking && signal is MachineRunSignal.Dropped)
+        {
+            missed.Delivery(delivery);
+        }
+
+        return signal;
+    }
+
+    private static void Follow(MachineRunSignal signal, Action step)
     {
         switch (signal)
         {
             case MachineRunSignal.Dropped or MachineRunSignal.Noted:
                 break;
             case MachineRunSignal.StartStepping:
-                StepAfter(TimeSpan.Zero);
+                step();
                 break;
             default:
                 throw new InvalidOperationException($"The kernel answered a signal the run grain does not know: {signal}.");
@@ -249,21 +269,29 @@ internal sealed partial class WorkflowRunGrain(
 
     private void CancelOpen(WorkflowRunKernel open)
     {
-        Follow(open.Kernel.Cancel());
+        var signal = open.Kernel.Cancel();
+        if (signal is MachineRunSignal.Dropped)
+        {
+            missed.Cancel();
+        }
+
+        Follow(signal, StepNow);
         if (firstStepDelayed)
         {
-            StepAfter(TimeSpan.Zero);
+            StepNow();
         }
     }
 
     private async Task StepAsync(CancellationToken cancellationToken)
     {
+        scheduled = false;
         if (run is not { } open)
         {
             return;
         }
 
         firstStepDelayed = false;
+        missed.Clear();
         if (wakeBeforeStep)
         {
             wakeBeforeStep = false;
@@ -271,6 +299,7 @@ internal sealed partial class WorkflowRunGrain(
         }
 
         MachineRunStep result;
+        ticking = true;
         try
         {
             result = await Task.Run(() => open.Kernel.StepAsync(stop.Token), CancellationToken.None);
@@ -279,8 +308,16 @@ internal sealed partial class WorkflowRunGrain(
         {
             LogStepFailed(logger, exception, ExecutionId);
             wakeBeforeStep = true;
-            StepAfter(retryInterval);
+            if (!scheduled)
+            {
+                StepAfter(retryInterval);
+            }
+
             return;
+        }
+        finally
+        {
+            ticking = false;
         }
 
         LogFailures(result.Failures);
@@ -293,14 +330,12 @@ internal sealed partial class WorkflowRunGrain(
         switch (result)
         {
             case MachineRunStep.Continue:
-                StepAfter(TimeSpan.Zero);
+                StepNow();
                 break;
             case MachineRunStep.Idle idle:
-                stepping = false;
                 DelayDeactivation(idle.KeepAlive ? TimeSpan.MaxValue : TimeSpan.Zero);
                 break;
             case MachineRunStep.Held:
-                stepping = false;
                 DelayDeactivation(TimeSpan.MaxValue);
                 break;
             case MachineRunStep.Ended:
@@ -340,7 +375,7 @@ internal sealed partial class WorkflowRunGrain(
         var closing = run!;
         run = null;
         closure = reason;
-        stepping = false;
+        scheduled = false;
         return closing.DisposeAsync();
     }
 
@@ -366,7 +401,8 @@ internal sealed partial class WorkflowRunGrain(
 
     private void HandOver(IReadOnlyList<MachineRunDelivery> undelivered, bool cancelPending, bool afterLost)
     {
-        var plan = WorkflowRunHandBackPlan.For(undelivered, cancelPending, afterLost, receivedAfterLost);
+        var carried = missed.Merge(undelivered, cancelPending);
+        var plan = WorkflowRunHandBackPlan.For(carried.Undelivered, carried.CancelPending, afterLost, receivedAfterLost);
         foreach (var dropped in plan.Dropped)
         {
             LogDeliveryDropped(logger, ExecutionId, dropped.Key, dropped.WaitSequence);
@@ -428,6 +464,6 @@ internal sealed partial class WorkflowRunGrain(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The delivery {Key} at wait {WaitSequence} of the workflow run {ExecutionId} is dropped: two activations in a row lost the run to another writer.")]
     private static partial void LogDeliveryDropped(ILogger logger, Guid executionId, string key, long waitSequence);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A call of the workflow run {ExecutionId} to its next activation failed; its reminders bring it back.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A call of the workflow run {ExecutionId} did not reach its next activation. The run comes back by its reminders; a cancel or a delivery the call carried is lost.")]
     private static partial void LogSendFailed(ILogger logger, Exception exception, Guid executionId);
 }

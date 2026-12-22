@@ -18,7 +18,6 @@ public interface IWorkflowRunGrain : IGrainWithGuidKey
     [Alias("Deliver")]
     Task Deliver(WorkflowRunDelivery delivery);
 
-    [OneWay]
     [AlwaysInterleave]
     [Alias("HandBack")]
     Task HandBack(WorkflowRunHandBack handBack);

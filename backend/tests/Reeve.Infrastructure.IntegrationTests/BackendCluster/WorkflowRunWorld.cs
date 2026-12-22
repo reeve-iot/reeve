@@ -58,7 +58,6 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     private readonly WorkflowRunWorldSettings settings;
     private readonly ConcurrentDictionary<string, ReplicaEligibility> eligibility = new();
     private readonly ConcurrentDictionary<string, WorkflowBlockRegistry> registries = new();
-    private readonly List<ServiceProvider> providers = [];
     private MachineCompiledWorkflow compiled = null!;
 
     private WorkflowRunWorld(WorkflowRunWorldSettings settings) => this.settings = settings;
@@ -79,6 +78,10 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 
     public Exception? ProgramFault { get; set; }
 
+    public ConcurrentBag<WorkflowRunStop> Stops { get; } = [];
+
+    private ConcurrentDictionary<Guid, int> Loads { get; } = new();
+
     public Guid WorkflowId { get; } = Guid.NewGuid();
 
     public static async Task<WorkflowRunWorld> StartAsync(
@@ -96,6 +99,45 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     }
 
     public ReplicaEligibility EligibilityOf(string silo) => eligibility[silo];
+
+    public void FenceAll()
+    {
+        foreach (var silo in Cluster.Silos)
+        {
+            EligibilityOf(silo.Name).Fence();
+        }
+    }
+
+    public void ReadmitAll()
+    {
+        foreach (var silo in Cluster.Silos)
+        {
+            var replica = EligibilityOf(silo.Name);
+            replica.TryReadmit(replica.Fences);
+        }
+    }
+
+    public int LoadsOf(Guid id) => Loads.GetValueOrDefault(id);
+
+    public Task LoadedAsync(Guid id, int times) => Spin.UntilAsync(
+        () => Task.FromResult(LoadsOf(id) >= times), Generous, $"the run was not loaded {times} times");
+
+    public async Task<IReadOnlyList<Guid>> RunOthersAsync(int count)
+    {
+        var others = new List<Guid>();
+        for (var index = 0; index < count; index++)
+        {
+            var id = await AdmitAsync();
+            await Grain(Cluster.Silos[0], id).Run();
+            await LoadedAsync(id, 1);
+            others.Add(id);
+        }
+
+        return others;
+    }
+
+    public Task CancelSignalledStop() => Task.WhenAny(Stops.Select(stop => Task.Delay(Timeout.InfiniteTimeSpan, stop.Token)))
+        .WaitAsync(Generous);
 
     public ClusterSilo Silo(string name) => Cluster.Silos.Single(silo => silo.Name == name);
 
@@ -137,7 +179,6 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     public async Task<MachineRunRow> MoveOnAsAnotherWriterAsync(Guid id, string key)
     {
         await using var provider = BuildMain("writer");
-        using var services = provider.CreateScope();
         var kernels = provider.GetRequiredService<WorkflowRunKernels>();
         await using var other = kernels.Open(id, new NoSchedule(), settings.RetryInterval);
         await other.Kernel.ActivateAsync(CancellationToken.None);
@@ -217,10 +258,6 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     {
         Board.ReleaseAll();
         await Cluster.DisposeAsync();
-        foreach (var provider in providers)
-        {
-            await provider.DisposeAsync();
-        }
     }
 
     private SiloSetup Setup() => new(
@@ -235,8 +272,14 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                 options.LeafStopGrace = settings.LeafStopGrace;
             });
             silo.Services.AddSingleton(Places);
+            silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(provider =>
+            {
+                Stops.Add(provider.GetRequiredService<WorkflowRunStop>());
+                return new NoLifecycle();
+            });
             silo.Services.PostConfigure<GrainTypeOptions>(options => options.Classes.RemoveWhere(
-                type => typeof(IWorkflowGrain).IsAssignableFrom(type) && type != typeof(RecordingWorkflowGrain)));
+                type => typeof(IWorkflowGrain).IsAssignableFrom(type) && type != typeof(RecordingWorkflowGrain)
+                    || typeof(IWorkflowRunGrain).IsAssignableFrom(type) && type != typeof(WorkflowRunGrain)));
         });
 
     private ServiceProvider BuildMain(string name)
@@ -256,7 +299,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddSingleton<IMachineRunStore>(provider => new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()));
 
         var registry = new WorkflowBlockRegistry(
-            [new HostProbeBlock(name, Board), new ProbeLeafBlock(ProbeLeafBlock.LateTypeId, name, Board), NewWaitBlock()], [], scriptingOn: true);
+            [new HostProbeBlock(name, Board), new ProbeLeafBlock(ProbeLeafBlock.LateTypeId, name, Board), NewWaitBlock(), .. CheckedWaitBlocks(name)], [], scriptingOn: true);
         registries[name] = registry;
         services.AddSingleton(registry);
         services.AddSingleton<IWorkflowBlocks>(new CountingBlocks(registry, MissingBlocks));
@@ -306,8 +349,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await ExecuteAsync($"INSERT INTO automation.machine_run_budgets (workflow_id) VALUES ('{WorkflowId}') ON CONFLICT DO NOTHING");
 
         var blocks = new WorkflowBlockRegistry(
-            [new HostProbeBlock("compiler", Board), new ProbeLeafBlock(ProbeLeafBlock.LateTypeId, "compiler", Board), NewWaitBlock()], [], scriptingOn: true);
-        var all = nodes.Select(node => new WorkflowNodeDefinition { Id = node.Id, BlockTypeId = node.BlockTypeId, Config = [] }).ToList();
+            [new HostProbeBlock("compiler", Board), new ProbeLeafBlock(ProbeLeafBlock.LateTypeId, "compiler", Board), NewWaitBlock(), .. CheckedWaitBlocks("compiler")], [], scriptingOn: true);
+        var all = nodes.Select(node => new WorkflowNodeDefinition { Id = node.Id, BlockTypeId = node.BlockTypeId, Config = ConfigOf(node.BlockTypeId) }).ToList();
         var path = new[] { "start" }.Concat(nodes.Select(node => node.Id)).ToList();
         var graph = new WorkflowDefinition
         {
@@ -327,12 +370,36 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             graph, new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty, compilation, workflowId: WorkflowId, versionId: versionId) with { OwnerId = Owner };
     }
 
+    private static Dictionary<string, JsonElement> ConfigOf(string blockTypeId) => blockTypeId switch
+    {
+        CheckedWaitBlock.FlagAndNumber => Predicate("expr:${item} && ${value} == 7"),
+        CheckedWaitBlock.TextAndNumber => Predicate("expr:${item} == \"on\" && ${value} == 7"),
+        _ => [],
+    };
+
+    private static Dictionary<string, JsonElement> Predicate(string expression) =>
+        new() { [CheckedWaitBlock.Predicate] = JsonSerializer.SerializeToElement(expression) };
+
+    private CheckedWaitBlock[] CheckedWaitBlocks(string silo) =>
+    [
+        new(CheckedWaitBlock.FlagAndNumber, "Boolean", silo, Board),
+        new(CheckedWaitBlock.TextAndNumber, "String", silo, Board),
+        new(CheckedWaitBlock.Unchecked, null, silo, Board),
+    ];
+
     private async Task ExecuteAsync(string sql)
     {
         await using var connection = new NpgsqlConnection(Cluster.ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync();
+    }
+
+    private sealed class NoLifecycle : ILifecycleParticipant<ISiloLifecycle>
+    {
+        public void Participate(ISiloLifecycle lifecycle)
+        {
+        }
     }
 
     private sealed class NoSchedule : IMachineWakeScheduler
@@ -352,6 +419,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     {
         public Task<MachineLinkRoot> RootForResumeAsync(RunImage image, CancellationToken cancellationToken)
         {
+            world.Loads.AddOrUpdate(image.ExecutionId, 1, (_, count) => count + 1);
             if (world.ProgramFault is { } fault)
             {
                 return Task.FromException<MachineLinkRoot>(fault);

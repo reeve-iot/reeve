@@ -1,5 +1,6 @@
 #pragma warning disable RWMACHINE001
 using AwesomeAssertions;
+using Orleans.Core.Internal;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Workflows.Grains;
@@ -254,5 +255,87 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         log.ErrorMessage.Should().Contain("the program changed");
         await world.PlaceToldAsync();
         await world.NoRemindersAsync();
+    }
+
+    [Fact]
+    public async Task A_parked_run_given_a_delivery_while_every_silo_is_fenced_waits_and_finishes_after_readmission()
+    {
+        world = await WorkflowRunWorld.StartAsync(2, AroundAWait, new WorkflowRunWorldSettings { RetryInterval = TimeSpan.FromHours(1) });
+        world.Waits.Trigger("w", ["k"]);
+        var id = await world.AdmitAsync();
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+        var parked = await world.ParkedAsync(id);
+        world.FenceAll();
+
+        await world.Grain(world.Cluster.Silos[0], id).Deliver(new WorkflowRunDelivery("k", parked.WaitSequence, null, null));
+        await world.LoadedAsync(id, 2);
+        var settled = world.LoadsOf(id);
+        await world.RunOthersAsync(5);
+
+        world.LoadsOf(id).Should().Be(settled);
+        world.ReadmitAll();
+        await world.Grain(world.Cluster.Silos[0], id).AsReference<IGrainManagementExtension>().DeactivateOnIdle();
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        (await world.StepNodesAsync(id)).Should().Equal("a", "w", "b");
+    }
+
+    [Fact]
+    public async Task A_run_activated_on_an_ineligible_host_does_not_step_until_a_cancel_pulls_the_step_forward()
+    {
+        world = await WorkflowRunWorld.StartAsync(2, TwoProbes, new WorkflowRunWorldSettings { RetryInterval = TimeSpan.FromHours(1) });
+        world.FenceAll();
+        var id = await world.AdmitAsync();
+
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+        await world.LoadedAsync(id, 1);
+        await world.RunOthersAsync(5);
+
+        world.LoadsOf(id).Should().Be(1);
+        await world.Grain(world.Cluster.Silos[1], id).Cancel();
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        world.Board.Executions.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(CheckedWaitBlock.FlagAndNumber, true, "\"item\":true,\"value\":7")]
+    [InlineData(CheckedWaitBlock.TextAndNumber, "on", "\"item\":\"on\",\"value\":7")]
+    [InlineData(CheckedWaitBlock.Unchecked, "on", "\"level\":3")]
+    public async Task A_fenced_silo_hands_a_delivery_with_its_data_and_variables_to_another_one(string waitBlock, object item, string applied)
+    {
+        world = await WorkflowRunWorld.StartAsync(2, [("w", waitBlock), ("b", Probe)]);
+        var id = await world.AdmitAsync();
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+        var parked = await world.ParkedAsync(id);
+        var holder = world.Board.Executions.Single(execution => execution.Node == "w").Silo;
+        world.EligibilityOf(holder).Fence();
+        var variables = new Dictionary<string, object?> { ["item"] = item, ["value"] = 7 };
+
+        await world.Grain(world.Cluster.Silos[0], id)
+            .Deliver(new WorkflowRunDelivery("k", parked.WaitSequence, """{"level":3}""", variables));
+
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        world.Board.Resumed.Should().ContainSingle().Which.Should().Contain(applied);
+        world.Board.Executions.Single(execution => execution.Node == "b").Silo.Should().NotBe(holder);
+    }
+
+    [Fact]
+    public async Task A_cancel_that_is_pending_when_a_silo_stops_is_handed_to_the_next_activation()
+    {
+        world = await WorkflowRunWorld.StartAsync(2, TwoProbes, new WorkflowRunWorldSettings { RetryInterval = TimeSpan.FromHours(1) });
+        var hold = world.Board.HoldFirst("a", honorsCancellation: false);
+        var id = await world.AdmitAsync();
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+        var stopping = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
+        var other = world.Cluster.Silos.Single(silo => silo.Name != stopping.Name);
+        await world.Grain(other, id).Cancel();
+        world.Board.HoldFirst("a", honorsCancellation: true);
+
+        var stop = world.Cluster.StopGracefullyAsync(stopping);
+        await world.CancelSignalledStop();
+        hold.Release();
+        await stop;
+
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        world.Board.CountOf("b").Should().Be(0);
     }
 }
