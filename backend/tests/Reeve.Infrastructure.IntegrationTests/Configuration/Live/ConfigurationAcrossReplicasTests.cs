@@ -30,9 +30,9 @@ namespace Reeve.Infrastructure.IntegrationTests.Configuration.Live;
 [Collection("InfrastructureIntegration")]
 public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
 {
-    private static readonly TimeSpan Generous = TimeSpan.FromMinutes(1);
     private const int MostTicks = 120;
 
+    private static readonly TimeSpan Generous = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan TimeToLoad = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(5);
 
