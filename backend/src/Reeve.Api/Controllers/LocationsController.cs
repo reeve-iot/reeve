@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Api.Http;
 using Reeve.Application.Locations;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
@@ -16,7 +17,7 @@ public sealed class LocationsController(ILocationService locationService) : Reev
 
     [Authorize(Policy = ReeveAuthorizationPolicies.OwnerSelfService)]
     [HttpPost("me")]
-    public async Task<IActionResult> UpdateMyLocation([FromBody] UpdateUserLocationRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> UpdateMyLocation([FromBody] UpdateUserLocationRequest request)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -24,8 +25,11 @@ public sealed class LocationsController(ILocationService locationService) : Reev
         }
 
         Guid? accessTokenId = Guid.TryParse(User.FindFirst(PatScopeClaims.TokenIdClaim)?.Value, out var tokenId) ? tokenId : null;
-        await locationService.UpdateLocationAsync(userId, accessTokenId, request, cancellationToken);
-        return NoContent();
+        return await AcceptedAction.RunAsync(HttpContext, async limit =>
+        {
+            await locationService.UpdateLocationAsync(userId, accessTokenId, request, limit);
+            return NoContent();
+        });
     }
 
     [Authorize(Policy = ReeveAuthorizationPolicies.OwnerSelfService)]

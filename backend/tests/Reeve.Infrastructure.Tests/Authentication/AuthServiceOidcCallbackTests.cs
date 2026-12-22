@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Authentication;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
@@ -61,7 +60,7 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
             Options.Create(new OidcOptions { StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234", CallbackBaseUrl = "http://localhost:5000" }),
             new LoginAttemptGate(clock,
                 Options.Create(new LoginLockoutOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<LoginAttemptGate>.Instance), backchannel, TestDomainMetrics.Create(),
-            totp, Substitute.For<IWebAuthnService>(), backupCodes, new SafeModeState(false, null), authorizationService: null!,
+            totp, Substitute.For<IWebAuthnService>(), backupCodes, authorizationService: null!,
             handoffs, Options.Create(new BabyMonitorOptions()), ManagedFeatureSet.None, DeploymentCapabilities.All);
     }
 

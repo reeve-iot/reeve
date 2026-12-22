@@ -13,7 +13,6 @@ using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Cluster;
 
@@ -43,9 +42,7 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
     private readonly IPluginSystemUserResolver systemUserResolver;
     private readonly TimeProvider timeProvider;
     private readonly ILogger<MatterBridgeLiveStateForwarder> logger;
-    [SingleNodeState("Latest-wins outbox local to this publisher; only MatterBridgeLiveState messages cross replicas.")]
     private readonly ConcurrentDictionary<Guid, MatterBridgeLiveState> outbox = new();
-    [SingleNodeState("FIFO of presses ingested here and waiting to be forwarded to the link holder; only MatterBridgeButtonPress messages cross replicas.")]
     private readonly Queue<QueuedPress> presses = new();
     private readonly Lock pressLock = new();
     private readonly SemaphoreSlim pressSignal = new(0, 1);

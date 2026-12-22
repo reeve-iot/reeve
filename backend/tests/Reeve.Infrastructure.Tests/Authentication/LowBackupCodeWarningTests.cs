@@ -10,7 +10,6 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
@@ -300,8 +299,7 @@ public sealed class LowBackupCodeWarningTests
                 totpService,
                 webAuthnService,
                 backupCodeService,
-                new SafeModeState(false, null),
-                new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock),
+                    new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock),
                 new InMemoryOidcHandoffStore(clock),
                 Options.Create(new BabyMonitorOptions()),
                 Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);

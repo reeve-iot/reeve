@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
@@ -75,7 +74,6 @@ public sealed class PluginInstallBroadcasterTests
             new PluginRegistry(
                 new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([])),
             new NativeBootLedger(),
-            new SafeModeState(false, null),
             identity,
             membership,
             Substitute.For<ISystemClock>(),

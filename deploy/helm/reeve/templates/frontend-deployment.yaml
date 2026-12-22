@@ -10,7 +10,7 @@ metadata:
     "argocd.argoproj.io/sync-wave": "0"
   {{- end }}
 spec:
-  replicas: {{- if kindIs "invalid" .Values.frontend.replicaCount }} {{ .Values.replicaCount }}{{- else }} {{ .Values.frontend.replicaCount }}{{- end }}
+  replicas: {{ include "reeve.frontend.replicas" . }}
   selector:
     matchLabels:
       {{- include "reeve.selectorLabels" . | nindent 6 }}
@@ -100,22 +100,11 @@ spec:
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- if kindIs "invalid" .Values.frontend.affinity }}
+      {{- with include "reeve.affinity" (dict "root" . "value" .Values.frontend.affinity "component" "frontend") }}
       affinity:
-        podAntiAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                topologyKey: kubernetes.io/hostname
-                labelSelector:
-                  matchLabels:
-                    {{- include "reeve.selectorLabels" . | nindent 20 }}
-                    app.kubernetes.io/component: frontend
-      {{- else if .Values.frontend.affinity }}
-      affinity:
-        {{- toYaml .Values.frontend.affinity | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
-      {{- with .Values.tolerations }}
+      {{- with include "reeve.tolerations" . }}
       tolerations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}

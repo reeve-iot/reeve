@@ -1,12 +1,5 @@
 namespace Reeve.Infrastructure.Plugins.Runtime;
 
-public enum SafeModeCause
-{
-    Off,
-    Manual,
-    AutoAfterBootFailures,
-}
-
 public sealed record ReplicaTypeReport(
     string ReplicaId,
     string PluginTypeId,
@@ -14,7 +7,6 @@ public sealed record ReplicaTypeReport(
     long Sequence,
     ReplicaTypeState State,
     string? Version,
-    SafeModeCause SafeMode,
     IReadOnlyList<FaultOccurrences> Occurrences)
 {
     public BlockSwapOutcome? Blocks { get; init; }

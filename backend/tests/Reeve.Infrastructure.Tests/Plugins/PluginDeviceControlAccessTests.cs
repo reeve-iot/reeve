@@ -125,7 +125,7 @@ public sealed class PluginDeviceControlAccessTests
         var act = async () => await wrapper.SetRawPropertiesAsync(OtherLockId, new Dictionary<string, System.Text.Json.JsonElement>(), CancellationToken.None);
 
         await act.Should().ThrowAsync<PluginPermissionDeniedException>().Where(e => e.Code == PluginPermissions.DevicesControl);
-        await svc.DidNotReceive().SetRawPropertiesAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, System.Text.Json.JsonElement>>(), Arg.Any<CancellationToken>(), Arg.Any<string?>());
+        await svc.DidNotReceive().SetRawPropertiesAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, System.Text.Json.JsonElement>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

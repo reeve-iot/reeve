@@ -773,9 +773,9 @@ Starting, resuming and submitting a flow resolve the type the same way and answe
 the flow as it was. Every replica applies every enabled instance: an instance runs in its pool and every replica holds a proxy for it ([every replica runs the instances of a pool](plugins.md#every-replica-runs-the-instances-of-a-pool)). Creates, deletes, enables and disables reach each
 replica through the `plugin_instance` generation. See [plugins](plugins.md).
 
-**Balancer resend rules.** The chart's ingress and the Compose balancer resend a request to another replica after a
-connection error or a `503`, up to three tries, for idempotent methods only, and never after a read timeout
-([constraint](constraints.md#transport-and-proxies)). A refusal at admission means nothing ran. A request that timed out
+**Balancer resend rules.** The chart's ingress and the Compose balancer give a replica 2 s to accept a connection and then
+try the next one. After a connection error or a `503` they resend an idempotent request, up to three tries, never more
+than 5 s after it arrived and never after a read timeout ([constraint](constraints.md#transport-and-proxies)). A refusal at admission means nothing ran. A request that timed out
 may have committed.
 
 The balancer matches the status alone, so it may resend a `PUT` or `DELETE` answered `503 write_refused`. What those

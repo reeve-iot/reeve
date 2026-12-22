@@ -23,7 +23,6 @@ public sealed class WorkloadHandshakeRateLimiter(
     internal const string PolicyKey = "workload-handshake";
     internal const int MaxTrackedSources = 10_000;
     private readonly WorkloadGatewayOptions _options = options.Value;
-    [SingleNodeState("Failed handshakes per source on this replica; the limit protects this replica's own token and crypto work.")]
     private readonly Dictionary<string, Window> _windows = new(StringComparer.Ordinal);
     private readonly LinkedList<(string Key, DateTimeOffset ExpiresAt)> _expiryOrder = new();
     private readonly Lock _windowsGate = new();
