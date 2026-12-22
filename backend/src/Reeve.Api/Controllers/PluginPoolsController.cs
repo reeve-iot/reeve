@@ -131,6 +131,7 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpGet("{id}/details")]
+    [NoResponseCompression]
     [ProducesResponseType<PluginPoolDetailsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
