@@ -100,7 +100,7 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         scopeHost.HoldOpensUntil(release.Task);
 
         var opening = bindings.Select(binding => replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(60), CancellationToken.None)).ToArray();
-        await scopeHost.OpenedAsync(bindings.Length).WaitAsync(Guard);
+        await scopeHost.OpenedAsync(opening).WaitAsync(Guard);
         release.SetResult();
         await Task.WhenAll(opening).WaitAsync(Guard);
         foreach (var binding in bindings)
@@ -166,7 +166,7 @@ public sealed class ScopeGrainOpeningTests : IAsyncLifetime
         var release = new TaskCompletionSource();
         scopeHost.HoldOpensUntil(release.Task);
         var opening = replica.Caller().OpenScopeAsync(binding, Open(binding, "replica-a"), TimeSpan.FromSeconds(60), CancellationToken.None);
-        await scopeHost.OpenedAsync(1).WaitAsync(Guard);
+        await scopeHost.OpenedAsync(opening).WaitAsync(Guard);
         await replica.Caller().CloseScopeAsync(binding, TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(Guard);
 
         release.SetResult();
