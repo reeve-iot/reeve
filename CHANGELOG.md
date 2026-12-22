@@ -14,7 +14,9 @@ Added:
   `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start.
 - **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
-
+- **Spread plugins evenly over a pool's replicas.** A button on the card of a pool with more than one active replica
+  moves running plugins until the replicas' counts differ by at most one; each moved plugin restarts once
+  ([spreading the plugins](docs/operations/plugin-pools.md#spreading-the-plugins-over-the-replicas)).
 - **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
   ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
 

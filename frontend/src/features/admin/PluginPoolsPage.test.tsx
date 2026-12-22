@@ -271,6 +271,60 @@ describe('PluginPoolsPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /delete pool/i })).not.toBeInTheDocument())
   })
 
+  it('offers to spread the plugins only for a pool with more than one active replica', async () => {
+    listPools([
+      { ...defaultPool, replicas: 3, activeReplicas: 1 },
+      { ...connectedPool, replicas: 3, activeReplicas: 3 },
+      { ...awayPool, replicas: 3, activeReplicas: null },
+    ])
+
+    await renderApp({ path: PATH })
+
+    expect(await screen.findByRole('button', { name: /spread plugins evenly on garage pool/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /spread plugins evenly on default pool/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /spread plugins evenly on attic pool/i })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [0, /no plugin was moved/i],
+    [1, /1 plugin is moving to another replica/i],
+    [4, /4 plugins are moving to other replicas/i],
+  ])('asks before it spreads the plugins and then says that %i are moving', async (moved, text) => {
+    let spreads = 0
+    listPools([defaultPool, { ...connectedPool, replicas: 2, activeReplicas: 2 }])
+    server.use(http.post('/api/plugins/pools/garage/spread', () => {
+      spreads += 1
+      return HttpResponse.json({ moved })
+    }))
+
+    await renderApp({ path: PATH })
+    await userEvent.click(await screen.findByRole('button', { name: /spread plugins evenly on garage pool/i }))
+    const confirm = await screen.findByRole('dialog', { name: /spread plugins evenly/i })
+    expect(within(confirm).getByText(/each moved plugin restarts once and its devices do not answer for a moment/i)).toBeInTheDocument()
+    expect(spreads).toBe(0)
+
+    await userEvent.click(within(confirm).getByRole('button', { name: /^spread$/i }))
+
+    expect(await within(screen.getByTestId('pool-garage')).findByText(text)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(spreads).toBe(1)
+  })
+
+  it.each([
+    ['pool_spread_mixed_builds', 'The active replicas of the pool run different builds, so an update of the pool is under way. Try again once the update ends.'],
+    ['pool_spread_under_way', 'A spread of the pool is under way: plugins it moved have not started yet. Try again once they run.'],
+  ])('keeps the spread dialog with the backend text when the pool refuses with %s', async (code, text) => {
+    listPools([defaultPool, { ...connectedPool, replicas: 2, activeReplicas: 2 }])
+    server.use(http.post('/api/plugins/pools/garage/spread', () => refusal(409, code, text)))
+
+    await renderApp({ path: PATH })
+    await userEvent.click(await screen.findByRole('button', { name: /spread plugins evenly on garage pool/i }))
+    const confirm = await screen.findByRole('dialog', { name: /spread plugins evenly/i })
+    await userEvent.click(within(confirm).getByRole('button', { name: /^spread$/i }))
+
+    expect(await within(confirm).findByText(text)).toBeInTheDocument()
+  })
+
   it('disables deploying a pool and moving a type, and offers a new token and a delete, while pluginInstall is off', async () => {
     listPools([defaultPool, poolWithTypes])
 
