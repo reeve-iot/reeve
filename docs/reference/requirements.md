@@ -181,8 +181,8 @@ event and listed in the device's history for 90 days. Basic shows it as "Turned 
 The plugin reports source health. A device that reports on a cadence, such as a sensor, turns degraded once a reading is
 older than its window. A device that reports on change, such as a light, switch, outlet or camera, stays reachable while
 its driver says Online, and becomes unreachable when the driver says Offline or the plugin instance is down. A session
-plugin (Virtual Devices, Bluetooth, Matter) whose adapter session has been absent for 180 seconds has its devices
-marked Offline. During those 180 seconds its devices stay Online and their REST reads say `stale` instead of `fresh`.
+plugin (Virtual Devices, Bluetooth, Matter) whose adapter session has been absent for 90 seconds has its devices
+marked Offline. During those 90 seconds its devices stay Online and their REST reads say `stale` instead of `fresh`.
 
 Basic shows a sensor silent for 24 hours as Unavailable and counts it in no summary
 (`Automations:Freshness:SilentAfterSeconds`). The advanced pages mark it "Not reporting".
@@ -843,8 +843,8 @@ Several backend replicas can run behind a load balancer with no session affinity
   replica. Lost hints cost one poll, and listeners re-read database state when Redis returns.
 - Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica
   included. Startup is refused when neither is set.
-- Single-owner units (workflow resume, repository sync, OAuth refresh, bridge link, presence sweep)
-  each run on one replica. The workload reconciler, watcher and retained scan run under an elected leader.
+- Single-owner units (workflow resume, repository sync, OAuth refresh, offline marking of session plugins)
+  each run on one replica. The Matter bridge link runs on the replica the bridge is connected to. The workload reconciler, watcher and retained scan run under an elected leader.
 - A configuration write is answered once every serving replica has applied it. A replica that cannot keep up fences
   itself instead of serving stale configuration.
 - An upgrade with a migration stops the whole fleet first. A build that has to migrate does not start while another
@@ -896,25 +896,23 @@ command reaches the replica that holds the bridge link. A 504 means the bridge d
 an unpair is harmless. Repeating an open or a rotate revokes whatever the unanswered attempt may have created. A
 503 means no replica held the link or its holder was busy, nothing ran and any client may repeat it.
 
-Resync of the exposure snapshot is served by the replica holding the link. With no live link it answers 400.
+Resync of the exposure snapshot is served by the replica the bridge is connected to. With no live link it answers 400.
 503 and 504 mean the same as above.
 
 ### Behaviour with replicas and outages
 
-- The bridge link runs on one replica. A command a controller sends reaches the device only while that replica
-  holds the link. When the link is stopping the command is dropped, and the controller sees a timeout or its own
+- The bridge link runs on the replica the bridge is connected to. When that replica stops, the bridge connects to
+  another one. A command a controller sends meanwhile is dropped, and the controller sees a timeout or its own
   optimistic value until the next state frame.
-- Saved bridge settings apply on the link holder, and a 30 s reconcile repairs a missed one.
+- Saved bridge settings apply on the replica that runs the link, and a 30 s reconcile repairs a missed one.
 - Live state reaches an ecosystem without a device read per change, and a report that changes nothing sends
-  nothing. A lost state relay is healed from the database within 45 s.
+  nothing. A lost state message is healed from the database within 45 s.
 - A device whose sources are all offline turns unreachable in the ecosystem with the next periodic snapshot (about
   45 s, at most about 90 s). It keeps its endpoint and last shape, so a rename, room, type or label edit reaches
   controllers only once the device is `Online` again.
-- A button press ingested on a replica without the link is forwarded to the holder. It arrives at most once, and
-  exactly once while the holder is known and Redis is up. A press is dropped if it waited 3 s in the forward queue.
-  It is lost when no replica holds the link, while the holder is moving, and while Redis is down. A single node
-  forwards nothing.
-- A device that is un-exposed, or that the bridge identity may no longer see, stops publishing once the link owner
+- A button press seen by a replica the bridge is not connected to is published to the one it is connected to. It
+  arrives at most once. It is lost while the bridge is not connected and when the two replicas cannot reach each other.
+- A device that is un-exposed, or that the bridge identity may no longer see, stops publishing once the link
   has applied the change.
 
 ## Cameras and media

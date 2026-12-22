@@ -418,6 +418,5 @@ public sealed class SystemAlertBusSlotSwapTests
         public bool TryArm(string pluginTypeId, PluginConfig? builtOn, Func<bool> publish) =>
             Refusals-- > 0 ? false : publish();
 
-        public bool TryRegister(Guid instanceId, PluginConfig? builtOn, Func<bool> publish) => publish();
     }
 }

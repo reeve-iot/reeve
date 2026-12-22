@@ -19,6 +19,7 @@ public static class BackendSiloServiceCollectionExtensions
         services.TryAddSingleton<BackendClusterGate>();
         services.TryAddSingleton<IBackendCluster>(sp => sp.GetRequiredService<BackendClusterGate>());
         services.TryAddSingleton<BackendReplicas>();
+        services.AddBackendSiloService<BackendReplicas>();
         services.TryAddSingleton<IBackendReplicas>(sp => sp.GetRequiredService<BackendReplicas>());
         services.TryAddSingleton<ReplicaLink>();
         services.AddBackendSiloService<ReplicaLink>();

@@ -75,7 +75,6 @@ internal static class EndToEndHostServices
             Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
-            Reeve.Infrastructure.Workloads.Gateway.Observation.NoWorkloadObservationViews.Instance,
             new OpenEgressAlerts(),
             Options.Create(new PluginEgressOptions()));
         return new PluginHostServicesFactory(

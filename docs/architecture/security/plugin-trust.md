@@ -78,7 +78,7 @@ admitted:
 | What the pool names | Bound | Held in |
 |---|---|---|
 | Its build and cluster | The build is compared ordinally by each client against the silo's name, and the cluster is the pool's own, named by its id and certified for its token | `PoolRows`, `PoolClusterFilters` |
-| The binding and the subject of a `host.*` call | The binding must be one of the calling replica's, as a `Guid` in `N` format, and its subject the request's, else `instance_unknown`; a binding of the wrong kind is `facade_not_granted`. The pool holds every binding of its process, so a plugin can name any of them | `HostEndpoints` |
+| The subject and the binding of a `host.*` call | A call without a binding names a plugin instance, which must exist, be enabled and be of an installed type assigned to the pool whose observer took the call, else `instance_unknown`. A call with a binding, a `Guid` in `N` format, must name one of the replica that took it, with its subject, else `instance_unknown`; a binding of the wrong kind is `facade_not_granted`. A plugin can name any instance of its pool and any binding its process holds | `HostEndpoints`, `PooledInstanceHosts` |
 | A reported certificate rejection | A host of at most 255 characters that reads as a host, a certificate text of 1024, a thumbprint of 128, at most 16 chain statuses of 64 | `EgressHostEndpoints`, `TlsReportLimits` |
 | The columns of an audit entry a plugin writes | Cut at 100 characters | `PluginAuditSink` |
 | An issue a plugin raises | Metadata up to 32 KiB, a subject of at most 256 characters, a code of at most 128, texts of at most 2000 | `PluginIssueRegistry` |
@@ -97,9 +97,10 @@ Four things the backend takes on trust without a bound:
   until its replica leaves the registry, and the 768 KiB of `MetricsWireLimits.MaxReportBytes`
   is the pool's own cap on the report it builds, not one the backend enforces; the backend's bound is the call size.
 - The budget of a plugin. The limits on outstanding and queued calls per owner are kept by the side that sends the call,
-  which for a host call is the pool. The backend bounds the host calls of a pool by process name, at most 64 at a time for each of at most 20 names, plus 64 for the calls that
-  name none, so at most 21 times 64 at once, and the name is taken as the pool sends it. It holds no budget of outstanding or queued calls per plugin or per binding, because a pool
-  can name any binding it holds.
+  which for a host call is the pool. The backend bounds the host calls of a pool by process name, at most 64 at a time
+  for each of at most 20 names, plus 64 for the calls that name none, so at most 21 times 64 at once, and the name is
+  taken as the pool sends it. It holds no budget of outstanding or queued calls per plugin or per binding, because a
+  pool can name any instance and any binding it holds.
 - The deadline of a host call. It is the one the pool sends: a request without one ends with its handler or a cancellation, and a deadline of zero or less is refused. A handler that runs another party, such as a pooled
   peer, carries a bound of its own.
 - The depth of a peer call. The backend takes the depth `host.peers.invoke` carries as given within 0 to 8 and refuses

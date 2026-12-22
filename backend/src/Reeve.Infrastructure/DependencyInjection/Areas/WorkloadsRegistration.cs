@@ -3,9 +3,12 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.BackendCluster.Singletons;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Workloads;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
+using Reeve.Infrastructure.Workloads.Engine;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.DependencyInjection;
 
@@ -36,6 +39,9 @@ public static partial class ServiceCollectionExtensions
 
     private static ReeveWorkloadsBuilder RegisterWorkloadEngine(IServiceCollection services, IConfiguration configuration, string boundConnectionString)
     {
+        services.AddSingleton<WorkloadsEngineSeat>();
+        services.AddBackendSiloService<WorkloadsEngineSeat>();
+        services.AddHomeSingleton<IWorkloadsEngineGrain>();
         return services
             .AddReeveWorkloads(configuration, ports => ports
                 .Use<Reeve.Workloads.Abstractions.Providers.IWorkloadParameterReferenceResolver,
@@ -54,10 +60,8 @@ public static partial class ServiceCollectionExtensions
 
                 .Use<Reeve.Workloads.Abstractions.IWorkloadClusterBus,
                     Reeve.Infrastructure.Workloads.WorkloadClusterBus>(ServiceLifetime.Singleton)
-                .Use<Reeve.Workloads.Abstractions.IWorkloadLockProvider,
-                    Reeve.Infrastructure.Workloads.WorkloadLockProvider>(ServiceLifetime.Singleton)
-                .Use<Reeve.Workloads.Abstractions.IWorkloadLeaderElection,
-                    Reeve.Infrastructure.Workloads.WorkloadLeaderElection>(ServiceLifetime.Singleton)
+                .Use<Reeve.Workloads.Abstractions.IWorkloadLeaderElection>(
+                    sp => sp.GetRequiredService<WorkloadsEngineSeat>(), ServiceLifetime.Singleton)
 
                 .UseReeveSessionSeams()
 
@@ -114,8 +118,6 @@ public static partial class ServiceCollectionExtensions
                 sp.GetRequiredService<Reeve.Application.Telemetry.WorkloadMetrics>(),
                 sp.GetRequiredService<IServiceScopeFactory>()));
 
-        services.AddSingleton<IValidateOptions<Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions>,
-            Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptionsValidator>();
         services
             .AddOptions<Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions>()
             .BindConfiguration(Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions.SectionName)
@@ -125,13 +127,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Workloads.HostBootstrap.IGatewayUpgradeProbe,
             Reeve.Infrastructure.Workloads.HostBootstrap.ClientWebSocketGatewayUpgradeProbe>();
         services.AddSingleton<Reeve.Infrastructure.Workloads.HostBootstrap.ManualGatewayProbe>();
-        services.AddSingleton<IValidateOptions<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions>,
-            Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptionsValidator>();
-        services
-            .AddOptions<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions>()
-            .BindConfiguration(Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions.SectionName)
-            .ValidateAnnotations<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions, Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptionsAnnotationsValidator>(Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions.SectionName)
-            .ValidateOnStart();
     }
 
     private static void RegisterWorkloadConsent(IServiceCollection services)
@@ -177,7 +172,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweep>();
         services.AddReeveUnit<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit>(
             Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key);
-        services.AddHostedService<Reeve.Infrastructure.Workloads.Gateway.Cluster.WorkloadPresenceReconcileBridge>();
     }
 
     private static void RegisterWorkloadUpdates(IServiceCollection services)

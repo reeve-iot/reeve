@@ -10,6 +10,7 @@ using Reeve.Application.Workloads;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Workloads;
+using Reeve.Infrastructure.Workloads.Engine;
 using Reeve.Pipeline;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain;
@@ -93,7 +94,7 @@ public sealed class WorkloadHostSeamRegistrationTests
     }
 
     [Fact]
-    public void The_cross_replica_seams_resolve_to_the_forwards_onto_Reeve_s_own_bus_and_locks()
+    public async Task The_cross_replica_seams_resolve_to_the_forwards_onto_Reeve_s_own_bus_and_engine_seat()
     {
         var services = BaseServices();
         services.AddSingleton<IConfiguration>(Configuration());
@@ -103,24 +104,17 @@ public sealed class WorkloadHostSeamRegistrationTests
         Implementations<IWorkloadClusterBus>(services).Should().Equal(
             typeof(InProcessWorkloadClusterBus), typeof(WorkloadClusterBus));
         Implementations<IWorkloadLockProvider>(services).Should().Equal(
-            typeof(InProcessWorkloadLockProvider), typeof(WorkloadLockProvider));
+            typeof(InProcessWorkloadLockProvider));
 
-        Implementations<IWorkloadLeaderElection>(services)[^1].Should().Be<WorkloadLeaderElection>();
         Implementations<IWorkloadLeaderElection>(services).Should().NotContain(
             typeof(Reeve.Workloads.EntityFrameworkCore.PostgreSql.PostgreSqlAdvisoryLockLeaderElection));
+
+        await using var provider = BuildProvider();
+        provider.GetRequiredService<IWorkloadLeaderElection>().Should().BeSameAs(provider.GetRequiredService<WorkloadsEngineSeat>());
     }
 
     private static IReadOnlyList<Type?> Implementations<TPort>(IServiceCollection services)
         => services.Where(d => d.ServiceType == typeof(TPort)).Select(d => d.ImplementationType).ToList();
-
-    [Fact]
-    public void The_evacuator_is_the_very_registry_the_sessions_live_in()
-    {
-        using var provider = BuildProvider();
-
-        provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.IWorkloadLocalSessionEvacuator>()
-            .Should().BeSameAs(provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>());
-    }
 
     [Fact]
     public void The_credential_seam_resolves_to_the_narrowing_over_the_token_service()
@@ -156,14 +150,14 @@ public sealed class WorkloadHostSeamRegistrationTests
 
         scope.ServiceProvider.GetServices<IWorkloadHealthContributor>()
             .Should().ContainSingle().Which
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceHealthContributor>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceHealthContributor>();
         scope.ServiceProvider.GetServices<Reeve.Workloads.Core.HealthGate.IRolloutCertifier>()
             .Should().ContainSingle().Which
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceRolloutCertifier>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceRolloutCertifier>();
         scope.ServiceProvider.GetRequiredService<IWorkloadExternalLiveness>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceExternalLiveness>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceExternalLiveness>();
         scope.ServiceProvider.GetRequiredService<Reeve.Workloads.Core.Update.IObservedWorkloadVersionReader>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Observation.PresenceObservedVersionReader>();
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.Gateway.Sessions.PresenceObservedVersionReader>();
     }
 
     [Fact]
@@ -368,6 +362,8 @@ public sealed class WorkloadHostSeamRegistrationTests
         [
             nameof(IWorkloadClock),
 
+            nameof(IWorkloadLockProvider),
+
             nameof(IWorkloadInstallationIdentity),
 
             nameof(IWorkloadOrchestratorSettingsService),
@@ -430,18 +426,6 @@ public sealed class WorkloadHostSeamRegistrationTests
         named.Should().HaveCount(Report(services).OnLibraryDefaults.Count);
         named.Should().Contain(e => e.Message.Contains(nameof(IWorkloadClock), StringComparison.Ordinal));
         named.Should().Contain(e => e.Message.Contains(nameof(IWorkloadInstallationIdentity), StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void The_observation_store_resolves_on_a_connection_of_its_own_created_only_when_used()
-    {
-        using var provider = BuildProvider();
-
-        var store = provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.RedisObservationStore>();
-
-        store.Should().BeSameAs(provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.RedisObservationStore>());
-        provider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.ObservationRedisConnection>()
-            .IsConnectionCreated.Should().BeFalse();
     }
 
     private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Workloads.WorkloadDefaultedPortsLogger>

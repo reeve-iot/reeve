@@ -9,9 +9,6 @@ public abstract record InstanceOperation
     {
     }
 
-    [GenerateSerializer, Immutable, Alias("reeve.pool.InstanceOperation.Stop")]
-    public sealed record Stop : InstanceOperation;
-
     [GenerateSerializer, Immutable, Alias("reeve.pool.InstanceOperation.Start")]
     public sealed record Start : InstanceOperation;
 

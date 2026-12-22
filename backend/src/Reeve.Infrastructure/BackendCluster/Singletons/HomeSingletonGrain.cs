@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Runtime;
@@ -37,7 +38,15 @@ public abstract partial class HomeSingletonGrain(IApplicationClock clock, ILogge
         stopping.Dispose();
     }
 
-    public Task EnsureRunning() => this.RegisterOrUpdateReminder(AliveReminder, AlivePeriod, AlivePeriod, stopping.Token);
+    public Task EnsureRunning()
+    {
+        if (ServiceProvider.GetRequiredService<ISiloStatusOracle>().CurrentStatus.IsTerminating())
+        {
+            throw new InvalidOperationException($"{GetType().Name} does not stay here: its replica is stopping.");
+        }
+
+        return this.RegisterOrUpdateReminder(AliveReminder, AlivePeriod, AlivePeriod, stopping.Token);
+    }
 
     public Task<IReadOnlyList<HomeSingletonWork>> Report() =>
         Task.FromResult<IReadOnlyList<HomeSingletonWork>>(scheduled.Select(work => work.Result).ToArray());

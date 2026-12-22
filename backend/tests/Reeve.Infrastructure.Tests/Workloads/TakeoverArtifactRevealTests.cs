@@ -433,9 +433,6 @@ public sealed class TakeoverArtifactRevealTests
 
         public Task<IReadOnlyList<WorkloadTokenInfo>> ListForInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<WorkloadTokenInfo>>([]);
-
-        public Task<IReadOnlyList<WorkloadTokenInfo>> GetNearExpiryAsync(DateTimeOffset utcNow, TimeSpan window, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<WorkloadTokenInfo>>([]);
     }
 
     private sealed class RecordingAuditWriter : IWorkloadAuditSink

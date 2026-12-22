@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol.Session;
-using Reeve.Cluster;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 
@@ -10,7 +9,6 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 internal sealed partial class MatterBridgeCommandHandler(
     MatterBridgeOptions options,
     IPluginHostServices hostServices,
-    Action ensureOwner,
     MatterBridgeLinkSender sender,
     CancellationTokenSource linkStop,
     ILogger logger)
@@ -41,7 +39,7 @@ internal sealed partial class MatterBridgeCommandHandler(
             return;
         }
 
-        MatterBridgeCommandResponse? response;
+        MatterBridgeCommandResponse response;
         try
         {
             response = await ExecuteAsync(command).ConfigureAwait(false);
@@ -51,8 +49,6 @@ internal sealed partial class MatterBridgeCommandHandler(
             ReleaseClaim(command.CorrelationId);
             throw;
         }
-
-        if (response is null) return;
 
         RememberResponse(command.CorrelationId, response);
 
@@ -72,23 +68,13 @@ internal sealed partial class MatterBridgeCommandHandler(
         }
     }
 
-    private async Task<MatterBridgeCommandResponse?> ExecuteAsync(MatterBridgeCanonicalCommand command)
+    private async Task<MatterBridgeCommandResponse> ExecuteAsync(MatterBridgeCanonicalCommand command)
     {
         var sw = Stopwatch.StartNew();
         if (!Guid.TryParse(command.LogicalDeviceId, out var deviceId))
         {
             return MatterBridgeProjection.ToErrorResponse(
                 command.CorrelationId, MatterBridgeProjection.NotVisibleReason, $"Invalid logicalDeviceId '{command.LogicalDeviceId}'.", sw.Elapsed.TotalMilliseconds);
-        }
-
-        try
-        {
-            ensureOwner();
-        }
-        catch (OwnershipLostException)
-        {
-            LogCommandDroppedLinkLost(logger, command.CorrelationId);
-            return null;
         }
 
         try
@@ -166,7 +152,4 @@ internal sealed partial class MatterBridgeCommandHandler(
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge dropped an in-flight duplicate canonical command (correlationId {CorrelationId}); the first apply is still running.")]
     private static partial void LogDuplicateCommandInFlight(ILogger logger, string correlationId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Matter bridge dropped canonical command {CorrelationId}: this replica no longer holds the link.")]
-    private static partial void LogCommandDroppedLinkLost(ILogger logger, string correlationId);
 }

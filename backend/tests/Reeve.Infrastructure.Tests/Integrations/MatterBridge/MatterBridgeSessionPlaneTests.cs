@@ -1,20 +1,17 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Abstractions;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
-using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Tests.Plugins.Workloads;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
+using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.MatterBridge.Protocol;
-using Reeve.Workloads.Abstractions;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
@@ -111,21 +108,9 @@ public sealed class MatterBridgeSessionPlaneTests
         return locator;
     }
 
-    private static RedisWorkloadSessionRegistry NewRegistry()
-    {
-        var replica = Substitute.For<IReplicaIdentity>();
-        replica.ReplicaId.Returns("replica-test");
-        var clock = Substitute.For<IWorkloadClock>();
-        clock.UtcNow.Returns(DateTimeOffset.UtcNow);
-        var services = new ServiceCollection().BuildServiceProvider();
-        return new RedisWorkloadSessionRegistry(
-            new WorkloadPresenceStoreFake(), replica,
-            Substitute.For<IWorkloadClusterBus>(),
-            Substitute.For<IWorkloadPresenceNotifier>(),
-            services.GetRequiredService<IServiceScopeFactory>(), clock,
-            new InProcessWorkloadCommandAwaiter(), Options.Create(new WorkloadGatewayOptions()),
-            NullLogger<RedisWorkloadSessionRegistry>.Instance);
-    }
+    private static WorkloadSessionRegistry NewRegistry() =>
+        new(new FakeBackendReplicas(), new FakeReplicaRequests(), new FakeClusterBus(), new InProcessWorkloadCommandAwaiter(),
+            Options.Create(new WorkloadGatewayOptions()), TimeProvider.System, NullLogger<WorkloadSessionRegistry>.Instance);
 
     [Fact]
     public async Task The_sink_routes_the_bridge_instances_matterBridge_DATA_to_the_host_inbound()

@@ -8,6 +8,9 @@ public sealed record PluginConfig(
     PluginGrantState Grants,
     PluginPoolState Pools)
 {
+    public string? PoolOf(Guid instanceId) =>
+        Instances.Rows.TryGetValue(instanceId, out var row) ? Assignments.TryPoolOf(row.PluginTypeId) : null;
+
     public bool HasContentOf(PluginConfig other) =>
         ReferenceEquals(Instances, other.Instances) && ReferenceEquals(Assignments, other.Assignments) && ReferenceEquals(Types, other.Types)
         && ReferenceEquals(Grants, other.Grants) && ReferenceEquals(Pools, other.Pools);

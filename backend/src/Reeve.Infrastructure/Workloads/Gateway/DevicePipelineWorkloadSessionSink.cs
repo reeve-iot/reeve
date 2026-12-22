@@ -14,7 +14,8 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
     IWorkloadDiscoveryCandidateSink candidateSink,
     ILogger<DevicePipelineWorkloadSessionSink> logger,
     IPluginDataFrameRouter router,
-    TimeProvider time) : IWorkloadSessionSink
+    TimeProvider time,
+    IWorkloadCommandAwaiter commandAwaiter) : IWorkloadSessionSink
 {
     internal static readonly TimeSpan IngestorErrorLogInterval = TimeSpan.FromMinutes(10);
 
@@ -365,6 +366,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
     public ValueTask OnCommandResponseAsync(Guid instanceId, AdapterCommandResponse response, CancellationToken cancellationToken = default)
     {
+        commandAwaiter.TryComplete(instanceId, response);
         LogCommandResponseObserved(logger, instanceId, response.CorrelationId);
         return ValueTask.CompletedTask;
     }

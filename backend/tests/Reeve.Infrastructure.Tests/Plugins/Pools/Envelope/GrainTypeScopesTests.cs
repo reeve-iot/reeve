@@ -242,9 +242,9 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         var scopes = Scopes();
         judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
         await using var scope = await scopes.OpenAsync(Request(), CancellationToken.None).WaitAsync(Guard);
-        cluster.Runtime.Homes.Settle(new Dictionary<string, string> { ["replica-a"] = "incarnation-a" });
+        cluster.Runtime.Homes.Settle(new LiveReplicas(true, [new LiveReplica("replica-a", "incarnation-a", null, null!)]));
 
-        cluster.Runtime.Homes.Settle(new Dictionary<string, string> { ["replica-a"] = "incarnation-b" });
+        cluster.Runtime.Homes.Settle(new LiveReplicas(true, [new LiveReplica("replica-a", "incarnation-b", null, null!)]));
         await scopeHost.ClosedAsync().WaitAsync(Guard);
 
         scopeHost.Closed.Should().Contain(scope.BindingId);

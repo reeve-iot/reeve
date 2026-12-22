@@ -16,27 +16,21 @@ is in [workloads](../architecture/workloads.md). The rest of the configuration i
 | `Workloads:OrphanSweep:MaxOrphansPerPass` | `5` | Most resources it removes in one pass |
 | `Workloads:ProductImages:Components:<component>:Ref`, `Tag`, `Digest` | `matter-bridge`: `Ref` `ghcr.io/reeve-iot/reeve-matter-bridge`; `plugin-pool`: `Ref` `ghcr.io/reeve-iot/reeve-plugin-pool`; `media-plane`: `Ref` `ghcr.io/reeve-iot/reeve-media-plane`; for each `Tag` the running Reeve version | The image an application's `image.component` runs. A `plugin-pool` override should name the backend's own build: a pool of another build is served, calls between the builds may fail, and an alert names the pool after 10 minutes. `Ref` carries no tag, so a registry mirror applies to it. With `Digest` the render pins by digest; a tag alone renders as it is. A component with no entry fails closed at render |
 | `Workloads:Reconciler:*`, `Workloads:Repairs:*` | | See [reconciler and repair thresholds](#reconciler-and-repair-thresholds) |
-| `Workloads:ObservationReplication:*` | | See [observation replication](#observation-replication) |
 
 Node-local workload state lives under `/var/lib/reeve/workloads/{pluginTypeId}/{workloadId}`. The provider fixes this root. It is not a setting.
 
 ## The workload gateway
 
-`Workloads:Gateway` needs no configuration for a stock deployment. A value out of range, or a pair that breaks a rule below, stops the start.
+`Workloads:Gateway` needs no configuration for a stock deployment. A value out of range stops the start.
 
 | Setting | Default | Range | Effect |
 |---|---|---|---|
 | `HelloTimeoutSeconds` | `10` | 1-120 | How long a new connection may take to send its hello |
-| `ServerPingSeconds` | `25` | 1-60 | How often the gateway pings a session |
+| `ServerPingSeconds` | `25` | 1-60 | How often the gateway pings a session. At every second ping it also checks that the session's token is still valid |
 | `HandshakeRateLimitPermits` | `20` | 1-10000 | Handshakes one source may attempt per window |
 | `HandshakeRateLimitWindowSeconds` | `60` | 1-3600 | The window |
-| `ReauthWindowSeconds` | `300` | 30-86400 | A session this close to its token's expiry is sent a reauth frame |
-| `CommandTimeoutSeconds` | `30` | 1-300 | How long a command sent from another replica waits for its response before it is marked timed out. It is also the answer budget of a plugin call passed to the replica that holds the plugin's connection lease, capped at `Cluster:ActionTimeBudget` minus 2 s |
-| `CommandPollIntervalMilliseconds` | `250` | 50-10000 | How often the waiting replica polls for the response |
-| `PresenceSweepSeconds` | `30` | 5-600 | How often the shared presence store is scanned for sessions that missed their heartbeat |
-| `CompletedCommandRetentionHours` | `24` | 1-8760 | How long command rows are kept after their outcome (after creation for rows still pending) |
-| `InstallEvacuationTimeoutSeconds` | `15` | 1-600 | How long a plugin reload waits for evacuated sessions to close. It then proceeds and logs what is still live |
-| `InstallFenceMaxHoldSeconds` | `120` | 1-3600 | Longest a reload fence may hold registrations. Must exceed `InstallEvacuationTimeoutSeconds`. Keep it the same on every replica |
+| `ReauthWindowSeconds` | `300` | 30-86400 | A session this close to its token's expiry is sent one reauth frame |
+| `CommandTimeoutSeconds` | `30` | 1-300 | How long a command sent from another replica waits for its response before it times out. It is also the answer budget of a plugin call passed to the replica that holds the plugin's connection lease, capped at `Cluster:ActionTimeBudget` minus 2 s |
 | `RecentHandshakeFailureWindowHours` | `24` | 1-8760 | How long a failed handshake counts as recent on System status and in the gateway-status endpoint. Older failures are not counted or listed |
 
 ### Sidecar environment
@@ -56,7 +50,7 @@ frame has arrived for more than three times this value, and never sooner than 90
 ### Tokens and approval
 
 - Workload tokens are stored hashed, carry no permission codes and are never logged.
-- Rotating a token revokes the old value at once and closes any live session on it.
+- Rotating a token revokes the old value at once and closes any live session on it. When the replica that holds the session misses the message, the session closes at its next token check, within about 50 s, or later while the database is away.
 - A Docker or Kubernetes workload is re-applied with a fresh token on its next permitted apply, with no operator action. The token the rotation returns stays valid, but that workload does not use it.
 - A manual workload, or one handed over to manual management, keeps the revoked token until its artifact is rendered and applied again.
 - Parameter edits, token rotation and workload commands are refused while an update is in flight on that instance.
@@ -296,75 +290,3 @@ The workload libraries read these keys. Each is a number of seconds, and the env
 | `Workloads:Repairs:StuckWarningAfterSeconds` | `900` | A workload left `Degraded`, `Failed` or `Unknown` this long raises the `workload.<id>.stuck` repair, as a Warning, and as an Error for `Failed`. |
 | `Workloads:Repairs:CrashLoopWindowSeconds` | `900` | A restart count that has not risen for this long clears the `crashloop` repair. |
 
-## Observation replication
-
-`Workloads:ObservationReplication` controls replication of workload observations between replicas, and its stream
-budgets and reader timing. What it costs and how to size it is in
-[running multiple replicas](running-multiple-replicas.md#observation-replication).
-
-`Enabled` decides whether streams are read. When unset it is on. An explicit
-`false` turns it off, on any replica count. A host still writes session markers when `Enabled` is
-`false`, so peers can record a gap instead of treating the session as missing.
-
-Every value is an operator default. A budget that is too small shortens history and shows up as gaps. It does not cause wrong behaviour.
-
-- A value out of range stops the start. Byte values are 1 KiB to 16 GiB, and `RedisMaxmemoryBytes` is 0 to 1 TiB.
-- Budgets are never checked against each other or against Redis. A `TotalBudgetBytes` larger than Redis can hold is accepted and reported by the health check.
-
-### Budgets
-
-| Setting | Default | Effect |
-|---|---|---|
-| `Enabled` | unset | See above |
-| `PerStreamBudgetBytes` | 8 MiB | Most one instance's stream and checkpoint hold after a trim |
-| `TotalBudgetBytes` | unset | All streams together. Unset derives it (see below). A value is used as given |
-| `TotalBudgetPercentOfMaxmemory` | `20` | Share of `RedisMaxmemoryBytes` the derived total may take. 1-100. Ignored when `TotalBudgetBytes` is set |
-| `RedisMaxmemoryBytes` | unset | Redis `maxmemory`, for the derivation. The chart passes its built-in Redis's value. Unset or `0` gives the 64 MiB ceiling |
-| `MinShareBytes` | 1 MiB | A share below this is reported by a metric and the health check. Nothing is refused |
-| `MaxEntryBytes` | 256 KiB | Largest single frame appended, never above half the share. A larger one becomes a `too-large` marker |
-| `MaxSnapshotBytes` | 1 MiB | The same limit for snapshot frames |
-| `MaxBatchBytes` | 1 MiB | Largest append batch, never above a quarter of the share |
-| `MaxBatchEntries` | `256` | Entries that send a batch early. 1-10000 |
-
-The derived total is `min(64 MiB, TotalBudgetPercentOfMaxmemory% x RedisMaxmemoryBytes - replicas x ReaderMaxReplyBytes)`.
-Each instance's share is `min(PerStreamBudgetBytes, total / instances)`.
-
-### Owner (writer) side
-
-| Setting | Default | Effect |
-|---|---|---|
-| `BatchIntervalMilliseconds` | `20` | How often the owner appends. 1-1000 |
-| `WriterQueueBytes` / `WriterQueueProcessBytes` | 16 MiB / 64 MiB | The owner's queue between the socket and Redis, per session and per process. Overflow drops frames and records the drop |
-| `HandoverBufferBytes` / `HandoverBufferProcessBytes` | 16 MiB / 64 MiB | Frames a new owner holds back while it replays its predecessor's tail. When full it stops waiting and reports itself incomplete |
-| `HandoverGraceMilliseconds` | `5000` | How long a new owner waits for the previous session to close before opening anyway and recording the end as unclean. 1-300000 |
-| `HandoverDrainTimeoutSeconds` | unset (grace + 5 s) | Longest a handover, or a wait on an instance's dispatch gate, holds up the owner's own ingestion. 1-600. Not shorter than the grace. |
-| `HeartbeatIntervalMilliseconds` | `1000` | Longest the owner goes without refreshing its high-water mark when nothing is appended. 10-60000 |
-| `OpenRetryMilliseconds` | `200` | How often a new owner retries its open while the previous session is still open. 10-60000 |
-| `CloseFlushMilliseconds` | `1000` | How long a closing session may spend flushing its queue. Frames it could not append are a gap. 0-60000 |
-| `OomRetryMinSeconds` / `OomRetryMaxSeconds` | `5` / `60` | Backoff after Redis refuses a write as out of memory. 1-3600 each. A writer paused longer than the maximum is reported by the health check |
-| `CheckpointIntervalSeconds` | `60` | How often the owner asks its plugin for a checkpoint when it has ingested something since. 5-3600 |
-| `DormantAfterHours` | `24` | How long a closed chain is kept before the sweep deletes it. 1-8760 |
-| `InstanceRegistrationSeconds` | `60` | How often an owner re-registers its instance, and how often the leader's sweep runs. 1-3600 |
-
-### Reader side
-
-| Setting | Default | Effect |
-|---|---|---|
-| `ReaderQueueBytes` / `ReaderQueueProcessBytes` | 8 MiB / 64 MiB | A replica's queue between Redis and the plugin. Overflow is reported as a gap |
-| `ReaderMaxReplyBytes` | 1 MiB | What one poll may read across every instance it follows |
-| `PollIntervalMilliseconds` | `250` | Polling interval. Also the first backoff after a failed round and `Adaptive`'s interval while busy. 50-10000 |
-| `ReaderMode` | unset | `Polling`, `Interrupt` or `Adaptive`. Unset is `Adaptive` when the idle interval is at least the poll interval, otherwise `Polling`. See [choosing a reader mode](running-multiple-replicas.md#choosing-a-reader-mode) |
-| `IdlePollIntervalMilliseconds` | `5000` | Longest `Interrupt`, and `Adaptive` while quiet, go without a full round. 250-30000, and not below `PollIntervalMilliseconds` in those modes. In quiet `Adaptive` mode, follower lag can reach this value if a hint is missed |
-| `InstanceCountCacheSeconds` | `10` | How long the instance count, and each replica's list of instances to follow, is reused. 1-3600 |
-| `InstanceCountRefreshTimeoutMilliseconds` | `2000` | Longest a background instance and membership refresh may take before the cached share is kept. 100-30000 |
-
-For each per-session and per-process pair of byte values, the per-session value must not be larger than the
-per-process value. `OomRetryMinSeconds` must not exceed `OomRetryMaxSeconds`.
-
-### Helm chart
-
-The chart exposes `enabled`, the three budget values, `handoverGraceMilliseconds`, `pollIntervalMilliseconds`,
-`readerMode`, `idlePollIntervalMilliseconds`, `checkpointIntervalSeconds`, `dormantAfterHours` and
-`redisMaxmemoryBytes` under `workloads.observationReplication` (see [Helm chart values](configuration.md#helm-chart-values)).
-Set the others as `Workloads__ObservationReplication__<Setting>` environment variables through `backend.extraEnv`.
-The chart leaves `enabled` null, so the backend's default applies: on.

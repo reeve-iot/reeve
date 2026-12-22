@@ -41,12 +41,6 @@ public sealed class ClusterHubCredentialRevocationNotifierTests
             return Task.CompletedTask;
         }
 
-        public Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default)
-        {
-            Messages.Add((channel, payload!));
-            return Task.FromResult(0L);
-        }
-
         public IDisposable Subscribe<T>(string channel, Func<T, CancellationToken, Task> handler,
             Func<CancellationToken, Task>? onReconcile = null) => EmptyDisposable.Instance;
 

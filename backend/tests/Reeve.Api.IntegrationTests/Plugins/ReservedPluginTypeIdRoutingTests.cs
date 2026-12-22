@@ -114,7 +114,6 @@ public sealed class ReservedPluginTypeIdRoutingTests(ReeveApiFactory factory) : 
         public bool IsInstanceRunning(Guid instanceId) => false;
         public IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId) => [];
         public IInputPlugin? GetInputPlugin(Guid instanceId) => null;
-        public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
         public IOutputPlugin? GetOutputPlugin(Guid instanceId) => null;
         public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() => [];
         public IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances() => [];
@@ -129,6 +128,5 @@ public sealed class ReservedPluginTypeIdRoutingTests(ReeveApiFactory factory) : 
         public string? GetArtifactRejected(Guid instanceId) => null;
         public void ClearRemedy(Guid instanceId) { }
         public IReevePlugin? GetPlugin(Guid instanceId) => null;
-        public PluginIncarnation? GetPluginIncarnation(Guid instanceId) => null;
     }
 }

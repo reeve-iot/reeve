@@ -8,7 +8,6 @@ using Reeve.Contracts.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Workloads;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;

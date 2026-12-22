@@ -8,14 +8,19 @@ using NSubstitute;
 using Orleans.Runtime;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Application.Generations;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Grains;
 
 namespace Reeve.Infrastructure.IntegrationTests.Alerts;
 
@@ -27,6 +32,9 @@ public sealed class PoolDegradedAlertPassTests
 
     private readonly FakeTimeProvider time = new(T0);
     private readonly IPoolMembership membership = Substitute.For<IPoolMembership>();
+    private readonly PooledProxies proxies = new(
+        new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
+        () => throw new InvalidOperationException(), Substitute.For<IConfigView<PluginConfig>>(), TimeProvider.System);
 
     [Fact]
     public async Task A_pool_short_of_a_replica_for_two_minutes_raises_the_alert_once_and_clears_when_the_replica_returns()
@@ -59,6 +67,25 @@ public sealed class PoolDegradedAlertPassTests
         (await OpenAsync(db)).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task The_alert_names_the_instances_the_pool_was_last_seen_starting()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        db.PluginPools.Add(new PluginPool(Pool, "Garage", "hash", T0.AddDays(-1), requiredProcesses: 1));
+        var starting = Guid.NewGuid();
+        db.PluginInstances.Add(new PluginInstance(starting, "fixture.plugin", "Garage door", true, T0));
+        db.PluginInstances.Add(new PluginInstance(Guid.NewGuid(), "fixture.plugin", "Kitchen light", true, T0));
+        await db.SaveChangesAsync();
+        proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(starting, 0, new InstanceState.Starting())], new ObservationStamp(Guid.Empty, 1, 0)));
+        var reconciler = Reconciler(db);
+
+        Membership(active: 0);
+        await reconciler.ReconcileAsync(CancellationToken.None);
+        await Pass(reconciler, TimeSpan.FromMinutes(3));
+
+        (await Row(db)).Message.Should().Be("Pool 'garage' runs 0 of 1 replicas. Last seen starting there: Garage door.");
+    }
+
     private async Task Pass(ReplicaStatusAlertReconciler reconciler, TimeSpan advance)
     {
         time.Advance(advance);
@@ -84,7 +111,7 @@ public sealed class PoolDegradedAlertPassTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => time.GetUtcNow());
         return new ReplicaStatusAlertReconciler(new FixedFleetReports(), Substitute.For<IPluginInstanceNames>(), store, new EfOpenAlertReader(scopes),
-            new PoolAlertFactsReader(scopes, membership, time), clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
+            new PoolAlertFactsReader(scopes, membership, proxies, time), clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
     }
 
     private static Task<IReadOnlyList<OpenAlertRef>> OpenAsync(ReeveDbContext db)

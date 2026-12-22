@@ -73,6 +73,21 @@ public sealed class HomeSingletonTests : IAsyncLifetime
         after.Silo.Should().NotBe(before.Silo);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_singleton_moves_to_the_last_silo_without_a_reminder_although_the_leaving_one_still_answers(bool graceful)
+    {
+        var before = await RunningAsync();
+        var holder = SiloOf(before);
+        await cluster.StopAsync(cluster.Silos.First(silo => silo != holder));
+
+        await (graceful ? cluster.StopAsync(holder) : cluster.KillAsync(holder));
+
+        var after = await RunningAsync(except: before);
+        after.Silo.Should().Be(cluster.Silos.Single().Name);
+    }
+
     [Fact]
     public async Task A_failing_piece_of_work_is_reported_and_runs_again()
     {

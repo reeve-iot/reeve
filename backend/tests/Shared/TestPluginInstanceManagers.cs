@@ -48,7 +48,6 @@ internal static class TestPluginInstanceManagers
             eligibility ?? new ReplicaEligibility(),
             generationGuard ?? PermissivePluginGenerationGuard.Instance,
             records ?? TestPluginRuntimeRecords.Create(),
-            FixedPooledCopyRule.Never(),
             remote is null ? NoRemotePlugins.Lookup : () => remote,
             pooled ?? Substitute.For<IPooledInstances>(),
             lifetime: lifetime);

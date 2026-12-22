@@ -18,8 +18,6 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 [Collection("ClusterAcceptance")]
 public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory factory) : IDisposable
 {
-    private const long InheritedGeneration = 1_000_000;
-
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
 
     public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
@@ -45,7 +43,7 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
             foreach (var replica in rig.Replicas)
             {
                 var connected = replica.GetRequiredService<IPoolClientRoster>().Connected().Single(candidate => candidate.PoolId == pool.Id);
-                await connected.Client.GetGrain<IHostRegistryGrain>(pool.Id).Replicas().WaitAsync(PoolHostBounds.Rest);
+                await connected.Client.GetGrain<IHostRegistryGrain>(pool.Id).Live().WaitAsync(PoolHostBounds.Rest);
             }
         });
     }
@@ -56,7 +54,7 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
         var probe = new PoolDeleteProbe();
         await RunAsync("pool-delete", probe, withType: false, async (rig, pool) =>
         {
-            await StoreSupervisorStateAsync(rig, pool);
+            var deletedLineage = await StoreSupervisorStateAsync(rig, pool);
             (await rig.MembershipRowsAsync(pool)).Should().BePositive();
             (await rig.StorageRowsAsync(pool)).Should().BePositive();
             rig.Replicas.Select(replica => replica.GetRequiredService<PoolClusterStores>().Holds(pool.Id)).Should().AllBeEquivalentTo(true);
@@ -80,7 +78,7 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
             (await rig.MembershipRowsAsync(created)).Should().Be(1);
             var connected = rig.B.Services.GetRequiredService<IPoolClientRoster>().Connected().Single(candidate => candidate.PoolId == created.Id);
             var observed = await connected.Client.GetGrain<IPoolSupervisorGrain>(created.Id).Observe().WaitAsync(PoolHostBounds.Rest);
-            observed.Generation.Should().BeLessThan(InheritedGeneration, "the new pool inherits nothing the deleted one stored");
+            observed.Stamp.Lineage.Should().NotBe(deletedLineage, "the new pool inherits nothing the deleted one stored");
         });
     }
 
@@ -151,11 +149,12 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
         });
     }
 
-    private static async Task StoreSupervisorStateAsync(PoolHostArrangement rig, PoolHostArrangement.HostedPool pool)
+    private static async Task<Guid> StoreSupervisorStateAsync(PoolHostArrangement rig, PoolHostArrangement.HostedPool pool)
     {
         var connected = rig.B.Services.GetRequiredService<IPoolClientRoster>().Connected().Single(candidate => candidate.PoolId == pool.Id);
-        await connected.Client.GetGrain<IPoolSupervisorGrain>(pool.Id).Ensure(new DesiredInstances(InheritedGeneration, [])).WaitAsync(PoolHostBounds.Rest);
+        var observed = await connected.Client.GetGrain<IPoolSupervisorGrain>(pool.Id).Ensure(new DesiredInstances([])).WaitAsync(PoolHostBounds.Rest);
         await Waits.UntilAsync(async () => await rig.StorageRowsAsync(pool) > 0, "the supervisor of the pool stores its set", PoolHostBounds.Registered);
+        return observed.Stamp.Lineage;
     }
 
     private async Task RunAsync(

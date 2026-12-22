@@ -37,7 +37,6 @@ public sealed partial class PluginInstanceManager(
     Reeve.Infrastructure.Cluster.ReplicaEligibility eligibility,
     Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard generationGuard,
     PluginRuntimeRecords runtimeRecords,
-    Reeve.Infrastructure.Plugins.Pools.IPooledCopyRule poolHostRule,
     Func<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins> remotePlugins,
     Reeve.Infrastructure.Plugins.Pools.Supervision.IPooledInstances pooledInstances,
     ISystemAlertBus? systemAlertBus = null,
@@ -187,41 +186,8 @@ public sealed partial class PluginInstanceManager(
 
     public bool IsSupervised(Guid instanceId) => pooledInstances.Owns(instanceId);
 
-    internal async Task<(Guid RepositoryId, PluginManifestPermissions Requested, bool Provisional)> ResolveRequestedAsync(
-        PluginManifestPermissions builtInRequested, string pluginTypeId, bool logFailure, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var scope = serviceScopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var resolved = await PluginRequestedPermissionsResolver
-                .ResolveAsync(db, pluginTypeId, builtInRequested, cancellationToken)
-                .ConfigureAwait(false);
-            return (resolved.RepositoryId, resolved.Requested, false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            if (logFailure)
-            {
-                logger.LogWarning(ex,
-                    "Could not resolve marketplace requested-set for '{PluginTypeId}'; starting with an empty grant.",
-                    pluginTypeId);
-            }
-            return (Reeve.Domain.Entities.PluginGrant.BundledRepositoryId, PluginManifestPermissions.Empty, true);
-        }
-    }
-
     internal string NotLoadedText(string pluginTypeId) =>
         pluginRegistry.RefusalOf(pluginTypeId)?.Problem ?? $"Plugin type '{pluginTypeId}' is not loaded.";
-
-    internal async Task ResumeWorkloadIngestionAsync(Guid instanceId, bool resync)
-    {
-        await WorkloadIngestion.TryActivateAsync(instanceId).ConfigureAwait(false);
-        if (resync)
-        {
-            await RequestSessionResyncAsync(instanceId).ConfigureAwait(false);
-        }
-    }
 
     internal async Task RequestSessionResyncAsync(Guid instanceId)
     {
@@ -241,8 +207,6 @@ public sealed partial class PluginInstanceManager(
     }
 
     public IInputPlugin? GetInputPlugin(Guid instanceId) => RemoteCapability<IInputPlugin>(instanceId);
-
-    public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
 
     public bool IsInstanceRunning(Guid instanceId) => pooledInstances.IsRunning(instanceId);
 
@@ -346,11 +310,6 @@ public sealed partial class PluginInstanceManager(
     }
 
     public IReevePlugin? GetPlugin(Guid instanceId) => RemoteOf(instanceId)?.Plugin;
-
-    public PluginIncarnation? GetPluginIncarnation(Guid instanceId) =>
-        RemoteOf(instanceId)?.Plugin is { } plugin
-            ? new PluginIncarnation(plugin, (plugin as Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance)?.Incarnation ?? 0)
-            : null;
 
     public IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId) =>
         RemoteInstances()

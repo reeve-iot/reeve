@@ -132,7 +132,6 @@
     <Compile Include="..\Shared\Pools\FixedPooledCopyRule.cs" Link="Shared\Pools\FixedPooledCopyRule.cs" />
     <Compile Include="..\Shared\NoRemotePlugins.cs" Link="Shared\NoRemotePlugins.cs" />
     <Compile Include="..\Shared\AddedRemotePlugins.cs" Link="Shared\AddedRemotePlugins.cs" />
-    <Compile Include="..\Shared\InertMatterBridgeRelays.cs" Link="Shared\InertMatterBridgeRelays.cs" />
     <Compile Include="..\Shared\Pools\NoPoolClients.cs" Link="Shared\Pools\NoPoolClients.cs" />
     <Compile Include="..\Shared\Pools\RecordingPoolClusterErasure.cs" Link="Shared\Pools\RecordingPoolClusterErasure.cs" />
     <Compile Include="..\Shared\Pools\ConnectedPoolClients.cs" Link="Shared\Pools\ConnectedPoolClients.cs" />
@@ -141,7 +140,6 @@
     <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />
     <Compile Include="..\Shared\ScriptPluginBlock.cs" Link="Shared\ScriptPluginBlock.cs" />
     <Compile Include="..\Shared\SubstituteBlockFactory.cs" Link="Shared\SubstituteBlockFactory.cs" />
-    <Compile Include="..\Shared\ObservationTestPlugin.cs" Link="Shared\ObservationTestPlugin.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />

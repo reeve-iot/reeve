@@ -18,7 +18,6 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using StackExchange.Redis;
 using Xunit;
 
@@ -44,7 +43,7 @@ public sealed class PooledFeedForwarderCompositionTests
         var device = Guid.NewGuid();
         provider.GetRequiredService<PluginDeviceOwnershipIndex>().Upsert("0xdev", new OwnedDevice(Guid.NewGuid(), device, "Lock"));
         provider.GetRequiredService<PooledProxies>().Apply("pool-a", new PoolObserved(
-            1, "build",
+            "build",
             [new ObservedInstance(instance, 1, new InstanceState.Running(
                 [], new InstanceBuild("fixture.plugin", "sha", "digest", 1), ReadOnlyMemory<byte>.Empty,
                 new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1))],
@@ -110,8 +109,6 @@ public sealed class PooledFeedForwarderCompositionTests
         services.AddClusterCapture(configuration);
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.RemoveAll<ObservationRedisConnection>();
-        services.AddSingleton(new ObservationRedisConnection(Substitute.For<IConnectionMultiplexer>()));
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         configure(services);
         return services.BuildServiceProvider();

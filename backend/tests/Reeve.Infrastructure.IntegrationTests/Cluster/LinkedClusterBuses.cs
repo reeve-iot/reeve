@@ -27,15 +27,11 @@ internal sealed class LinkedClusterBuses
         private readonly Lock gate = new();
         private readonly List<Subscription> subscriptions = [];
 
-        public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
-            PublishCountedAsync(channel, payload, cancellationToken);
-
-        public Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default)
+        public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default)
         {
             var json = JsonSerializer.Serialize(payload, ClusterBus.JsonOptions);
-            var others = links.Others(this);
-            foreach (var other in others) other.Receive(channel, json);
-            return Task.FromResult<long>(others.Length);
+            foreach (var other in links.Others(this)) other.Receive(channel, json);
+            return Task.CompletedTask;
         }
 
         public IDisposable Subscribe<T>(

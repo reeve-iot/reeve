@@ -1,9 +1,9 @@
-using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging;
 using Reeve.Egress;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
 
@@ -16,6 +16,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
     private readonly Guid instanceId;
     private readonly PoolEgressSettings settings;
     private readonly HostCalls calls;
+    private readonly IHostReplicas replicas;
     private readonly ILogger logger;
     private readonly PoolTlsTrust trust;
     private readonly PoolTlsReports reports;
@@ -30,6 +31,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
         Guid instanceId,
         PoolEgressSettings settings,
         HostCalls calls,
+        IHostReplicas replicas,
         ILogger logger,
         PoolTlsTrust trust,
         PoolTlsReports reports,
@@ -40,6 +42,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
         this.instanceId = instanceId;
         this.settings = settings;
         this.calls = calls;
+        this.replicas = replicas;
         this.logger = logger;
         this.trust = trust;
         this.reports = reports;
@@ -87,10 +90,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
 
     private SafeRedirectHandler BuildChain(IReadOnlyDictionary<string, PluginTrustedCertificate>? pins)
     {
-        var proxy = new WebProxy(new UriBuilder("socks5", settings.ProxyHost, settings.ProxyPort).Uri)
-        {
-            Credentials = new NetworkCredential(settings.Username, settings.Password),
-        };
+        var proxy = new PoolEgressProxyAddress(settings, instanceId, replicas);
         var sockets = new SocketsHttpHandler
         {
             Proxy = proxy,
@@ -105,8 +105,8 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
             }.WithoutSessionResumption(),
         };
         var versionCap = new TcpHttpVersionHandler { InnerHandler = transport(sockets) };
-        var admission = new PoolEgressAdmissionHandler(instanceId, calls, admitted) { InnerHandler = versionCap };
-        var logging = new PoolHttpCallLogHandler(logger, timeProvider, settings.ProxyHost, settings.ProxyPort) { InnerHandler = admission };
+        var admission = new PoolEgressAdmissionHandler(instanceId, calls, admitted) { InnerHandler = new PoolEgressProxyHandler(proxy) { InnerHandler = versionCap } };
+        var logging = new PoolHttpCallLogHandler(logger, timeProvider, proxy) { InnerHandler = admission };
         return new SafeRedirectHandler { InnerHandler = logging };
     }
 

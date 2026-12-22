@@ -371,38 +371,6 @@ workloads:
   defaultStorageClassName: longhorn
 ```
 
-## Observation replication
-
-`workloads.observationReplication` configures the budgets and reader timing of the observation streams. The chart
-renders each knob as `Workloads__ObservationReplication__<Key>` on the backend, and a knob set to `null` is not
-rendered. Every number is a default you may override, not a fixed limit. The defaults match the backend's.
-
-| Value | Default | Meaning |
-|---|---|---|
-| `enabled` | `null` | On when unset. Set `false` to turn it off |
-| `perStreamBudgetBytes` | `8388608` (8 MiB) | Most history one adapter stream keeps |
-| `totalBudgetBytes` | `null` | All streams together. `null` derives it from Redis maxmemory (capped at 64 MiB) |
-| `totalBudgetPercentOfMaxmemory` | `20` | Share of Redis maxmemory the derived total may use |
-| `handoverGraceMilliseconds` | `5000` | How long a new owner waits for the previous session to close |
-| `pollIntervalMilliseconds` | `250` | How often a non-owning replica polls Redis (50 to 10000) |
-| `readerMode` | `null` (Adaptive) | `Polling`, `Interrupt` or `Adaptive`, spelled exactly like that. How a non-owning replica decides when to read |
-| `idlePollIntervalMilliseconds` | `5000` | Full-round interval of `Interrupt`, and of `Adaptive` while quiet (250 to 30000) |
-| `checkpointIntervalSeconds` | `60` | How often the owner writes a checkpoint |
-| `dormantAfterHours` | `24` | How long a closed stream is kept before the sweep removes it |
-| `redisMaxmemoryBytes` | `null` | Redis maxmemory in bytes, from which the derived total is computed |
-
-With `redis.builtin.enabled`, the chart passes `redis.builtin.maxmemory` through as `RedisMaxmemoryBytes`, converted
-to bytes the way Redis reads it (`k`, `m` and `g` are powers of 1000, `kb`, `mb` and `gb` powers of 1024, so the
-default `256mb` is `268435456`). A value Redis would reject fails the render. A size string reaches `redis.conf` as
-written, and a bare number reaches it as a whole number of bytes, so Redis and the backend always get the same size.
-
-The render also refuses a knob outside the range the backend accepts at start-up, instead of leaving the backend to
-crash-loop. A built-in `maxmemory` above 1 TiB is refused, and so is an `idlePollIntervalMilliseconds` below
-`pollIntervalMilliseconds`, but only when `readerMode` is `Interrupt` or `Adaptive` (the backend never compares the
-two while `Polling`). For an external Redis the chart cannot see the server's configuration and leaves
-`redisMaxmemoryBytes` unset, so the derived total falls back to its ceiling. Set `redisMaxmemoryBytes` to that Redis's
-maxmemory. An explicit `redisMaxmemoryBytes` always wins. Options the chart does not surface can be set through
-`backend.extraEnv`.
 
 ## MQTT integrations
 

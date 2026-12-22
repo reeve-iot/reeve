@@ -911,6 +911,19 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
+    public async Task Both_pool_alerts_list_the_instances_last_seen_starting_in_the_pool()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", replicas: 3, active: 0) with { StartingInstances = ["Garage door", "Heat pump"] });
+        reports.Set(Report(Own, clientFaults: [NoGateway("garage")]));
+        await PassAtOffset(TimeSpan.Zero);
+
+        await PassAtOffset(PoolClientFaultText.AlertAfter + TimeSpan.FromSeconds(1));
+
+        PoolAlert("garage")!.Payload.Message.Should().EndWith(" Last seen starting there: Garage door, Heat pump.");
+        DegradedAlert("garage")!.Payload.Message.Should().Be("Pool 'garage' runs 0 of 3 replicas. Last seen starting there: Garage door, Heat pump.");
+    }
+
+    [Fact]
     public async Task A_standing_degraded_alert_survives_a_reconciler_that_has_not_judged_the_pool_yet_and_a_failed_membership_read()
     {
         alerts.SeedOpen("plugin.pool_degraded", new() { ["poolId"] = "garage" });

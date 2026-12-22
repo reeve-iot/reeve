@@ -17,6 +17,7 @@ using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.PluginAbstractions.Cluster;
@@ -41,7 +42,6 @@ internal sealed class DefaultSubFacadeWiring(
     IClusterMutexProvider mutexes,
     Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCalls holderCalls,
     Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry workloadSessionRegistry,
-    Reeve.Infrastructure.Workloads.Gateway.Observation.IWorkloadObservationViews observationViews,
     OpenEgressAlerts openEgressAlerts,
     IOptions<PluginEgressOptions> egressOptions) : ISubFacadeWiring
 {
@@ -166,7 +166,10 @@ internal sealed class DefaultSubFacadeWiring(
                         instanceId,
                         new ScopeResolvingWorkloadInstanceRepository(scopeFactory),
                         workloadSessionRegistry);
-                    bag[typeof(IWorkloadObservationView)] = observationViews.For(instanceId);
+                    bag[typeof(IWorkloadObservationView)] = new WorkloadObservationView(
+                        instanceId,
+                        new ScopeResolvingWorkloadInstanceRepository(scopeFactory),
+                        workloadSessionRegistry);
                     break;
             }
         }

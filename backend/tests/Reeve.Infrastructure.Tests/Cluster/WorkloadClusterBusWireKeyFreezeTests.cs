@@ -6,8 +6,7 @@ using AwesomeAssertions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.BackendCluster.Link;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
 using Xunit;
 
@@ -21,40 +20,19 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
     public static TheoryData<string, object, string[]> WorkloadPayloads() => new()
     {
         {
-            ClusterChannels.GatewayPresenceEvents,
-            new WorkloadPresenceEvent(
-                WorkloadPresenceEventKind.SessionEstablished, Instance, Guid.Empty, "replica-A", "abc123", "1.2.3", At),
-            ["kind", "instanceId", "sessionId", "replicaId", "specHash", "appVersion", "occurredAtUtc"]
-        },
-        {
-            ClusterChannels.GatewayCommandNudge,
-            new WorkloadCommandNudge(Instance, Guid.Empty, Guid.Empty),
-            ["instanceId", "commandId", "correlationId"]
-        },
-        {
-            ClusterChannels.GatewayCommandCompleted,
-            new WorkloadCommandCompletedNudge(Instance, Guid.Empty, Guid.Empty),
-            ["instanceId", "commandId", "correlationId"]
+            ClusterChannels.GatewaySessionLists,
+            new AdapterSessionList("replica-A", At, 7, [], Guid.Empty),
+            ["replicaId", "startedAt", "version", "sessions", "openedSessionId"]
         },
         {
             ClusterChannels.GatewaySessionTerminate,
             new WorkloadSessionTerminateNudge(Instance, "token-revoked"),
-            ["instanceId", "reason", "superseded"]
-        },
-        {
-            ClusterChannels.GatewayFrameNudge,
-            new WorkloadFrameNudge(Instance, "{}"),
-            ["instanceId", "frameJson"]
+            ["instanceId", "reason"]
         },
         {
             ClusterChannels.WorkloadReconcileRequest,
             new WorkloadReconcileRequestMessage(Instance, "parameter-edit"),
             ["instanceId", "reason"]
-        },
-        {
-            ClusterChannels.ObservationAppended,
-            new ObservationAppendedHint(Instance),
-            ["instanceId"]
         },
     };
 
@@ -69,16 +47,6 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
 
         document.RootElement.EnumerateObject().Select(p => p.Name)
             .Should().BeEquivalentTo(frozenPayloadKeys);
-    }
-
-    [Fact]
-    public void A_terminate_nudge_without_the_superseded_key_reads_as_a_plain_terminate()
-    {
-        var json = $$"""{"instanceId":"{{Instance}}","reason":"token-revoked"}""";
-
-        var nudge = JsonSerializer.Deserialize<WorkloadSessionTerminateNudge>(json, ClusterBus.JsonOptions)!;
-
-        nudge.Should().Be(new WorkloadSessionTerminateNudge(Instance, "token-revoked", Superseded: false));
     }
 
     [Fact]

@@ -8,13 +8,11 @@ internal abstract record InstanceEvent
     {
     }
 
-    public sealed record Desire(InstanceBuild Build, long Generation) : InstanceEvent;
+    public sealed record Desire(InstanceBuild Build) : InstanceEvent;
 
     public sealed record Dismiss : InstanceEvent;
 
     public sealed record Sweep : InstanceEvent;
-
-    public sealed record OperatorStop(long Generation) : InstanceEvent;
 
     public sealed record OperatorStart : InstanceEvent;
 
@@ -33,9 +31,9 @@ internal abstract record InstanceEffect
     {
     }
 
-    public sealed record Start(InstanceBuild Build, long Generation) : InstanceEffect;
+    public sealed record Start(InstanceBuild Build) : InstanceEffect;
 
-    public sealed record Reload(InstanceBuild Build, long Generation) : InstanceEffect;
+    public sealed record Reload(InstanceBuild Build) : InstanceEffect;
 
     public sealed record Stop : InstanceEffect;
 }

@@ -41,15 +41,16 @@ internal sealed class RunningPluginInstances
     {
         var manager = host.GetRequiredService<PluginInstanceManager>();
         await using var scope = host.CreateAsyncScope();
-        var pluginTypeId = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginInstances
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var pluginTypeId = await db.PluginInstances
             .Where(instance => instance.Id == instanceId)
             .Select(instance => instance.PluginTypeId)
             .SingleAsync();
         var factory = host.GetRequiredService<PluginRegistry>().FindRegistered(pluginTypeId)!.Factory;
         var sensitive = factory.ConfigurationSchema.Where(field => field.Sensitive).Select(field => field.Name).ToArray();
         var config = await new PluginInstanceConfigReader(manager, instanceId, pluginTypeId).ReadAsync(factory, sensitive, CancellationToken.None);
-        var (repositoryId, requested, _) = await manager.ResolveRequestedAsync(
-            PluginRequestedPermissionsResolver.FromFactory(factory), pluginTypeId, logFailure: true, CancellationToken.None);
+        var (repositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
+            db, pluginTypeId, PluginRequestedPermissionsResolver.WithoutInstallation(factory), CancellationToken.None);
         var services = await PluginInstanceStartInputs.CreateHostServicesAsync(
             manager, instanceId, pluginTypeId, repositoryId, requested,
             await manager.SystemUserResolver.GetSystemUserIdAsync(CancellationToken.None),

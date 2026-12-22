@@ -7,7 +7,7 @@ using Reeve.Infrastructure.Plugins.Pools.Supervision;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
 
-public sealed class PoolAlertFactsReader(IServiceScopeFactory scopes, IPoolMembership membership, TimeProvider time) : IPoolAlertFacts
+internal sealed class PoolAlertFactsReader(IServiceScopeFactory scopes, IPoolMembership membership, PooledProxies proxies, TimeProvider time) : IPoolAlertFacts
 {
     public async Task<PoolAlertFacts> ReadAsync(CancellationToken cancellationToken)
     {
@@ -16,11 +16,19 @@ public sealed class PoolAlertFactsReader(IServiceScopeFactory scopes, IPoolMembe
         var rows = await db.PluginPools.AsNoTracking()
             .Select(pool => new { pool.Id, pool.RequiredProcesses, pool.Replicas })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var starting = proxies.Starting();
+        var startingIds = starting.Values.SelectMany(ids => ids).ToList();
+        var names = await db.PluginInstances.AsNoTracking()
+            .Where(instance => startingIds.Contains(instance.Id))
+            .ToDictionaryAsync(instance => instance.Id, instance => instance.DisplayName, cancellationToken).ConfigureAwait(false);
         var facts = new List<ConnectingPoolFact>(rows.Count);
         foreach (var row in rows.OrderBy(row => row.Id, StringComparer.Ordinal))
         {
             facts.Add(new ConnectingPoolFact(row.Id, row.RequiredProcesses, row.Replicas,
-                row.RequiredProcesses > 0 ? await ActiveSilosAsync(row.Id, cancellationToken).ConfigureAwait(false) : null));
+                row.RequiredProcesses > 0 ? await ActiveSilosAsync(row.Id, cancellationToken).ConfigureAwait(false) : null)
+            {
+                StartingInstances = [.. starting.GetValueOrDefault(row.Id, []).Select(names.GetValueOrDefault).OfType<string>().Order(StringComparer.OrdinalIgnoreCase)],
+            });
         }
 
         return new PoolAlertFacts(facts);

@@ -16,6 +16,14 @@ Added:
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
 - **The plugin pages show a running install, update or uninstall**, with its step, and why the last one failed
   ([one operation per install](docs/reference/plugin-installs.md#one-operation-per-install)).
+- **A plugin instance keeps running when a backend replica stops or dies.** It is no longer tied to the replica that
+  started it: every replica reaches it, and its own calls go to a replica that is up. The connections and uploads the
+  lost replica was serving end with it.
+- **A pool keeps device reports while no backend answers**: the newest state, availability and description of each
+  device, up to 2,000 reports for each instance, sent once a backend is back. Momentary events, such as a button press,
+  are not kept.
+- **The two pool alerts name the instances that were starting when the pool was last seen**, so you know which one to
+  disable when a plugin ends its pool.
 - **A schedule that did not run says so.** The alert `automation.schedule_missed` names the automation and the first
   missed time when a `Cron` or `Sun` trigger could not start within 10 minutes of its due time. An occurrence missed by
   less runs late, once ([schedules](docs/reference/automation-and-workflows.md#schedules-and-missed-occurrences)).
@@ -39,6 +47,8 @@ Fixed:
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
   answers 409 `plugin_directory_not_writable`, naming the temporary directory it needs, where it answered a bare 500
   or a 403.
+- **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
+  stayed a member for minutes, and plugins that were reached through it did not answer.
 
 Upgrading:
 
@@ -100,6 +110,24 @@ Upgrading:
     `plugin-artifact-store` and `plugin-pool-follower`.
 - **An application deploy that is cut off leaves an application without workloads.** Remove it and deploy again. The
   automatic update of the plugin pools waits until all replicas run one build.
+- **A command to an adapter is sent once and stored nowhere.** It fails at once when the replica that holds the adapter's
+  session stops, and the adapter may still have carried it out. A migration drops `integration.workload_commands`, and
+  the settings `CommandPollIntervalMilliseconds`, `PresenceSweepSeconds`, `CompletedCommandRetentionHours`,
+  `InstallEvacuationTimeoutSeconds` and `InstallFenceMaxHoldSeconds` under `Workloads:Gateway` are no longer read.
+- **Adapter frames are no longer replicated between replicas.** Gone are the settings `Workloads:ObservationReplication:*`,
+  the health check `observation-replication`, the metrics `reeve_workload_observation*` and the Replication badge on the
+  device page. A plugin that implements `IAdapterObservationConsumer` or `IAdapterObservationCheckpointSource` still
+  loads, and the host never calls those members.
+- **A plugin's devices go offline after 90 s without an adapter session**, where it took 180 s. The time is not
+  configurable.
+- **A plugin reload no longer closes or refuses adapter sessions.** The adapters reconnect once after the instance has
+  started. A revoked adapter token closes its session within about 50 s, or later while the database is away.
+- **The Matter bridge is served by the replica it is connected to.** The job `matter-bridge-link` is gone. A pairing
+  action answers 400 when the bridge is not connected, 503 while it is not known where it is connected and 504 without a
+  confirmation. `reeve_matter_bridge_button_presses_total` reports only `delivered`, `deduplicated`, `send_failed` and
+  `forwarded`.
+- **With the Docker workload provider, either every backend replica reaches the same Docker socket or only one replica
+  runs.** Reeve does not check this.
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
   'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and
@@ -122,7 +150,7 @@ Upgrading:
   ([plugin pools](docs/operations/plugin-pools.md#when-a-replica-dies)).
 
 - **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
-  process that stops gracefully move to a surviving replica with their build, generation and drain, and the stopping
+  process that stops gracefully move to a surviving replica with their build and drain, and the stopping
   replica waits up to 13 s for the moves before it announces its stop. The pool process's
   exit bound is now 25 s, so a workload's termination grace period must be longer (Kubernetes' default of 30 s is).
   The pool silo runs Orleans' distributed grain directory, so a stopping silo does not end the activations of the others

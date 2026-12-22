@@ -40,7 +40,7 @@ public sealed class GrainPooledInstanceHealthTests
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
         clients.For(Pool).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
         var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System, _ => grains);
-        proxies = new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
+        proxies = new PooledProxies(registry, () => callers, new FixedPluginConfig(), TimeProvider.System);
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed class GrainPooledInstanceHealthTests
     private GrainPooledInstance Proxy() => (GrainPooledInstance)proxies.Find(instance)!.Plugin;
 
     private PoolObserved Observed(InstanceHealthStatus status, string? message, DateTimeOffset checkedAt) =>
-        new(1, "build", [new ObservedInstance(instance, 7, Running(status, message, checkedAt))], ObservationStamps.Fixed);
+        new("build", [new ObservedInstance(instance, 7, Running(status, message, checkedAt))], ObservationStamps.Fixed);
 
     private static InstanceState.Running Running(InstanceHealthStatus status, string? message, DateTimeOffset checkedAt) =>
         new(

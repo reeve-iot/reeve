@@ -22,7 +22,6 @@ public interface IPluginInstanceManager
 
     bool IsInstanceRunning(Guid instanceId);
     IInputPlugin? GetInputPlugin(Guid instanceId);
-    IDeviceEventSink? GetDeviceEventSink(Guid instanceId);
     IOutputPlugin? GetOutputPlugin(Guid instanceId);
     IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins();
 
@@ -54,17 +53,9 @@ public interface IPluginInstanceManager
 
     IReevePlugin? GetPlugin(Guid instanceId);
 
-    IReevePlugin? GetLoadedPlugin(Guid instanceId) => GetPlugin(instanceId);
-
-    IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) => GetLoadedPlugin(instanceId);
+    IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) => GetPlugin(instanceId);
 
     bool IsSupervised(Guid instanceId) => false;
 
-    bool IsSingleCopy(Guid instanceId) => false;
-
-    PluginIncarnation? GetPluginIncarnation(Guid instanceId);
-
     IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId);
 }
-
-public readonly record struct PluginIncarnation(IReevePlugin Plugin, long Number);

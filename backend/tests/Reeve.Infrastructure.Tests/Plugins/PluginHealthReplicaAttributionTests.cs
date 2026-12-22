@@ -21,7 +21,7 @@ using Reeve.Workloads.Testing;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 
@@ -33,7 +33,7 @@ public sealed class PluginHealthReplicaAttributionTests
 
     private readonly IWorkloadInstanceRepository workloads = Substitute.For<IWorkloadInstanceRepository>();
     private readonly IAdapterSessionPresence sessions = Substitute.For<IAdapterSessionPresence>();
-    private readonly IWorkloadPresenceStore presence = Substitute.For<IWorkloadPresenceStore>();
+    private readonly IWorkloadSessionRegistry registry = Substitute.For<IWorkloadSessionRegistry>();
     private readonly FixedFleetReports fleet = new();
 
     [Fact]
@@ -100,8 +100,9 @@ public sealed class PluginHealthReplicaAttributionTests
         workloads.ListByPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns([row]);
         workloads.ListAllAsync(Arg.Any<CancellationToken>()).Returns([row]);
         sessions.ReadRowsAsync(Arg.Any<IReadOnlyList<WorkloadInstance>>(), Arg.Any<CancellationToken>()).Returns(new AdapterSessionRead(reading, [row]));
-        presence.TryGetAsync(row.Id, Arg.Any<CancellationToken>()).Returns(owner is null ? null
-            : new WorkloadPresenceEntry(row.Id, owner, Guid.NewGuid(), "spec", "1.0", null, "1", "1", Now, Now, 15));
+        registry.LocateAsync(row.Id, Arg.Any<CancellationToken>()).Returns(owner is null
+            ? new AdapterSessionLocation.Nowhere()
+            : new AdapterSessionLocation.At(owner));
     }
 
     private void Publish(string replicaId, Guid instanceId, string message) =>
@@ -129,7 +130,7 @@ public sealed class PluginHealthReplicaAttributionTests
             .Returns(new PluginRuntimeHealthSnapshot(health.Status, health.Message, null, 0, null, null, null));
 
         IReplicaIdentity identity = new ReplicaIdentity(replicaId);
-        var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, fleet, workloads, sessions, presence, TimeProvider.System,
+        var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, fleet, workloads, sessions, registry, TimeProvider.System,
             new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), () => new Reeve.Tests.Shared.NoPoolClients()), new Reeve.Infrastructure.Plugins.Pools.PoolFailures(), NullLogger<PluginHealthView>.Instance);
 
         var clock = Substitute.For<ISystemClock>();
