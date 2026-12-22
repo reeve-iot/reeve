@@ -368,9 +368,9 @@ and the version field in the frame, not the package version, is what a receiver 
 
 ## Multiple replicas
 
-Every replica installs every plugin type and reads its manifest, and what differs is where an instance runs. A native
+Every replica offers every installed plugin type and reads its manifest, and what differs is where an instance runs. A native
 plugin has one copy: its instances run in the pool its type is assigned to, in that pool only, which every replica reaches
-through its own client of the pool. The replicas read the loaded and pending build of such an instance from the pool's
+through its own client of the pool. The replicas read the loaded build of such an instance from the pool's
 report, and a call for it goes straight to the instance.
 
 ### Plugin instance health
@@ -448,7 +448,7 @@ withdrawn the same way. A record this host cannot use is refused with a reason a
 records](../architecture/plugins.md#every-replica-reads-its-plugin-types-from-the-installation-records)).
 
 The plugin instance response includes `replicaId`, identifying the replica that supplied its
-in-memory assembly hashes, restart flags and other local plugin state. Diagnostics also names the
+loaded assembly hash and other local plugin state. Diagnostics also names the
 serving replica. These values can differ between requests routed to different replicas.
 
 A plugin update commits the version in the database and waits for no replica; every replica then loads it by itself.
@@ -532,15 +532,13 @@ refusal and the floor it names are the selected ones. A `targetFramework` is `ne
 
 A development build is a plugin directory below `Plugins:PluginsDirectory` with a manifest that carries its `declared`
 section. The option is empty by default. A build found there wins over the installed type of the same id until it is
-removed. A `Reeve.Plugins.*.dll` with no manifest beside it is not found. A file in the install root
-(`Plugins:CustomPluginsDirectory`) that no installation record accounts for is named in the log at boot and never loaded.
+removed. A `Reeve.Plugins.*.dll` with no manifest beside it is not found. Nothing is loaded from the install directory (`Plugins:CustomPluginsDirectory`).
 
 ## Reload
 
-The assembly watcher checks each loaded artifact on disk on a configurable interval and flags a
-change; it re-hashes a file only when its length or timestamp moved, plus a full re-hash hourly for
-an in-place replacement that kept both. It never auto-reloads. Auto-reload is unsafe mid-copy of
-a multi-file update and surprising, so reload is always operator-approved.
+A reload is always an operator's action. The assembly watcher only logs that the assembly of a running development build
+changed on disk; it re-hashes a file when its length or timestamp moved, and every file once an hour. An automatic reload is
+unsafe in the middle of copying a multi-file build.
 
 A reload judges its target before it stops the running instance, in the order a start judges it: the version floor of
 the target version, the manifest's selection of the build, and the pool's verification of the build against the

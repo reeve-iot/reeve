@@ -647,12 +647,12 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:MaxReleasesPerRepo` | `50` | Releases kept per repository from one sync |
 | `Plugins:MaxAssetSizeBytes` | `52428800` | Artifact size cap, enforced while streaming |
 | `Plugins:PluginsDirectory` | empty | Directory of development builds. Each plugin directory below it with a `reeve-plugin.json` is offered without an installation record and wins over the installed plugin of the same type. Leave it empty outside development. Refused at start-up when it contains the install root |
-| `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and the chart | Install root: the directory that installs write artifacts to. Unset, it is `plugins` below the application. The offered plugin types come from the installation records, not from this directory, and a directory here without a record is only named in the log at boot. Per-repository directories are made private to the backend user where the file system supports it |
+| `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and the chart | Install root: the directory that installs write artifacts to. Unset, it is `plugins` below the application. It has to be writable and can start empty: the offered plugin types come from the installation records, and a directory here without a record is only named in the log at boot. Per-repository directories are made private to the backend user where the file system supports it |
 | `Plugins:GitHubToken` | unset | Token for the GitHub API, lifting the anonymous limit of 60 requests an hour. A GitHub plugin repository's own credential is used in its place for that repository. Any [secret source](#secret-settings-and-their-sources); never logged or stored |
 | `Plugins:RuntimePublishWindow` | `00:00:00.250` | How long the runtime coalesces instance state changes before publishing them |
 | `Plugins:InstanceSweepInterval` | `00:01:00` | How often each replica re-attempts the start of an enabled instance that is not running here. The sweep requests its starts from each instance's lane and does not wait for them, so a slow start delays neither the sweep nor another instance; each outcome is logged when it ends. It is the floor for a start that failed or was refused, and for an instance a failed restart or reload left stopped; it does not retry a reload that was refused before the instance stopped. A start that met no pool (`pool_not_running`) is the exception: it is tried at every sweep until the pool is back, started when the pool is published (every publication starts the waiting instances of its pool, also inside the boot), and logged at Information for the first of a stretch of such starts ("Plugin instance … waits for the pool …, which is not connected."), the later ones at Debug. A start waits for no pool, so each such attempt fails at once while the pool is away; the `plugin.pool_not_connected` alert is what tells an operator ([plugin pools](plugin-pools.md#what-not-connected-means)). 1 s to 1 h |
 | `Plugins:AutoUpdateMaxAttempts` | `3` | Rollouts an auto-update stages for one candidate, a rolled-back one included, before parking it for the operator. Values below one read as one |
-| `Plugins:AssemblyWatch:IntervalSeconds` | `300` | Check interval of the assembly watcher, clamped to at least 10. A file is re-hashed only when its length or timestamp moved, with a full re-hash hourly. The watcher records a difference from the digest taken at load as pending, in memory only; it never reloads on its own, and reload is always operator-approved |
+| `Plugins:AssemblyWatch:IntervalSeconds` | `300` | Check interval of the assembly watcher, clamped to at least 10. A file is re-hashed only when its length or timestamp moved, with a full re-hash hourly. It watches the running development builds and logs a change; it never reloads on its own, and reload is always operator-approved |
 | `Plugins:Diagnostics:CollectTimeoutSeconds` | `3` | Bound on a plugin's own diagnostics contribution; a plugin that runs past it contributes `{ "_error": "timeout" }` |
 | `Plugins:Egress:LanOnlyThroughOwnerAddresses` | `false` | Off, a plugin reaches a private LAN address (RFC 1918, `fc00::/7`) through any host it is granted. On, a LAN address is reached only through a grant of `"*"`, an address the owner typed into an instance's configuration, or a `PrivateHost` or `IpAddress` entry of the egress allowlist. A fixed manifest name that resolves to the LAN is refused. Loopback, link-local, cloud metadata, carrier-grade NAT, multicast and unspecified addresses are closed to plugins either way. Not a chart value: set `Plugins__Egress__LanOnlyThroughOwnerAddresses` through `backend.extraEnv`. See [network egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan) |
 | `Plugins:Egress:MaxResponseContentBufferBytes` | `4194304` (4 MiB) | The most of a response body the HTTP client given to a plugin buffers. A read the client buffers itself (`GetStringAsync`, `GetByteArrayAsync`, `GetAsync` or `SendAsync` with the default `ResponseContentRead`) fails past it. Content read after `ResponseHeadersRead` or through `GetStreamAsync` is not limited. 1 to 2147483647, or the backend refuses to start. Not a chart value: set `Plugins__Egress__MaxResponseContentBufferBytes` through `backend.extraEnv` |
@@ -669,16 +669,10 @@ embedded inside a free-text value is not caught.
 
 ### What the plugin host does on its own
 
-- **Artifact retention.** Once an update completes on the whole fleet, the stored artifacts of superseded
-  releases are deleted, once per update, because the store is shared. A digest named by any installation record,
-  a kept version or another release stays, because a restarting replica downloads the version its record names.
-- **Boot re-pull.** On a replica whose local plugin storage is empty, every repository-installed artifact that
-  has an installation record is pulled again before the instances start. The step never aborts the start: an
-  unreachable source is retried later. A record that points at a deleted repository is refused for good; a
-  repository added again gets a new id and does not adopt the old record.
-- **Store reconciliation.** One replica stores missing artifacts in the
-  background, not at boot, so readiness does not wait for downloads. An offline source is a normal condition of
-  an old install.
+- **Artifact retention.** Once an update has committed, the stored artifacts of older versions are deleted, except the
+  version it replaced and the one before that ([version retention](../reference/plugin-installs.md#version-retention)).
+- **Missing artifacts.** A replica that needs a plugin's files and finds no usable copy in object storage downloads the
+  recorded release again and puts the copy back. A source that does not answer never stops a boot.
 
 ### Plugin pools
 
@@ -1286,8 +1280,9 @@ never serves them.
 
 The backend image runs `dotnet Reeve.Api.dll` as the unprivileged `app` user and exposes port 8080. `/app/plugins` is
 owned by that user, so installing without a separate install root does not fail with Permission denied. The build takes
-`VERSION`, `FILE_VERSION` and `REEVE_ROLL_FROM` arguments and compiles ReadyToRun for the target platform. Mount persistent storage at
-`Plugins:CustomPluginsDirectory` (`/var/lib/reeve/plugins` in Compose and the chart). Every value of the Helm chart is
+`VERSION`, `FILE_VERSION` and `REEVE_ROLL_FROM` arguments and compiles ReadyToRun for the target platform. The
+directory `Plugins:CustomPluginsDirectory` (`/var/lib/reeve/plugins` in Compose and the chart) has to be writable and needs
+no persistent storage. Every value of the Helm chart is
 in [Helm chart values](#helm-chart-values).
 
 ## Helm chart values
@@ -1554,8 +1549,8 @@ one.
 
 ### Plugins and workloads (`workloads`)
 
-Installed plugins live in an empty directory of each backend pod, `/var/lib/reeve/plugins`, which the backend fills at its
-start; the chart has no value for it ([plugin files](helm-values.md#plugin-files)).
+Installed plugins live in object storage. Each backend pod also has a directory of its own, `/var/lib/reeve/plugins`, which can start
+empty; the chart has no value for it ([plugin files](helm-values.md#plugin-files)).
 
 | Key | Default | Effect |
 |---|---|---|

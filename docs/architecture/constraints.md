@@ -106,15 +106,15 @@ reach past its grants by reflection or its own socket. A plugin escaping its gra
 
 The backend never loads the assembly of a plugin into its own process. It builds a native plugin's factory, discovery
 matchers, workflow blocks, trigger types and alert subscribers from the `declared` section of the plugin's
-`reeve-plugin.json`: at boot, at a hot install, when an instance starts and when a flow opens a scope. The install gate
+`reeve-plugin.json`: when it reads the installation records, when an instance starts and when a flow opens a scope. The install gate
 judges the section and reads no code. The pool reads the assembly, and it does so to check the claim, not to supply it:
 a type is described on each pool process before its first use, and the backend refuses the type when the description
 differs from the section. The assembly is hashed once per file, length and write time, never read whole to open a scope
 or start an instance. A manifest without a section, or with one the backend refuses, makes its type unavailable and its
 instances fault with the refusal's text, which for a missing declaration says to update the plugin. The code that reads
-the assembly does not step in for it: no code path falls back to loading the plugin, and a plugin directory without a
-manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement, the
-update gates, the pruner and the restore of a replica's files) read it whatever its declaration says; the points that
+the assembly does not step in for it: no code path falls back to loading the plugin, and a development build without a
+manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement and the
+update gates) read it whatever its declaration says; the points that
 admit code refuse. The lane of a factory is decided by its type alone: a `PooledPluginFactory` runs in the pool, and a
 factory a host registers itself is called in place.
 
@@ -1060,7 +1060,7 @@ A balancer or proxy in front of the backend resends a request only when the conn
 
 #### Each replica owns its plugin install root
 
-The directory `Plugins:CustomPluginsDirectory` names belongs to one replica, and no other process reads or writes it. A deployment gives each replica its own volume (a per-pod PVC or an `emptyDir`). The host does not coordinate disk writes between replicas. Object storage is shared and keeps cluster locks.
+The directory `Plugins:CustomPluginsDirectory` names belongs to one replica, and no other process reads or writes it. A deployment gives each replica its own volume (a per-pod PVC or an `emptyDir`). The host does not coordinate disk writes between replicas. What every replica needs of an installed plugin is in the database and in object storage.
 
 ## Rolling upgrades
 
