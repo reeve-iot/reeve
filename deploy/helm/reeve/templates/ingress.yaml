@@ -4,8 +4,9 @@
        docs/operations/helm-values.md. */}}
 {{- $readKey := "nginx.ingress.kubernetes.io/proxy-read-timeout" }}
 {{- $proxy := include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int }}
-{{- $ordinary := dict "nginx.ingress.kubernetes.io/proxy-next-upstream" "error http_503" "nginx.ingress.kubernetes.io/proxy-next-upstream-tries" "3" $readKey (toString $proxy) }}
-{{- $long := dict "nginx.ingress.kubernetes.io/proxy-next-upstream" "error http_503" "nginx.ingress.kubernetes.io/proxy-next-upstream-tries" "3" $readKey "3600" "nginx.ingress.kubernetes.io/proxy-send-timeout" "3600" }}
+{{- $upstream := dict "nginx.ingress.kubernetes.io/proxy-connect-timeout" "2" "nginx.ingress.kubernetes.io/proxy-next-upstream" "error timeout http_503" "nginx.ingress.kubernetes.io/proxy-next-upstream-tries" "3" "nginx.ingress.kubernetes.io/proxy-next-upstream-timeout" "5" }}
+{{- $ordinary := dict $readKey (toString $proxy) }}
+{{- $long := dict $readKey "3600" "nginx.ingress.kubernetes.io/proxy-send-timeout" "3600" }}
 {{- $user := .Values.ingress.annotations | default dict }}
 {{- if and (hasKey $user $readKey) (lt (int (toString (get $user $readKey))) $proxy) }}
 {{- fail (printf "ingress.annotations %s (%v) must be a whole number of seconds of at least cluster.proxyReadTimeoutSeconds (%d): the cluster library sizes its budgets inside that read timeout. Raise the annotation, or lower cluster.proxyReadTimeoutSeconds to the real shortest hop." $readKey (get $user $readKey) $proxy) }}
@@ -31,7 +32,7 @@ metadata:
     {{- if $.Values.argocd.enabled }}
     "argocd.argoproj.io/sync-wave": "5"
     {{- end }}
-    {{- range $key, $value := merge (deepCopy $user) (deepCopy (ternary $long $ordinary $isLong)) }}
+    {{- range $key, $value := merge (deepCopy $user) (deepCopy (ternary $long $ordinary $isLong)) $upstream }}
     {{ $key | quote }}: {{ toString $value | quote }}
     {{- end }}
 spec:
