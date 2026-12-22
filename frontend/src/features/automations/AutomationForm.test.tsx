@@ -33,11 +33,12 @@ describe('AutomationForm trigger type list', () => {
     vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue(automationFoldersFixture)
     vi.spyOn(apiClient.triggerTypes, 'list').mockResolvedValue([
       named('Webhook', 'Webhook Trigger'),
-      named('camera.motion', 'Camera — motion'),
+      named('CameraSoundDetected', 'Camera — motion'),
       named('Sun', 'Sun Trigger'),
       named('DeviceEvent', 'device Event Trigger'),
       named('Cron', 'Schedule Trigger'),
-      named('plugin.b', 'Camera — motion'),
+      named('CameraMotion', 'Camera — motion'),
+      named('plugin.b', 'Plugin Trigger'),
     ])
     useAuthStore.setState({ status: 'authenticated', user: buildUser() })
     const user = setupUser()
@@ -49,7 +50,7 @@ describe('AutomationForm trigger type list', () => {
     const options = await screen.findAllByRole('option')
 
     expect(options.map((option) => option.getAttribute('data-value'))).toEqual(
-      ['camera.motion', 'plugin.b', 'DeviceEvent', 'Cron', 'Sun', 'Webhook'],
+      ['CameraMotion', 'CameraSoundDetected', 'DeviceEvent', 'Cron', 'Sun', 'Webhook'],
     )
   })
 })
@@ -1098,34 +1099,6 @@ describe('AutomationForm camera triggers', () => {
     expect(screen.getByRole('button', { name: /create automation/i })).toBeDisabled()
     expect(onSubmit).not.toHaveBeenCalled()
   })
-
-  it('still tells the operator when a trigger type has no form', async () => {
-    vi.spyOn(apiClient.workflows, 'list').mockResolvedValue(workflowsFixture)
-    vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue(automationFoldersFixture)
-    vi.spyOn(apiClient.geofences, 'list').mockResolvedValue(geofencesFixture)
-    vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([CAMERA_DEVICE, REMOTE_DEVICE])
-    vi.spyOn(apiClient.triggerTypes, 'list').mockResolvedValue([
-      ...triggerTypesFixture,
-      {
-        triggerTypeId: 'MqttTopic',
-        displayName: 'MQTT Topic Trigger',
-        description: 'A trigger type this build of the UI has no form for.',
-        configurationSchema: [],
-      },
-    ])
-    useAuthStore.setState({ status: 'authenticated', user: buildUser() })
-    const user = setupUser()
-
-    render(<AutomationForm isPending={false} onCancel={() => {}} onSubmit={vi.fn()} />)
-
-    await user.click(await screen.findByRole('button', { name: /add trigger/i }))
-    await user.click(getComboboxAt(2))
-    await user.click(await screen.findByRole('option', { name: 'MQTT Topic Trigger' }))
-
-    expect(
-      await screen.findByText('This trigger type has no settings to configure.'),
-    ).toBeInTheDocument()
-  })
 })
 
 describe('AutomationForm trigger match mode', () => {
@@ -1167,6 +1140,35 @@ describe('AutomationForm trigger match mode', () => {
 
   const CRON_A = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', triggerTypeId: 'Cron', configurationJson: '{"cronExpression":"0 7 * * *"}' }
   const CRON_B = { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', triggerTypeId: 'Cron', configurationJson: '{"cronExpression":"0 8 * * *"}' }
+
+  it('says that a stored trigger type is gone and saves once another type is chosen', async () => {
+    mockLists()
+    const onSubmit = vi.fn()
+    const user = setupUser()
+    const stored = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', triggerTypeId: 'MqttTopic', configurationJson: '{"topic":"a"}' }
+
+    render(
+      <AutomationForm
+        existingAutomation={existingWith([stored], 'Any')}
+        isPending={false}
+        onCancel={() => {}}
+        onSubmit={onSubmit}
+      />,
+    )
+
+    const gone = 'This trigger type does not exist any more. Remove it or choose another one.'
+    expect(await screen.findByText(gone)).toBeInTheDocument()
+
+    await user.click(getComboboxAt(2))
+    await user.click(await screen.findByRole('option', { name: 'Schedule' }))
+    expect(screen.queryByText(gone)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /update automation/i }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0].triggers).toEqual([
+      expect.objectContaining({ id: stored.id, triggerTypeId: 'Cron' }),
+    ])
+  })
 
   it('does not offer the mode before any trigger exists, where there is nothing to combine', async () => {
     mockLists()
