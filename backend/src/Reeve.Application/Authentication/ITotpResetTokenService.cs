@@ -9,5 +9,4 @@ public interface ITotpResetTokenService
 
 public sealed record TotpResetTokenResolution(
     Guid TargetUserId,
-    Guid IssuedByAdminId,
-    DateTimeOffset ExpiresAt);
+    Guid IssuedByAdminId);

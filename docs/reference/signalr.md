@@ -22,11 +22,9 @@ The device hub has no per-device delivery and carries its owner's in-app notific
 when the token stands in for its owner: no scope, or every permission over all devices. Any narrower token is aborted at connect,
 with one warning in the server log, and reads devices over REST instead. An admitted token never joins the baby-monitor group.
 
-A connection opened with a personal access token is bounded by the permissions its claims carried at connect: the recheck gives it the intersection of the owner's current permissions and that ceiling, so it can lose a group but never gain one, and a revoked or expired token leaves every group.
+A connection opened with a personal access token is bounded by the permissions its claims carried at connect: the recheck gives it the intersection of the owner's current permissions and that ceiling, so it can lose a group but never gain one, and the connection of a revoked or expired token is closed.
 
-Admin group membership is rechecked against current active-user role permissions when an access change is applied on the replica and every 5 seconds as a backstop. A user who loses one permission leaves that permission's group and keeps the others; one who loses all is removed within one backstop interval when the database works; during a database outage, failed checks are retried on later passes and a connection is removed after RecheckGrace has elapsed since its last successful check and its check is processed. Checks run one at a time, so with a stalled database removal can take RecheckGrace plus one check timeout per admin connection tracked on that replica. Replicas recheck their own connections.
-
-`AdminPermissionRevalidation:Interval` (default 5 s) and `CheckTimeout` (default 5 s) must be from 1 ms through the maximum timer delay (about 49.7 days). `RecheckGrace` (default 15 s) may be zero but not negative. 
+Admin group membership is rechecked against the replica's access state in memory when an access change is applied and with the periodic credential check (`SignalR:CredentialRevalidation:Interval`, 60 s by default). A user who loses one permission leaves that permission's group and keeps the others; one who loses all leaves every group. The sockets of a user who is no longer active are closed. Replicas recheck their own connections, and a database outage changes no membership and closes no socket.
 
 All require the same authorization policy as the REST surface. The app authenticates with an HttpOnly session
 cookie, never a bearer token: the browser sends it with the WebSocket upgrade, so the client has no access-token

@@ -506,11 +506,7 @@ public sealed partial class ConfigFlowOrchestratorTests
     [Fact]
     public async Task An_oauth_step_whose_finish_lost_to_an_abort_does_not_park_its_tokens_again()
     {
-        var claims = new FlowEndClaims();
-        var db = claims.Multiplexer.GetDatabase();
-        var parked = new Dictionary<string, RedisValue>();
-        db.StringGetDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
-            .Returns(ci => parked.Remove((string)ci.Arg<RedisKey>()!, out var value) ? value : RedisValue.Null);
+        var popup = PopupCallback();
         var dataProtection = new ServiceCollection().AddDataProtection().Services.BuildServiceProvider()
             .GetRequiredService<IDataProtectionProvider>();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -524,14 +520,12 @@ public sealed partial class ConfigFlowOrchestratorTests
                 await release.Task;
             },
         };
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), redis: claims.Multiplexer, dataProtection: dataProtection);
+        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), dataProtection: dataProtection, oneTimeTokens: popup.Tokens);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
-        var pendingKey = OAuthStepHandler.BuildPendingTokensKey(flowId, "oauth-step");
         var protector = dataProtection.CreateProtector(PluginOAuthClientTokenStore.DataProtectorPurpose);
-        parked[pendingKey] = System.Text.Json.JsonSerializer.Serialize(
-            new PendingOAuthTokens(protector.Protect("access"), null, DateTimeOffset.UtcNow.AddHours(1), "read"),
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        await popup.Handler.SavePendingTokensAsync(flowId, "oauth-step",
+            new PendingOAuthTokens(protector.Protect("access"), null, DateTimeOffset.UtcNow.AddHours(1), "read"), CancellationToken.None);
         var submit = orchestrator.SubmitAsync(TestUserId, flowId, "oauth-step", new Dictionary<string, object?>(), CancellationToken.None);
         await entered.Task.WaitAsync(Patience);
 
@@ -540,8 +534,7 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         var late = async () => await submit.WaitAsync(Patience);
         await late.Should().ThrowAsync<ConfigFlowNotFoundException>();
-        db.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IDatabase.StringSetAsync))
-            .Should().NotContain(call => ((RedisKey)call.GetArguments()[0]!).ToString() == pendingKey,
-                "a flow that is over has no next submit to hand its tokens to");
+        (await popup.Handler.HasPendingTokensAsync(flowId, "oauth-step", CancellationToken.None))
+            .Should().BeFalse("a flow that is over has no next submit to hand its tokens to");
     }
 }

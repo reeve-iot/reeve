@@ -102,7 +102,7 @@ public sealed class StepUpProviderApiTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.OK,
             "body was {0}", await response.Content.ReadAsStringAsync());
         var body = await response.Content.ReadFromJsonAsync<StepUpVerifyResponse>();
-        a.Redeem(body!.StepUpToken, a.AliceUserId, StepUpPurpose.AddFactor)
+        (await a.RedeemAsync(body!.StepUpToken, a.AliceUserId, StepUpPurpose.AddFactor))
             .Should().BeTrue("a human who authenticated after we asked is the case this ceremony is FOR");
     }
 
@@ -142,7 +142,7 @@ public sealed class StepUpProviderApiTests : IDisposable
         var body = await response.Content.ReadFromJsonAsync<StepUpVerifyResponse>();
         body!.StepUpToken.Should().NotBeNullOrWhiteSpace();
 
-        a.Redeem(body.StepUpToken, a.AliceUserId, StepUpPurpose.AddFactor)
+        (await a.RedeemAsync(body.StepUpToken, a.AliceUserId, StepUpPurpose.AddFactor))
             .Should().BeTrue("the token must be good for the purpose the challenge was opened with");
     }
 
@@ -154,15 +154,15 @@ public sealed class StepUpProviderApiTests : IDisposable
 
         var token = await a.CompleteAndReadTokenAsync();
 
-        a.Peek(token, a.AliceUserId, StepUpPurpose.AddFactor)
+        (await a.PeekAsync(token, a.AliceUserId, StepUpPurpose.AddFactor))
             .Should().BeFalse("a create_password token must not enrol a factor");
-        a.Peek(token, a.AliceUserId, StepUpPurpose.DisableTwoFactor)
+        (await a.PeekAsync(token, a.AliceUserId, StepUpPurpose.DisableTwoFactor))
             .Should().BeFalse("nor disable the second factor");
 
-        a.Peek(token, a.MalloryUserId, StepUpPurpose.CreatePassword)
+        (await a.PeekAsync(token, a.MalloryUserId, StepUpPurpose.CreatePassword))
             .Should().BeFalse("the token carries the user it was minted for, not just a purpose");
 
-        a.Redeem(token, a.AliceUserId, StepUpPurpose.CreatePassword).Should().BeTrue();
+        (await a.RedeemAsync(token, a.AliceUserId, StepUpPurpose.CreatePassword)).Should().BeTrue();
     }
 
     [Fact]

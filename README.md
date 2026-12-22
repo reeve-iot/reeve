@@ -77,7 +77,7 @@ tariffs, scheduled coefficients and a fixed-versus-variable cost split.
 push notifications and consent-gated presence reporting.
 
 **Operations.** Helm chart with multi-replica backends, plugin workloads that can run as DaemonSets for
-hardware-bound adapters, lease-based unit ownership in PostgreSQL, Redis-backed real-time fan-out, Prometheus
+hardware-bound adapters, lease-based unit ownership in PostgreSQL, real-time fan-out to every replica, Prometheus
 metrics, OpenTelemetry traces and importable Grafana dashboards.
 
 Full detail: [what Reeve does](docs/reference/requirements.md).
@@ -221,7 +221,7 @@ flowchart LR
 
 Dependencies flow inwards. Nothing vendor-specific reaches the core, workflow data flow is strongly typed, and
 real-time updates go over SignalR. Reeve ships no MQTT broker: MQTT integrations connect to one you run. The backend is
-stateless behind a Redis backplane, so replicas scale horizontally. See the
+clustered, so replicas scale horizontally. See the
 [architecture](docs/architecture/README.md) and its [constraints](docs/architecture/constraints.md).
 
 ## Developing

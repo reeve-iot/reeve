@@ -56,7 +56,6 @@ public sealed class PluginTypeStateReconcilerConstructionTests
         services.AddSingleton<RuntimeSettingsEncryptor>();
         services.AddSingleton<ObjectStorageProviderCatalog>();
         services.AddSingleton<DeviceAccessChangeSource>();
-        services.AddSingleton(Substitute.For<IAdminPermissionRecheckNotifier>());
         foreach (var declared in ReeveReconcilers.Declared)
             services.AddSingleton(typeof(IReconciler), declared);
         services.AddSingleton<IPluginTypeCatchUp>(sp => new CatchUpNeeding(sp.GetRequiredService<IClusterGenerations>()));

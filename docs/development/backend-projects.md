@@ -170,6 +170,7 @@ tiers verify it. See the [testing rules](e2e-testing.md#testing-rules).
 ## Analyzer configuration
 
 Analyzer severities come from the root `.editorconfig`, which does not set `TreatWarningsAsErrors`.
+`backend/Directory.Build.props` makes one compiler warning an error: CS4014, a call that nobody awaits.
 
 - Test code: the root `.editorconfig` switches off the rules whose findings are noise in tests (CA1861, CA1859,
   CA2027, CA2012, CA1869, CA2241, CA2219, xUnit1042, xUnit1044 and xUnit1045) for the test projects under

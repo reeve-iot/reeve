@@ -5,16 +5,16 @@ namespace Reeve.Api.Hubs;
 
 public sealed class CredentialConnectionRegistry(ILogger<CredentialConnectionRegistry>? logger = null)
 {
-    private sealed record Entry(HubCredential Credential, Action Abort, DateTimeOffset LastVerifiedAt, string? SessionStoreId, bool Revalidated = true);
+    private sealed record Entry(HubCredential Credential, Action Abort, bool Revalidated = true);
     private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
 
     public int ConnectionCount => entries.Count;
 
-    public void Add(string connectionId, HubCredential credential, Action abort, DateTimeOffset verifiedAt, string? sessionStoreId = null) =>
-        entries[connectionId] = new Entry(credential, abort, verifiedAt, sessionStoreId);
+    public void Add(string connectionId, HubCredential credential, Action abort) =>
+        entries[connectionId] = new Entry(credential, abort);
 
-    public void AddUserOnly(string connectionId, Guid userId, Action abort, DateTimeOffset at) =>
-        entries[connectionId] = new Entry(new HubCredential(userId, HubCredentialKind.Session, connectionId), abort, at, null, Revalidated: false);
+    public void AddUserOnly(string connectionId, Guid userId, Action abort) =>
+        entries[connectionId] = new Entry(new HubCredential(userId, HubCredentialKind.Session, connectionId), abort, Revalidated: false);
 
     public void Remove(string connectionId) => entries.TryRemove(connectionId, out _);
 
@@ -58,16 +58,8 @@ public sealed class CredentialConnectionRegistry(ILogger<CredentialConnectionReg
         }
     }
 
-    public void MarkVerified(string connectionId, DateTimeOffset at)
-    {
-        if (entries.TryGetValue(connectionId, out var current))
-            entries.TryUpdate(connectionId, current with { LastVerifiedAt = at }, current);
-    }
+    public IReadOnlyCollection<Guid> UserIds() => entries.Values.Select(entry => entry.Credential.UserId).ToHashSet();
 
-    public DateTimeOffset? LastVerifiedAt(string connectionId) =>
-        entries.TryGetValue(connectionId, out var entry) ? entry.LastVerifiedAt : null;
-
-    public IReadOnlyList<(string ConnectionId, HubCredential Credential, string? SessionStoreId)> Snapshot() =>
-        entries.Where(pair => pair.Value.Revalidated)
-            .Select(pair => (pair.Key, pair.Value.Credential, pair.Value.SessionStoreId)).ToArray();
+    public IReadOnlyList<(string ConnectionId, HubCredential Credential)> Snapshot() =>
+        entries.Where(pair => pair.Value.Revalidated).Select(pair => (pair.Key, pair.Value.Credential)).ToArray();
 }

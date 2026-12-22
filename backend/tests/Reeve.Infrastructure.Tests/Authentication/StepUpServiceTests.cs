@@ -65,14 +65,14 @@ public sealed class StepUpServiceTests
         var tokenA = await fixture.Service.VerifyBackupCodeAsync(
             fixture.UserId, forRegenerate.ChallengeToken, StepUpFixture.Verifier, fixture.RawBackupCodes[0]);
 
-        fixture.Store.TryRedeem(tokenA!, fixture.UserId, StepUpPurpose.DisableTwoFactor).Should().BeFalse(
+        (await fixture.Store.TryRedeemAsync(tokenA!, fixture.UserId, StepUpPurpose.DisableTwoFactor)).Should().BeFalse(
             "a token begun for RegenerateBackupCodes must not authorise disabling 2FA");
 
         var again = await fixture.Service.BeginAsync(fixture.UserId, StepUpPurpose.RegenerateBackupCodes, StepUpFixture.Verifier);
         var tokenB = await fixture.Service.VerifyBackupCodeAsync(
             fixture.UserId, again.ChallengeToken, StepUpFixture.Verifier, fixture.RawBackupCodes[1]);
 
-        fixture.Store.TryRedeem(tokenB!, fixture.UserId, StepUpPurpose.RegenerateBackupCodes).Should().BeTrue(
+        (await fixture.Store.TryRedeemAsync(tokenB!, fixture.UserId, StepUpPurpose.RegenerateBackupCodes)).Should().BeTrue(
             "and it must authorise the purpose it was actually begun with");
     }
 
@@ -86,7 +86,7 @@ public sealed class StepUpServiceTests
             fixture.UserId, begin.ChallengeToken, StepUpFixture.Verifier, fixture.CurrentTotpCode());
 
         token.Should().NotBeNullOrEmpty();
-        fixture.Store.TryRedeem(token!, fixture.UserId, StepUpPurpose.DisableTwoFactor).Should().BeTrue();
+        (await fixture.Store.TryRedeemAsync(token!, fixture.UserId, StepUpPurpose.DisableTwoFactor)).Should().BeTrue();
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class StepUpServiceTests
     public async Task A_challenge_owned_by_another_user_is_not_answerable_with_your_own_valid_backup_code()
     {
         await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
-        var someoneElsesChallenge = fixture.ChallengeStore.CreateChallenge(
+        var someoneElsesChallenge = await fixture.ChallengeStore.CreateChallengeAsync(
             Guid.NewGuid(), "step_up:DisableTwoFactor", ChallengeBinding.Compute(StepUpFixture.Verifier));
 
         var token = await fixture.Service.VerifyBackupCodeAsync(
@@ -118,7 +118,7 @@ public sealed class StepUpServiceTests
     public async Task A_challenge_owned_by_another_user_is_not_answerable_with_your_own_valid_totp_code()
     {
         await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
-        var someoneElsesChallenge = fixture.ChallengeStore.CreateChallenge(
+        var someoneElsesChallenge = await fixture.ChallengeStore.CreateChallengeAsync(
             Guid.NewGuid(), "step_up:DisableTwoFactor", ChallengeBinding.Compute(StepUpFixture.Verifier));
 
         var token = await fixture.Service.VerifyTotpAsync(
@@ -131,7 +131,7 @@ public sealed class StepUpServiceTests
     public async Task Answering_another_users_challenge_does_not_destroy_it()
     {
         await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
-        var someoneElsesChallenge = fixture.ChallengeStore.CreateChallenge(
+        var someoneElsesChallenge = await fixture.ChallengeStore.CreateChallengeAsync(
             Guid.NewGuid(), "step_up:DisableTwoFactor", ChallengeBinding.Compute(StepUpFixture.Verifier));
 
         for (var attempt = 0; attempt < 6; attempt++)
@@ -141,7 +141,7 @@ public sealed class StepUpServiceTests
                 .Should().BeNull();
         }
 
-        fixture.ChallengeStore.Peek(someoneElsesChallenge).Should().NotBeNull(
+        (await fixture.ChallengeStore.PeekAsync(someoneElsesChallenge)).Should().NotBeNull(
             "a stranger's six attempts must not have consumed the owner's attempt budget");
     }
 
@@ -149,7 +149,7 @@ public sealed class StepUpServiceTests
     public async Task A_challenge_owned_by_another_user_reaches_neither_WebAuthn_door()
     {
         await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
-        var someoneElsesChallenge = fixture.ChallengeStore.CreateChallenge(
+        var someoneElsesChallenge = await fixture.ChallengeStore.CreateChallengeAsync(
             Guid.NewGuid(), "step_up:RevokeCredential", ChallengeBinding.Compute(StepUpFixture.Verifier));
         fixture.WebAuthn
             .BeginAssertionAsync(someoneElsesChallenge, StepUpFixture.Verifier, Arg.Any<bool>(), Arg.Any<CancellationToken>())
@@ -173,11 +173,11 @@ public sealed class StepUpServiceTests
         await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
         var challengeStore = Substitute.For<ITotpChallengeStore>();
         const string token = "peek-says-mine-resolve-says-theirs";
-        challengeStore.Peek(token).Returns(new TotpChallengeResolution(
+        challengeStore.PeekAsync(token).Returns(new TotpChallengeResolution(
             fixture.UserId, "step_up:DisableTwoFactor", false, ChallengeBinding.Compute(StepUpFixture.Verifier)));
-        challengeStore.Resolve(token).Returns(new TotpChallengeResolution(
+        challengeStore.ResolveAsync(token).Returns(new TotpChallengeResolution(
             Guid.NewGuid(), "step_up:DisableTwoFactor", false, ChallengeBinding.Compute(StepUpFixture.Verifier)));
-        challengeStore.Invalidate(token).Returns(true);
+        challengeStore.InvalidateAsync(token).Returns(true);
 
         var minted = await fixture.ServiceOver(challengeStore).VerifyBackupCodeAsync(
             fixture.UserId, token, StepUpFixture.Verifier, fixture.RawBackupCodes[0]);
@@ -189,7 +189,7 @@ public sealed class StepUpServiceTests
     public async Task A_challenge_token_from_an_ordinary_login_mints_nothing()
     {
         await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
-        var loginChallenge = fixture.ChallengeStore.CreateChallenge(fixture.UserId, "password", ChallengeBinding.Compute(StepUpFixture.Verifier));
+        var loginChallenge = await fixture.ChallengeStore.CreateChallengeAsync(fixture.UserId, "password", ChallengeBinding.Compute(StepUpFixture.Verifier));
 
         var token = await fixture.Service.VerifyBackupCodeAsync(
             fixture.UserId, loginChallenge, StepUpFixture.Verifier, fixture.RawBackupCodes[0]);
@@ -201,7 +201,7 @@ public sealed class StepUpServiceTests
     public async Task An_out_of_range_purpose_on_the_challenge_mints_nothing()
     {
         await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
-        var forged = fixture.ChallengeStore.CreateChallenge(fixture.UserId, "step_up:99", ChallengeBinding.Compute(StepUpFixture.Verifier));
+        var forged = await fixture.ChallengeStore.CreateChallengeAsync(fixture.UserId, "step_up:99", ChallengeBinding.Compute(StepUpFixture.Verifier));
 
         var token = await fixture.Service.VerifyBackupCodeAsync(
             fixture.UserId, forged, StepUpFixture.Verifier, fixture.RawBackupCodes[0]);
@@ -255,7 +255,7 @@ public sealed class StepUpServiceTests
             fixture.UserId, begin.ChallengeToken, StepUpFixture.Verifier, "{}");
 
         token.Should().NotBeNullOrEmpty();
-        fixture.Store.TryRedeem(token!, fixture.UserId, StepUpPurpose.RevokeCredential).Should().BeTrue(
+        (await fixture.Store.TryRedeemAsync(token!, fixture.UserId, StepUpPurpose.RevokeCredential)).Should().BeTrue(
             "the purpose must survive the assertion round trip exactly as it does the TOTP one");
     }
 
@@ -314,7 +314,7 @@ public sealed class StepUpServiceTests
     public async Task A_login_challenge_never_reaches_the_assertion_machinery()
     {
         await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
-        var loginChallenge = fixture.ChallengeStore.CreateChallenge(
+        var loginChallenge = await fixture.ChallengeStore.CreateChallengeAsync(
             fixture.UserId, "password", ChallengeBinding.Compute(StepUpFixture.Verifier));
 
         var options = await fixture.Service.BeginWebAuthnAsync(
