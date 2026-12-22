@@ -1,4 +1,7 @@
+using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Xunit;
 
@@ -53,6 +56,16 @@ public sealed class PrepareStorageSwitchHandlerTests : IDisposable
         answer.Should().Be(new StorageSwitchReadiness.CannotRead("the database is away"));
     }
 
-    private static Task<StorageSwitchReadiness> Ask(ObjectStorageStateCache states, PrepareStorageSwitch request) =>
-        new PrepareStorageSwitchHandler(states).HandleAsync(request, CancellationToken.None);
+    private static async Task<StorageSwitchReadiness> Ask(ObjectStorageStateCache states, PrepareStorageSwitch request)
+    {
+        await using var replica = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton(states)
+            .AddReplicaRequestHandler<PrepareStorageSwitchHandler, PrepareStorageSwitch, StorageSwitchReadiness>()
+            .AddSingleton<ReplicaRequestHandlers>()
+            .BuildServiceProvider();
+        var answer = await replica.GetRequiredService<ReplicaRequestHandlers>().AnswerAsync(
+            ReplicaRequestRoute.NameOf<PrepareStorageSwitch>(), JsonSerializer.Serialize(request, ClusterBus.JsonOptions));
+        return JsonSerializer.Deserialize<StorageSwitchReadiness>(answer!, ClusterBus.JsonOptions)!;
+    }
 }
