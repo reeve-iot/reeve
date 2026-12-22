@@ -587,10 +587,6 @@ template:
           - name: Tls__TrustedCaCertificates
             value: {{ $ca | quote }}
           {{- end }}
-          {{- /* Installed (custom) plugins are written to and loaded from this directory. Built-ins stay at
-                 /app/plugins from the image: this is an additional load root. */}}
-          - name: Plugins__CustomPluginsDirectory
-            value: /var/lib/reeve/plugins
           {{- with .Values.backend.extraEnv }}
           {{- toYaml . | nindent 10 }}
           {{- end }}
@@ -630,8 +626,6 @@ template:
             readOnly: true
           {{- end }}
           {{- with .Values.backend.extraVolumeMounts }}{{ toYaml . | nindent 10 }}{{- end }}
-          - name: plugins
-            mountPath: /var/lib/reeve/plugins
     volumes:
       - name: tmp
         emptyDir: {}
@@ -674,9 +668,6 @@ template:
               path: bearer-token
       {{- end }}
       {{- with .Values.backend.extraVolumes }}{{ toYaml . | nindent 6 }}{{- end }}
-      {{- /* Empty at every start: the backend restores the installed plugins into it. */}}
-      - name: plugins
-        emptyDir: {}
     {{- with .Values.nodeSelector }}
     nodeSelector:
       {{- toYaml . | nindent 6 }}

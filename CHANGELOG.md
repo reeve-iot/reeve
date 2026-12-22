@@ -1592,7 +1592,7 @@ Upgrading from 1.2.0:
   can read *Requires restart*. A reload the judgement refuses before the stop leaves the old copy running; when the
   judgement could not reach a pool, the old copy is stopped and the new copy's start verifies the build again, so a
   refusal then leaves no copy running. See [an install reports one blocked
-  outcome](docs/architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+  outcome](docs/architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
 - A native plugin's calls through its vended HTTP client export no trace span and have no entry in the plugin call log:
   each call is a line of the binding's log that ends with "(reported by the plugin process)". The runtime metrics the
   backend exports describe the backend process, not plugin code, and the pool's memory is visible only as the

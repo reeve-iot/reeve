@@ -659,11 +659,11 @@ be_rolling="$(tmpl backend-deployment.yaml --set backend.strategy=RollingUpdate)
   && ok "(be-2) RollingUpdate starts one extra pod and takes none away" \
   || bad "(be-2) RollingUpdate must render maxSurge 1 and maxUnavailable 0"
 refuses "(be-2) any other strategy is refused" "backend.strategy must be Recreate or RollingUpdate" "${SETS[@]}" --set backend.strategy=OnDelete
-grep -A1 '^ *- name: plugins$' <<<"$be_deploy" | grep -q 'emptyDir: {}' \
-  && grep -A1 '^ *- name: plugins$' <<<"$be_deploy" | grep -q 'mountPath: /var/lib/reeve/plugins$' \
-  && poenv Plugins__CustomPluginsDirectory "$be_deploy" /var/lib/reeve/plugins \
-  && ok "(be-3) installed plugins go to an empty directory of the pod" \
-  || bad "(be-3) the plugin directory must be an emptyDir at /var/lib/reeve/plugins that the backend is told about"
+grep -q 'readOnlyRootFilesystem: true' <<<"$be_deploy" \
+  && grep -A1 '^ *- name: tmp$' <<<"$be_deploy" | grep -q 'mountPath: /tmp$' \
+  && grep -A1 '^ *- name: tmp$' <<<"$be_deploy" | grep -q 'emptyDir: {}' \
+  && ok "(be-3) the backend has a writable /tmp beside its read-only root" \
+  || bad "(be-3) the backend needs an emptyDir at /tmp, because its root file system is read-only"
 be_startup="$(grep -A7 '^ *startupProbe:$' <<<"$be_deploy")"
 [[ $(($(awk '$1 == "periodSeconds:" { print $2 }' <<<"$be_startup") * $(awk '$1 == "failureThreshold:" { print $2 }' <<<"$be_startup"))) -ge 1800 ]] \
   && ok "(be-4) the startup probe leaves a migration half an hour" || bad "(be-4) the startup probe must allow at least 1800 s"
@@ -1277,9 +1277,9 @@ echo "== (coord) the backend always runs as a cluster =="
 coord_one="$(tmpl backend-deployment.yaml --set replicaCount=1)"
 coord_two="$(tmpl backend-deployment.yaml --set replicaCount=2)"
 for coord_render in "$coord_one" "$coord_two"; do
-  grep -q 'Coordination__Clustered\|Workloads__PluginRoll__FleetSize' <<<"$coord_render" \
-    && bad "(coord) the chart must not export a coordination mode or a plugin roll fleet size" \
-    || ok "(coord) no coordination mode and no plugin roll fleet size is exported"
+  grep -q 'Coordination__Clustered' <<<"$coord_render" \
+    && bad "(coord) the chart must not export a coordination mode" \
+    || ok "(coord) no coordination mode is exported"
 done
 if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_one" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_one" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) one replica derives REPLICA_ID from pod name"; else bad "(coord) one replica must derive REPLICA_ID from pod name"; fi
 if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_two" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_two" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) the Deployment derives REPLICA_ID from pod name"; else bad "(coord) the Deployment must derive REPLICA_ID from pod name"; fi
