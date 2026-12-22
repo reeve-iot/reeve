@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Reeve.Cluster;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Grains;
@@ -20,7 +20,7 @@ internal interface IPoolObservationSink
     void Retain(IReadOnlySet<string> known);
 }
 
-internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager> managerOf, IClusterGenerations generations, ILogger<PoolObservationApplier> logger) : IPoolObservationSink
+internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager> managerOf, IConfigView<PluginConfig> config, ILogger<PoolObservationApplier> logger) : IPoolObservationSink
 {
     private readonly ConcurrentDictionary<Guid, Recorded> recorded = new();
 
@@ -258,7 +258,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
     }
 
     private string? TypeOf(Guid instanceId) =>
-        generations.Current?.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Rows.GetValueOrDefault(instanceId)?.PluginTypeId;
+        config.TryGet()?.Instances.Rows.GetValueOrDefault(instanceId)?.PluginTypeId;
 
     private enum Phase
     {

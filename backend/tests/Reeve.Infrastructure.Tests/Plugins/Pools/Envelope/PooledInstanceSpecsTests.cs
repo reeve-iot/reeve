@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -35,12 +36,7 @@ public sealed class PooledInstanceSpecsTests
 
     private InstanceSpecRequest Request(string typeId = TypeId, long generation = 5) => new(instanceId, typeId, generation, "sha", null, null);
 
-    private static Reeve.Cluster.IGeneration Head(long head)
-    {
-        var generation = Substitute.For<Reeve.Cluster.IGeneration>();
-        generation.Head.Returns(head);
-        return generation;
-    }
+    private static PluginConfig Head(long head) => FakePluginConfigView.Config(head);
 
     [Fact]
     public async Task The_pool_of_the_type_gets_the_spec_of_an_enabled_instance_of_that_type_assembled()

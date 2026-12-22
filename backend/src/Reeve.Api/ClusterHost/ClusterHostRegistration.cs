@@ -73,7 +73,6 @@ internal static class ClusterHostRegistration
         services.AddFeatureConfig(FeatureKeys.MediaPlane, configuration, ManagedMediaPlane.Binding);
         services.AddConfigView<MatterBridgeState>(MatterBridgeReconciler.Type);
         services.AddConfigView<AppliedSnapshotState>(AppliedSnapshotReconciler.Type);
-        services.AddConfigView<PluginTypeState>("plugin_type");
         services.AddConfigView<EgressAllowlistSnapshot>(EgressReconciler.Type);
         services.AddFeatureConfig(FeatureKeys.Egress, configuration, ManagedEgress.Binding);
         services.AddConfigView<HomeConfig>(HomeReconciler.Type);
