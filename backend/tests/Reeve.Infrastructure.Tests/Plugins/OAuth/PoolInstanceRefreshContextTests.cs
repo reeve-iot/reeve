@@ -132,7 +132,7 @@ public sealed class PoolInstanceRefreshContextTests
             new HostCallIdentity(instanceId, Guid.NewGuid(), PoolOwners.Instance(instanceId), true),
             new ScopeGrant("stub", "stub.dll", "sha", "replica", [], true, [], 0, [], null, 10_000, null),
             Substitute.For<IPoolCaller>(),
-            new HostReplicas(new FixedObservers(null), TimeProvider.System, NullLogger.Instance),
+            new HostReplicas(new FixedObservers(null), new BindingHomes(), TimeProvider.System, NullLogger.Instance),
             TimeProvider.System,
             NullLoggerFactory.Instance);
 

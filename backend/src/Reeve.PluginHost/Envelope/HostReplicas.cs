@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Envelope;
 
@@ -9,16 +10,20 @@ namespace Reeve.PluginHost.Envelope;
 
 internal interface IHostReplicas
 {
+    bool Complete { get; }
+
     IReadOnlyList<LiveReplica> Live { get; }
 
-    LiveReplica? For(Guid instanceId);
+    LiveReplica? For(Guid instanceId, LiveReplica? except = null);
 
     LiveReplica? Find(string replicaId);
 
     void Unreachable(LiveReplica replica);
+
+    Task ReadAsync(CancellationToken cancellationToken);
 }
 
-internal sealed partial class HostReplicas(IHostObservers observers, TimeProvider clock, ILogger logger) : IHostReplicas, IDisposable
+internal sealed partial class HostReplicas(IHostObservers observers, BindingHomes homes, TimeProvider clock, ILogger logger) : IHostReplicas, IDisposable
 {
     public static readonly TimeSpan ReadInterval = TimeSpan.FromSeconds(5);
 
@@ -28,8 +33,21 @@ internal sealed partial class HostReplicas(IHostObservers observers, TimeProvide
     private readonly Lock gate = new();
     private readonly Dictionary<string, Unreached> unreachable = new(StringComparer.Ordinal);
     private IReadOnlyList<LiveReplica> registered = [];
+    private Task reading = Task.CompletedTask;
     private Task? running;
+    private bool complete;
     private bool failing;
+
+    public bool Complete
+    {
+        get
+        {
+            lock (gate)
+            {
+                return complete;
+            }
+        }
+    }
 
     public IReadOnlyList<LiveReplica> Live
     {
@@ -38,13 +56,14 @@ internal sealed partial class HostReplicas(IHostObservers observers, TimeProvide
             lock (gate)
             {
                 var now = clock.GetUtcNow();
-                return [.. registered.Where(replica => !IsPassedOver(replica, now))];
+                var reachable = registered.Where(replica => !IsPassedOver(replica, now)).ToList();
+                return reachable.Count > 0 ? reachable : registered;
             }
         }
     }
 
-    public LiveReplica? For(Guid instanceId) =>
-        Live.MaxBy(replica => Weight(instanceId, replica.ReplicaId));
+    public LiveReplica? For(Guid instanceId, LiveReplica? except = null) =>
+        Live.Where(replica => replica != except).MaxBy(replica => Weight(instanceId, replica.ReplicaId));
 
     public LiveReplica? Find(string replicaId)
     {
@@ -58,17 +77,52 @@ internal sealed partial class HostReplicas(IHostObservers observers, TimeProvide
     {
         lock (gate)
         {
-            unreachable[replica.ReplicaId] = new Unreached(replica.Incarnation, clock.GetUtcNow());
+            unreachable[replica.ReplicaId] = new Unreached(replica, clock.GetUtcNow());
         }
     }
 
-    public void Start() => running ??= Task.Run(() => RunAsync(stopped.Token), CancellationToken.None);
+    public void Start()
+    {
+        if (running is not null)
+        {
+            return;
+        }
 
-    public async Task ReadAsync(CancellationToken cancellationToken)
+        var timer = new PeriodicTimer(ReadInterval, clock);
+        var stop = stopped.Token;
+        running = Task.Run(() => RunAsync(timer, stop), CancellationToken.None);
+    }
+
+    public Task ReadAsync(CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            if (reading.IsCompleted)
+            {
+                var stop = stopped.Token;
+                reading = InstanceLoops.Run(() => ReadOnceAsync(stop));
+            }
+
+            return reading.WaitAsync(cancellationToken);
+        }
+    }
+
+    public void Dispose()
+    {
+        stopped.Cancel();
+        stopped.Dispose();
+    }
+
+    private static ulong Weight(Guid instanceId, string replicaId) =>
+        BinaryPrimitives.ReadUInt64BigEndian(SHA256.HashData([.. instanceId.ToByteArray(), .. Encoding.UTF8.GetBytes(replicaId)]));
+
+    private async Task ReadOnceAsync(CancellationToken cancellationToken)
     {
         try
         {
-            Take(await observers.LiveAsync(cancellationToken).ConfigureAwait(false));
+            var read = await observers.LiveAsync(cancellationToken).WaitAsync(ReadInterval, clock, cancellationToken).ConfigureAwait(false);
+            homes.Settle(read);
+            Take(read);
             if (failing)
             {
                 failing = false;
@@ -85,15 +139,6 @@ internal sealed partial class HostReplicas(IHostObservers observers, TimeProvide
         }
     }
 
-    public void Dispose()
-    {
-        stopped.Cancel();
-        stopped.Dispose();
-    }
-
-    private static ulong Weight(Guid instanceId, string replicaId) =>
-        BinaryPrimitives.ReadUInt64BigEndian(SHA256.HashData([.. instanceId.ToByteArray(), .. Encoding.UTF8.GetBytes(replicaId)]));
-
     private void Take(LiveReplicas read)
     {
         lock (gate)
@@ -102,17 +147,18 @@ internal sealed partial class HostReplicas(IHostObservers observers, TimeProvide
                 ? []
                 : registered.Where(earlier => read.Replicas.All(replica => replica.ReplicaId != earlier.ReplicaId));
             registered = [.. read.Replicas.Concat(known).OrderBy(replica => replica.ReplicaId, StringComparer.Ordinal)];
+            complete = read.Complete;
         }
     }
 
     private bool IsPassedOver(LiveReplica replica, DateTimeOffset now) =>
         unreachable.TryGetValue(replica.ReplicaId, out var unreached)
-        && unreached.Incarnation == replica.Incarnation
+        && unreached.Replica == replica
         && now - unreached.At < PassedOver;
 
-    private async Task RunAsync(CancellationToken cancellationToken)
+    private async Task RunAsync(PeriodicTimer periodic, CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(ReadInterval, clock);
+        using var timer = periodic;
         try
         {
             do
@@ -121,7 +167,7 @@ internal sealed partial class HostReplicas(IHostObservers observers, TimeProvide
             }
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false));
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (cancellationToken.IsCancellationRequested && exception is OperationCanceledException or ObjectDisposedException)
         {
         }
     }
@@ -132,5 +178,5 @@ internal sealed partial class HostReplicas(IHostObservers observers, TimeProvide
     [LoggerMessage(Level = LogLevel.Information, Message = "The pool reads the list of live backend replicas from its registry again.")]
     private static partial void LogRecovered(ILogger logger);
 
-    private sealed record Unreached(string Incarnation, DateTimeOffset At);
+    private sealed record Unreached(LiveReplica Replica, DateTimeOffset At);
 }

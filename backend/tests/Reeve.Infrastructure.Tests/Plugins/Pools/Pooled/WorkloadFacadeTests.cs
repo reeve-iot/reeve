@@ -317,7 +317,7 @@ public sealed class WorkloadFacadeTests
             var binding = new PooledBinding(PooledBindingKind.Instance, TypeId, Guid.NewGuid(), replicaId, host);
             bindings.Bind(binding);
             new WorkloadHostEndpoints(new HostEndpoints(bindings, new Typed<HostEndpoints>(Log)), rule).Register(pair.A, replicaId);
-            var calls = new HostCalls(new HostCallIdentity(binding.SubjectId, binding.BindingId, PoolOwners.Instance(binding.SubjectId), true), pair.B);
+            var calls = new HostCalls(new HostCallIdentity(binding.SubjectId, binding.BindingId, PoolOwners.Instance(binding.SubjectId), false), pair.B);
             Facade = new PoolFacade(
                 new PoolWorkloadCommandSender(binding.SubjectId, calls),
                 new PoolWorkloadEndpointResolver(binding.SubjectId, calls),

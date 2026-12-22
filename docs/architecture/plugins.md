@@ -1520,7 +1520,7 @@ instruments the backend replica it goes to has not been told about, each with it
 instruments whose meter was disposed. The pool does not track which meters the backend holds: every report that
 declares an instrument declares its meter too, and the backend takes a declaration it already holds with the same
 content as no change, so a meter the backend disposed with its last instrument is created again by the next report that
-declares one of its instruments. The pool chooses the replica once and keeps it while that replica and its incarnation stay among the live registrations of the pool's registry: it takes the first of the live replica ids in ordinal order, and a replica that registers later does not take the metrics away. A report carries no binding, because the meter stream belongs to the process and not to an instance, so the choice is the pool's and not the registry's newest registration. When the choice changes, because the replica left the registry or restarted, the pool declares every instrument it holds again in the next report, so the new replica's mirror is complete before any measurement reaches it. The registry reports no live replica for 35 s after it is activated, which is at every start of a pool, and the pool sends no round, polls no observable instrument and keeps folding measurements meanwhile (a histogram drops the values beyond its cap); a round with no readable live replica behaves the same. A home that crashes stays live in the registry until its registration expires, about 90 s, and the reports sent to it meanwhile fail and their measurements are dropped and counted. A report that cannot reach its replica counts as a report that failed, and the pool logs it once until a report is delivered again. A replica that the pool left keeps its mirror: see the [known limitation](security/known-limitations.md#the-mirrored-meters-of-a-pool-grow-until-the-pool-leaves-the-roster). Every report names the incarnation of the pool process, a GUID the process draws at start, and the host call that carries it names the calling silo. The replica keeps one mirror for each silo and replaces that silo's mirror when its incarnation differs from the one it holds, because a new process numbers its meters and instruments from 1 again; a report that names no calling silo is refused. A mirror that the backend rebuilds inside the same process, because the pool left the replica's roster and came back, is not declared again by the same pool process, and its reports are refused until the pool process restarts. A round that is split reports the completions first, so that the backend's mirror never
+declares one of its instruments. The pool chooses the replica once and keeps it while that replica and its incarnation stay among the live registrations of the pool's registry: it takes the first of the live replica ids in ordinal order, and a replica that registers later does not take the metrics away. A report carries no binding, because the meter stream belongs to the process and not to an instance, so the choice is the pool's. When the choice changes, because the replica left the registry or restarted, the pool declares every instrument it holds again in the next report, so the new replica's mirror is complete before any measurement reaches it. The registry's list is not complete for 35 s after it is activated, which is at every start of a pool, and the pool sends no round, polls no observable instrument and keeps folding measurements meanwhile (a histogram drops the values beyond its cap); a round with no live replica behaves the same. A home that crashes stays live in the registry until its registration expires, about 90 s, and the reports sent to it meanwhile fail and their measurements are dropped and counted. A report that cannot reach its replica counts as a report that failed, and the pool logs it once until a report is delivered again. A replica that the pool left keeps its mirror: see the [known limitation](security/known-limitations.md#the-mirrored-meters-of-a-pool-grow-until-the-pool-leaves-the-roster). Every report names the incarnation of the pool process, a GUID the process draws at start, and the host call that carries it names the calling silo. The replica keeps one mirror for each silo and replaces that silo's mirror when its incarnation differs from the one it holds, because a new process numbers its meters and instruments from 1 again; a report that names no calling silo is refused. A mirror that the backend rebuilds inside the same process, because the pool left the replica's roster and came back, is not declared again by the same pool process, and its reports are refused until the pool process restarts. A round that is split reports the completions first, so that the backend's mirror never
 holds the disposed and the new instruments together beyond its limits. The stream belongs to the process, not to an
 instance: an instance's disposal ends nothing of it, and a meter is completed when the plugin disposes it or when the
 process ends. The backend keeps a mirror per pool replica, a set of `Meter` objects of the same names, versions, tags,
@@ -1891,7 +1891,7 @@ verification in the target pool, bounded by the verification's own deadline (a d
 entry `plugin.pool.assigned` (the type, the pool it left, null for an unplaced type, and the pool it entered) are
 written in one save, on whichever replica served the request. The verification asks the pool's supervisor to describe the
 type (`Describe`), and the pool fetches the build's files from that replica: the fetch is routed to the verifying replica
-through the pool's `IHostRegistryGrain` (`Home(replicaId)`), never to the newest registration, so the files are the ones
+by its replica id, never to another replica, so the files are the ones
 the verdict is about. A verifying replica that is not registered with the pool within 10 seconds is refused with `pool_not_answering` and the
 text "this backend replica is not registered with the pool '{id}' yet"; when it is registered but the pool still finds no
 registration of it, the fetch fails as `plugin_files_unavailable` with the reason "No backend replica that can take the
@@ -2238,8 +2238,8 @@ session needs neither the binding of the instance nor the replica that issued it
 viewer binding, only after its observer is registered with the pool; before that the open fails with the
 pool-not-running failure. The open names the viewer binding and the id of the viewer's replica, which the pool sends as
 the home hint of every signal of the session, on a lane of the viewer binding of its own: the host call goes to that
-replica's observer through `IHostRegistryGrain.Home`, whatever home the pool holds for the instance's own binding, and a
-viewer that hangs holds no call of the instance to its home. A replica that is not registered is answered as an
+replica's observer, wherever the calls of the instance go, and a
+viewer that hangs holds no call of the instance. A replica that is not registered is answered as an
 unreachable one, and so is a viewer binding that is gone (`instance_unknown`): the pool then ends the session and
 disposes the plugin's session. The handle's resource is the session's signal sink (`PooledSignalSink`), which holds the
 viewer's sink. `OpenWebRtcSessionAsync` opens the handle first, because the plugin may raise a signal before its open
@@ -2792,7 +2792,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | A scope grain answers open for its binding only while it holds it, an empty activation answers not open, a pool that cannot be asked is not open, and a scope whose home refused its binding is closed by its grain | `GrainTypeScopesTests` (the grain half: a refused binding closes its scope and later probes answer not held), `ObserverHostCallerTests` (the marking half: only an `instance_unknown` answer of the home marks the binding). No test drives the two together through a real home |
 | A pooled type's trigger lies in the leader lane and is armed by the leader loop only | `TriggerLanesTests`, `TriggerLoopTests` |
 | The probes of a pass run together and are bound, a probe that gives no answer restarts nothing, and a trigger whose grain answered that it does not hold the arm is restarted in the same pass | `TriggerLoopTests` |
-| A home that registers again under the same replica id with another incarnation is lost at once, and a binding that was refused by its home or forgotten leaves no state | `HomeLossWatchTests`, `GrainTypeScopesTests`, `ObserverHostCallerTests` |
+| A home that registers again under the same replica id with another incarnation is lost at once, and a binding that was refused by its home or forgotten leaves no state | `HomeLossTests`, `GrainTypeScopesTests`, `ObserverHostCallerTests` |
 | Every pool process has its own 64 inbound host calls on an observer, and a process leaves no entry once its calls ended | `InboundSlotsTests`, `EnvelopeDispatcherTests`, `PoolHostObserverTests` |
 | A registration round that succeeded asks the trigger host for a sync, and one that failed does not | `PoolObserverRegistrarTests` |
 | A type is released through the cluster in every connected pool when it is uninstalled and in the pools it left when it moved | `PoolTypeReleasesTests` |
@@ -3924,10 +3924,30 @@ grain are [the pool supervisor's](#the-pool-supervisor-and-the-instance-lifecycl
 **Pool to backend.** `ObserverHostCaller` is the pool's `IPoolCaller`, wrapped in a `GatedPoolCaller` (which wraps any
 `IPoolCaller`: the per-owner fairness, the urgent class, the work limits and the outstanding cap belong
 to the gate). It writes the request as JSON (a request over 1 MiB is `request_too_large`) and sends a `HostCall` to the
-observer that the pool's `IHostRegistryGrain` returns for the binding's home (`BindingHomes`). A call without a binding
-goes to `Any()`; a call whose binding has no known home answers `Unreachable`. A watch in the pool (`HomeLossWatch`) reads the registry's live replicas every 30 seconds and marks each home that is not among them as lost: a call of a binding whose home the registry no longer lists answers `Unreachable`, and a call that is in flight to a lost home, with a deadline or without one, such as `host.script.workflows.trigger`, is cut at that pass and answers `Unconfirmed`, which reaches the caller as `deadline_exceeded`; its binding's lane is free at once, so the calls behind it are not held until the response timeout of the transport, and a call that starts or leaves its lane after the loss is not sent and answers `Unreachable`. A binding that a home answers a spec or a scope open for marks that home as live again at once, and the next tick of the watch settles the others: a home that the registry still does not list is lost again at that tick, and the calls in flight to it are cut then, those that started during the revival included. The watch does nothing while the registry answers unknown or cannot be read. Calls that share a
+observer of a live backend replica. `HostReplicas` keeps the list of these replicas for the whole pool process: it reads
+`IHostRegistryGrain.Live()` every 5 seconds, and at once when a call finds no replica for its route. A list the registry
+marks as not complete, which it does for 35 seconds after its activation, adds replicas and removes none, and a read that
+fails keeps the list.
+
+The route of a call decides its replica. A call of an instance names the instance and no binding: it goes to the replica
+that a stable hash of the instance id picks from the list, so the calls of one instance keep going to one replica. A
+call without a route goes to the first replica of the list. When such a call finds its replica unreachable, which means
+that nothing was delivered, the pool passes over that replica for 30 seconds or until it registers anew, and sends the
+call once to the next one. A call that was sent and not answered answers `Unconfirmed` and is not repeated, except once
+at the next replica, with its deadline again, when its route says that it may be repeated. A call of a scope or a viewer
+goes to the home of its binding (`BindingHomes`, or the home its route names) and never to another replica; a binding
+without a known home answers `Unreachable`.
+
+Each complete list also settles which homes are lost: a home that is not on it, or is on it with another incarnation. A
+call of a binding whose home is lost answers `Unreachable`, and a call in flight to a replica that is lost, with a
+deadline or without one, such as `host.script.workflows.trigger`, is cut at that read and answers `Unconfirmed`, which
+reaches the caller as `deadline_exceeded`; its lane is free at once, so the calls behind it are not held until the
+response timeout of the transport. A scope open marks its home as live again at once, and the next read settles the
+others.
+
+The ordered calls of an instance share one lane, and those of a scope or a viewer the lane of their binding. Calls that share a
 `PoolCallOptions.Lane` are sent one after the other: a call starts when the send before it on the lane has finished, so
-the observer sees them in the order they were made. A send that overruns its deadline keeps
+the observer sees them in the order they were made. A repeat at the next replica belongs to its call, so the lane waits for it too. A send that overruns its deadline keeps
 its lane until the observer has finished the call, although its caller has the answer: the silo and the pool clients
 set `WaitForCancellationAcknowledgement`, so Orleans completes a cancelled call only when the other side has answered it, which a home that left never does, so a loss of the home frees the lane without waiting for the answer. A call that waits in its lane past its
 deadline fails with `deadline_exceeded` without being sent, and a caller that gives up while waiting does not hold back
@@ -4304,8 +4324,8 @@ what it told a pool. Which pools fetch is decided by the type's assignment and n
 
 A pool reads a build with two calls, `plugin.files.list` and `plugin.files.read`. Neither carries a binding, because a
 describe runs before any binding exists, and neither goes through the binding check of the other host calls. In a pool
-cluster they are host calls without a binding, so the pool's host caller sends them to the replica whose registration
-with the pool's `IHostRegistryGrain` is newest, or to the replica a describe names as the home of the files; any backend
+cluster they are host calls without a binding, so the pool's host caller sends them to the first live
+replica that is reachable, or to the replica a describe names as the home of the files; any backend
 replica serves them. While
 no replica has registered, the call fails as `session_ended` ("No backend replica that can take the call is
 reachable"), the fetch fails as `plugin_files_unavailable` with that reason, and the next start of the instance, which

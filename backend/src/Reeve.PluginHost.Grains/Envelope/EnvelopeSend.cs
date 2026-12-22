@@ -51,7 +51,7 @@ public static class EnvelopeSend
 
     public static CallResult Classify(Exception exception) => exception switch
     {
-        OrleansMessageRejectionException or GatewayTooBusyException or ConnectionFailedException => new CallResult.Unreachable(),
+        ClientNotAvailableException or OrleansMessageRejectionException or GatewayTooBusyException or ConnectionFailedException => new CallResult.Unreachable(),
         _ => new CallResult.Unconfirmed(),
     };
 

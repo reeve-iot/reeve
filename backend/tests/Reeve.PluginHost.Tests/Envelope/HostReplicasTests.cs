@@ -11,9 +11,10 @@ public sealed class HostReplicasTests : IDisposable
 {
     private readonly FakeTimeProvider clock = new();
     private readonly ScriptedRegistry registry = new();
+    private readonly BindingHomes homes = new();
     private readonly HostReplicas replicas;
 
-    public HostReplicasTests() => replicas = new HostReplicas(registry, clock, NullLogger.Instance);
+    public HostReplicasTests() => replicas = new HostReplicas(registry, homes, clock, NullLogger.Instance);
 
     public void Dispose() => replicas.Dispose();
 
@@ -67,26 +68,80 @@ public sealed class HostReplicasTests : IDisposable
     [Fact]
     public async Task An_unreachable_replica_is_passed_over_until_it_registers_with_a_new_incarnation()
     {
-        await ReadAsync(true, Replica("a", "one"));
+        await ReadAsync(true, Replica("a", "one"), Replica("b"));
         replicas.Unreachable(replicas.Find("a")!);
 
-        replicas.For(Guid.NewGuid()).Should().BeNull();
-        await ReadAsync(true, Replica("a", "one"));
-        replicas.For(Guid.NewGuid()).Should().BeNull();
-        await ReadAsync(true, Replica("a", "two"));
+        replicas.Live.Select(replica => replica.ReplicaId).Should().Equal("b");
+        await ReadAsync(true, Replica("a", "one"), Replica("b"));
+        replicas.Live.Select(replica => replica.ReplicaId).Should().Equal("b");
+        await ReadAsync(true, Replica("a", "two"), Replica("b"));
 
-        replicas.For(Guid.NewGuid())!.Incarnation.Should().Be("two");
+        replicas.Live.Select(replica => replica.ReplicaId).Should().Equal("a", "b");
     }
 
     [Fact]
     public async Task An_unreachable_replica_is_tried_again_after_a_while()
     {
-        await ReadAsync(true, Replica("a"));
+        await ReadAsync(true, Replica("a"), Replica("b"));
         replicas.Unreachable(replicas.Find("a")!);
 
         clock.Advance(HostReplicas.PassedOver);
 
-        replicas.For(Guid.NewGuid()).Should().NotBeNull();
+        replicas.Live.Select(replica => replica.ReplicaId).Should().Equal("a", "b");
+    }
+
+    [Fact]
+    public async Task When_no_replica_is_reachable_every_registered_one_is_tried_again()
+    {
+        await ReadAsync(true, Replica("a"));
+        replicas.Unreachable(replicas.Find("a")!);
+
+        replicas.For(Guid.NewGuid()).Should().Be(Replica("a"));
+    }
+
+    [Fact]
+    public async Task The_replica_after_the_one_that_was_tried_is_another_one_or_none()
+    {
+        var instance = Guid.NewGuid();
+        await ReadAsync(true, Replica("a"), Replica("b"));
+        var first = replicas.For(instance)!;
+
+        replicas.For(instance, first)!.ReplicaId.Should().Be(first.ReplicaId == "a" ? "b" : "a");
+        await ReadAsync(true, first);
+        replicas.For(instance, first).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Only_a_complete_list_tells_that_a_home_is_lost()
+    {
+        var lost = homes.LostOf("a", "one");
+
+        await ReadAsync(false);
+        lost.IsCancellationRequested.Should().BeFalse();
+        await ReadAsync(true, Replica("a", "one"));
+        lost.IsCancellationRequested.Should().BeFalse();
+        await ReadAsync(true, Replica("a", "two"));
+
+        lost.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_registry_that_does_not_answer_fails_the_read_after_the_read_interval()
+    {
+        registry.Pending = new TaskCompletionSource<LiveReplicas>();
+        var read = replicas.ReadAsync(CancellationToken.None);
+        await registry.Asked.Task;
+
+        while (!read.IsCompleted)
+        {
+            clock.Advance(HostReplicas.ReadInterval);
+            await Task.Yield();
+        }
+
+        await read;
+        registry.Pending = null;
+        await ReadAsync(true, Replica("a"));
+        replicas.Live.Should().ContainSingle();
     }
 
     private static LiveReplica Replica(string id, string incarnation = "") => new(id, incarnation, null, null!);
@@ -101,10 +156,14 @@ public sealed class HostReplicasTests : IDisposable
     {
         public Func<LiveReplicas> Answer { get; set; } = () => new LiveReplicas(true, []);
 
-        public Task<IPoolHostObserver?> FindAsync(string? home, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public TaskCompletionSource<LiveReplicas>? Pending { get; set; }
 
-        public Task<IReadOnlyDictionary<string, string>?> IncarnationsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<LiveReplicas> LiveAsync(CancellationToken cancellationToken) => Task.FromResult(Answer());
+        public Task<LiveReplicas> LiveAsync(CancellationToken cancellationToken)
+        {
+            Asked.TrySetResult();
+            return Pending?.Task ?? Task.FromResult(Answer());
+        }
     }
 }

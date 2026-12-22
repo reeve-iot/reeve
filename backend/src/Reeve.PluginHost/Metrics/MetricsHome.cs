@@ -1,18 +1,19 @@
+using Reeve.PluginHost.Grains;
+
 namespace Reeve.PluginHost.Metrics;
 
 internal readonly record struct MetricsHomeId(string ReplicaId, string Incarnation);
 
 internal static class MetricsHome
 {
-    public static MetricsHomeId? Choose(IReadOnlyDictionary<string, string> live, MetricsHomeId? declaredAt)
+    public static MetricsHomeId? Choose(IReadOnlyList<LiveReplica> live, MetricsHomeId? declaredAt)
     {
-        if (declaredAt is { } held && live.TryGetValue(held.ReplicaId, out var incarnation) && incarnation == held.Incarnation)
+        var homes = live.Select(replica => new MetricsHomeId(replica.ReplicaId, replica.Incarnation)).ToList();
+        if (declaredAt is { } held && homes.Contains(held))
         {
             return held;
         }
 
-        return live.Count == 0
-            ? null
-            : live.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new MetricsHomeId(pair.Key, pair.Value)).First();
+        return homes.Count == 0 ? null : homes.MinBy(home => home.ReplicaId, StringComparer.Ordinal);
     }
 }
