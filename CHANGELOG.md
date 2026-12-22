@@ -9,6 +9,8 @@ checked against.
 
 Added:
 
+- **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
+- **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
 - **Spread plugins evenly over a pool's replicas.** A button on the card of a pool with more than one active replica
   moves running plugins until the replicas' counts differ by at most one; each moved plugin restarts once
   ([spreading the plugins](docs/operations/plugin-pools.md#spreading-the-plugins-over-the-replicas)).
@@ -22,6 +24,16 @@ Fixed:
   or a 403.
 
 Upgrading:
+
+- **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
+  stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
+- **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that
+  nobody listens, and phones ring once for it after 5 minutes. For fast sound alarms set Frigate's `max_not_heard` to 3
+  to 5 seconds.
+- **A baby-monitor alarm that is open during the upgrade is lost.** A camera whose plugin is disabled now shows as
+  offline in the baby monitor.
+- **The jobs `alert-delivery`, `alert-maintenance`, `cluster-workload-alert` and `replica-status-alert` are gone** from
+  the Cluster tab, and `BabyMonitor:EvaluatorTickMilliseconds` and `BabyMonitor:ProfileRefreshSeconds` are no longer read.
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
   'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and

@@ -2,14 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.BabyMonitor;
-using Reeve.Application.BabyMonitor.Evaluation;
 using Reeve.Domain.Entities;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence.SeedData;
-using Reeve.Infrastructure.BabyMonitor;
 
 namespace Reeve.Api.IntegrationTests;
 
@@ -170,52 +167,6 @@ public sealed class BabyMonitorSessionApiTests : IDisposable
         (await client.GetAsync($"{Root}/profiles/{profile}/state")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    [Theory]
-    [InlineData(BabyMonitorTrigger.Sound, BabyMonitorTriggers.Sound)]
-    [InlineData(BabyMonitorTrigger.Motion, BabyMonitorTriggers.Motion)]
-    public async Task State_reader_preserves_the_episode_trigger_mapping(BabyMonitorTrigger trigger, string expected)
-    {
-        var manager = await factory.CreateUserAsync("trigger-manager", SeedIds.PowerUserRoleId);
-        var member = await factory.CreateUserAsync("trigger-member", SeedIds.FamilyMemberRoleId);
-        var camera = await factory.CreateCameraAsync();
-        var profile = await factory.CreateProfileAsync(manager, camera, [member]);
-        var at = await factory.Services.GetRequiredService<IBabyMonitorClock>().NowAsync(CancellationToken.None);
-        var rules = new BabyMonitorRules(profile, 1, camera, new HashSet<string>(), 0, TimeSpan.Zero, 0,
-            false, TimeSpan.Zero, TimeSpan.FromMinutes(2), null);
-        var episode = new BabyMonitorEpisode(Guid.NewGuid(), at, trigger, null, at, at, 7, null, null);
-        var machine = BabyMonitorMachineState.Initial(rules) with { Episode = episode };
-        var stored = new BabyMonitorStoredState(BabyMonitorStoredState.CurrentSchemaVersion, machine,
-            BabyMonitorStoredState.StreamOrigin, [], Guid.NewGuid());
-        var redis = factory.Services.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
-        await redis.GetDatabase().StringSetAsync(BabyMonitorRedisKeys.State(profile), BabyMonitorStateJson.Serialize(stored));
-        TestAuthHandler.UserId = member;
-
-        var response = await client.GetFromJsonAsync<BabyMonitorStateResponse>($"{Root}/profiles/{profile}/state");
-
-        response!.Episode!.Trigger.Should().Be(expected);
-        response.Episode.RingCount.Should().Be(7);
-    }
-
-    [Theory]
-    [InlineData("{\"schemaVersion\":1,\"recent\":[null]}")]
-    [InlineData("{\"schemaVersion\":1,\"machine\":{\"recentDetections\":null}}")]
-    [InlineData("{\"schemaVersion\":1,\"machine\":{\"episode\":{\"trigger\":5}}}")]
-    public async Task State_reader_ignores_rejected_state(string corruptState)
-    {
-        var manager = await factory.CreateUserAsync("corrupt-state-manager", SeedIds.PowerUserRoleId);
-        var member = await factory.CreateUserAsync("corrupt-state-member", SeedIds.FamilyMemberRoleId);
-        var camera = await factory.CreateCameraAsync();
-        var profile = await factory.CreateProfileAsync(manager, camera, [member]);
-        var redis = factory.Services.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
-        await redis.GetDatabase().StringSetAsync(BabyMonitorRedisKeys.State(profile), corruptState);
-        TestAuthHandler.UserId = member;
-
-        var response = await client.GetAsync($"{Root}/profiles/{profile}/state");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await response.Content.ReadFromJsonAsync<BabyMonitorStateResponse>())!.Episode.Should().BeNull();
-    }
-
     [Fact]
     public async Task Start_rejects_an_invalid_installation_id()
     {
@@ -337,34 +288,5 @@ public sealed class BabyMonitorSessionApiTests : IDisposable
         (await bearer.GetAsync($"{Root}/profiles/mine")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await bearer.PostAsJsonAsync($"{Root}/profiles/{Guid.NewGuid()}/sessions", new BabyMonitorStartSessionRequest("phone"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await bearer.PutAsync($"{Root}/profiles/{Guid.NewGuid()}/sessions/{Guid.NewGuid()}/heartbeat", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-    }
-
-    [Fact]
-    public async Task A_lapsed_index_entry_is_removed_on_the_next_commit()
-    {
-        var manager = await factory.CreateUserAsync("lapse-manager", SeedIds.PowerUserRoleId);
-        var silent = await factory.CreateUserAsync("lapse-silent", SeedIds.FamilyMemberRoleId);
-        var kept = await factory.CreateUserAsync("lapse-kept", SeedIds.FamilyMemberRoleId);
-        var profile = await factory.CreateProfileAsync(manager, await factory.CreateCameraAsync(), [silent, kept], ["crying"], "high");
-        using var host = factory.WithWebHostBuilder(builder => builder
-            .UseSetting("BabyMonitor:SessionTtlSeconds", "3")
-            .UseSetting("BabyMonitor:HeartbeatIntervalSeconds", "1"));
-        using var phone = host.CreateClient();
-        var lapsing = (await phone.StartSessionAsync(silent, profile, "lapse-phone-silent")).SessionId;
-        var keeping = (await phone.StartSessionAsync(kept, profile, "lapse-phone-kept")).SessionId;
-        var index = host.Services.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>().GetDatabase();
-        var indexKey = BabyMonitorRedisKeys.SessionIndex(profile);
-        (await index.HashExistsAsync(indexKey, lapsing.ToString("N"))).Should().BeTrue("the session is indexed while it lives");
-
-        var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
-        while (DateTimeOffset.UtcNow < until && await index.HashExistsAsync(indexKey, lapsing.ToString("N")))
-        {
-            (await phone.HeartbeatAsync(kept, profile, keeping)).Should().Be(HttpStatusCode.OK);
-            await Task.Delay(TimeSpan.FromSeconds(1));
-        }
-
-        (await index.HashExistsAsync(indexKey, lapsing.ToString("N"))).Should().BeFalse("the evaluator removes the lapsed entry on commit");
-        (await index.HashExistsAsync(indexKey, keeping.ToString("N"))).Should().BeTrue("the live session stays indexed");
-        factory.BabyMonitorMessages.Matching(item => item.Message.ProfileId == profile).Should().BeEmpty("a lapse tells nobody");
     }
 }

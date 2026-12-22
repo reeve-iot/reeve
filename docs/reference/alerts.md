@@ -76,11 +76,11 @@ Alerts live in `core.alerts`, one row per fingerprint. Snoozes and silences live
 - An unwritable raise (text over the column size, metadata that is not JSON, a non-UTC time, a severity the kind does not allow) throws to the producer.
 - An explicit operation on a fingerprint first writes that fingerprint's buffered raises, so it is not overtaken by them. A transient failure of that write fails the operation. A permanent one (Postgres data and integrity errors) is logged and the buffered raise is dropped.
 - A raise for a plugin instance that no longer exists is dropped.
-- The `alert-maintenance` job, run by the one replica that owns it, deletes expired snoozes and purges alerts that are not active and were last seen longer ago than `Alerts:Retention` (default 30 days).
+- Once a minute the [health pass](#the-health-pass) deletes expired snoozes and purges alerts that are not active and were last seen longer ago than `Alerts:Retention` (default 30 days).
 
 ## Delivery
 
-An alert can be sent through the notification-sink plugin instances the operator selects. The raise decides, in the transaction that writes the alert, whether to enqueue a send. A separate dispatcher sends it.
+An alert can be sent through the notification-sink plugin instances the operator selects. The raise decides, in the transaction that writes the alert, whether to enqueue a send. A separate sender on every replica delivers it. Notifications to a user travel through the same outbox and sender.
 
 ### What is sent
 
@@ -104,28 +104,36 @@ The setting is the `alerts`/`delivery` row of `core.runtime_settings`: a thresho
 
 ### Outbox
 
-Each raise that is sent writes one `Pending` row per selected sink into `core.alert_delivery_outbox`, holding the title, message, level, severity, sink instance id, alert id, fingerprint and occurrence.
+Each raise that is sent writes one `Pending` row per selected sink into `core.alert_delivery_outbox`, holding the title, message, level, severity, sink instance id, alert id, fingerprint and occurrence. A notification to a user writes one row into `core.user_notifications` (user, title, message, level, the camera detection it is about) and, in the same transaction, one outbox row per known enabled notification sink, which names the notification instead of an alert. A row has exactly one of the two parents and expires 24 hours after it was written.
 
 - The title is the kind's display name. For a raise made through the plugin issue registry (including the codes the host writes there, such as `plugin.secret_unreadable`, `plugin.roll_incomplete`, `workload.diagnostic` and `workload.rollback_failed`) it is "{instance display name}: {kind display name}", so plugin text is not mistaken for a host alert. The title is cut to 200 characters.
 - The message is the alert message, cut so that a new line and the page path `/app/system/alerts` always fit within 4000 characters. The level is the severity in lower case, and `userId` is null.
 - A `Pending` row of a lower severity for the same alert, occurrence and sink becomes `Superseded` and is completed at once.
-- Rows are removed with the alert or the sink's plugin instance. A unique index on (alert, occurrence, severity, sink) backs the delivery record.
+- Rows are removed with the alert, the user notification or the sink's plugin instance. A unique index on (alert, occurrence, severity, sink) backs the delivery record, and one on (user notification, sink) keeps a notification to one row per sink.
+- The title of a user notification is cut to 200 characters, its message to 4000 and its level to 16.
 
-### Dispatcher
+### Known sinks
 
-The `alert-delivery` job runs on one replica every five seconds, so only one replica sends.
+A plugin instance is a known sink once a replica has seen it running as a notification sink; the instance row then keeps `is_notification_sink`. A user notification is queued for every known sink that is enabled, whether or not it is running at that moment. A sink that was installed but has never run gets no rows.
 
-- A pass claims up to 20 due rows in id order for two minutes, and renews the claim for each row it reaches.
-- Before sending a row, the pass checks it again. It marks the row `Skipped` when the alert is gone, the sink is no longer selected, or a live snooze or silence covers the row's severity.
+### Sender
+
+Every replica runs the same sender. It looks for due rows every five seconds, and at once when the replica itself has just stored a user notification.
+
+- A pass claims up to 20 due rows of each sink in id order for two minutes, and renews the claim for each row it reaches. A row another replica has claimed is passed over, so replicas share the work without an owner.
+- Sinks are served in parallel and the rows of one sink one after the other. A sink that is slow or failing holds up only its own rows.
+- Before sending an alert row, the sender checks it again. It marks the row `Skipped` when the alert is gone, the sink is no longer selected, or a live snooze or silence covers the row's severity. The row of a user notification is `Skipped` only when its sink is disabled.
 - An alert that resolved after the raise is still sent, because the row records what was raised. A row superseded in the meantime is not sent.
-- If the replica loses the job, the pass ends and nothing more is sent.
 
-The sink is the running notification sink of the instance on the owning replica, with a 30-second limit per call. A sink succeeds only when every channel that applies took the notification. A per-user push channel does not apply, because alert deliveries name no user. If no channel applies, the call fails. A sink with several channels is retried as a whole when one of them fails.
+A call to a sink has a 30-second limit. A sink succeeds only when every channel that applies took the notification. A per-user push channel does not apply to an alert, because alert deliveries name no user. If no channel applies, the call fails. A sink with several channels is retried as a whole when one of them fails.
 
 - Success makes the row `Sent`.
-- A failure, a timeout, or a sink not running on the owner reschedules the row after 30 seconds, 2 minutes, 10 minutes and 30 minutes. The fifth failed attempt makes it `Failed` and stores the exception type and a message cut to 2000 characters in `last_error`. A failing row does not hold up the next.
-- Delivery is at least once. A crash after a send and before the result is written, or a hand-over of the job during a send, sends the row again once the claim expires. Rows go in id order within a pass, with no order promised beyond that.
-- Once an hour, rows that are `Sent`, `Skipped`, `Superseded` or `Failed` are deleted seven days after they completed.
+- A replica takes only rows of the sinks it runs, so the row of a sink that is down waits without counting an attempt. A sink that stops between the claim and the send gives the row back for 30 seconds.
+- A failure or a timeout reschedules the row after 30 seconds, 2 minutes, 10 minutes and 30 minutes, and every 30 minutes from then on. The exception type and a message cut to 2000 characters are kept in `last_error`.
+- A row that has reached its expiry, 24 hours after it was written, becomes `Failed` with the last error, or with the note that no replica ran the sink.
+- A user notification sent more than five minutes after it was written starts with its original time in the home's time zone, for example "(14:05) The door is open".
+- Delivery is at least once. A crash after a send and before the result is written sends the row again once the claim expires. Rows of a sink go in id order within a pass, with no order promised beyond that.
+- Once an hour, rows that are `Sent`, `Skipped`, `Superseded` or `Failed` are deleted seven days after they completed, and user notifications seven days after they were written.
 
 Delivery failures are logged and shown in the Delivery box. No alert kind is raised for them.
 
@@ -286,7 +294,7 @@ Every process requires an explicit `REPLICA_ID` or `Workflow:Engine:ReplicaId`. 
 
 ### The reconcile pass
 
-Every 30 seconds the replica that owns `replica-status-alert` reads the reports, raises each alert a report shows and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the cluster status cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
+Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises each alert a report shows and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the cluster status cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
 
 ### Configuration alerts
 
@@ -367,9 +375,27 @@ The next accepted handshake of the same subsystem to the same host clears the re
 - Each replica refreshes its set of open rejections every 30 seconds. The store refuses to clear an alert last seen after the handshake, so a raise still buffered on another replica, or clock skew, can outlive a newer success until the next one.
 - A clear that fails or finds the queue full is retried on the next accepted handshake.
 
+## The health pass
+
+One replica at a time runs the health pass, and another one takes it over when that replica stops or dies. Every 30
+seconds the pass runs its checks one after another. A check that fails is logged and tried again at its next run, and
+the checks after it still run.
+
+| Check | Every |
+|---|---|
+| [Replica status reports](#replica-status-reports) | 30 s |
+| [Cluster and workload conditions](#cluster-workload-and-roll-conditions) | 30 s |
+| Failed workloads | 30 s |
+| Expired snoozes and old alerts | 1 min |
+| When each replica was last seen live | 1 min |
+| Boot-state rows of replicas that are gone | 1 h |
+| Gateway diagnostics of old sessions | 1 h |
+
+A snooze therefore ends up to a minute after its time.
+
 ## Cluster, workload and roll conditions
 
-The owner of `cluster-workload-alert` reconciles two kinds:
+The health pass reconciles two kinds:
 
 - `cluster.boot_failing` is an Error keyed by replica, raised while the replica's consecutive-failure count is nonzero. The message carries the latest count and failure reason. It clears when the count returns to zero.
 - `workload.volumes_awaiting_decision` is a Warning keyed by retained-volume id, raised for each detached volume that no workload instance claims. It clears when the volume is claimed or leaves the active list.
@@ -377,10 +403,10 @@ The owner of `cluster-workload-alert` reconciles two kinds:
 A start-up window refusal ([the full stop](../operations/upgrading.md#the-full-stop)) is recorded in the replica's boot-state row as a failure reason that starts with `[window] ` and leaves the failure count alone.
 
 - While that is the latest record, `cluster.boot_failing` is not raised for the replica and an open one is cleared. A later boot failure overwrites the reason and brings it back.
-- The owner of `replica-status-alert` raises `cluster.start_refused` (Warning, keyed by replica, with the reason without the prefix) while the refusal is younger than 10 minutes.
+- The health pass raises `cluster.start_refused` (Warning, keyed by replica, with the reason without the prefix) while the refusal is younger than 10 minutes.
 - It clears the alert when the replica has booted after the refusal, a failure replaced it, or it is no longer recent.
 
-Boot-state rows are history once a replica has not been seen live for `Coordination:MissingReplicaWindow`. The `replica-status-alert` owner stamps live replicas about once a minute. At most once an hour, it deletes the rows of replicas that are not expected to be running and whose latest sign of life (last seen live, last successful boot or last failed boot) is older than `Coordination:BootStateRetention` (default 7 days, between 1 and 3650 days).
+Boot-state rows are history once a replica has not been seen live for `Coordination:MissingReplicaWindow`. The health pass stamps live replicas about once a minute. Once an hour, it deletes the rows of replicas that are not expected to be running and whose latest sign of life (last seen live, last successful boot or last failed boot) is older than `Coordination:BootStateRetention` (default 7 days, between 1 and 3650 days).
 
 - A row is deleted only if it is unchanged since it was read.
 - A crash-looping replica that records its failures keeps its row and alert.
@@ -446,9 +472,9 @@ Acknowledge, snooze (`1h`, `1d` or `7d`), silence, and removing a snooze or sile
 
 ### Delivery settings
 
-`GET|PUT /api/alerts/delivery` need `home.manage` and answer `403` without it. The response carries the threshold, the selected sink ids, the selectable sinks with a running flag, and the time of the last `Failed` row. Selectable sinks are the notification sinks running on the replica that answers, plus those already selected. A selected id whose instance no longer exists comes back with `removed` set and its id as the name, so it can be unticked.
+`GET|PUT /api/alerts/delivery` need `home.manage` and answer `403` without it. The response carries the threshold, the selected sink ids, the selectable sinks with a running flag, and the time of the last `Failed` alert row. Selectable sinks are the [known sinks](#known-sinks) that are enabled, running or not, plus those already selected. A selected id whose instance no longer exists comes back with `removed` set and its id as the name, so it can be unticked.
 
-`PUT` answers `400` for a threshold that is not one of the three names (digits and lists are refused), for more than 20 or duplicate ids, and for an id that is not an existing notification sink instance. A sink already selected stays valid while it is not running. An id the stored setting holds whose instance is gone is dropped from the save instead of refused. The status endpoint has a `delivery` box for `home.manage` holders.
+`PUT` answers `400` for a threshold that is not one of the three names (digits and lists are refused), for more than 20 or duplicate ids, and for an id that is neither a known, enabled sink nor already selected. A sink that is restarting can be selected. An id the stored setting holds whose instance is gone is dropped from the save instead of refused. The status endpoint has a `delivery` box for `home.manage` holders.
 
 ### Bubble
 

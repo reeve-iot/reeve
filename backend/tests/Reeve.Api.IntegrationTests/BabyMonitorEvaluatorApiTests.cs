@@ -1,8 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.BabyMonitor;
-using Reeve.Application.BabyMonitor.Evaluation;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -49,29 +49,44 @@ public sealed class BabyMonitorEvaluatorApiTests : IDisposable
     }
 
     [Fact]
-    public async Task First_session_with_null_evaluator_commit_recovers_on_heartbeat()
+    public async Task The_answer_to_a_session_start_already_says_that_the_monitor_works()
     {
-        var manager = await _factory.CreateUserAsync("first-commit-manager", SeedIds.PowerUserRoleId);
-        var member = await _factory.CreateUserAsync("first-commit-member", SeedIds.FamilyMemberRoleId);
-        var camera = await _factory.CreateCameraAsync();
-        var profile = await _factory.CreateProfileAsync(manager, camera, [member], ["crying"], "high");
-        TestAuthHandler.UserId = member;
-        var start = await _client.PostAsJsonAsync($"{Root}/{profile}/sessions", new BabyMonitorStartSessionRequest("first-commit-phone"));
-        start.StatusCode.Should().Be(HttpStatusCode.Created);
-        var response = (await start.Content.ReadFromJsonAsync<BabyMonitorSessionResponse>())!;
-        response.State.EvaluatorLastCommittedAtUtc.Should().BeNull();
-        response.State.ServerTimeUtc.Should().NotBe(default);
+        var manager = await _factory.CreateUserAsync("first-answer-manager", SeedIds.PowerUserRoleId);
+        var member = await _factory.CreateUserAsync("first-answer-member", SeedIds.FamilyMemberRoleId);
+        var profile = await _factory.CreateProfileAsync(manager, await _factory.CreateCameraAsync(), [member]);
 
-        BabyMonitorStateResponse? heartbeatState = null;
-        for (var attempt = 0; attempt < 20; attempt++)
+        var started = await _client.StartSessionAsync(member, profile, "first-answer-phone");
+
+        started.State.EvaluatorLastCommittedAtUtc.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_sign_of_listening_that_names_the_sound_rings_when_it_is_repeated()
+    {
+        var manager = await _factory.CreateUserAsync("repeated-sound-manager", SeedIds.PowerUserRoleId);
+        var member = await _factory.CreateUserAsync("repeated-sound-member", SeedIds.FamilyMemberRoleId);
+        var camera = await _factory.CreateCameraAsync();
+        var profile = await _factory.CreateProfileAsync(manager, camera, [member], ["crying"], "medium");
+        await _client.StartSessionAsync(member, profile, "repeated-sound-phone");
+        var listening = _factory.Services.GetRequiredService<IBabyMonitorListeningIngest>();
+        using var enough = new CancellationTokenSource();
+
+        var beats = Task.Run(async () =>
         {
-            using var heartbeat = await _client.PutAsync($"{Root}/{profile}/sessions/{response.SessionId}/heartbeat", null);
-            heartbeat.StatusCode.Should().Be(HttpStatusCode.OK);
-            heartbeatState = (await heartbeat.Content.ReadFromJsonAsync<BabyMonitorStateResponse>())!;
-            if (heartbeatState.EvaluatorLastCommittedAtUtc is not null) break;
-            await Task.Delay(250);
-        }
-        heartbeatState!.EvaluatorLastCommittedAtUtc.Should().NotBeNull("the profile evaluator should commit within five seconds");
+            using var every = new PeriodicTimer(TimeSpan.FromSeconds(3));
+            do
+            {
+                await listening.OnListeningAsync(camera, "crying", CancellationToken.None);
+            }
+            while (!enough.IsCancellationRequested && await every.WaitForNextTickAsync(CancellationToken.None));
+        });
+        var delivered = await _factory.BabyMonitorMessages.WaitForAsync(
+            item => item.UserId == member && item.Message.ProfileId == profile && item.Message.Kind == BabyMonitorMessageKinds.Alert,
+            1, TimeSpan.FromSeconds(30));
+        await enough.CancelAsync();
+        await beats;
+
+        delivered.Should().ContainSingle().Which.Message.SoundClass.Should().Be("crying");
     }
 
     [Fact]

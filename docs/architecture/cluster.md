@@ -258,7 +258,7 @@ list is advisory, because a kind can show on two replicas for a moment while it 
 
 Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
 triggers only), the OAuth token
-refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
+refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the
 workload presence, orphan and observation sweeps and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
@@ -301,7 +301,7 @@ initialiser waits for it as long as another replica holds it and never runs with
 
 | Use | Primitive | When the store does not answer |
 |---|---|---|
-| Fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
+| Fire de-duplication, trigger cooldowns | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
 | Workflow run slots (`Parallel`, `Queued`), camera viewer and event-media slots | PostgreSQL held slot | Admits |
 | OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
@@ -714,11 +714,11 @@ replica reads it to leave a camera path on the running replica that registered i
 `GET /api/admin/cluster/status` answers the library's whole read to `home.manage` only, on a fenced replica too. Using
 PostgreSQL rather than Redis keeps the status page and alerts working while Redis is down.
 
-The alert reconciler runs every 30 s on the owner of `replica-status-alert`. It raises on known-present conditions and
+The alert reconciler runs every 30 s in the [health pass](../reference/alerts.md#the-health-pass), on one replica. It raises on known-present conditions and
 clears only on positive evidence of absence. An unknown condition or an unreported replica clears nothing, and an expected
 replica without a fresh report holds every clear until it reports or leaves the window. A refused replica is silent, so its
 refusal is read from its own boot-state row. The alert row keeps the original raise time. A stored recovery override is
-announced and dropped once, by the owner of the alert reconciler.
+announced and dropped once, by the health pass.
 
 ## Start-up and shutdown
 
