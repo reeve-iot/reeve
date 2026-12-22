@@ -155,8 +155,9 @@ dials the balancer, `http://balancer:8080`, and each backend advertises its own 
 The Helm chart runs no pool of its own and refuses a `pools` value ([the chart's plugin
 pools](helm-values.md#plugin-pools)). Reeve deploys each pool through the Kubernetes workload provider into the
 workloads namespace. The pool dials the provider's gateway URL, which is the backend Service inside the cluster, and
-reaches the egress proxy at the address of the backend pod that hosts it; a network policy of your own has to let pool
-pods reach the backend Service and the backend pods' proxy port ([network policy](deployment.md#network-policy)).
+reaches the egress proxy at the address of the backend pod that holds the plugin instance's binding; a network policy of
+your own has to let pool pods reach the backend Service and the backend pods' proxy port ([network
+policy](deployment.md#network-policy)).
 
 ### With the Manual provider
 
