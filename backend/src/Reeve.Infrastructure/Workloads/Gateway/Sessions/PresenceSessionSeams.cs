@@ -1,7 +1,5 @@
 using System.Collections.Frozen;
-using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Workloads.Extension;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Core;
@@ -13,46 +11,16 @@ using Reeve.PluginDeployment;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Sessions;
 
-public readonly record struct PresenceRead(WorkloadPresenceEntry? Entry, bool Unavailable)
+public readonly record struct PresenceRead(WorkloadSessionInfo? Session, bool Unavailable);
+
+public sealed class WorkloadPresenceReader(IWorkloadSessionRegistry sessions)
 {
-    public static readonly PresenceRead NoSession = new(null, false);
-
-    public static readonly PresenceRead Unreadable = new(null, true);
-}
-
-public sealed partial class WorkloadPresenceReader
-{
-    private readonly IWorkloadPresenceStore presenceStore;
-    private readonly ILogger<WorkloadPresenceReader> logger;
-
-    public WorkloadPresenceReader(IWorkloadPresenceStore presenceStore, ILogger<WorkloadPresenceReader> logger)
-    {
-        this.presenceStore = presenceStore ?? throw new ArgumentNullException(nameof(presenceStore));
-        this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    }
-
     public async Task<PresenceRead> ReadAsync(Guid instanceId, CancellationToken cancellationToken = default)
     {
-        WorkloadPresenceEntry? entry;
-        try
-        {
-            entry = await presenceStore.TryGetAsync(instanceId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            LogPresenceReadFaulted(logger, exception, instanceId);
-            return PresenceRead.Unreadable;
-        }
-
-        return entry is null ? PresenceRead.NoSession : new PresenceRead(entry, false);
+        var session = await sessions.GetSessionAsync(instanceId, cancellationToken).ConfigureAwait(false);
+        return new PresenceRead(session, Unavailable: session is null
+            && await sessions.LocateAsync(instanceId, cancellationToken).ConfigureAwait(false) is not AdapterSessionLocation.Nowhere);
     }
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Presence read faulted for workload {InstanceId} — reporting the session as unreadable, which pauses the health gate and reports health Unknown rather than offline.")]
-    private static partial void LogPresenceReadFaulted(ILogger logger, Exception exception, Guid instanceId);
 }
 
 public sealed class PresenceHealthContributor : IWorkloadHealthContributor
@@ -83,10 +51,10 @@ public sealed class PresenceHealthContributor : IWorkloadHealthContributor
             return new WorkloadHealthContribution { Presence = WorkloadHealthEvaluator.Unknown };
         }
 
-        var appVersion = read.Entry?.AppVersion;
+        var appVersion = read.Session?.AppVersion;
         return new WorkloadHealthContribution
         {
-            Presence = WorkloadHealthEvaluator.FromDefiniteRead(read.Entry?.SpecHash, observation.DesiredSpecHash),
+            Presence = WorkloadHealthEvaluator.FromDefiniteRead(read.Session?.SpecHash, observation.DesiredSpecHash),
             RunningVersion = string.IsNullOrWhiteSpace(appVersion) ? null : appVersion,
             RunningVersionIsOlder = WorkloadVersionOrder.IsOlder(appVersion, observation.InstalledGroupVersion),
         };
@@ -114,10 +82,10 @@ public sealed class PresenceRolloutCertifier : IRolloutCertifier
             return SessionEvidence.Unavailable;
         }
 
-        return read.Entry is null
+        return read.Session is null
             ? SessionEvidence.NoCandidate
             : SessionEvidence.From(
-                RolloutCertification.Certify(read.Entry, SessionIdentityExpectation.From(request), nowUtc));
+                RolloutCertification.Certify(read.Session, SessionIdentityExpectation.From(request), nowUtc));
     }
 
     async Task<RolloutEvidence> IRolloutCertifier.CertifyAsync(
@@ -163,7 +131,7 @@ public sealed class PresenceExternalLiveness : IWorkloadExternalLiveness
         => this.reader = reader ?? throw new ArgumentNullException(nameof(reader));
 
     public async ValueTask<bool> IsLiveAsync(Guid instanceId, CancellationToken cancellationToken = default)
-        => (await reader.ReadAsync(instanceId, cancellationToken).ConfigureAwait(false)).Entry is not null;
+        => (await reader.ReadAsync(instanceId, cancellationToken).ConfigureAwait(false)).Session is not null;
 }
 
 public sealed class PresenceObservedVersionReader : IObservedWorkloadVersionReader
@@ -176,7 +144,7 @@ public sealed class PresenceObservedVersionReader : IObservedWorkloadVersionRead
     public async Task<string?> GetObservedAppVersionAsync(
         Guid instanceId, CancellationToken cancellationToken = default)
     {
-        var appVersion = (await reader.ReadAsync(instanceId, cancellationToken).ConfigureAwait(false)).Entry?.AppVersion;
+        var appVersion = (await reader.ReadAsync(instanceId, cancellationToken).ConfigureAwait(false)).Session?.AppVersion;
         return string.IsNullOrWhiteSpace(appVersion) ? null : appVersion;
     }
 }

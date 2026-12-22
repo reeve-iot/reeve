@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -30,7 +31,7 @@ public sealed class DefaultSubFacadeWiringObservationViewTests
     {
         var own = WorkloadInstance.Create(Guid.NewGuid(), Instance, "p.type", "bridge", DateTimeOffset.UnixEpoch);
         _workloads.ListByPluginInstanceAsync(Instance, Arg.Any<CancellationToken>()).Returns([own]);
-        _sessions.GetLocalityAsync(default, default).ReturnsForAnyArgs(WorkloadSessionLocality.Local);
+        _sessions.LocateAsync(default, default).ReturnsForAnyArgs(new AdapterSessionLocation.Here());
 
         var bag = Build().Wire([PluginPermissions.WorkloadsCommand], PluginDeviceTypeScope.AllTypes,
             PluginEgressScope.DenyAll, Ctx());

@@ -3,7 +3,6 @@ using Reeve.Adapters.Protocol.Session;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Tests.Workloads.HealthGate;
 using Reeve.Infrastructure.Workloads.Extension;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Core.HealthGate;
 using Xunit;

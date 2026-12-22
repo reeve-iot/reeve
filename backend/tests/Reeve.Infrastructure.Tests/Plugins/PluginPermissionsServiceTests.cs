@@ -15,7 +15,6 @@ using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Tests.Cluster;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.PluginAbstractions;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Reeve.Application.Workloads;

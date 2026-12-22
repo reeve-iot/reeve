@@ -4,7 +4,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Tests.Workloads.HealthGate;
 using Reeve.Infrastructure.Workloads.Extension;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Core.HealthGate;
 using Xunit;

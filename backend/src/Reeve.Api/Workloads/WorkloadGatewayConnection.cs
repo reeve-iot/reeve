@@ -65,7 +65,10 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
 
     public Guid SessionId { get; }
 
-    public WorkloadSessionInfo Info { get; }
+    public WorkloadSessionInfo Info
+    {
+        get => field with { LastActivityUtc = IsDispatching ? time.GetUtcNow() : LastActivityUtc };
+    }
 
     public int HeartbeatSeconds { get; }
 

@@ -24,15 +24,9 @@ public static class ClusterChannels
 
     public const string MatterBridgeLiveState = "matter_bridge_live_state";
 
-    public const string GatewayPresenceEvents = "workload_presence_events";
-
-    public const string GatewayCommandNudge = "workload_command_nudge";
-
-    public const string GatewayCommandCompleted = "workload_command_completed";
+    public const string GatewaySessionLists = "workload_session_lists";
 
     public const string GatewaySessionTerminate = "workload_session_terminate";
-
-    public const string GatewayFrameNudge = "workload_frame_nudge";
 
     public const string WorkloadReconcileRequest = "workload_reconcile_request";
 
@@ -62,11 +56,8 @@ public static class ClusterChannels
         ObjectStorageMigrationTriggered,
         MatterBridgeInboundFrame,
         MatterBridgeLiveState,
-        GatewayPresenceEvents,
-        GatewayCommandNudge,
-        GatewayCommandCompleted,
+        GatewaySessionLists,
         GatewaySessionTerminate,
-        GatewayFrameNudge,
         WorkloadReconcileRequest,
         ModuleSwapAck,
         HubCredentialRevoked,

@@ -39,7 +39,7 @@ public sealed class SnapshotIngestorParityTests
         candidates.TryEnqueue(Arg.Any<DiscoveryCandidateEnvelope>()).Returns(true);
 
         var logger = new RecordingLogger();
-        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, logger, router, TimeProvider.System);
+        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, logger, router, TimeProvider.System, new InProcessWorkloadCommandAwaiter());
         return (sink, pipeline, router, logger, candidates);
     }
 

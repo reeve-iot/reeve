@@ -9,7 +9,7 @@ using k8s;
 using k8s.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
@@ -17,7 +17,7 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.Consent;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using WorkloadProviderProbeResult = Reeve.Workloads.Abstractions.Contracts.WorkloadProviderProbeResult;
@@ -162,8 +162,7 @@ public sealed class KubernetesReconcileAttachmentPinGateTests
         services.AddSingleton<IWorkloadInstanceRepository>(new NoOpInstanceRepository());
         services.AddSingleton<IWorkloadHealthContributor>(new Reeve.Infrastructure.Workloads.Gateway.Sessions
             .PresenceHealthContributor(new Reeve.Infrastructure.Workloads.Gateway.Sessions.WorkloadPresenceReader(
-                new NoPresenceStore(),
-                NullLogger<Reeve.Infrastructure.Workloads.Gateway.Sessions.WorkloadPresenceReader>.Instance)));
+                NoSessions())));
         services.AddSingleton<IWorkloadClock>(new SystemWorkloadClock());
         services.AddSingleton<IWorkloadAuditSink>(new NoWorkloadAuditSink());
         services.AddSingleton<IWorkloadCredentialPort>(new NoCredentialPort());
@@ -378,15 +377,12 @@ public sealed class KubernetesReconcileAttachmentPinGateTests
         public Task DeleteAsync(WorkloadInstance instance, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    private sealed class NoPresenceStore : IWorkloadPresenceStore
+    private static IWorkloadSessionRegistry NoSessions()
     {
-        public ValueTask<WorkloadPresenceEntry?> TryGetAsync(Guid instanceId, CancellationToken cancellationToken = default) => ValueTask.FromResult<WorkloadPresenceEntry?>(null);
-        public ValueTask UpsertAsync(WorkloadPresenceEntry entry, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-        public ValueTask<bool> UpsertIfSessionAsync(WorkloadPresenceEntry entry, CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
-        public ValueTask<bool> TryCreateAsync(WorkloadPresenceEntry entry, CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
-        public ValueTask<IReadOnlyList<WorkloadPresenceEntry>> GetAllAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<WorkloadPresenceEntry>>([]);
-        public ValueTask RemoveAsync(Guid instanceId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-        public ValueTask<bool> RemoveIfSessionAsync(Guid instanceId, Guid sessionId, CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
+        var sessions = Substitute.For<IWorkloadSessionRegistry>();
+        sessions.LocateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new Reeve.Infrastructure.Workloads.Gateway.Sessions.AdapterSessionLocation.Nowhere());
+        return sessions;
     }
 
     private sealed class InMemorySettingsService

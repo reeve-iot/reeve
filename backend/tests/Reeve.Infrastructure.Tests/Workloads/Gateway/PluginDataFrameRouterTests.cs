@@ -55,7 +55,7 @@ public sealed class PluginDataFrameRouterTests
 
         var candidates = Substitute.For<IWorkloadDiscoveryCandidateSink>();
         var logger = new RecordingLogger();
-        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, logger, router, time ?? TimeProvider.System);
+        var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, logger, router, time ?? TimeProvider.System, new InProcessWorkloadCommandAwaiter());
         return (sink, pipeline, ingestor, router, logger, resolver);
     }
 
@@ -154,7 +154,7 @@ public sealed class PluginDataFrameRouterTests
         router.IsInstanceLoaded(ModuleInstanceId).Returns(false);
         var logger = new RecordingLogger();
         var sink = new DevicePipelineWorkloadSessionSink(
-            resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, router, TimeProvider.System);
+            resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, router, TimeProvider.System, new InProcessWorkloadCommandAwaiter());
 
         await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
         await sink.OnDeviceStateAsync(secondInstance, StateFrame());

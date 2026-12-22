@@ -1,6 +1,5 @@
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Infrastructure.Workloads.Extension;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.PluginDeployment;
 
@@ -109,7 +108,7 @@ public readonly record struct SessionEvidence
 public static class RolloutCertification
 {
     public static SessionCandidate Certify(
-        WorkloadPresenceEntry session, SessionIdentityExpectation expected, DateTimeOffset nowUtc)
+        WorkloadSessionInfo session, SessionIdentityExpectation expected, DateTimeOffset nowUtc)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(expected);
@@ -117,7 +116,7 @@ public static class RolloutCertification
         var candidate = new SessionCandidate
         {
             ObservedSinceUtc = session.ConnectedAtUtc,
-            Stale = HeartbeatPolicy.IsTimedOut(session.LastHeartbeatUtc, nowUtc, session.HeartbeatSeconds),
+            Stale = HeartbeatPolicy.IsTimedOut(session.LastActivityUtc, nowUtc, HeartbeatPolicy.DefaultHeartbeatSeconds),
         };
 
         if (!string.Equals(session.SpecHash, expected.ExpectedSpecHash, StringComparison.Ordinal))
@@ -156,7 +155,7 @@ public static class RolloutCertification
             };
         }
 
-        var sessionProtocol = new ProtocolRange(session.ProtocolVersion, session.ProtocolMinSupported);
+        var sessionProtocol = session.Protocol;
         var compatibleWithN = WorkloadProtocolPolicy.IsCompatible(Range(expected.CurrentProtocol), sessionProtocol);
         var compatibleWithNPlus1 =
             WorkloadProtocolPolicy.IsCompatible(Range(expected.CandidateProtocol), sessionProtocol);
@@ -165,7 +164,7 @@ public static class RolloutCertification
             return candidate with
             {
                 IdentityFailure = SessionIdentityFailures.ProtocolIncompatible,
-                Detail = $"sidecar protocol [{session.ProtocolVersion}..{session.ProtocolMinSupported}] not compatible with "
+                Detail = $"sidecar protocol [{session.Protocol.Version}..{session.Protocol.MinSupported}] not compatible with "
                     + $"module N {Describe(expected.CurrentProtocol)} (ok={compatibleWithN}) and/or "
                     + $"module N+1 {Describe(expected.CandidateProtocol)} (ok={compatibleWithNPlus1})",
             };

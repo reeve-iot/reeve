@@ -4,11 +4,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Outage;
 using NSubstitute;
 using Xunit;
@@ -19,14 +17,11 @@ namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 public sealed class SessionOutageRegistrationTests
 {
     [Fact]
-    public async Task The_presence_sweep_unit_builds_with_the_pass_and_its_scoped_readers_resolve()
+    public async Task The_outage_pass_and_its_scoped_readers_resolve()
     {
         var services = Registered();
         await using var provider = services.BuildServiceProvider();
 
-        services.Should().ContainSingle(d => d.ImplementationInstance is ReeveUnitKind
-            && ((ReeveUnitKind)d.ImplementationInstance).Kind == WorkloadPresenceSweepOwnedUnit.Key);
-        provider.GetRequiredService<WorkloadPresenceSweepOwnedUnit>().Should().NotBeNull();
         provider.GetRequiredService<ISessionOutagePass>().Should().BeOfType<SessionOutagePass>();
         await using var scope = provider.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<IAdapterSessionPresence>().Should().BeOfType<AdapterSessionPresence>();

@@ -18,7 +18,6 @@ using Reeve.Contracts.Workloads;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Workloads.Abstractions;
 using Xunit;
@@ -450,12 +449,10 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         public ValueTask<WorkloadSessionInfo?> GetSessionAsync(Guid instanceId, CancellationToken cancellationToken = default) => ValueTask.FromResult<WorkloadSessionInfo?>(null);
         public ValueTask<IReadOnlyList<WorkloadSessionInfo>> GetAllAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<WorkloadSessionInfo>>(Array.Empty<WorkloadSessionInfo>());
         public virtual ValueTask<WorkloadSessionInfo> RegisterAsync(IWorkloadSessionHandle handle, CancellationToken cancellationToken = default) => ValueTask.FromResult(handle.Info);
-        public ValueTask TouchAsync(Guid instanceId, Guid sessionId, DateTimeOffset activityUtc, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
         public virtual ValueTask<bool> RemoveAsync(Guid instanceId, Guid sessionId, CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
         public ValueTask<WorkloadCommandDispatch> SendCommandAsync(Guid instanceId, AdapterCommand command, CancellationToken cancellationToken = default) => ValueTask.FromResult(WorkloadCommandDispatch.NoSession);
         public ValueTask<WorkloadCommandAwaitOutcome> SendCommandAndAwaitAsync(Guid instanceId, AdapterCommand command, TimeSpan timeout, CancellationToken cancellationToken = default) => ValueTask.FromResult(WorkloadCommandAwaitOutcome.NoSession);
         public ValueTask<bool> SendFrameAsync(Guid instanceId, SessionEnvelope envelope, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
-        public ValueTask<WorkloadSessionLocality> GetLocalityAsync(Guid instanceId, CancellationToken cancellationToken = default) => ValueTask.FromResult(WorkloadSessionLocality.NoSession);
     }
 
     private sealed class SessionFakeWebSocket : WebSocket

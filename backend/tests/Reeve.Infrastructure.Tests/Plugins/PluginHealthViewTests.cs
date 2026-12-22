@@ -14,7 +14,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginPackaging.Declarations;
@@ -34,7 +34,7 @@ public sealed class PluginHealthViewTests
 
     private readonly IWorkloadInstanceRepository workloads = Substitute.For<IWorkloadInstanceRepository>();
     private readonly IAdapterSessionPresence sessions = Substitute.For<IAdapterSessionPresence>();
-    private readonly IWorkloadPresenceStore presence = Substitute.For<IWorkloadPresenceStore>();
+    private readonly IWorkloadSessionRegistry registry = Substitute.For<IWorkloadSessionRegistry>();
     private readonly IReplicaRosterReader roster = Substitute.For<IReplicaRosterReader>();
     private readonly Dictionary<string, ReplicaStatusReport> published = new(StringComparer.Ordinal);
     private readonly FakeTimeProvider time = new(Now);
@@ -270,12 +270,12 @@ public sealed class PluginHealthViewTests
     }
 
     [Fact]
-    public async Task A_presence_fault_reads_as_no_finding_rather_than_a_lost_session()
+    public async Task A_session_that_cannot_be_read_is_no_finding_rather_than_a_lost_session()
     {
         var simulator = Workload(WorkloadInstanceState.Healthy);
         Rows(simulator);
-        sessions.ReadRowsAsync(Arg.Any<IReadOnlyList<WorkloadInstance>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("redis"));
-        presence.TryGetAsync(simulator.Id, Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("redis"));
+        sessions.ReadRowsAsync(Arg.Any<IReadOnlyList<WorkloadInstance>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("database"));
+        registry.LocateAsync(simulator.Id, Arg.Any<CancellationToken>()).Returns(new AdapterSessionLocation.NotKnownYet());
         Publish("backend-0", PluginHealthStatus.Healthy, "Ready.");
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
@@ -531,8 +531,9 @@ public sealed class PluginHealthViewTests
         workloads.ListByPluginInstanceAsync(Instance.Id, Arg.Any<CancellationToken>()).Returns([row]);
         sessions.ReadRowsAsync(Arg.Any<IReadOnlyList<WorkloadInstance>>(), Arg.Any<CancellationToken>())
             .Returns(new AdapterSessionRead(reading, [row]));
-        presence.TryGetAsync(row.Id, Arg.Any<CancellationToken>()).Returns(ownerReplica is null ? null
-            : new WorkloadPresenceEntry(row.Id, ownerReplica, Guid.NewGuid(), "spec", "1.0", null, "1", "1", Now, Now, 15));
+        registry.LocateAsync(row.Id, Arg.Any<CancellationToken>()).Returns(ownerReplica is null
+            ? new AdapterSessionLocation.Nowhere()
+            : new AdapterSessionLocation.At(ownerReplica));
     }
 
     private void Publish(string replicaId, PluginHealthStatus status, string message) =>
@@ -561,7 +562,7 @@ public sealed class PluginHealthViewTests
             roster.ReadAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("the cluster status is unreadable"));
         }
 
-        return new PluginHealthView(plugins, new ReplicaIdentity(replicaId), roster, workloads, sessions, presence, time,
+        return new PluginHealthView(plugins, new ReplicaIdentity(replicaId), roster, workloads, sessions, registry, time,
             new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, () => new Reeve.Tests.Shared.NoPoolClients()), new PoolFailures(), NullLogger<PluginHealthView>.Instance);
     }
 }
