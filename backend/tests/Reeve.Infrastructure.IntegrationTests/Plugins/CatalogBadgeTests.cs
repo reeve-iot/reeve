@@ -26,7 +26,6 @@ public sealed class CatalogBadgeTests
 
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pim = Substitute.For<IPluginInstanceManager>();
-    private readonly IPluginAssemblyChangeStore changeStore = Substitute.For<IPluginAssemblyChangeStore>();
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
     private readonly Guid actor = Guid.NewGuid();
@@ -230,7 +229,7 @@ public sealed class CatalogBadgeTests
             db,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(), registry,
-            new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]), pim, changeStore, audit, settings, authz, clock, monitor, Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
+            new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]), pim, audit, settings, authz, clock, monitor, Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             Reeve.Workloads.Testing.HostModuleStore.InstanceRepository(db),
             Reeve.Workloads.Testing.HostModuleStore.Context(db),
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),

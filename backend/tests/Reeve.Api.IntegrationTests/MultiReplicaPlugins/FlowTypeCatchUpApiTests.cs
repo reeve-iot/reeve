@@ -14,9 +14,11 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests.MultiReplicaPlugins;
 
@@ -158,6 +160,8 @@ public sealed class FlowTypeCatchUpApiTests : IAsyncLifetime
                         ? new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PluginTypeId] = factory }
                         : new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
                     new DiscoveryMatcherIndex([])));
+                services.RemoveAll<IPluginFlows>();
+                services.AddSingleton<IPluginFlows, DirectPluginFlows>();
                 services.RemoveAll<IPluginInstallApplier>();
                 services.AddSingleton<IPluginInstallApplier>(sp => new HeldInstallApplier(
                     sp.GetRequiredService<PluginRegistry>(), factory, catchUpStarted, typeArrives.Task, () => !loadingDeclinesTheType));

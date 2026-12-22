@@ -74,7 +74,6 @@ internal sealed class PoolHostArrangement
         await AcceptanceSupport.AdministratorAsync(factory, name);
         var settings = new Dictionary<string, string>
         {
-            ["Plugins:InstanceSweepInterval"] = PoolHostBounds.InstanceSweep.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
         };
         FencedReplica? b = null;
         FencedReplica? c = null;

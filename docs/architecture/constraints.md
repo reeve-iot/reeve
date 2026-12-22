@@ -115,8 +115,7 @@ instances fault with the refusal's text, which for a missing declaration says to
 the assembly does not step in for it: no code path falls back to loading the plugin, and a plugin directory without a
 manifest is not loaded. The readers of a manifest (the deployment, the requested permissions, the consent judgement, the
 update gates, the pruner and the restore of a replica's files) read it whatever its declaration says; the points that
-admit code refuse. The lane of a factory is decided by its type alone: a `PooledPluginFactory` runs in the pool, and a
-factory a host registers itself is called in place.
+admit code refuse. A plugin instance runs in a pool and nowhere else.
 
 ### A facade built from a grant is re-checked against the grant row
 
@@ -140,21 +139,13 @@ plugin probes for a capability and degrades, and never catches an exception to d
 ### A running plugin is dispatched to through the checked accessors
 
 Code that passes a running plugin to a request or background work gets it from the instance manager's checked
-accessors (`GetPlugin`, `GetOutputPlugin(s)` and the peer-callable, discovery and HTTP-endpoint lookups). They
-refuse unless the pinned `plugin_instance` generation admits the instance. `GetLoadedPlugin` skips the check
-and answers a copy that runs in this process and never a remote object; nothing outside the instance manager uses it.
-`GetLoadedOrRemotePlugin` is the lookup of management listings, views, navigation, the action list and diagnostics,
-and of the data-frame router's telemetry and data-frame ingestors and its "is the owner running" question, so that a
-backend sends an adapter's frames to the one copy; it answers the local copy, else a
-proxy. A proxy stands for an
-instance that runs in a pool: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
-`GetOutputPlugin(s)`, `GetOnboardingProviders`, `GetRunningEndpointPlugin`, `GetPluginTypeId(Async)`,
-`GetPeerCallableInstances`) hand it out only
-while this replica serves the cluster, the instance does not run here and the pool in
-the entry is the pool this replica has the type assigned to. A local copy always wins, and one that is not admitted
-answers nothing and never a remote object. `GetDiscoveryProviders`, `GetOutputPluginsOf`, `GetDeviceEventSink`,
-`GetPluginIncarnation`, `IsInstanceRunning`, `GetRunningInstanceIds`, `IsPermissionGranted`, health and the repair flow
-factory are local only. A start registers its instance only
+accessors (`GetPlugin`, `GetInputPlugin`, `GetOutputPlugin(s)`, `GetOnboardingProviders`, `GetDiscoveryProviders`,
+`GetRunningEndpointPlugin`, `GetPluginTypeId(Async)` and `GetPeerCallableInstances`). They answer a proxy for the
+instance that runs in a pool, and hand it out only while this replica serves the cluster and the pool in the entry is
+the pool this replica has the type assigned to. `GetLoadedOrRemotePlugin` answers the same proxy. It is the lookup of
+management listings, views, navigation, the action list and diagnostics, and of the data-frame router's telemetry and
+data-frame ingestors and its "is the owner running" question, so that a backend sends an adapter's frames to the one
+copy. A start registers its instance only
 through `IPluginGenerationGuard.TryRegister`. This is what makes an acknowledged disable, edit or grant change
 hold on every path that reaches a plugin.
 
@@ -170,15 +161,14 @@ is published only through `TryRegister` or `TryArm` with the `PluginConfig` it b
 
 A plugin controls how long those calls take. Code that calls them holds no lock or semaphore across the call, with
 one exception: the trigger sync lane holds its pass lock across a trigger's `StartAsync` and `StopAsync`, bounded as
-described in [the backend never blocks on a pool call](#the-backend-never-blocks-on-a-pool-call). The instance gate is
-never held across an await, a plugin call or a database read. Instance lifecycle runs as operations on the
-instance's lane, and a caller that needs the outcome waits for it.
+described in [the backend never blocks on a pool call](#the-backend-never-blocks-on-a-pool-call). Instance lifecycle runs
+in the instance's grain in its pool, and a caller that needs the outcome waits for the supervisor's answer.
 
 ### Boot never waits unbounded for one plugin's start
 
-The boot pass starts up to four instances at a time and waits at most 30 seconds for one start before its slot
-goes to the next. The start keeps running and the replica's status report lists the instance as faulted until it ends. A plugin's `StartAsync` has its own 30-second budget, after which the
-host abandons the call and faults the instance.
+The boot starts no plugin instance and waits for none. The supervisor of a pool starts the instances of its types once a
+serving replica sends the set, and bounds each start itself. A plugin's `StartAsync` has a 30-second budget, after which the
+start fails and the instance is faulted.
 
 ### Plugins hold no device state and lease before connecting
 
@@ -461,8 +451,8 @@ carry the binding id as their lane (`PoolOwners.Lane`), and the backend handles 
 Calls of different bindings run concurrently, so a copy of an instance that outlived its restart does not queue
 behind its replacement. The signals of a WebRTC session are such calls: the backend's handler of `host.camera.signal`
 only queues the signal for the session's sink and answers, so the lane orders the signals of a session and a slow
-viewer holds none of it. Calls from the backend to a pool carry no lane: the manager's instance lane orders an
-instance's lifecycle calls, and every other call to the pool is not ordered with respect to the others.
+viewer holds none of it. Calls from the backend to a pool carry no lane and are not ordered with respect to
+each other.
 
 ### A host endpoint asks the binding's own host services for its facade
 
@@ -986,7 +976,7 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 - Background code that acts on that state runs one action per `IConfigActionRunner.TryRunAsync` call, which pins a generation and skips the action when the replica does not serve.
 - Readers that cannot skip, such as the ingest sink or the egress guard, read a singleton installed through `TryActivate`. Inside `TryActivate` only a reference swap or a dictionary write runs, and a view read there throws.
 - A view read outside every scope (workflow blocks, scripting, plugin facades) is an action of its own, so two such reads may answer different generations.
-- A component built from several state types takes one pin, builds from it, installs through `DeferredActivation.ActivateAcrossTypes` and rebuilds on a new generation of any input type. A deferred walk covers every key of its type, never only the changed ones.
+- A component built from several state types takes one pin, builds from it and rebuilds on a new generation of any input type. A deferred walk covers every key of its type, never only the changed ones.
 - Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>`, `IFeatureConfig<>` or `IConfigActionRunner`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
 - The plugin health view combines the pool assignment with the pool directory's live state, which no pin covers, so it
   reads the assignment through `IPoolAssignments`, which answers the applied generation as the generation guard reads
@@ -1000,7 +990,7 @@ A request that writes configuration is answered after every serving replica has 
 
 ### Plugin type registry writes happen on the current entry, under the type's gate
 
-A registry write made by the type catch-up happens only while the loaded configuration still holds the entry it was prepared for, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. Nothing under a lane gate waits for a configuration load. A plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
+A registry write made by the type catch-up happens only while the loaded configuration still holds the entry it was prepared for, through the `RegistryCommit` it was given. Everything that can fail or wait (the pull, the manifest gate, the module build) is prepared before. Every activation of a type takes `PluginTypeActivationGate` first, then its replica-local database lock, then the shared install gate. A plugin's workflow block write goes through the activation's `RegistryCommit` after the instance starts, so new block code never runs against the old instance.
 
 ### The plugin roll
 

@@ -12,8 +12,6 @@ public static class PluginRollAmbientTurn
         CurrentHandle.Value = handle;
         return handle;
     }
-
-    public static void Adopt(PluginRollTurnHandle turn) => CurrentHandle.Value = turn;
 }
 
 public sealed class PluginRollTurnHandle(string pluginTypeId, Guid intentId, Guid turnId) : IDisposable

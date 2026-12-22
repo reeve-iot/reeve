@@ -14,10 +14,7 @@ public interface IPluginInstanceManager
     Task StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
     Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
     Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
-    Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StopInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
     Task RestartInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
-    Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> RestartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
-    ValueTask<IAsyncDisposable> BeginSwapAsync(IReadOnlyCollection<Guid> instanceIds, CancellationToken cancellationToken);
     Task ReloadPluginInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
     Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken);
 
@@ -31,9 +28,6 @@ public interface IPluginInstanceManager
 
     IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances();
 
-
-    string? GetLoadedAssemblyPath(Guid instanceId) => null;
-
     IReadOnlyCollection<IDiscoveryProvider> GetDiscoveryProviders();
 
     IReadOnlyCollection<IDeviceOnboardingProvider> GetOnboardingProviders()
@@ -46,12 +40,6 @@ public interface IPluginInstanceManager
     Task<string?> GetPluginTypeIdAsync(Guid instanceId, CancellationToken ct = default);
 
     IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId);
-
-    Task StopAllAsync(CancellationToken cancellationToken);
-
-    string? GetLoadedAssemblySha(string assemblyPath);
-
-    IEnumerable<string> GetLoadedAssemblyPaths();
 
     void MarkRequiresRestart(Guid instanceId, string? reason);
 
@@ -69,21 +57,9 @@ public interface IPluginInstanceManager
 
     IReevePlugin? GetPlugin(Guid instanceId);
 
-    IReevePlugin? GetLoadedPlugin(Guid instanceId) => GetPlugin(instanceId);
-
-    IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) => GetLoadedPlugin(instanceId);
+    IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) => GetPlugin(instanceId);
 
     bool IsSupervised(Guid instanceId) => false;
 
-    bool IsSingleCopy(Guid instanceId) => false;
-
-    PluginIncarnation? GetPluginIncarnation(Guid instanceId);
-
-    Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId);
-
     IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId);
-
-    bool IsPermissionGranted(Guid instanceId, string permission) => false;
 }
-
-public readonly record struct PluginIncarnation(IReevePlugin Plugin, long Number);

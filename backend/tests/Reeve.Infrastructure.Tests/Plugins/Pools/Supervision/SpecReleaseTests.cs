@@ -29,7 +29,7 @@ public sealed class SpecReleaseTests
 
     public SpecReleaseTests()
     {
-        var manager = SupervisionManagers.Build(
+        var manager = TestPluginInstanceManagers.Build(
             TestPluginRuntimeRecords.Create(),
             scopes: new ServiceCollection().AddSingleton(ingestion).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
         var replica = Substitute.For<IReplicaIdentity>();
