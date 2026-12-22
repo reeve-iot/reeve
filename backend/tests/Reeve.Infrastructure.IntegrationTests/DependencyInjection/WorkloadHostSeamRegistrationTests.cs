@@ -222,7 +222,7 @@ public sealed class WorkloadHostSeamRegistrationTests
     }
 
     [Fact]
-    public void The_drain_stops_before_the_broadcaster_and_the_bus()
+    public void The_drain_stops_before_the_broadcaster()
     {
         var services = BaseServices();
         services.AddSingleton<IConfiguration>(Configuration());
@@ -233,10 +233,8 @@ public sealed class WorkloadHostSeamRegistrationTests
         var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType).ToList();
         hosted.Should().ContainSingle(t => t == typeof(PluginRollTurnDrain));
         hosted.IndexOf(typeof(PluginRollTurnDrain)).Should()
-            .BeGreaterThan(hosted.IndexOf(typeof(Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime)))
-            .And.BeGreaterThan(hosted.IndexOf(typeof(Reeve.Infrastructure.Cluster.RedisClusterBusLifetime)));
-        hosted.Should().Contain(typeof(Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime))
-            .And.Contain(typeof(Reeve.Infrastructure.Cluster.RedisClusterBusLifetime));
+            .BeGreaterThan(hosted.IndexOf(typeof(Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime)));
+        hosted.Should().Contain(typeof(Reeve.Infrastructure.Plugins.PluginInstallBroadcasterLifetime));
     }
 
     [Fact]

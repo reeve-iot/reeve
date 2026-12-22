@@ -35,10 +35,11 @@ public sealed class StepUpService(
     {
         var available = await ReadSecondFactorAvailabilityAsync(userId, cancellationToken);
 
-        var token = challengeStore.CreateChallenge(
+        var token = await challengeStore.CreateChallengeAsync(
             userId,
             FormatPurpose(purpose),
-            string.IsNullOrWhiteSpace(bindingVerifier) ? null : ChallengeBinding.Compute(bindingVerifier));
+            string.IsNullOrWhiteSpace(bindingVerifier) ? null : ChallengeBinding.Compute(bindingVerifier),
+            cancellationToken: cancellationToken);
 
         var methods = new List<string>(3);
         if (available.TotpConfirmed) { methods.Add("totp"); }
@@ -85,7 +86,7 @@ public sealed class StepUpService(
             return null;
         }
 
-        if (!challengeStore.Invalidate(challengeToken))
+        if (!await challengeStore.InvalidateAsync(challengeToken, cancellationToken))
         {
             return null;
         }
@@ -94,7 +95,7 @@ public sealed class StepUpService(
             new AppAuditEntry(userId, SuccessAuditAction, "User", userId,
                 new { method = "totp", purpose = purpose.ToString() }), cancellationToken);
 
-        return tokenStore.Mint(userId, purpose.Value);
+        return await tokenStore.MintAsync(userId, purpose.Value, cancellationToken);
     }
 
     public async Task<string?> VerifyBackupCodeAsync(Guid userId, string challengeToken, string? bindingVerifier, string backupCode, CancellationToken cancellationToken = default)
@@ -113,7 +114,7 @@ public sealed class StepUpService(
             return null;
         }
 
-        if (!challengeStore.Invalidate(challengeToken))
+        if (!await challengeStore.InvalidateAsync(challengeToken, cancellationToken))
         {
             return null;
         }
@@ -122,7 +123,7 @@ public sealed class StepUpService(
             new AppAuditEntry(userId, SuccessAuditAction, "User", userId,
                 new { method = "backup_code", purpose = purpose.ToString() }), cancellationToken);
 
-        return tokenStore.Mint(userId, purpose.Value);
+        return await tokenStore.MintAsync(userId, purpose.Value, cancellationToken);
     }
 
     /// <summary>
@@ -160,7 +161,7 @@ public sealed class StepUpService(
             return null;
         }
 
-        if (!challengeStore.Invalidate(challengeToken))
+        if (!await challengeStore.InvalidateAsync(challengeToken, cancellationToken))
         {
             return null;
         }
@@ -169,7 +170,7 @@ public sealed class StepUpService(
             new AppAuditEntry(userId, SuccessAuditAction, "User", userId,
                 new { method = "password", purpose = purpose.ToString() }), cancellationToken);
 
-        return tokenStore.Mint(userId, purpose.Value);
+        return await tokenStore.MintAsync(userId, purpose.Value, cancellationToken);
     }
 
     public async Task<StepUpProviderChallenge?> BeginProviderAsync(
@@ -180,7 +181,7 @@ public sealed class StepUpService(
             return null;
         }
 
-        var bound = challengeStore.Peek(challengeToken);
+        var bound = await challengeStore.PeekAsync(challengeToken, cancellationToken);
         if (bound is null || bound.UserId != userId)
         {
             return null;
@@ -258,7 +259,7 @@ public sealed class StepUpService(
             return null;
         }
 
-        if (!challengeStore.Invalidate(challengeToken))
+        if (!await challengeStore.InvalidateAsync(challengeToken, cancellationToken))
         {
             return null;
         }
@@ -267,12 +268,12 @@ public sealed class StepUpService(
             new AppAuditEntry(userId, SuccessAuditAction, "User", userId,
                 new { method = ProviderMethod, purpose = purpose.ToString() }), cancellationToken);
 
-        return tokenStore.Mint(userId, purpose.Value);
+        return await tokenStore.MintAsync(userId, purpose.Value, cancellationToken);
     }
 
     public async Task<string?> BeginWebAuthnAsync(Guid userId, string challengeToken, string? bindingVerifier, CancellationToken cancellationToken = default)
     {
-        if (PeekPurpose(challengeToken, userId) is null)
+        if (await PeekPurposeAsync(challengeToken, userId, cancellationToken) is null)
         {
             return null;
         }
@@ -287,7 +288,7 @@ public sealed class StepUpService(
 
     public async Task<string?> VerifyWebAuthnAsync(Guid userId, string challengeToken, string? bindingVerifier, string assertionResponseJson, CancellationToken cancellationToken = default)
     {
-        var purpose = PeekPurpose(challengeToken, userId);
+        var purpose = await PeekPurposeAsync(challengeToken, userId, cancellationToken);
         if (purpose is null)
         {
             return null;
@@ -331,14 +332,14 @@ public sealed class StepUpService(
             new AppAuditEntry(userId, SuccessAuditAction, "User", userId,
                 new { method = WebAuthnMethod, purpose = purpose.ToString() }), cancellationToken);
 
-        return tokenStore.Mint(userId, purpose.Value);
+        return await tokenStore.MintAsync(userId, purpose.Value, cancellationToken);
     }
 
-    public bool TryPeek(string stepUpToken, Guid userId, StepUpPurpose purpose)
-        => tokenStore.TryPeek(stepUpToken, userId, purpose);
+    public Task<bool> TryPeekAsync(string stepUpToken, Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default)
+        => tokenStore.TryPeekAsync(stepUpToken, userId, purpose, cancellationToken);
 
-    public bool TryRedeem(string stepUpToken, Guid userId, StepUpPurpose purpose)
-        => tokenStore.TryRedeem(stepUpToken, userId, purpose);
+    public Task<bool> TryRedeemAsync(string stepUpToken, Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default)
+        => tokenStore.TryRedeemAsync(stepUpToken, userId, purpose, cancellationToken);
 
     private readonly record struct SecondFactorAvailability(bool TotpConfirmed, bool WebAuthnActive, bool BackupAvailable);
 
@@ -368,7 +369,7 @@ public sealed class StepUpService(
             return null;
         }
 
-        var bound = challengeStore.Peek(challengeToken);
+        var bound = await challengeStore.PeekAsync(challengeToken, cancellationToken);
         if (bound is null || bound.UserId != userId) { return null; }
 
         if (!ChallengeBinding.Matches(bindingVerifier, bound.BindingChallenge))
@@ -380,20 +381,20 @@ public sealed class StepUpService(
             return null;
         }
 
-        var resolution = challengeStore.Resolve(challengeToken);
+        var resolution = await challengeStore.ResolveAsync(challengeToken, cancellationToken);
         if (resolution is null || resolution.UserId != userId || resolution.RateLimitExceeded) { return null; }
 
         return ParsePurpose(resolution.PrimaryMethod);
     }
 
-    private StepUpPurpose? PeekPurpose(string challengeToken, Guid userId)
+    private async Task<StepUpPurpose?> PeekPurposeAsync(string challengeToken, Guid userId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(challengeToken))
         {
             return null;
         }
 
-        var resolution = challengeStore.Peek(challengeToken);
+        var resolution = await challengeStore.PeekAsync(challengeToken, cancellationToken);
         if (resolution is null || resolution.UserId != userId) { return null; }
 
         return ParsePurpose(resolution.PrimaryMethod);

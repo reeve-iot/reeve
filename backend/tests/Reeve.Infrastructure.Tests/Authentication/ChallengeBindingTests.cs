@@ -50,28 +50,28 @@ public sealed class ChallengeBindingTests
     }
 
     [Fact]
-    public void The_in_memory_store_round_trips_the_commitment_and_Peek_surfaces_it()
+    public async Task The_in_memory_store_round_trips_the_commitment_and_Peek_surfaces_it()
     {
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var store = new InMemoryTotpChallengeStore(cache);
         var commitment = ChallengeBinding.Compute("verifier-abc");
 
-        var token = store.CreateChallenge(Guid.NewGuid(), "password", commitment);
+        var token = await store.CreateChallengeAsync(Guid.NewGuid(), "password", commitment);
 
-        store.Peek(token)!.BindingChallenge.Should().Be(commitment);
-        store.Resolve(token)!.BindingChallenge.Should().Be(commitment,
+        (await store.PeekAsync(token))!.BindingChallenge.Should().Be(commitment);
+        (await store.ResolveAsync(token))!.BindingChallenge.Should().Be(commitment,
             "a wrong-code attempt must not strip the binding off the entry it rewrites");
     }
 
     [Fact]
-    public void A_challenge_minted_without_a_commitment_is_readable_but_unbindable()
+    public async Task A_challenge_minted_without_a_commitment_is_readable_but_unbindable()
     {
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var store = new InMemoryTotpChallengeStore(cache);
 
-        var token = store.CreateChallenge(Guid.NewGuid(), "password");
+        var token = await store.CreateChallengeAsync(Guid.NewGuid(), "password");
 
-        store.Peek(token)!.BindingChallenge.Should().BeNull();
-        ChallengeBinding.Matches("anything", store.Peek(token)!.BindingChallenge).Should().BeFalse();
+        (await store.PeekAsync(token))!.BindingChallenge.Should().BeNull();
+        ChallengeBinding.Matches("anything", (await store.PeekAsync(token))!.BindingChallenge).Should().BeFalse();
     }
 }

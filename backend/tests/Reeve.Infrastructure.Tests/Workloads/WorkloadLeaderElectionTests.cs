@@ -1,6 +1,4 @@
 using AwesomeAssertions;
-using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
@@ -231,37 +229,7 @@ public sealed class WorkloadLeaderElectionTests
         await retry.DisposeAsync();
     }
 
-    private static WorkloadLeaderElection ElectionOver(IClusterMutexProvider provider) => new(provider, new SafeModeState(false, null));
-
-    [Fact]
-    public async Task Safe_mode_answers_null_and_asks_the_provider_for_nothing()
-    {
-        var provider = new ScriptedMutexProvider();
-        provider.Answer(new ScriptedMutex("workloads-engine"));
-        var election = new WorkloadLeaderElection(provider, new SafeModeState(true, "operator"));
-
-        var leadership = await election.TryAcquireAsync(CancellationToken.None).WaitAsync(Bound);
-
-        leadership.Should().BeNull("a safe-mode replica loads no plugins and must not lead the engine");
-        provider.Asked.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Leadership_follows_the_state_the_election_reads_at_each_call()
-    {
-        var state = Substitute.For<ISafeModeState>();
-        state.IsActive.Returns(true);
-        var provider = new ScriptedMutexProvider();
-        provider.Answer(new ScriptedMutex("workloads-engine"));
-        var election = new WorkloadLeaderElection(provider, state);
-        (await election.TryAcquireAsync(CancellationToken.None).WaitAsync(Bound)).Should().BeNull();
-
-        state.IsActive.Returns(false);
-        var leadership = await election.TryAcquireAsync(CancellationToken.None).WaitAsync(Bound);
-
-        leadership.Should().NotBeNull();
-        provider.Asked.Should().ContainSingle().Which.Key.Should().Be("workloads-engine");
-    }
+    private static WorkloadLeaderElection ElectionOver(IClusterMutexProvider provider) => new(provider);
 
     private static async Task LostAsync(CancellationToken lost)
     {

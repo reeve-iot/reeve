@@ -20,8 +20,6 @@ public sealed class LoginAddressLockApiTests : IDisposable
 
     private readonly ReeveApiFactory factory;
     private readonly WebApplicationFactory<Program> host;
-    private readonly WebApplicationFactory<Program> otherReplica;
-    private readonly string keyPrefix = $"lock{Guid.NewGuid():N}";
     private readonly string userName = $"lock-{Guid.NewGuid():N}"[..20];
 
     public LoginAddressLockApiTests(ReeveApiFactory factory)
@@ -29,13 +27,11 @@ public sealed class LoginAddressLockApiTests : IDisposable
         this.factory = factory;
         factory.ResetDatabaseAsync().GetAwaiter().GetResult();
         factory.CreateUserWithPasswordAsync(userName, SeedIds.HouseholdMemberRoleId, Password).GetAwaiter().GetResult();
-        host = Replica();
-        otherReplica = Replica();
+        host = StartHost();
     }
 
-    private WebApplicationFactory<Program> Replica(string? trustedNetworks = null) => factory.WithWebHostBuilder(builder =>
+    private WebApplicationFactory<Program> StartHost(string? trustedNetworks = null) => factory.WithWebHostBuilder(builder =>
     {
-        builder.UseSetting("RateLimiting:KeyPrefix", keyPrefix);
         builder.UseSetting("RateLimiting:Auth:PermitLimit", "1000");
         builder.UseSetting("ForwardedHeaders:Enabled", "true");
         builder.UseSetting(trustedNetworks is null ? "ForwardedHeaders:KnownProxies:0" : "ForwardedHeaders:TrustedNetworks", trustedNetworks ?? TrustedProxy);
@@ -43,16 +39,12 @@ public sealed class LoginAddressLockApiTests : IDisposable
         builder.ConfigureServices(services => services.AddSingleton<IStartupFilter, PeerAddressFromHeader>());
     });
 
-    public void Dispose()
-    {
-        host.Dispose();
-        otherReplica.Dispose();
-    }
+    public void Dispose() => host.Dispose();
 
     private Task<HttpResponseMessage> LoginAsync(string password, string peer, string? forwardedFor = null) =>
         LoginAsync(host, password, peer, forwardedFor);
 
-    private async Task<HttpResponseMessage> LoginAsync(WebApplicationFactory<Program> replica, string password, string peer, string? forwardedFor = null)
+    private async Task<HttpResponseMessage> LoginAsync(WebApplicationFactory<Program> target, string password, string peer, string? forwardedFor = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
         {
@@ -64,22 +56,7 @@ public sealed class LoginAddressLockApiTests : IDisposable
             request.Headers.Add("X-Forwarded-For", forwardedFor);
         }
 
-        return await replica.CreateClient().SendAsync(request);
-    }
-
-    [Fact]
-    public async Task Failures_on_one_replica_block_the_address_on_the_other_and_never_the_account()
-    {
-        for (var i = 0; i < MaxAttempts; i++)
-        {
-            (await LoginAsync(i % 2 == 0 ? host : otherReplica, "Wrong!Horse9", "198.51.100.9")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        }
-
-        using var blockedOnOther = await LoginAsync(otherReplica, Password, "198.51.100.9");
-        using var elsewhereOnOther = await LoginAsync(otherReplica, Password, "198.51.100.10");
-
-        blockedOnOther.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-        elsewhereOnOther.StatusCode.Should().Be(HttpStatusCode.OK);
+        return await target.CreateClient().SendAsync(request);
     }
 
     [Fact]
@@ -129,7 +106,7 @@ public sealed class LoginAddressLockApiTests : IDisposable
     [Fact]
     public async Task With_no_trust_list_an_ingress_on_a_private_network_has_its_clients_counted()
     {
-        using var defaults = Replica(trustedNetworks: "");
+        using var defaults = StartHost(trustedNetworks: "");
 
         for (var i = 0; i < MaxAttempts; i++)
         {
@@ -146,7 +123,7 @@ public sealed class LoginAddressLockApiTests : IDisposable
     [Fact]
     public async Task Configured_trusted_networks_replace_the_default_trust()
     {
-        using var narrowed = Replica(trustedNetworks: "192.0.2.0/24");
+        using var narrowed = StartHost(trustedNetworks: "192.0.2.0/24");
 
         for (var i = 0; i < MaxAttempts; i++)
         {

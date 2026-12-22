@@ -177,8 +177,6 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
             Runtime.CallResult.NotStarted { Reason: Runtime.NotStartedReason.RowGone } =>
                 "The virtual-devices plugin instance was deleted while the run started it. Seed the demo content again.",
             Runtime.CallResult.Failed failed => $"The virtual-devices plugin instance failed to start: {failed.Reason}",
-            Runtime.CallResult.SkippedSafeMode =>
-                "This replica runs in safe mode, which starts no plugin, so the virtual-devices plugin instance is not running.",
             _ => $"The virtual-devices plugin instance did not start on this replica ({result}).",
         };
     }

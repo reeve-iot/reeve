@@ -72,34 +72,6 @@ public sealed class PluginArtifactRefusalStatusTests
     }
 
     [Fact]
-    public async Task Unconfirmed_host_membership_is_retryable_for_repository_and_auto_update_endpoints()
-    {
-        var refusal = new PluginInstallFailedException(
-            PluginInstallFailedException.HostMembershipUnconfirmedReason,
-            "Live membership does not include this replica.");
-        var expected = new Refusal(
-            StatusCodes.Status503ServiceUnavailable,
-            StatusCodes.Status503ServiceUnavailable,
-            refusal.Reason,
-            refusal.Reason);
-
-        var repositoryService = Substitute.For<IPluginRepositoryService>();
-        repositoryService.InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), cancellationToken: Arg.Any<CancellationToken>())
-            .ThrowsAsyncForAnyArgs(refusal);
-        var repositoryResult = await CreateRepositoriesController(repositoryService)
-            .Install(RepoId, new InstallPluginFromRepositoryRequest("1.0.0", "Matter"), CancellationToken.None);
-
-        var marketplaceService = Substitute.For<IPluginMarketplaceService>();
-        marketplaceService.ApproveAutoUpdateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), cancellationToken: Arg.Any<CancellationToken>())
-            .ThrowsAsyncForAnyArgs(refusal);
-        var marketplaceResult = await CreateAutoUpdateController(marketplaceService)
-            .Approve(PluginTypeId, new ResolveParkedAutoUpdateRequest("2.0.0"), CancellationToken.None);
-
-        Describe(repositoryResult.Result).Should().BeEquivalentTo(expected);
-        Describe(marketplaceResult.Result).Should().BeEquivalentTo(expected);
-    }
-
-    [Fact]
     public async Task Auto_update_approval_separates_the_transient_artifact_refusal_from_the_permanent_ones()
     {
         var actual = new Dictionary<string, Refusal>();

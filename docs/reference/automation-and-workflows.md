@@ -148,7 +148,7 @@ A run already under way is never re-judged. A refusal is reported by door:
 
 - The trigger runner (every webhook fire goes through it) logs it once per verdict at Warning.
 - A script's `Host.TriggerWorkflowAsync` throws `WorkflowStartRefusedException` with the reason and the problems. The
-  reason is `NotAdmitted` when the concurrency mode or safe mode did not let the run start.
+  reason is `NotAdmitted` when the concurrency mode did not let the run start.
 - A debug execute answers the refusal and ends the session `Cancelled`. For the two findings reasons the answer is a
   400 with the findings under `diagnostics`.
 
@@ -825,7 +825,7 @@ list every 15 seconds and after each cancel.
 
 **Crash recovery.** Every replica runs the library's recovery sweep, and a row two replicas see is taken by exactly
 one. The interval, batch size, abandonment cutoff and give-up bound come from the `Workflow:Engine` settings. Signals
-between replicas (a `Restart` superseding their runs, a debugger command) travel on the cluster bus. A missed signal
+between replicas (a `Restart` superseding their runs, a debugger command) travel over Redis publish/subscribe. A missed signal
 is not a correctness failure, because the durable state is in Postgres. The cost is a takeover or a step, never a run
 that should not have started.
 
@@ -941,8 +941,7 @@ its body). The claimed row ends one of these ways:
   claimed and is retried about every five minutes. A run already older than the bound when its replica died gets one
   attempt.
 
-Recovery does not run while the host is in safe mode, and the rows wait for a normal boot. Suspensions and execution
-state are runtime state, protected only by database backup.
+Suspensions and execution state are runtime state, protected only by database backup.
 
 ## Webhook triggers
 

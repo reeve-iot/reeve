@@ -8,7 +8,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Devices;
@@ -39,7 +38,6 @@ public sealed class AuthService(
     ITotpService totpService,
     IWebAuthnService webAuthnService,
     IBackupCodeService backupCodeService,
-    ISafeModeState safeModeState,
     Reeve.Application.Authorization.IAuthorizationService authorizationService,
     IOidcHandoffStore oidcHandoffStore,
     IOptions<BabyMonitorOptions> babyMonitorOptionsAccessor,
@@ -65,14 +63,13 @@ public sealed class AuthService(
     private readonly ITotpService totpService = totpService;
     private readonly IWebAuthnService webAuthnService = webAuthnService;
     private readonly IBackupCodeService backupCodeService = backupCodeService;
-    private readonly ISafeModeState safeModeState = safeModeState;
     private readonly IOidcHandoffStore oidcHandoffStore = oidcHandoffStore;
     private readonly bool babyMonitorEnabled = babyMonitorOptionsAccessor.Value.Enabled;
 
     public async Task<LoginResponse> LoginAsync(LoginRequest request, IPAddress? clientAddress, CancellationToken cancellationToken = default)
     {
         var settings = await oidcSettings.ReadAsync(cancellationToken);
-        if (settings.DisableLocalLogin && !safeModeState.IsActive)
+        if (settings.DisableLocalLogin && !oidcOptions.AdministratorPasswordSignIn)
         {
             domainMetrics.RecordAuthLogin(LoginFailureOutcome);
             throw new LocalLoginDisabledException();
@@ -81,10 +78,10 @@ public sealed class AuthService(
         var now = systemClock.UtcNow;
         User? user = null;
 
-        var safeModeBypass = settings.DisableLocalLogin;
-        if (safeModeBypass)
+        var administratorsOnly = settings.DisableLocalLogin;
+        if (administratorsOnly)
         {
-            user = await RequireSafeModeAdministratorAsync(request, now, cancellationToken);
+            user = await RequireAdministratorAsync(request, now, cancellationToken);
         }
 
         var attempt = await loginAttemptGate.BeginAsync(clientAddress, cancellationToken);
@@ -92,7 +89,7 @@ public sealed class AuthService(
 
         try
         {
-            if (!safeModeBypass)
+            if (!administratorsOnly)
             {
                 user = await FindUserByUserNameAsync(request.UserName, cancellationToken);
             }
@@ -105,9 +102,9 @@ public sealed class AuthService(
 
             await loginAttemptGate.ReturnAsync(attempt, CancellationToken.None);
 
-            if (safeModeBypass)
+            if (administratorsOnly)
             {
-                dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.safe_mode_bypass", "auth", "Administrator's password accepted while local login is disabled, allowed by safe mode. The entry saved with it says whether a session, a password change or a second-factor challenge followed.", null, now));
+                dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.administrator_password_used", "auth", "Administrator's password accepted while local login is disabled, allowed by the administrator password sign-in setting. The entry saved with it says whether a session, a password change or a second-factor challenge followed.", null, now));
             }
 
             await LoadUserRelationsAsync(user, cancellationToken);
@@ -153,12 +150,12 @@ public sealed class AuthService(
         }
     }
 
-    private async Task<User?> RequireSafeModeAdministratorAsync(LoginRequest request, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<User?> RequireAdministratorAsync(LoginRequest request, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var user = await FindUserByUserNameAsync(request.UserName, cancellationToken);
         if (!await HoldsAdministratorRoleAsync(user, cancellationToken))
         {
-            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user?.Id, "auth.login.safe_mode_refused", "auth", "Local login refused in safe mode: only an administrator may sign in with a password.", null, now));
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user?.Id, "auth.login.administrator_password_refused", "auth", "Local login refused while it is disabled: only an administrator may sign in with a password.", null, now));
             await dbContext.SaveChangesAsync(cancellationToken);
             domainMetrics.RecordAuthLogin(LoginFailureOutcome);
             throw new LocalLoginDisabledException();
@@ -236,7 +233,7 @@ public sealed class AuthService(
                 .ToArray()
             : [];
 
-        return new LoginOptionsResponse(!settings.DisableLocalLogin, providers);
+        return new LoginOptionsResponse(!settings.DisableLocalLogin || oidcOptions.AdministratorPasswordSignIn, providers);
     }
 
     public async Task<AuthSessionResponse> ChangeBootstrapPasswordAsync(string bootstrapToken, string currentPassword, string newPassword, CancellationToken cancellationToken = default)
@@ -353,7 +350,7 @@ public sealed class AuthService(
     }
 
     public async Task CreatePasswordAsync(
-        Guid userId, string newPassword, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+        Guid userId, string newPassword, Func<CancellationToken, Task<bool>>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.AccountSelfService, caller, "Creating a password is refused.");
         var user = await dbContext.Users
@@ -372,10 +369,7 @@ public sealed class AuthService(
 
         passwordPolicyValidator.Validate(newPassword);
 
-        if (commitGate is not null && !commitGate())
-        {
-            throw new StepUpRequiredException();
-        }
+        await using var gate = await StepUpGate.PassAsync(dbContext, commitGate, cancellationToken);
 
         var now = systemClock.UtcNow;
 
@@ -385,6 +379,7 @@ public sealed class AuthService(
         dbContext.AuditEntries.Add(new AuditEntry(
             Guid.NewGuid(), userId, "auth.password.created", "auth", "User set a first password on their account.", null, now));
         await dbContext.SaveChangesAsync(cancellationToken);
+        await gate.CommitAsync(cancellationToken);
     }
 
     public async Task LogoutAsync(Guid userId, CancellationToken cancellationToken = default)

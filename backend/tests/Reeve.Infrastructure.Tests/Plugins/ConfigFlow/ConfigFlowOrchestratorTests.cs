@@ -57,6 +57,15 @@ public sealed partial class ConfigFlowOrchestratorTests
         captured!.Requested.Codes.Should().BeEmpty();
     }
 
+    private static (OAuthStepHandler Handler, Reeve.Infrastructure.Authentication.OneTime.IOneTimeTokens Tokens) PopupCallback()
+    {
+        var tokens = new Reeve.Infrastructure.Tests.Plugins.OAuth.InMemoryOneTimeTokens();
+        var handler = new OAuthStepHandler(tokens, Options.Create(new PluginOAuthOptions()), Substitute.For<IAuditWriter>(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<OAuthStepHandler>.Instance,
+            Reeve.Infrastructure.Tests.Plugins.OAuth.PluginOAuthEgressTests.AdmittingEveryTokenEndpoint());
+        return (handler, tokens);
+    }
+
     private static ConfigFlowOrchestrator BuildOrchestrator(
         IConfigFlowStore store,
         PluginRegistry registry,
@@ -84,7 +93,8 @@ public sealed partial class ConfigFlowOrchestratorTests
         Reeve.Infrastructure.Plugins.OAuth.IPluginOAuthEgress? oauthEgress = null,
         Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null,
         Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory? issueRegistries = null,
-        Reeve.Infrastructure.Plugins.Flows.IPluginFlows? pluginFlows = null)
+        Reeve.Infrastructure.Plugins.Flows.IPluginFlows? pluginFlows = null,
+        Reeve.Infrastructure.Authentication.OneTime.IOneTimeTokens? oneTimeTokens = null)
     {
         auditWriter ??= Substitute.For<IAuditWriter>();
         var mgmtService = managementService ?? Substitute.For<IPluginManagementService>();
@@ -122,7 +132,7 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         var oauthOptions = Options.Create(new PluginOAuthOptions());
         var oauthHandler = new OAuthStepHandler(
-            redis,
+            oneTimeTokens ?? new Reeve.Infrastructure.Tests.Plugins.OAuth.InMemoryOneTimeTokens(),
             oauthOptions,
             auditWriter,
             loggerFactory.CreateLogger<OAuthStepHandler>(),
@@ -1755,19 +1765,19 @@ public sealed partial class ConfigFlowOrchestratorTests
         return resolver;
     }
 
-    private static string StoredOAuthState(IConnectionMultiplexer redis) =>
-        redis.GetDatabase().ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(IDatabase.StringSetAsync))
-            .Select(call => call.GetArguments()[1]?.ToString())
-            .First(value => value?.Contains("flowId", StringComparison.Ordinal) == true)!;
+    private static async Task<string> StoredClientSecretAsync(OAuthStepHandler popup, ConfigFlowSubmitResult.NextStep next)
+    {
+        var state = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(next.Step.OAuthAuthorizationUrl!).Query)["state"].ToString();
+        return (await popup.PeekStateAsync(state, CancellationToken.None))!.ClientSecret;
+    }
 
     [Fact]
     public async Task A_reference_submitted_as_the_client_secret_over_HTTP_reaches_the_OAuth_state_resolved()
     {
         var factory = new CredentialsThenOAuth2PluginFactory("clientSecret");
-        var redis = Substitute.For<IConnectionMultiplexer>();
+        var popup = PopupCallback();
         var authorization = Substitute.For<Reeve.Application.Authorization.IAuthorizationService>();
-        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), redis: redis,
+        var orchestrator = BuildOrchestrator(new InMemoryConfigFlowStore(), BuildRegistry(factory), oneTimeTokens: popup.Tokens,
             secretResolver: ResolverReturningLiteral(), authorization: authorization);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         var answers = HttpAnswers($$"""{"clientId":"cid","clientSecret":"{{SecretReference}}"}""");
@@ -1775,10 +1785,9 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         var result = await orchestrator.SubmitAsync(TestUserId, flowId, "credentials", answers, CancellationToken.None);
 
-        result.Should().BeOfType<ConfigFlowSubmitResult.NextStep>().Which.Step.Mode.Should().Be(ConfigFlowStepMode.OAuth2);
-        var state = StoredOAuthState(redis);
-        state.Should().Contain(ResolvedLiteral);
-        state.Should().NotContain(SecretReference);
+        var next = result.Should().BeOfType<ConfigFlowSubmitResult.NextStep>().Subject;
+        next.Step.Mode.Should().Be(ConfigFlowStepMode.OAuth2);
+        (await StoredClientSecretAsync(popup.Handler, next)).Should().Be(ResolvedLiteral);
         await authorization.Received(1).EnsurePermissionAsync(TestUserId,
             Reeve.Domain.Permissions.PermissionCodes.SecretsBind, Arg.Any<CancellationToken>());
     }
@@ -1787,9 +1796,9 @@ public sealed partial class ConfigFlowOrchestratorTests
     public async Task A_reference_submitted_in_an_earlier_step_is_accepted_after_the_Redis_round_trip()
     {
         var factory = new CredentialsThenOAuth2PluginFactory("clientSecret", viaInfoStep: true);
-        var redis = Substitute.For<IConnectionMultiplexer>();
+        var popup = PopupCallback();
         var store = new InMemoryConfigFlowStore();
-        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), redis: redis, secretResolver: ResolverReturningLiteral());
+        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), oneTimeTokens: popup.Tokens, secretResolver: ResolverReturningLiteral());
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         await orchestrator.SubmitAsync(TestUserId, flowId, "credentials",
             HttpAnswers($$"""{"clientId":"cid","clientSecret":"{{SecretReference}}"}"""), CancellationToken.None);
@@ -1798,8 +1807,9 @@ public sealed partial class ConfigFlowOrchestratorTests
         var result = await orchestrator.SubmitAsync(TestUserId, flowId, "confirm",
             new Dictionary<string, object?>(), CancellationToken.None);
 
-        result.Should().BeOfType<ConfigFlowSubmitResult.NextStep>().Which.Step.Mode.Should().Be(ConfigFlowStepMode.OAuth2);
-        StoredOAuthState(redis).Should().Contain(ResolvedLiteral);
+        var next = result.Should().BeOfType<ConfigFlowSubmitResult.NextStep>().Subject;
+        next.Step.Mode.Should().Be(ConfigFlowStepMode.OAuth2);
+        (await StoredClientSecretAsync(popup.Handler, next)).Should().Be(ResolvedLiteral);
     }
 
     [Theory]
@@ -2148,35 +2158,23 @@ public sealed partial class ConfigFlowOrchestratorTests
     [InlineData(true)]
     public async Task An_oauth_step_submit_that_does_not_complete_leaves_the_tokens_for_the_next_submit(bool savingFailsInsteadOfCallerGivingUp)
     {
-        var parked = new Dictionary<string, RedisValue>();
-        var db = Substitute.For<IDatabase>();
-        db.StringGetDeleteAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>())
-            .Returns(ci => parked.Remove((string)ci.Arg<RedisKey>()!, out var value) ? value : RedisValue.Null);
-        var redis = Substitute.For<IConnectionMultiplexer>();
-        redis.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(db);
+        var popup = PopupCallback();
         var dataProtection = new ServiceCollection().AddDataProtection().Services.BuildServiceProvider()
             .GetRequiredService<IDataProtectionProvider>();
         var factory = new HangingOAuth2PluginFactory();
         var store = new InMemoryConfigFlowStore();
-        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), redis: redis, dataProtection: dataProtection);
+        var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), dataProtection: dataProtection, oneTimeTokens: popup.Tokens);
         var (flowId, _) = await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
         await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
-        var pendingKey = OAuthStepHandler.BuildPendingTokensKey(flowId, "oauth-step");
         var protector = dataProtection.CreateProtector(PluginOAuthClientTokenStore.DataProtectorPurpose);
-        parked[pendingKey] = System.Text.Json.JsonSerializer.Serialize(
-            new PendingOAuthTokens(protector.Protect("access"), null, DateTimeOffset.UtcNow.AddHours(1), "read"),
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        await popup.Handler.SavePendingTokensAsync(flowId, "oauth-step",
+            new PendingOAuthTokens(protector.Protect("access"), null, DateTimeOffset.UtcNow.AddHours(1), "read"), CancellationToken.None);
         using var callerGone = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
         factory.Hang = !savingFailsInsteadOfCallerGivingUp;
         store.FailNextSave = savingFailsInsteadOfCallerGivingUp;
 
         var incomplete = () => orchestrator.SubmitAsync(TestUserId, flowId, "oauth-step", new Dictionary<string, object?>(), callerGone.Token);
         await incomplete.Should().ThrowAsync<Exception>();
-        foreach (var call in db.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(IDatabase.StringSetAsync)))
-        {
-            if ((string?)(RedisKey)call.GetArguments()[0]! == pendingKey)
-                parked[pendingKey] = (RedisValue)call.GetArguments()[1]!;
-        }
         factory.Hang = false;
         var next = await orchestrator.SubmitAsync(TestUserId, flowId, "oauth-step", new Dictionary<string, object?>(), CancellationToken.None);
 

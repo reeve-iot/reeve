@@ -151,7 +151,7 @@ CREATE DATABASE reeve_cluster_store OWNER reeve_cluster_store TEMPLATE template0
 ```
 
 The backend installs the store when it starts. Everything in the schema is
-disposable, so it needs no backup. When the Microsoft.Orleans package or the Reeve store revision changes, the release is
+disposable, so it needs no backup. When Microsoft.Orleans' PostgreSQL scripts or the Reeve store revision change, the release is
 a full stop: the backend refuses to change the store while other replicas are running, and the first start after the
 stop drops the schema `cluster` and installs it again; whatever was made to depend on the schema (views, foreign keys) goes with it, and nothing else in the database is touched. After a restore of the
 application database the schema has to be dropped ([backup and restore](backup-and-restore.md#restoring)).
@@ -194,7 +194,7 @@ redis:
       size: 2Gi
 ```
 
-The built-in Redis accepts unauthenticated connections unless you give it a password. It holds the session store, and
+The built-in Redis accepts unauthenticated connections unless you give it a password. It holds flow state and device observations, and
 plugin workloads run in the release namespace by default, so set a password, and add a
 [network policy](deployment.md#network-policy) of your own that admits only the backend pods:
 
@@ -713,8 +713,8 @@ replicaCount: 3
 ```
 
 The chart renders no HorizontalPodAutoscaler: a plugin roll waits for the active silos of the backend cluster, so you scale by changing
-`replicaCount`. Rate-limit
-counters live in Redis, so a per-user limit holds across replicas with no setting.
+`replicaCount`. Rate limits
+count per replica, so N replicas allow up to N times as many tries.
 
 `replicaCount` controls the backend and is also the frontend default. Set `frontend.replicaCount` to scale the
 stateless frontend independently. The pods of each prefer different nodes (a preferred hostname anti-affinity):

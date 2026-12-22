@@ -12,17 +12,16 @@ internal static class RealtimeRegistration
 {
     public static void AddReeveRealtime(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSignalR().AddReeveRedisBackplane();
+        services.AddSignalR();
+        services.AddSingleton(typeof(HubLifetimeManager<>), typeof(RelayHubLifetimeManager<>));
         services.AddHostedService<Reeve.Api.Workloads.WorkloadReauthSweepService>();
         services.AddSingleton<Reeve.Api.Flows.FlowSubmitRouter>();
         services.AddHostedService<Reeve.Api.Flows.FlowSubmitRelayHandlers>();
         services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();
-        services.AddSingleton<IUserConnectionRegistry, UserConnectionRegistry>();
         services.AddSingleton<Reeve.Api.Hubs.CredentialConnectionRegistry>();
         services.AddSingleton<Reeve.Api.Hubs.AdminConnectionRegistry>();
-        services.AddAdminPermissionRevalidationOptions(configuration);
-        services.AddScoped<Reeve.Api.Hubs.IAdminPermissionLookup, Reeve.Api.Hubs.DatabaseAdminPermissionLookup>();
-        services.AddHostedService<Reeve.Api.Hubs.AdminPermissionRevalidationService>();
+        services.AddSingleton<Reeve.Api.Hubs.SocketAccessRecheckService>();
+        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Api.Hubs.SocketAccessRecheckService>());
         services.AddSingleton<Reeve.Application.Authentication.IHubCredentialRevocationNotifier, Reeve.Api.Hubs.HubCredentialRevocationNotifier>();
         services.AddHostedService<Reeve.Api.Hubs.HubCredentialRevocationListener>();
         services.AddOptions<Reeve.Api.Hubs.HubCredentialRevalidationOptions>()
@@ -45,7 +44,6 @@ internal static class RealtimeRegistration
         services.AddSingleton<Reeve.Api.Realtime.SignalRBabyMonitorMessageSender>();
         services.AddSingleton<Reeve.Application.BabyMonitor.IBabyMonitorMessageSender>(sp => sp.GetRequiredService<Reeve.Api.Realtime.SignalRBabyMonitorMessageSender>());
         services.AddSingleton<IWorkflowExecutionNotifier, Reeve.Api.Services.WorkflowExecutionNotifier>();
-        services.AddWorkflowWatcherServices();
         services.AddSingleton<Reeve.Application.Automations.IWorkflowDebugNotifier, Reeve.Api.Services.WorkflowDebugNotifier>();
     }
 

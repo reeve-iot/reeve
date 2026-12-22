@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using Reeve.Api.IntegrationTests.BackendCluster;
 using Reeve.Application.Authentication;
 using Reeve.Application.Devices;
 using Reeve.Domain.Entities;
@@ -245,6 +246,7 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
 {
     private readonly string postgresConnectionString;
     private readonly string redisConnectionString;
+    private readonly ApiSilos silos = new();
 
     public TestClock Clock { get; } = new(new DateTimeOffset(2026, 4, 28, 10, 0, 0, TimeSpan.Zero));
 
@@ -282,6 +284,7 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        silos.AddTo(builder);
         builder.UseSetting("Bootstrap:WatchdogEnabled", "false");
         builder.UseSetting("BootstrapAdmin:InitialPassword", "TestPassword123!");
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");
@@ -289,10 +292,12 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", postgresConnectionString);
         builder.UseSetting("Redis:ConnectionString", redisConnectionString);
         builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
-        builder.UseSetting("RateLimiting:KeyPrefix", $"it-replica-{Guid.NewGuid():N}");
         builder.UseSetting("OpenTelemetry:EnableRedisInstrumentation", "false");
         builder.UseSetting("DetailedErrors", "true");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-replica-{Guid.NewGuid():N}");
+        builder.UseSetting(
+            Reeve.Infrastructure.BackendCluster.BackendClusterOptions.SiloPortSetting,
+            HostedDefaultSilo.FreePortPair().Silo.ToString(System.Globalization.CultureInfo.InvariantCulture));
         foreach (var (key, value) in Settings)
         {
             builder.UseSetting(key, value);
@@ -381,6 +386,12 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
 
             ConfigureReplicaServices?.Invoke(services);
         });
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        silos.AssertNoneDied();
     }
 
     private sealed class GitHubResponderHandler(TotpReplicaApiFactory factory) : HttpMessageHandler

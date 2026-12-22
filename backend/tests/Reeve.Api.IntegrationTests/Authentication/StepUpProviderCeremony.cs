@@ -35,7 +35,7 @@ internal static class StepUpProviderCeremonyArrangement
 
             var original = services.Last(descriptor => descriptor.ServiceType == typeof(IStepUpTokenStore));
             services.Remove(original);
-            services.AddSingleton<IStepUpTokenStore>(provider =>
+            services.AddScoped<IStepUpTokenStore>(provider =>
                 new RecordingStepUpTokenStore(
                     (IStepUpTokenStore)ActivatorUtilities.CreateInstance(provider, original.ImplementationType!), mints));
         }));
@@ -317,16 +317,16 @@ internal sealed class StepUpProviderCeremony : IDisposable
             RolesClaimName: null);
     }
 
-    public bool Redeem(string token, Guid userId, StepUpPurpose purpose)
+    public async Task<bool> RedeemAsync(string token, Guid userId, StepUpPurpose purpose)
     {
         using var scope = host.Services.CreateScope();
-        return scope.ServiceProvider.GetRequiredService<IStepUpService>().TryRedeem(token, userId, purpose);
+        return await scope.ServiceProvider.GetRequiredService<IStepUpService>().TryRedeemAsync(token, userId, purpose);
     }
 
-    public bool Peek(string token, Guid userId, StepUpPurpose purpose)
+    public async Task<bool> PeekAsync(string token, Guid userId, StepUpPurpose purpose)
     {
         using var scope = host.Services.CreateScope();
-        return scope.ServiceProvider.GetRequiredService<IStepUpService>().TryPeek(token, userId, purpose);
+        return await scope.ServiceProvider.GetRequiredService<IStepUpService>().TryPeekAsync(token, userId, purpose);
     }
 
     private async Task<string> BeginThroughAsync(string issuer)
@@ -376,9 +376,9 @@ internal sealed record StepUpMint(Guid UserId, StepUpPurpose Purpose, string Tok
 
 internal sealed class RecordingStepUpTokenStore(IStepUpTokenStore inner, List<StepUpMint> mints) : IStepUpTokenStore
 {
-    public string Mint(Guid userId, StepUpPurpose purpose)
+    public async Task<string> MintAsync(Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default)
     {
-        var token = inner.Mint(userId, purpose);
+        var token = await inner.MintAsync(userId, purpose, cancellationToken);
         lock (mints)
         {
             mints.Add(new StepUpMint(userId, purpose, token));
@@ -387,9 +387,13 @@ internal sealed class RecordingStepUpTokenStore(IStepUpTokenStore inner, List<St
         return token;
     }
 
-    public bool TryPeek(string token, Guid userId, StepUpPurpose purpose) => inner.TryPeek(token, userId, purpose);
+    public Task<bool> TryPeekAsync(
+        string token, Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default) =>
+        inner.TryPeekAsync(token, userId, purpose, cancellationToken);
 
-    public bool TryRedeem(string token, Guid userId, StepUpPurpose purpose) => inner.TryRedeem(token, userId, purpose);
+    public Task<bool> TryRedeemAsync(
+        string token, Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default) =>
+        inner.TryRedeemAsync(token, userId, purpose, cancellationToken);
 }
 
 internal sealed class StubOidcBackchannel : IOidcBackchannelClient

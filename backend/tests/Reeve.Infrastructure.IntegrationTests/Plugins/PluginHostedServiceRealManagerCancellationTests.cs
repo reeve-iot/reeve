@@ -89,7 +89,6 @@ public sealed class PluginHostedServiceRealManagerCancellationTests
                 loggerFactory.CreateLogger<PluginOrphanArtifactBootReporter>()),
             scopeFactory,
             new TablePluginInstanceRowStore(scopeFactory),
-            new Reeve.Application.Bootstrap.SafeModeState(false, null),
             new PluginStartupState(),
             new ServingReplicaPhase(),
             TimeProvider.System,

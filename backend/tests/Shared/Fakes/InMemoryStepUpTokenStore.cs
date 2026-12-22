@@ -16,7 +16,7 @@ public sealed class InMemoryStepUpTokenStore(ISystemClock systemClock) : IStepUp
 
     private sealed record Entry(Guid UserId, StepUpPurpose Purpose, DateTimeOffset ExpiresAtUtc);
 
-    public string Mint(Guid userId, StepUpPurpose purpose)
+    public Task<string> MintAsync(Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default)
     {
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
             .Replace('+', '-').Replace('/', '_').TrimEnd('=');
@@ -28,32 +28,32 @@ public sealed class InMemoryStepUpTokenStore(ISystemClock systemClock) : IStepUp
         }
 
         tokens[Key(token)] = new Entry(userId, purpose, now + StepUpTokenConstants.Expiry);
-        return token;
+        return Task.FromResult(token);
     }
 
-    public bool TryPeek(string token, Guid userId, StepUpPurpose purpose)
+    public Task<bool> TryPeekAsync(string token, Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(token) || !tokens.TryGetValue(Key(token), out var entry))
         {
-            return false;
+            return Task.FromResult(false);
         }
 
-        return Matches(entry, userId, purpose, systemClock.UtcNow);
+        return Task.FromResult(Matches(entry, userId, purpose, systemClock.UtcNow));
     }
 
-    public bool TryRedeem(string token, Guid userId, StepUpPurpose purpose)
+    public Task<bool> TryRedeemAsync(string token, Guid userId, StepUpPurpose purpose, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(token))
         {
-            return false;
+            return Task.FromResult(false);
         }
 
         if (!tokens.TryRemove(Key(token), out var entry))
         {
-            return false;
+            return Task.FromResult(false);
         }
 
-        return Matches(entry, userId, purpose, systemClock.UtcNow);
+        return Task.FromResult(Matches(entry, userId, purpose, systemClock.UtcNow));
     }
 
     private static bool Matches(Entry entry, Guid userId, StepUpPurpose purpose, DateTimeOffset now) =>

@@ -137,7 +137,7 @@ public sealed class StoredSecretsController(
         if (!TryGetCurrentUserId(out var userId)) return Unauthorized();
         if (!await IsAllowedAsync(userId, ct)) return Forbid();
         deploymentCapabilities.Ensure(CapabilitySwitches.SecretReveal, CapabilityCaller.Actor, "Revealing a stored secret value is refused.");
-        if (!stepUp.TryRedeem(request.StepUpToken, userId, StepUpPurpose.RevealSecret))
+        if (!await stepUp.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.RevealSecret, ct))
             return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, "step_up_required"));
         if (request.Location.Kind == StoredSecretLocationKinds.Workload)
             return await RevealWorkloadAsync(request, userId, ct);

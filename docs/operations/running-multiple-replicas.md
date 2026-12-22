@@ -29,7 +29,7 @@ Every replica is a silo of the backend cluster ([the backend cluster](../archite
 | Requirement | Why |
 |---|---|
 | A non-blank `REPLICA_ID` or `Workflow:Engine:ReplicaId`, unique to each replica | Recovery boot state, workflow run state, cluster membership and the replica id plugins read (`IPluginHostServices.ReplicaId`) use this one identity. Start-up refuses a host without either setting and names both in its error. Duplicate ids make replicas overwrite the same membership entry and can make both believe they own exclusive work ([replica identity](#replica-identity-and-status)). |
-| Redis reachable, and the same `RateLimiting:KeyPrefix` on every replica | Every rate-limit budget counts in Redis. Replicas on different prefixes or Redis instances each grant the full budget. Redis is mandatory on every deployment, a single replica included ([Redis in a cluster](#redis-in-a-cluster)). |
+| Redis reachable | Redis is mandatory on every deployment, a single replica included ([Redis in a cluster](#redis-in-a-cluster)). |
 | `ForwardedHeaders:Enabled=true` (the chart's default), the ingress inside the trusted networks (the private ranges unless `forwardedHeaders.trustedNetworks` is set), and every proxy in front of the ingress counted in `forwardedHeaders.forwardLimit`, trusted and passing the client address on | Otherwise the per-address sign-in and 2FA limits and the failed-login lock see the ingress's address for every client. One client can then spend every user's budget, and one person's wrong passwords block everyone. Every replica must carry the same trust configuration, or the lock counts differently on each. See [configuration](configuration.md#redis-rate-limiting-and-shedding). |
 | Migrations applied once | Leave boot migration on and rely on the initializer lock, or set `Database:Startup:RunMigrationsOnStartup=false` on the serving replicas and run one migrate-only job. |
 | Session-affine routes for both database pools | Object-storage admission uses session-level advisory locks on the dedicated gate pool, outside caller transactions, and on the application pool inside joined transactions. A statement error can leave a lock on that physical session, so a transaction-pooling proxy must not reassign either session without clearing advisory locks. Use direct PostgreSQL or session pooling for `Database:ObjectStoragePool` and `Database:Pool`. |
@@ -82,9 +82,9 @@ runs only in its pool, so the walk is how the job reaches it from a replica that
 
 ## Load balancing without session affinity
 
-The ingress needs no session affinity. Plain round-robin works, and so does a controller with no cookie persistence at all, such as Cilium's Gateway API implementation. The web application and the companion app open the hub WebSocket directly instead of negotiating a connection id first, so one connection is one request, and the Redis backplane carries every group and broadcast to whichever replica holds the socket. The route to the backend must pass WebSocket upgrades, because nothing falls back to server-sent events or long polling.
+The ingress needs no session affinity. Plain round-robin works, and so does a controller with no cookie persistence at all, such as Cilium's Gateway API implementation. The web application and the companion app open the hub WebSocket directly instead of negotiating a connection id first, so one connection is one request, and the cluster bus carries every group and broadcast to whichever replica holds the socket. The route to the backend must pass WebSocket upgrades, because nothing falls back to server-sent events or long polling.
 
-Everything else a client does across requests (sessions, OIDC, passkey and TOTP challenges, config flows, plugin OAuth, widget previews) is held in Redis, PostgreSQL or a signed cookie, whatever the replica count. A repair flow is held in the memory of one replica and reachable from all of them. Every named rate-limit budget is shared by all replicas through Redis, and every second-factor attempt, challenge and one-time token is spent atomically there. See [authentication](../architecture/security/authentication.md).
+Everything else a client does across requests (sessions, OIDC, passkey and TOTP challenges, config flows, plugin OAuth, widget previews) is held in Redis, PostgreSQL or a signed cookie, whatever the replica count. A repair flow is held in the memory of one replica and reachable from all of them. Every second-factor attempt, challenge and one-time token is spent atomically in PostgreSQL. Rate limits count per replica. See [authentication](../architecture/security/authentication.md).
 
 ### Clients that negotiate need affinity
 
@@ -132,7 +132,7 @@ A config flow runs every submit on the replica that started it, because a plugin
 
 ### What trails a change made on another replica
 
-Plugin install and instance changes, config and repair flows, the recovery restart, workflow deletion, the object-storage switch, safe-mode sign-in, the identity-provider session refresh and the second-factor counters hold on any replica. The behaviours below remain per replica. Cookie affinity hides some of them from the user who made the change, but not from anyone else, so adding it does not fix them.
+Plugin install and instance changes, config and repair flows, the recovery restart, workflow deletion, the object-storage switch, safe-mode sign-in and the second-factor counters hold on any replica. The behaviours below remain per replica. Cookie affinity hides some of them from the user who made the change, but not from anyone else, so adding it does not fix them.
 
 | Area | Effect behind round-robin |
 |---|---|
@@ -366,8 +366,8 @@ With a synchronous PostgreSQL standby a commit waits for the standby before it i
 | Peer plugin calls | Resolve through the instances that run on the replica and those that run in a pool, each instance once. A call to the second kind goes to the instance in its pool. |
 | Recovery restart | Stops exactly the replica it names, and answers 202 only once that replica has confirmed it reset its failure count and is stopping. A fenced or safe-mode replica is reached too. An unnamed restart reads the roster of running replicas. It restarts this replica when the roster holds no other, and otherwise answers 400 (`RECOVERY_RESTART_TARGET_REQUIRED`), so name an id from `GET /api/admin/recovery/status`. A roster that cannot be read within 2 s answers 503. An id no running replica has is a 404. A replica that did not take the request is a 503, one that did not answer in time a 504, and one whose handler failed a 502. A replica that is not running cannot have its streak reset from the Cluster tab, but it self-heals into safe mode on its next boot attempt, after which "Exit safe mode and restart" works. A retry after a 504 that names the same id restarts the new process if the first one has already relaunched. A script that restarts a multi-replica deployment should read the replica ids from `GET /api/admin/recovery/status` first and always send `replicaId`. It should retry a 503 after its `Retry-After`, treat a 504 or 502 as an unknown outcome and reload the status before trying again, and stop on a 404. |
 | A replica in safe mode | See [below](#a-replica-in-safe-mode). |
-| The workflow debugger | The paused run lives in the memory of the replica that executes it. A step, resume or kill arriving on another replica is published on the cluster bus and applied by the replica holding the run, and its pause events reach every replica's hub through the backplane. A command lost to a Redis disconnect does nothing: the run stays paused until the command is sent again or the orphan timeout kills it. A replica that dies mid-run takes the run with it. |
-| Sign-in and second-factor limits | Every attempt counter, challenge and one-time token, and every named rate-limit budget, is counted or consumed in one atomic step in Redis or PostgreSQL, so requests spread across replicas get no more tries than one replica allows. The named budgets and the failed-login gate fail closed while Redis does not answer. The global concurrency cap and the workload handshake limiter are per replica, because they guard that replica's own connection pool and crypto work. |
+| The workflow debugger | The paused run lives in the memory of the replica that executes it. A step, resume or kill arriving on another replica is published over Redis and applied by the replica holding the run, and its pause events reach every replica's hub over the cluster bus. A command lost to a Redis disconnect does nothing: the run stays paused until the command is sent again or the orphan timeout kills it. A replica that dies mid-run takes the run with it. |
+| Sign-in and second-factor limits | Every second-factor challenge, its attempt counter and every one-time token is counted or consumed in one atomic step in PostgreSQL, so requests spread across replicas get no more tries than one replica allows. The named rate limits, the failed-login gate, the global concurrency cap and the workload handshake limiter count per replica, so N replicas allow up to N times as many tries. |
 | Object-storage backend switch | Decided in the database on every storage call ([object-storage backend switch](#object-storage-backend-switch)). |
 | Plugin object storage | Shared across replicas but last-write-wins with no version precondition. Pair it with a lease when mutual exclusion matters. A filesystem backend makes it per replica. |
 | MQTT client ids of plugins | Must be replica-unique; a plugin derives them from `ReplicaId` ([replica identity](#replica-identity-and-status)). For a plugin that has one copy, `ReplicaId` is the id of the replica that answered the instance's spec (its binding's home), which changes when the instance reloads. An id derived from it stays unique because there is one copy. |
@@ -375,7 +375,7 @@ With a synchronous PostgreSQL standby a commit waits for the standby before it i
 | MQTT ingest | Zigbee2MQTT and Home Assistant MQTT discovery each take one ingest lease per instance: only the holder connects to the broker and ingests, and a command or Resync that reaches another replica is carried by the backend to the holder. A replica without the lease retries every 10 s, and a stopped instance releases it. |
 | A device's push | Who may receive it is read at broadcast time from the `access` state of the generation the push reads. A revoked or disabled user is out of the audience on every serving replica once the change is acknowledged. A replica that does not serve skips the push. |
 | Replica status reports | See [replica identity and status](#replica-identity-and-status). |
-| The admin hub | Each replica rechecks its tracked admin connections when it applies an access change and every 5 s. With a working database, removal is within one backstop interval. During a database outage, a connection is removed after `RecheckGrace` has elapsed since its last successful check. Checks run one at a time, so with a stalled database removal can take `RecheckGrace` plus one check timeout per tracked admin connection. `AdminPermissionRevalidation:Interval` and `CheckTimeout` must be from 1 ms to about 49.7 days, and `RecheckGrace` may be zero but not negative. |
+| The admin hub | Each replica rechecks its own admin connections against its access state in memory when it applies an access change and with the 60 s credential check. A database outage closes no socket and takes no connection out of a group. |
 | Adapter observations | A sidecar's session terminates on one replica, so only that replica's plugin hears its frames. With observation replication on, the frames a plugin opts into also reach the other replicas through Redis ([observation replication](#observation-replication)). A pooled plugin on a cluster has one copy and hears the frames of every session: the replica that holds the session sends each one to the instance in its pool ([adapter frames of a plugin with one copy](#adapter-frames-of-a-plugin-with-one-copy)). |
 
 ### A plugin update reloads one replica at a time
@@ -408,9 +408,8 @@ The owner of `replica-status-alert` reads the sections every 30 s and raises the
 
 Redis is mandatory on every deployment. Start-up aborts if it does not answer PING within `Redis:StartupWaitSeconds` or reports a version below 8.4 (waiting for it does not count as a failed boot). Reeve keeps these in Redis:
 
-- plugin install broadcasts and cluster-bus hints, and the member-ask relay
-- OAuth state (15-minute TTL, with the PKCE verifier), config-flow state and widget preview sessions
-- sign-in challenges, second-factor counters and rate-limit counters
+- the workflow engine's restart and debugger signals, and the member-ask relay
+- config-flow state
 - workload adapter presence (the ground truth for session liveness)
 - telemetry last values and copy claims
 - window claims for fire de-duplication and cooldowns
@@ -420,18 +419,16 @@ Failure behaviour differs by feature:
 
 | Feature | While Redis does not answer |
 |---|---|
-| Rate limits, failed-login gate | Fail closed |
 | Fire de-duplication, trigger cooldowns, baby monitor claims | Admit (`Grant`): each replica that sees an event runs it |
 | Telemetry de-duplication | Fails open: duplicate rows, no lost readings ([below](#telemetry-de-duplication)) |
 | Workload presence | A read for one instance propagates the fault, so a Redis blip is never read as "offline" and healthy sockets are not force-closed. Fleet-wide presence reads and writes swallow faults. |
 | Workload handshake limiter | Fails open |
-| OAuth and config flows | Cannot resume on a peer replica |
+| Config flows | Cannot resume on a peer replica |
 | Cross-replica frame delivery | Commands to a device whose adapter session another replica holds fail for the length of the outage, with or without observation replication |
-| Cluster-bus subscriptions | A subscription made during the outage logs `Cluster bus: Redis disconnected; subscription to channel … deferred until reconnect` at Warning and subscribes when Redis returns. A subscribe that times out while connected logs `failed to subscribe to channel …; retrying` and is retried from 5 s, doubling, capped at 5 min. Once subscribed, a component that mirrors database state re-reads it. Hints published meanwhile are not replayed. |
 
 Redis Cluster is supported: Reeve avoids multi-key commands, and observation keys share an `{instanceId}` hash tag. The `redis` health check is degraded-tagged: `Degraded` on a failed ping, `Unhealthy` after three in a row, and it never pulls a replica out of rotation.
 
-**Protect Redis.** It holds sessions, flow state and device observations. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it and read session ids. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
+**Protect Redis.** It holds flow state and device observations. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it, read them and tamper with them. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
 
 ### Telemetry de-duplication
 
@@ -536,14 +533,14 @@ Every replica that does not hold an adapter's session reads that adapter's strea
 | Mode | Reads | Idle cost | Delay of the first entry after a quiet spell |
 |---|---|---|---|
 | `Polling` | Every `PollInterval` (250 ms), whether or not anything was appended | 3.7 rounds a second; about 3 to 3.5 % of a core per reader process | Up to one `PollInterval`; 150 to 160 ms p50 in the bench |
-| `Interrupt` | When the owner's hint arrives, plus a full round every `IdlePollInterval` (5 s) | 0.2 rounds a second; about 1.2 to 1.8 % of a core | A pub/sub round trip, about 30 ms p50 in the bench; up to `IdlePollInterval` if the hint is lost |
+| `Interrupt` | When the owner's hint arrives, plus a full round every `IdlePollInterval` (5 s) | 0.2 rounds a second; about 1.2 to 1.8 % of a core | One message between two replicas, about 30 ms p50 in the bench, whose hints travel over Redis; up to `IdlePollInterval` if the hint is lost |
 | `Adaptive` (default) | Like `Interrupt` while quiet, like `Polling` from the first entry until eight empty rounds pass | As `Interrupt` while quiet | As `Interrupt` after a quiet spell, as `Polling` under steady traffic |
 
 The figures come from an isolated bench on a shared desktop CPU (`tools/bench/workload-observation-replication/`), not from a full backend or small hardware. Up to one entry a second per instance, `Interrupt` is the cheaper and faster of the two hinted modes, and `Adaptive` pays off only at hint rates well above that.
 
 A plugin that calls `CatchUpAsync` when translating a command reads the owner's cursor at once, whatever the mode. Commands are unaffected by the mode.
 
-- A lost hint costs latency, never data. The full round reads every instance, and a bus reconnect triggers one. The worst case is `IdlePollInterval`, when a hint is lost, when an owner runs a host that publishes no hints, or when an owner uses `Polling`.
+- A lost hint costs latency, never data. The full round reads every instance, and a replica that appears triggers one. The worst case is `IdlePollInterval`, when a hint is lost, when an owner runs a host that publishes no hints, or when an owner uses `Polling`.
 - The idle interval delays noticing a Redis restart, an owner that stopped replicating, and a newly installed instance, each by up to `IdlePollInterval`. The interval counts from the end of the last full round, so a run of hints can never postpone it.
 - A failed round backs off (one `PollInterval`, doubling to a 5 s cap) before it is retried. While a retry is owed, no dirty round runs, so a storm of hints cannot postpone or skip the retry.
 - Under sustained traffic, each instance can cause a read per owner batch (up to 50 a second at the 20 ms batch interval). `Adaptive` switches to one full round per interval instead.
@@ -593,7 +590,7 @@ Size from what your deployment does, with replication enabled, over a period tha
 2. **What a stream holds, and for how long.** `reeve_workload_observation_bytes` is reported by the replica that owns the session, so sum it across replicas. `reeve_workload_observation_share_bytes` is already the largest share across a replica's instances of the workload, so take the max across replicas. In Redis, `MEMORY USAGE reeve:workload:obs:{<instance id, no dashes>} SAMPLES 0` gives one stream's bytes, and `XINFO STREAM` on the same key gives its first and last entry ids. Entry ids are Redis time in milliseconds, so their difference is the history that stream holds.
 3. **Whether that history is enough.** A replica falls behind by more than the history only when it stalls (a paused process, a slow plugin observer, a poll loop that could not reach Redis). Rising `reeve_workload_observation_gaps_total{reason="trimmed-past"}` means it happens, and a long `reeve_workload_observation_checkpoint_age_seconds` means the recovery it forces replays a lot.
 4. **The instance count:** `SCARD reeve:workload:obs:instances`, or the count the health check prints.
-5. **Headroom for everything else:** Redis's `used_memory` against `maxmemory`, with replication on. Redis runs with `noeviction`, so a full Redis refuses writes. The observation writer pauses on that refusal (`reeve_workload_observation_writer_paused`), but the cache, sessions and backplane feel it too.
+5. **Headroom for everything else:** Redis's `used_memory` against `maxmemory`, with replication on. Redis runs with `noeviction`, so a full Redis refuses writes. The observation writer pauses on that refusal (`reeve_workload_observation_writer_paused`), but the cache and sessions feel it too.
 
 `reeve_workload_observation_budget_needed_bytes{knob}` says which limit binds and what it has to become to restore `MinShareBytes` for the current count. While the share is under it, exactly one of `knob="maxmemory"`, `"total_budget"` or `"per_stream_budget"` is above zero, the same knob and figure the health check names. Then:
 

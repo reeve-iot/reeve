@@ -9,7 +9,7 @@ How a person or a machine proves who they are. For what they may then do, see
 
 | Principal | Credential | Where it lives | Used by |
 |---|---|---|---|
-| Session | Opaque `HttpOnly` cookie naming a server-side record in Redis | Browser cookie jar; platform secure storage on the phone | The web application and the Android companion |
+| Session | Opaque `HttpOnly` cookie naming a server-side record in PostgreSQL | Browser cookie jar; platform secure storage on the phone | The web application and the Android companion |
 | Personal access token | `pat_`-prefixed high-entropy bearer, stored as a hash with a display prefix | Wherever the owner put it: a script, a scheduler, an agent | Automation outside the clients |
 | Workload token | `rwt_`-prefixed 256-bit bearer, stored as a SHA-256 digest | Mounted into the sidecar workload | A workload talking to its gateway and self-scope endpoints |
 
@@ -37,16 +37,19 @@ Keeping no token in browser storage removes the exfiltration target and makes re
 sign-out and password change delete the session record, which a self-contained token cannot express.
 The price is a re-authentication round trip on every page load. Clients never store a token.
 
-Session lifetime comes from configuration (`Redis:SessionLifetimeDays`); the browser cookie expiry is one
-constant shared by every site that appends the cookie. Both slide while the session is used. The stored
-record is written with fixed serializer options and under fixed Redis key namespaces; changing either
-makes every live session unreadable.
+A session is one row in `auth.user_sessions`: the SHA-256 of the cookie value as its key, the user's id and
+name, when it was created and when it expires. A session opened through an identity provider also holds the
+provider's id, its refresh token encrypted with Data Protection, the access token's expiry and the time of the
+last role sync. The row says who somebody is, never what they may do. A sign-in also deletes up to 500 expired
+rows, so no separate job cleans the table.
 
-The session id is the cookie value and therefore a live bearer credential. It never reaches a log line;
+Session lifetime comes from configuration (`Sessions:LifetimeDays`); the browser cookie expiry is one
+constant shared by every site that appends the cookie. Both slide while the session is used.
+
+The session id is the cookie value and therefore a live bearer credential. The database holds only its hash,
+so whoever reads the table cannot sign in with it. The id never reaches a log line;
 a log line that must correlate one session across replicas carries its fingerprint, the first eight hex
-characters of the SHA-256 of the id. Redis exception messages can name the command but contain no key;
-their `Exception.Data["Redis-Message"]` can still contain the raw key, so do not add a log sink or
-enricher that captures `Exception.Data` unless it drops that entry.
+characters of the SHA-256 of the id.
 
 ### Requests another site sends with the session
 
@@ -65,73 +68,69 @@ only to secure origins (HTTPS or `localhost`), so on a plain-HTTP LAN address th
 phone app and scripts send none. Personal access tokens and workload tokens are not session-authenticated and
 are not affected. See [known limitations](known-limitations.md#a-plain-http-address-has-no-cross-site-request-check).
 
-### The session is read on every request; only the slide is throttled
+### A session is answered from memory for thirty seconds
 
-Reading the record is what makes a deleted record refuse the very next request, so it is never cached.
-Sliding (resetting both Redis TTLs and re-issuing the cookie) happens at most once per
-`Redis:SessionSlideIntervalMinutes` per session on each replica, remembered in that replica's memory. A
-replica that has not seen the session, or has evicted the entry, slides once more. Between slides both
-lifetimes run down by up to one interval, so an idle session expires somewhere between the lifetime minus
-the interval and the full lifetime. Start-up refuses an interval that is not below both the session
-lifetime and the cookie lifetime; keep it far below them.
+Every request asks the session store. Each replica keeps a copy of the rows it has read, keyed by the hash of the
+cookie value, and answers from a copy that is at most 30 seconds old. An older copy is read again from
+PostgreSQL. Signing out deletes the row and drops the copy, so the replica that served the sign-out refuses the
+very next request. The others drop their copy when the revocation hint arrives; a lost hint costs at most 30
+seconds.
 
-**A slide also re-reads the user's roles and permissions from the database.** The session holds a
-snapshot taken at sign-in, and the claim-gated policies, hubs and controllers read that snapshot. A grant
-changed without a purge (the boot-time seeder giving a role a new default, a migration) would otherwise
-wait for the next sign-in, which a 30-day sliding session may never need. On a slide the handler compares
-the database's grants with the snapshot and, if they differ, rewrites the snapshot and answers that
-request from the new set; every replica reads it from Redis from then on. A grant or a revocation made by
-any path other than the admin API therefore reaches a live session within one slide interval, and at the
-first request a freshly started replica serves for that session. A user the database does not know, or
-who is not Active, has the session refused and removed at that check. When the database cannot answer (a
-transient connection failure), the slide is skipped: the request is answered from the stored snapshot,
-neither lifetime is extended, and the session's requests on that replica try the slide again a minute later,
-so a database that does not answer at all stalls only the requests of a session that arrive before its read gives
-up, once a minute, rather than every request. Revocation does not wait on it, because every purge below deletes the record that each request reads.
+**A database outage does not sign anyone out.** When PostgreSQL does not answer, a copy up to 15 minutes old
+is served, and that session asks the database again after 30 seconds. Without such a copy the request is
+answered 503 with the error code `database_unavailable` and `Retry-After: 5`, never 401, because a 401 makes
+the clients end the session.
+
+**Permissions come from the access configuration, not from the session.** The cookie handler adds the user's
+permissions from the `access` state its replica serves, on every request, so a permission given or withdrawn on
+any path counts on the next request after the change is applied there. For a user that state gives no
+permission, such as one created a moment ago, and on a replica that serves no configuration yet, the handler
+reads the permissions from PostgreSQL. A user who is not Active or no longer exists has the session deleted and
+gets 401; this is checked whenever the session row or those permissions are read.
+
+Sliding (moving the row's expiry and sending the cookie again) happens once `Sessions:SlideIntervalMinutes`
+have passed since the last slide or the sign-in. Between slides both lifetimes run down by up to one interval,
+so an idle session expires somewhere between the lifetime minus the interval and the full lifetime. Start-up
+refuses an interval that is not below both the session lifetime and the cookie lifetime; keep it far below
+them. A slide that fails is logged and skipped, and tried again after the row has been read again.
 
 ### Changes that purge sessions at once
 
-Because the snapshot is what claim-gated endpoints authorize from, every change to what a user may do
-purges that user's sessions in the same operation: disabling or deleting the user, a password reset or
-change, a role's permission delta (a name-only edit excepted), and detaching a wrongly attached identity
-link (the cookie handler never re-checks the link). Changing how an account is entered also invalidates
-every cookie issued before it.
+A change to how an account is entered or to what its user may do purges that user's sessions in the same
+operation: disabling or deleting the user, a password reset or change, a role's permission delta (a name-only
+edit excepted), and detaching a wrongly attached identity link (the cookie handler never re-checks the link).
+Purging every session of a user sends a hint for the user, so it also closes the connections opened with that
+user's personal access tokens; those tokens stay valid and their clients connect again.
 
 ### Live SignalR revocation
 
 Every hub connection is indexed locally by a session fingerprint or PAT id and user id. A successful
 revocation publishes a Redis cluster hint after the durable change; each replica applies it locally and
-aborts matching sockets on receipt. A connection authenticated just before its filter registers it can
+aborts matching sockets and drops its copies of those sessions on receipt. A connection authenticated just before its filter registers it can
 miss that hint; the next backstop pass closes this connect-then-hint race. See
 [the constraint](../constraints.md#sessions-are-server-side-records-behind-an-opaque-cookie). Live camera streams join the
 same index by their session, so a hint ends them too; the Matter-bridge stream has no session and is
 indexed by its bridge user only, which hints reach and the backstop pass skips
 ([camera media](../camera-media.md#access-is-checked-when-a-stream-opens-and-a-revocation-ends-it)).
 
-The raw session id stays in the connection registry's process-local entry only so the backstop can read
-the raw-id Redis key. It is never logged or sent in a cluster hint; Redis session keys and set members
-keep their raw-id schema.
+Each replica checks the credentials of its open sockets every `SignalR:CredentialRevalidation:Interval`
+(60 seconds by default) and after the cluster bus reconnects. One PostgreSQL query answers for all of them:
 
-Each replica revalidates live credentials at `SignalR:CredentialRevalidation:Interval` (60 seconds by
-default). Authority is evaluated by credential kind:
+| Credential | Stays open while |
+|---|---|
+| Session | Its row in `auth.user_sessions` exists, belongs to the connection's user and has not expired, and the user is Active |
+| PAT | The token exists, belongs to the connection's user, is neither revoked nor expired, and the user is Active |
 
-| Credential | Revoked when | Verified when | Ages toward abort when |
-|---|---|---|---|
-| Session | Redis has no record, the record belongs to another user, or a successful Postgres read says the user is not Active | Redis read succeeds with a record for the connection's user; a Postgres outage does not change this | Redis read fails or the record cannot be deserialized |
-| PAT | A successful Postgres read finds it missing, revoked, expired, owned by another user, or its user not Active | Postgres read succeeds and finds a live PAT for an Active user | Postgres read fails |
+A socket whose credential the query does not return is closed. A query that fails is logged with the exception
+type only and closes nothing, so a database outage of any length ends no socket. The next check that succeeds
+closes what was revoked in the meantime. The registry holds the session's fingerprint, never the raw session id.
 
-The stores are independent for this decision: Postgres can accelerate session revocation while readable,
-but Redis is authoritative for sessions. A Postgres outage therefore does not age valid Redis sessions;
-a Redis outage does not age PATs whose Postgres records remain valid. An unreadable credential is aborted
-on the first pass at or after two intervals from its last successful verification; no per-connection delay
-is added. A credential that cannot be verified from connect is aborted in about three intervals plus the
-sequential Redis and Postgres read durations and scheduler delay. Lost hints are detected within one
-interval plus the sequential read durations of two ticks. Failed store reads are logged with the exception
-type only, because Redis timeout details can include the raw session key. Malformed records are counted
-separately, and unverified aborts produce one aggregate warning per tick.
+Each replica also applies every change of its access state to its open sockets, and repeats that with the
+60-second check. It closes the sockets of users who are not Active and takes admin connections out of the
+groups their user may no longer see. This works from the access state in memory and reads no database.
 
-Credential expiry is checked in the backstop, so expiry without an explicit revocation hint closes within
-the lost-hint bound. Hints cover logout, logout-all, password change, OIDC refresh termination, PAT revoke
+A lost hint, and a credential that expires without one, therefore takes effect within one interval while the
+database answers. Hints cover logout, logout-all, password change, PAT revoke
 and revoke-all, user disable, and user deletion. A user hint closes all credentials for that user.
 
 ### A credential re-check inside a live session
@@ -185,9 +184,9 @@ because its token can be minted by an account holding no second factor at all.
 only at the final commit, so a typo or a policy-rejected password does not burn a proof that may have cost
 a forced identity-provider round trip, and a caller without a proof cannot destroy the real browser's
 in-flight challenge. The peek precedes any password check, so a hijacked session cannot use the endpoint
-as a password oracle. If the commit fails after the redeem, the proof stays spent: it is spent exactly
-when the account changes. A request with no body reaches the handler and gets `step_up_required` rather
-than a binding 400.
+as a password oracle. The redeem and the account change share one transaction, so the proof is spent exactly
+when the account changes: a commit that fails gives it back. A request with no body reaches the handler and
+gets `step_up_required` rather than a binding 400.
 
 A step-up challenge shares a store with login challenges and is told apart in both directions by ordinal
 comparison: a login door that answered a step-up challenge would mint a full session from a narrow proof,
@@ -307,14 +306,14 @@ password". A failed attempt is recorded even if the client hangs up after provin
 Repeated failed password sign-ins block the **source address**, never the account
 ([constraint](../constraints.md#sign-in-rules)). Each
 `POST /api/auth/login` that gets past the `DisableLocalLogin` refusal takes a permit for its address,
-before the account is looked up except on a safe-mode replica (below), from a fixed window of
+before the account is looked up except while administrators may use their password (below), from a fixed window of
 `Auth:Lockout:DurationSeconds` (900) that the address's first counted attempt starts. Past
 `Auth:Lockout:MaxAttempts` (5) the request is refused. The permit is kept on a wrong password, an unknown
 name, an inactive account or an error before the verdict, and returned when the password is right. A
-safe-mode refusal of a member never takes one. A success does not clear earlier failures: with any valid
+refusal of a member then never takes one. A success does not clear earlier failures: with any valid
 account at the same address, an attacker could otherwise reset his own budget. Concurrent guesses cannot
 overshoot: at most `MaxAttempts` permits are held per address at once, so no more than that many can be
-waiting on a verdict together. A returned permit is handed to whichever window is running when the verdict
+waiting on a verdict together. Each replica counts for itself, so N replicas allow up to N times as many. A returned permit is handed to whichever window is running when the verdict
 lands; if the window turned over after the permit was taken, the return frees a slot in the next one.
 Timed that way, a caller with a valid account can move unused budget forward, so one window can verify up
 to twice `MaxAttempts` passwords, while the average stays at most `MaxAttempts` per window length.
@@ -322,7 +321,7 @@ to twice `MaxAttempts` passwords, while the average stays at most `MaxAttempts` 
 
 **Accepted:** because a correct password holds its permit until its verdict, more than `MaxAttempts`
 correct sign-ins racing from one address can briefly see 429 until the earlier ones hand their permits
-back, and a return that keeps losing to concurrent takes leaves its permit spent. That is the price of
+back. That is the price of
 never holding more than `MaxAttempts` permits per address at once.
 
 A blocked address gets 429 with `Retry-After` set to the seconds left in its window, the problem detail
@@ -358,35 +357,35 @@ count off with the address lock.
 **Accepted:** someone who has the password can keep the account's authenticator-code sign-in locked by
 spending its budget every window. The account still signs in with a backup code or a passkey, and an
 administrator who sets a new password ends the attacker's supply of challenges. That is the price of
-bounding guesses at one account to `MaxAttempts` per window, about 480 a day, from any number of addresses.
+bounding guesses at one account to `MaxAttempts` per window and replica, about 480 a day on one replica, from any number of addresses.
 
-### Every counter and one-time token holds across replicas
+### Every challenge and one-time token holds across replicas
 
 Behind a balancer with no session affinity, concurrent requests for one account land on different
-replicas. Every piece of security state is therefore counted or consumed in one atomic step in shared
+replicas. Every challenge and one-time token is therefore counted or consumed in one atomic step in shared
 storage, never read, changed in memory and written back, which lets two requests read the same value.
-Stores live in Redis because the halves of a ceremony may land on different pods.
+The halves of a ceremony may land on different pods. One-time values are therefore rows in
+`auth.one_time_tokens`: the key is the SHA-256 of the token, the payload is encrypted with data protection,
+and a row past its expiry is never returned. Storing a value deletes expired rows, so there is no cleanup job.
 
 | State | Where | How it is spent |
 |---|---|---|
-| Second-factor attempts on a challenge | Redis | One `INCR` on a counter beside the entry, in a transaction that runs only while the entry exists; the attempt past five deletes the challenge; an aborted `EXEC` is retried a few times |
-| Second-factor challenge, on success | Redis | A delete that reports whether it removed the entry; only the request that removed it (TOTP, backup code, passkey, password or provider) signs in or mints a step-up token |
+| Second-factor attempts on a challenge | PostgreSQL | One `UPDATE ... RETURNING` that adds one to the counter in the row and commits on its own; the attempt past five deletes the challenge |
+| Second-factor challenge, on success | PostgreSQL | A delete that reports whether it removed the row; only the request that removed it (TOTP, backup code, passkey, password or provider) signs in or mints a step-up token |
 | TOTP step counter | PostgreSQL | A concurrency token: of two verifies that read one step, the second to save is a replay |
 | Backup codes | PostgreSQL | A concurrency token on the set; a conflicting consume re-reads and re-matches, so a code is spent once and no concurrent consume undoes another |
-| Passkey enrolment and assertion challenges | Redis | `GETDEL` |
-| Step-up proof | Redis | `GETDEL` |
-| Admin-issued TOTP reset link | Redis | `GETDEL` |
-| OIDC hand-off | Redis | `GETDEL`; a wrong verifier burns the hand-off |
-| An OIDC session's identity-provider refresh token | Redis, in the session entry | Refreshed under a PostgreSQL slot lease of limit one per session; the token the provider issues is written as soon as it answers, and a refused one deletes the session, by a transaction conditioned on the entry still holding the token spent |
-| Failed-login permits per source address | Redis, through the rate-limit storage | `INCR` and `PEXPIRE ... NX` in one transaction take a permit and start the window; a `DECR` in a transaction conditioned on the key existing and being above zero returns one |
+| Passkey enrolment and assertion challenges | PostgreSQL | `DELETE ... RETURNING`; beginning an assertion again on one parent challenge replaces the earlier assertion challenge |
+| Step-up proof | PostgreSQL | `DELETE ... RETURNING` in the transaction of the account change it pays for, so a change that rolls back leaves the proof usable; revealing a stored secret has no such transaction and spends the proof first |
+| Admin-issued TOTP reset link | PostgreSQL | `DELETE ... RETURNING` |
+| OIDC hand-off | PostgreSQL | `DELETE ... RETURNING`; a wrong verifier burns the hand-off |
 
-Single-use always means one `GETDEL`, never a `GET` then a `DEL`, and a malformed payload counts as
-absent. The passkey, step-up, admin-reset-link and OIDC hand-off stores live in Redis on every replica
-count; there is no in-memory variant. Every named rate-limit policy counts through the rate-limit storage
-in Redis, shared by every replica (see [rate limiting](authorization.md#rate-limiting)).
+Single-use always means one `DELETE ... RETURNING`, never a read and then a delete. The challenge, passkey,
+step-up, admin-reset-link and OIDC hand-off stores use PostgreSQL on every replica count; there is no
+in-memory variant. The named rate limits and the failed-login lock count in the memory of
+each replica (see [rate limiting](authorization.md#rate-limiting)).
 
-When Redis is unreachable these doors fail closed: the rate limiter, the failed-login lock and the
-challenge stores throw, and the request is answered with an error rather than let through uncounted. A
+When PostgreSQL is unreachable the one-time stores throw: the request is answered with an error, never let through
+and never reported as a wrong code or an expired challenge. A
 factor change that races a verify on the same account (a disable, an admin reset or a code-sheet
 regeneration saved just after a verify spent a step or a code) is answered 409, and repeating it succeeds.
 
@@ -507,11 +506,10 @@ operator out. A mistyped claim name therefore demotes every federated user, admi
 their next sign-in. The one exception is the built-in administrator, which keeps Administrator (see
 below). Claim values are upper-cased for matching. The sync writes its audit entry in the same save and only when the role set
 changes; the entry distinguishes `claim_empty` (a configuration fault) from `no_match`, and records the
-values the provider actually sent. One implementation serves the callback and the refresh, so the two
-doors cannot disagree.
+values the provider actually sent.
 
 Roles must always be loaded with their permissions attached. A bare role resolves to an empty
-permission set, which is then written into the stored session.
+permission set.
 
 **Group membership cannot revoke the identity linked to the built-in administrator.** Removing that
 person from the provider's admin group only changes what the next sync's claim says; the sync adds
@@ -520,54 +518,17 @@ the identity at the provider, or, since a non-flagged administrator cannot manag
 all, signing in as the built-in administrator, unlinking the identity, and rotating the account's
 password.
 
-Besides sign-in, a sync runs on a request whose session's identity-provider access token has expired,
-when the session holds a refresh token and has not synced in the last five minutes. A federated sign-in that
-passes through Reeve's own second factor keeps the provider, refresh token and access-token expiry in the
-second-factor challenge, and the session the TOTP, backup-code or passkey door opens carries them, so it
-syncs and ends at the provider's refusal like one opened straight from the callback. Those session-local
-tests come before any database read. Each request reads the `oidc` state from its pinned generation to
-rule out providers that do not sync roles. A sync that proceeds reads the settings from PostgreSQL. When a
-provider is added, removed, or its issuer or metadata address changes, reconciliation drops that
-provider's cached provider document.
+A federated sign-in that passes through Reeve's own second factor keeps the provider, refresh token and
+access-token expiry in the second-factor challenge, and the session the TOTP, backup-code or passkey door opens
+carries them like one opened straight from the callback. When a provider is added, removed, or its issuer or
+metadata address changes, reconciliation drops that provider's cached provider document.
 
-### A session's refresh runs once and ends the session only on a refusal
+### A request never waits for the identity provider
 
-A browser sends several requests at once, and without affinity they land on different replicas with the
-same expired token. Each takes a lease (30 seconds) before calling the provider: a held slot of limit one
-in PostgreSQL, keyed by a hash of the session id (the id is a secret) and never renewed, so a holder that
-dies frees the session after 30 seconds. A replica that is not serving, or whose grant is still not known
-after one retry, answers `503` instead of refreshing. A fence ends the holder's slot at once, so a peer
-can refresh while the holder's one provider call is still in flight; a provider with reuse detection may
-then end that session. The holder re-reads the session first, and if a peer already refreshed it, uses
-that result. A request that finds the lease taken re-reads the session every 100 ms for up to 15 seconds
-and authenticates with the peer's result as soon as it lands. The provider call and the ID-token
-validation share a 10-second bound, and the role sync has its own 10 seconds; the lease is held until the
-final write, and the whole holder path fits inside the 30-second lease. None of the three runs on the
-request's own aborted-request token: the provider has rotated by the time a browser disconnects, so the
-token it issued is stored even when nobody is left waiting for it. A request authenticates only once the
-session's sync mark has moved, and the comparison is on any change of it.
-
-The lease is only mutual exclusion. The result is written by a compare-and-set on the refresh token the
-holder spent, so a holder whose lease lapsed can never overwrite a newer token, and a sign-out in the
-meantime is not undone. The token the provider issues is stored the moment it answers, conditioned on the
-spent token, without moving the session's expiry or its role-sync time, and before the ID token is
-validated and the roles are written; a failure in either later step leaves the session holding the token
-the provider accepts next time. A Redis error on a write is ambiguous, so the step re-reads and retries
-once. The session is deleted only when the provider answers `invalid_grant` to the token the session still
-holds, again conditioned on it, never because a peer spent it first. Any other failure (the provider
-unreachable or slow, an error status, an ID token that fails validation, a failed role write) refuses that
-one request and leaves the session and its token for the next one; a request still waiting when its 15
-seconds run out gets the same answer.
-
-That refusal is answered **503 with `Retry-After: 5`**, not 401: a 401 is the web client's dead-session
-signal, and the session here is alive. The web client parses that 503 as "try again", keeps the session
-and retries; it does not show the sign-in page, clear auth state or redirect. A genuine end of session
-(the provider refusing the token the session holds, or no session at all) is answered 401 and torn down.
-A replica that crashes between the provider answering and that token being stored still costs that user a
-sign-in. `auth_time` on the refresh leg is no freshness signal, because step-up never refreshes.
-
-Cached roles are never served through a provider outage, because that would extend a revoked role for as long as
-the provider is down.
+When a session came from a provider and its last role sync, or else its sign-in, is more than five minutes old,
+the cookie handler passes the session's hash to `IOidcSessionRefresh` and answers the request at once, so an
+unreachable provider fails no request and ends no session. The registered implementation does not contact the
+provider: a role changed at the provider takes effect at the user's next sign-in.
 
 **A new signing key is fetched when a token names one.** Each replica caches a provider's metadata and key
 set for 15 minutes. An ID token whose key is not in the cached set makes the replica refetch it once and
@@ -597,43 +558,52 @@ The backend returns to the app through a custom URI scheme with no path (the pla
 rebuilds the result as `{scheme}://{host}?{query}` and drops a path). Only a top-level navigation can
 follow a redirect to a custom scheme, so only a navigation gets the 302. Any installed app can register
 that scheme, so the value it carries is an opaque one-time hand-off, never a challenge token, useless
-without the verifier. The hand-off is a verifier-hash-bound Redis record, because the browser leg and the
+without the verifier. The hand-off is a verifier-hash-bound PostgreSQL row, because the browser leg and the
 app's redemption may reach different replicas, and the app redeems it on its own HTTP client, since the
 system browser has a separate cookie jar. This is the only native call that sets a keepable cookie; the
 phone has no equivalent of the web application's OIDC challenge entry point. The app does not use an Android App Link for this
 hand-off, because Android fixes `android:host` in the manifest at build time and a self-hosted deployment's host
 is unknown then. The residual risk is in [known limitations](known-limitations.md).
 
-## Local sign-in and safe mode
+## Local sign-in and the administrator password
 
-`DisableLocalLogin` refuses every password sign-in, before any account is looked up. A replica in safe mode
-lifts that refusal for **accounts that hold the Administrator role**: the built-in administrator seeded from
-the `BootstrapAdmin` configuration section and any other account given that role. Safe mode turns every OIDC
-endpoint off, so without this a broken provider would lock the operators out of the Cluster tab. An
-administrator must still be Active and give the right password.
+`DisableLocalLogin` refuses every password sign-in with 403, before any account is looked up and before anything is
+counted. When the identity provider is down, that locks everybody out, so the deployment can admit administrators by
+password: `Authentication:Oidc:AdministratorPasswordSignIn` (default off, read when the process starts).
 
-On a healthy replica `DisableLocalLogin` answers 403 before anything is counted. On a safe-mode replica every
-other name, including a member, a custom role carrying the same permissions, and a name that does not exist,
+When nobody can sign in because the provider is down:
+
+1. Set `Authentication__Oidc__AdministratorPasswordSignIn=true` in the environment of every backend container (under
+   Compose in `environment` of the backend service, in the Helm chart in `backend.extraEnv`) and restart them.
+2. Sign in with an administrator's password. The login page shows the password form next to the providers.
+3. Repair the provider, or its settings.
+4. Remove the setting and restart.
+
+While the setting is on, single sign-on keeps working for everybody, and each start logs a warning. It changes
+nothing while `DisableLocalLogin` is off.
+
+The setting lifts the refusal for **accounts that hold the Administrator role**: the built-in administrator seeded
+from the `BootstrapAdmin` configuration section and any other account given that role. An administrator must still be
+Active, give the right password, pass the second factor and rotate a password that is flagged must-change.
+
+Every other name, including a member, a custom role carrying the same permissions, and a name that does not exist,
 is refused with the same 403 before its password is checked and before the
 [failed-login lock](#timing-and-the-failed-login-lock) is consulted, so the refusal neither counts against the
-address nor answers a password question the healthy replicas would not. An administrator's name then goes
-through the lock like any sign-in: 429 from a blocked address, and a wrong password counts against the address
-only. A refusal is audited as `auth.login.safe_mode_refused`. When an administrator's password passes, the
-replica records `auth.login.safe_mode_bypass`. That entry says only that the password was accepted. The entry
-saved with it says what followed: a password change, a second-factor challenge or a session.
+address nor answers a password question. An administrator's name then goes through the lock like any sign-in: 429 from
+a blocked address, and a wrong password counts against the address only. A refusal is audited as
+`auth.login.administrator_password_refused`. When an administrator's password passes, the audit log records
+`auth.login.administrator_password_used`. That entry says only that the password was accepted. The entry saved with
+it says what followed: a password change, a second-factor challenge or a session.
 
-**The refusal discloses which names are administrators. This is accepted.** In safe mode with
-`DisableLocalLogin` set, members and unknown names answer 403, while an administrator answers 401 for a wrong
-password and 401 when disabled, and only an administrator's attempt spends the time of a password hash.
-Anyone who can reach a safe-mode replica can therefore list the administrator names. A healthy replica gives
-no such signal.
+**The refusal discloses which names are administrators. This is accepted.** While both settings are on, members and
+unknown names answer 403, while an administrator answers 401 for a wrong password and 401 when disabled, and only an
+administrator's attempt spends the time of a password hash. Anyone who can reach the login page can therefore list
+the administrator names until the setting is removed.
 
-**What the rule costs.** A safe-mode replica answers sign-in (its fence exempts it) and a Compose balancer
-still sends it requests, so an administrator can sign in with a password against policy by retrying until the
-request lands there; a Kubernetes Service lists no safe-mode pod. An administrator already holds
-`integrations.manage`, which turns `DisableLocalLogin` off, so this gives the role nothing it lacks, but it
-gives someone holding an administrator's password, and not their identity-provider session, a way past the
-provider. Do not widen it to members or to any permission-based test: the rule names the Administrator
+**What the rule costs.** An administrator already holds `integrations.manage`, which turns `DisableLocalLogin` off,
+so the setting gives the role nothing it lacks, but it gives someone holding an administrator's password, and not
+their identity-provider session, a way past the provider. That is why it is off by default and set in the deployment,
+not in the application. Do not widen it to members or to any permission-based test: the rule names the Administrator
 role, not its permissions, and a custom role carrying every one of them is still refused.
 
 **The built-in administrator is kept usable.** It is the one administrator the rule is guaranteed to find
@@ -646,7 +616,7 @@ whatever the claim says, and the `auth.oidc.roles_synced` entry records `builtIn
 of the database initializer finds it by the flag, recreates it if missing, gives it a password from
 `BootstrapAdmin:InitialPassword` if it has none, and restores the Administrator role. It leaves status alone:
 the built-in administrator's status is the operator's decision, and a disabled one only produces a warning,
-since other password-holding administrators are still admitted in safe mode. Since failures are counted per
+since other password-holding administrators are still admitted. Since failures are counted per
 address, nobody can lock the built-in administrator out with wrong passwords; they can only block the address
 they are counted as, which is their own when the proxy chain is configured as above and a shared proxy's when
 it is not. The way out when the password or second factor is lost, or the operator's own address is blocked,
@@ -708,16 +678,13 @@ described in [clients](../clients.md); the security-relevant rules are these.
 | Symptom | Cause |
 |---|---|
 | Every federated user is suddenly an ordinary member | The roles claim name is wrong, or its values name no role here. Read the role-sync audit entry. |
-| A user shows a new role but can do nothing until re-login | Roles were loaded without permissions, so an empty set went into the session. |
+| Every signed-in request answers 503 with `database_unavailable` | The database does not answer, and this replica has no copy of the session from the last fifteen minutes. The session itself is kept; requests succeed again once the database answers. |
 | Federated sign-in refused with "ask an administrator to attach this identity" | The matched account has a password, or the e-mail already belongs to an account. |
-| Federated sign-in fails now and then with 503 "OIDC is disabled while the host is running in safe mode", or the login page shows only the password form with no provider button | One replica is in safe mode and the balancer sent that step of the flow, or the login page's options request, to it. Reloading usually lands elsewhere; bring the replica out of safe mode from the Cluster tab. |
 | Two accounts for one person | The subject matched no link and no authoritative e-mail matched an account, so the identity was auto-provisioned; a provider username never selects an account. Resolve the duplicate and attach the link by hand. |
-| An administrator's password sign-in works now and then although local login is disabled | The request landed on a replica in safe mode, which admits administrators. Each one is audited as `auth.login.safe_mode_bypass`. Members get 403 on every replica. |
+| Nobody can sign in because the identity provider is down and local login is disabled | Turn on `Authentication:Oidc:AdministratorPasswordSignIn`, restart and sign in with an administrator's password ([steps](#local-sign-in-and-the-administrator-password)). Members keep getting 403. |
 | Sign-in answers 429 "Too many failed sign-in attempts from this address" | The source address used up `Auth:Lockout:MaxAttempts` (five) inside its window (fifteen minutes). `Retry-After` gives the seconds left. |
 | Every user is refused with 429 at once after a few wrong passwords from anyone | Forwarded headers are not trusted for the proxy in front, so every client counts as the proxy's address. The log warns that `X-Forwarded-For` from the proxy was ignored; turn forwarded headers on (the Compose and Helm defaults) and, if the proxy is outside the private ranges, add it to the trusted networks (`TRUST_SUBNETS`, `forwardedHeaders.trustedNetworks`). |
 | Every user is refused with 429 at once, and no warning about an ignored `X-Forwarded-For` | The header was applied, but the entry `ForwardLimit` hops from the right is a proxy's for every client: a hop in front of the ingress is not counted, or a TCP proxy without PROXY protocol hides the client. An uncounted HTTP proxy that is trusted shows as the warning that the counted address is in the trusted networks while `X-Forwarded-For` still names an earlier hop. The blocked address in the `auth.login.blocked` audit entry, and in the backend's "Password sign-ins from {address} are blocked" log line, is then one of your own proxies or nodes. Count every hop in `ForwardLimit`, trust each one, and pass the client through TCP proxies with PROXY protocol. |
-| A federated user's requests answer 503 with `Retry-After` for a while and then work again without signing in | The identity provider was unreachable or slow when the session's access token lapsed. The session and its refresh token were kept, and the web client retried rather than sign the user out; the log says "OIDC refresh of session {fingerprint} failed; the session is kept". |
-| Federated users are signed out when their provider token lapses | The provider answered `invalid_grant`: the refresh token was revoked, or spent by a replica that crashed mid-refresh. The log names the session by its fingerprint and says the provider refused it. |
 | A write or a realtime connection answers 403 with `cross_site_request_refused` | A page from another site or port of the same host sent it with the user's session. If that page is yours (a dashboard on another port, a second frontend), add its origin to `Cors:AllowedOrigins`. |
 | A second-factor screen stops accepting codes | Five wrong attempts destroyed the challenge; repeat primary sign-in. |
 | Passkeys stop working after a domain change | The relying-party id is part of the credential. Re-enrol. |
