@@ -140,14 +140,18 @@ await cluster.Silos[0].Grains.GetGrain<IDoorGrain>("front").Ring();
 await cluster.KillAsync(cluster.Silos[2]);
 ```
 
-The callback runs once per replica, and `AddBackendCluster()` has run before it. The grains of `Reeve.Infrastructure` and
-of the test assembly are admitted. Hosted services registered in the callback start once the silo of their replica is
-active and stop before it, as in production. `AddSiloAsync` adds a replica, `StopAsync` stops one gracefully and
-`KillAsync` ends one without a hand-over; a silo that ended with a fatal error says so in `FatalError`. A `SiloSetup`
-in place of the callback takes the rest: `Silo` for more silo settings, and `Clock`, a `FakeTimeProvider` that drives
-grain timers, reminders, `IApplicationClock` and the `TimeProvider` of the main container, while membership, messages and the
-silo's own `TimeProvider` stay on real time. A dead silo is noticed after about two seconds and a reminder may be as
-short as one second; `ProductionMembership` restores the values of production.
+The callback runs once per replica, and `AddBackendCluster()` has run before it. The grains of `Reeve.Infrastructure`
+and of the test assembly are admitted. Hosted services registered in the callback start once the silo of their replica
+is active and stop before it, as in production. `AddSiloAsync` adds a replica, `StopAsync` stops one gracefully and
+`KillAsync` ends one without a hand-over; a silo that ended with a fatal error says so in `FatalError`. A start returns
+when every replica lists the others as active and grains can be placed on all of them. Orleans chooses the silo of a
+grain by load, so a test that needs a grain on a certain silo sets `IPlacementDirector.PlacementHintKey` in the
+`RequestContext` of the first call to the address of that silo. A `SiloSetup` in place of the callback takes the rest:
+`Silo` for more silo settings, and `Clock`, a `FakeTimeProvider` that drives grain timers, reminders,
+`IApplicationClock` and the `TimeProvider` of the main container, while membership, messages and the silo's own
+`TimeProvider` stay on real time. Orleans arms a reminder in the background, so a test advances the clock to just before
+the reminder and then in small steps until it has fired. A dead silo is noticed after about two seconds and a reminder
+may be as short as one second; `ProductionMembership` restores the values of production.
 
 Every host of `ReeveApiFactory` and `TotpReplicaApiFactory` runs its own silo on `127.0.0.1` with a port of its own, so a
 second host over the same database joins the cluster of the first. A silo that ends with a fatal error does not end the

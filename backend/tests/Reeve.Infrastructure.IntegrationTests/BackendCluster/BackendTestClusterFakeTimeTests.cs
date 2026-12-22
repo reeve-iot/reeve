@@ -50,7 +50,7 @@ public sealed class BackendTestClusterFakeTimeTests : IAsyncLifetime
         await Spin.UntilAsync(
             () =>
             {
-                clock.Advance(TimeSpan.FromHours(1));
+                clock.Advance(TimeSpan.FromMinutes(1));
                 return fired.IsCompleted;
             },
             Generous,

@@ -323,6 +323,7 @@ internal sealed class ClusterSilo : IHostedLifecycleService
         {
             builder.Services.AddKeyedSingleton<TimeProvider>(TimeProviderNames.Grains, clock);
             builder.Services.AddKeyedSingleton<TimeProvider>(ReminderTimeProviderNames.Reminders, clock);
+            builder.Configure<ReminderOptions>(options => options.ReminderLoadingWindow = TimeSpan.FromDays(366));
         }
 
         setup.Silo?.Invoke(builder);
