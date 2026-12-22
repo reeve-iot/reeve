@@ -100,6 +100,11 @@ internal sealed partial class PoolSilo : IPoolSiloRun
             options.SiloListeningEndpoint = new IPEndPoint(listenOn, plan.Endpoints.SiloPort);
             options.GatewayListeningEndpoint = new IPEndPoint(listenOn, plan.Endpoints.GatewayPort);
         });
+        silo.Configure<ClusterMembershipOptions>(options =>
+        {
+            options.IAmAliveTablePublishTimeout = SiloMembershipTimings.TablePeriod;
+            options.TableRefreshTimeout = SiloMembershipTimings.TablePeriod;
+        });
         silo.UseSiloMetadata(new Dictionary<string, string> { [PoolSiloMetadata.BuildKey] = plan.Build });
         silo.Services.AddSingleton<IMembershipTable>(new HttpMembershipTable(plan.Backend));
         silo.Services.AddGrainStorage(ProviderConstants.DEFAULT_STORAGE_PROVIDER_NAME, (services, _) => new HttpGrainStorage(

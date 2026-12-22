@@ -3921,8 +3921,10 @@ one that registered last, `Replicas()` the ids of the live ones in ordinal order
 | `Unreachable` | `session_ended`: the call was not sent | `session_ended`: no observer could take it |
 | `Unconfirmed` | `deadline_exceeded`: the call was sent and not answered; `session_ended` for the call of a scope when the pool's client lost its connection meanwhile (the connection to the pool was lost, and whether the call took effect is not known), because the scope is gone with it | `deadline_exceeded`: the same |
 
-`EnvelopeSend` produces `Unreachable` for a message the transport rejected, a gateway that is too busy and a failed
-connection, and `Unconfirmed` for a timeout and for any other failure after the send.
+`EnvelopeSend` produces `Unreachable` for a message the transport rejected, a gateway that is too busy, a failed
+connection and a client the gateway gave up, and `Unconfirmed` for a timeout, for a silo that was declared dead while the
+call was under way and for any other failure after the send. The gateway of a pool gives a disconnected backend up after
+5 seconds, and a backend replica that sees another one leave the backend cluster unregisters it from every connected pool.
 
 **Message size.** The silo and the pool clients limit an Orleans message body to `PoolPayloadLimits.MaxEnvelopeMessageBytes`, 2 MiB: one payload of at most 1 MiB and room for the rest of the message. The membership and grain-storage calls go over HTTP and are not Orleans messages.
 

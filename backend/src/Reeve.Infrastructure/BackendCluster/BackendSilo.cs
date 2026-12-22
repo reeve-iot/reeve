@@ -24,8 +24,6 @@ internal sealed partial class BackendSilo : IAsyncDisposable
 
     public static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(30);
 
-    private static readonly TimeSpan MembershipTablePeriod = TimeSpan.FromSeconds(5);
-
     private readonly IHost host;
     private readonly BackendSiloPlan plan;
     private readonly ILogger logger;
@@ -93,8 +91,8 @@ internal sealed partial class BackendSilo : IAsyncDisposable
         });
         silo.Configure<ClusterMembershipOptions>(options =>
         {
-            options.IAmAliveTablePublishTimeout = MembershipTablePeriod;
-            options.TableRefreshTimeout = MembershipTablePeriod;
+            options.IAmAliveTablePublishTimeout = SiloMembershipTimings.TablePeriod;
+            options.TableRefreshTimeout = SiloMembershipTimings.TablePeriod;
         });
         silo.UseAdoNetClustering(options =>
         {
