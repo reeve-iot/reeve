@@ -85,6 +85,24 @@ Upgrading:
   offline in the baby monitor.
 - **The jobs `alert-delivery`, `alert-maintenance`, `cluster-workload-alert` and `replica-status-alert` are gone** from
   the Cluster tab, and `BabyMonitor:EvaluatorTickMilliseconds` and `BabyMonitor:ProfileRefreshSeconds` are no longer read.
+- **A command to an adapter is sent once and stored nowhere.** It fails at once when the replica that holds the adapter's
+  session stops, and the adapter may still have carried it out. A migration drops `integration.workload_commands`, and
+  the settings `CommandPollIntervalMilliseconds`, `PresenceSweepSeconds`, `CompletedCommandRetentionHours` and
+  `InstallEvacuationTimeoutSeconds` under `Workloads:Gateway` are no longer read.
+- **Adapter frames are no longer replicated between replicas.** Gone are the settings `Workloads:ObservationReplication:*`,
+  the health check `observation-replication`, the metrics `reeve_workload_observation*` and the Replication badge on the
+  device page. A plugin that implements `IAdapterObservationConsumer` or `IAdapterObservationCheckpointSource` still
+  loads, and the host never calls those members.
+- **A plugin's devices go offline after 90 s without an adapter session**, where it took 180 s. The time is not
+  configurable.
+- **A plugin reload no longer closes or refuses adapter sessions.** The adapters reconnect once after the instance has
+  started. A revoked adapter token closes its session within about 50 s, or later while the database is away.
+- **The Matter bridge is served by the replica it is connected to.** The job `matter-bridge-link` is gone. A pairing
+  action answers 400 when the bridge is not connected, 503 while it is not known where it is connected and 504 without a
+  confirmation. `reeve_matter_bridge_button_presses_total` reports only `delivered`, `deduplicated`, `send_failed` and
+  `forwarded`.
+- **With the Docker workload provider, either every backend replica reaches the same Docker socket or only one replica
+  runs.** Reeve does not check this.
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
   'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and

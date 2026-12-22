@@ -160,6 +160,5 @@ public sealed class EndpointPluginRoutingTests : IDisposable
         public string? GetArtifactRejected(Guid instanceId) => null;
         public void ClearRemedy(Guid instanceId) { }
         public IReevePlugin? GetPlugin(Guid instanceId) => null;
-        public PluginIncarnation? GetPluginIncarnation(Guid instanceId) => null;
     }
 }

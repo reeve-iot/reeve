@@ -141,63 +141,59 @@ defect. There is no last-will: health is a birth message and a graceful-shutdown
 
 ## Replicas and the link
 
-The sidecar's WebSocket lands on an arbitrary backend replica, while the bridge link is owned by one replica through
-the `matter-bridge-link` owned unit. Socket placement and link ownership are therefore unrelated. Matter commands are
-delivered at least once and the canonical command send has no idempotency key, so the design keeps a single owner
-instead of de-duplicating commands. See
-[the tenure contract](../architecture/constraints.md#the-tenure-contract).
+The sidecar's WebSocket lands on an arbitrary backend replica, and the bridge link runs on exactly that replica: it
+starts when the bridge's session opens there and stops when that session closes. The gateway keeps one session per
+bridge, so there is one link, and no replica has to forward a frame to another.
 
-- The owner enters and exits the link, and the link answers true only while this replica holds the tenure. Every send
-  re-checks, because after a fence a link can outlive its tenure while a peer builds its own. A command refused after
-  a hand-over is lost: the bridge never resends, so the controller sees a timeout or its optimistic value until the
+- A new session gets a link of its own. The late close of a session that a newer one replaced changes nothing.
+- A `DATA` frame that arrives while the link is still starting waits up to 5 seconds for it. A frame that finds no link
+  is dropped and logged. The bridge never resends, so the controller sees a timeout or its optimistic value until the
   next state frame.
+- Every 30 seconds each replica compares its link with where the bridge is connected, which repairs a missed event and
+  retries a link that failed to start.
 - Each inbound correlation id is claimed atomically. A redelivery re-emits the cached response, or is dropped while
   the first apply is in flight.
-- Commissioning state and the fabric list are persisted as a read-through cache, so a replica that does not own the
-  link can answer status reads.
-- On any replica count, inbound `DATA` frames reach the link owner over the cluster bus channel
-  `matter_bridge_inbound_frame`. The envelope is capped at 64 KiB, and an over-cap frame is dropped and logged. A
-  forwarded frame has no database backstop, so one lost in transit is lost.
-- Live state and button presses travel on two more channels,
-  `matter_bridge_live_state` and `matter_bridge_button_press`. The owner also reads exposed devices' state from the
-  database when the link starts, when a replica appears and every 45 seconds, and sends devices whose source or state
-  version differs from what the bridge holds. That heals a lost relay frame. The owner
-  also forces a resend of every exposed device on the second consecutive probe that reads a new bridge session id, and
-  at least 10 minutes after the previous forced pass. A single node uses its complete local feed and registers neither
-  relay.
-- Configuration and exposure changes do not travel on the bus. They reach every replica as `matter_bridge`
-  generations, which wake the link owner's configuration pass and rebuild.
+- Commissioning state and the fabric list are persisted as a read-through cache, so a replica the bridge is
+  not connected to can answer status reads.
+- A replica the bridge is not connected to publishes the state changes and button presses it sees on the cluster bus
+  channels `matter_bridge_live_state` and `matter_bridge_button_press`, and the link sends on what is exposed. Nothing is
+  published while the bridge is connected here, or nowhere.
+- The link also reads exposed devices' state from the database when it starts, when a replica appears and every
+  45 seconds, and sends devices whose source or state version differs from what the bridge holds. That heals a lost
+  state message. It forces a resend of every exposed device on the second consecutive
+  probe that reads a new bridge session id, and at least 10 minutes after the previous forced pass. A lost button press
+  is not repeated.
+- Configuration and exposure changes reach every replica as `matter_bridge` generations, which wake the link's
+  configuration pass and rebuild.
   See [Configuration-derived state is read through a generation](../architecture/constraints.md#configuration-derived-state-is-read-through-a-generation).
 
-The owner rebuilds the exposure gate from a pinned generation, and an exposure change reaches the gate when the owner
-applies its generation. A fixed 25-second tick also asks for a rebuild, which heals what a lost request left behind.
+The link rebuilds the exposure gate from the configuration its replica applied, and discards a build when that
+configuration changed meanwhile. A fixed 25-second tick also asks for a rebuild, which heals what a lost request left behind.
 A descriptor change of an exposed device appends a `matter_bridge:{id}` change entry, so the bridge hears of a
 structural change without waiting for the tick.
 
 `reeve_matter_bridge_button_presses_total{outcome}` counts button presses: `delivered`, `deduplicated` and
-`send_failed` on the holder, and `forwarded`, `no_receiver`, `dropped`, `stale` and `queue_full` on the sender.
+`send_failed` on the replica the bridge is connected to, and `forwarded` on any other.
 
 ### Commissioning commands
 
 Opening a pairing window, rotating its code and removing a fabric answer `200` only once the bridge reports the new
-commissioning state or fabric list, whichever replica served the call. A replica that does not hold the link asks the
-holder of the `matter-bridge-link` unit
-([a request to another replica goes through a port](../architecture/constraints.md#a-request-to-another-replica-goes-through-a-port)).
+commissioning state or fabric list, whichever replica served the call. A replica the bridge is not connected to asks the
+one it is connected to and waits up to 10 seconds for the answer.
 
 | Answer | Meaning |
 |---|---|
 | `200` | The bridge reported the result. Removing a fabric index that was never commissioned also answers `200`, because the sidecar republishes the fabric list either way. |
-| `503` `MATTER_BRIDGE_LINK_BUSY`, `Retry-After: 1` | There is no holder, the ask failed before hand-over, the holder never took the request, or it lost its tenure before acting. Nothing ran, and this is the one answer a client may repeat. |
-| `504` `MATTER_BRIDGE_UNCONFIRMED` | The holder took the request and did not see the result in time, so the fabric may be gone. |
-| `400` | The holder's link or session is not live. |
+| `400` | The bridge is not connected to any replica, its link is not running, or the replica that held its connection has stopped. Nothing ran. The bridge reconnects by itself. |
+| `503` `MATTER_BRIDGE_LINK_BUSY`, `Retry-After: 1` | This replica does not know yet where the bridge is connected. Nothing ran, and a client may repeat the request. |
+| `504` `MATTER_BRIDGE_UNCONFIRMED` | The bridge, or the replica it is connected to, did not confirm in time, so the action may have been applied: the fabric may be gone. |
 
 On a `504` the web application refetches the bridge status instead of assuming either outcome, hides the pairing code
 it was showing and never retries by itself. Rotating the pairing code waits for the sidecar's reply carrying the new
 code, so the UI never shows a stale one.
 
-`POST /api/integrations/matter-bridge/resync` is answered the same way: `503` when no replica holds the link or the
-holder was busy or unreachable, `504` when the holder took the request without confirming, and `400` when the
-holder's link is not live. The holder requests a rebuild and writes nothing.
+`POST /api/integrations/matter-bridge/resync` is answered the same way. It requests a rebuild from the link and writes
+nothing.
 
 ## Commissioning
 
@@ -444,8 +440,8 @@ Structural limits:
 | A commissioning code stops working | Each pairing window mints a fresh single-use code with a bounded lifetime | Re-open the window or rotate the code |
 | New devices appear in one ecosystem but not another after a re-sync | Some ecosystems only refresh on an explicit "look for new devices" | Trigger it in that ecosystem's app |
 | The readiness panel disagrees with the deployment checklist | Readiness lists conditions the backend can evaluate, such as an identity to act as and an active link. Host and network items cannot be observed from the backend. | Treat the checklist as guidance that the sidecar enforces on its own host |
-| A pairing or unpair command answers 504 | The holder took it and did not see the bridge's report in time, so the fabric may or may not be gone | Refetch the status before acting |
-| A resync answers 400 | The replica holding the link has no live link to the bridge | Check the bridge's session |
+| A pairing or unpair command answers 504 | The bridge did not confirm it in time, so the fabric may or may not be gone | Refetch the status before acting |
+| A resync answers 400 | The bridge is not connected, or its link is not running | Check the bridge's session |
 | A switch shows the old type in one controller after an override change | The controller does not re-read an existing endpoint's type | Recreate the gang in that controller |
 
 ## See also

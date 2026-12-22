@@ -38,7 +38,7 @@ public sealed class ReplicaLinkTests : IAsyncLifetime
     {
         var inboxes = cluster.Silos.Select(silo => new Inbox(Bus(silo))).ToList();
 
-        (await Bus(cluster.Silos[0]).PublishCountedAsync(Channel, "from 0")).Should().Be(2);
+        await Bus(cluster.Silos[0]).PublishAsync(Channel, "from 0");
         await Bus(cluster.Silos[1]).PublishAsync(Channel, "from 1");
         await inboxes[2].HoldsAsync(2);
         await inboxes[1].HoldsAsync(1);

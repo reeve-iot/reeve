@@ -629,7 +629,7 @@ Anything a replica derives from what it received, rather than reads from a share
 A native plugin's HTTP calls export no trace span and have no entry in the plugin call log, and the runtime metrics the
 backend exports do not cover plugin code ([traces](observability.md#traces)).
 
-**Matter bridge.** The scene export flag, the light, plug or switch choice and a vacuum's area labels are read by the replica that owns the bridge link and by its sidecar. As link ownership moves between old and new replicas, scenes can appear and disappear in the paired ecosystems. An older sidecar ignores fields it does not know until it is redeployed.
+**Matter bridge.** The scene export flag, the light, plug or switch choice and a vacuum's area labels are read by the replica the bridge is connected to and by its sidecar. As the bridge reconnects between old and new replicas, scenes can appear and disappear in the paired ecosystems. An older sidecar ignores fields it does not know until it is redeployed.
 
 ### Rolling back during a roll
 

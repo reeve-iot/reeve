@@ -78,8 +78,4 @@ internal class RecordingWorkloadTokenService : IWorkloadTokenService
     public Task<IReadOnlyList<WorkloadTokenInfo>> ListForInstanceAsync(
         Guid instanceId, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("the credential port must not list");
-
-    public Task<IReadOnlyList<WorkloadTokenInfo>> GetNearExpiryAsync(
-        DateTimeOffset utcNow, TimeSpan window, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("the credential port must not read expiry");
 }

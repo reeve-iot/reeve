@@ -343,8 +343,8 @@ A replica that cannot verify a request ignores it, and its caller ends `NotTaken
 cluster library logs `Ignored an Ask request` on the receiving replica. A mismatched key therefore shows as requests
 between replicas that are never taken, not as an error at start.
 
-The replica-id conflict and workload alerts are raised and cleared every 30 seconds by the single replica
-that owns that kind. Running a fleet is described in [running multiple replicas](running-multiple-replicas.md).
+The replica and workload alerts are raised and cleared every 30 seconds by the
+[health pass](../reference/alerts.md#the-health-pass), which runs on one replica. Running a fleet is described in [running multiple replicas](running-multiple-replicas.md).
 
 ## Redis, rate limiting and shedding
 
@@ -723,7 +723,7 @@ backend's proxy ([egress of a pooled plugin](../architecture/security/network-eg
 also has `IOutputPluginLocator`, which the pool answers from its own instances, and `IPluginConnectionOwnership`, which
 needs no grant and which the pool answers itself. The driver, output, notification, peer call, view, navigation,
 diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera media origin, camera plane ingest, WebRTC
-source, adapter telemetry ingest, adapter data frame ingest, adapter observation, observation checkpoint and drain
+source, adapter telemetry ingest, adapter data frame ingest and drain
 capabilities, its flows, and the workflow blocks and alert subscribers of its manifest are carried. A
 native plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks and
 alert subscribers from that section when it starts, whether or not the pool process is up.
@@ -783,7 +783,7 @@ fails the step instead of holding it, and a failure returns a reason and never c
 
 ## Workloads
 
-The settings of the workload gateway, the orchestrator, the plugin roll and observation replication are on the
+The settings of the workload gateway, the orchestrator and the plugin roll are on the
 [workloads configuration](workloads-configuration.md) page.
 
 ## Discovery
@@ -1164,14 +1164,10 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.multi.secret-providers.yml`, `docker-compose.multi.secret-providers-agent.yml` | The same two for every replica of the multi-replica overlay |
 | `docker-compose.test.yml` | Backing services for the integration tests |
 | `docker-compose.e2e.yml` | The end-to-end test harness. It shows a working example of a plain-HTTP registry (`host:port` in both `Repositories:AllowedHosts` and `Repositories:PlainHttpRegistries`) |
-| `docker-compose.observation.yml` | The registry of the three-replica observation run on the project network, with `registry` and `registry:5000` in `Repositories:AllowedHosts` and `registry:5000` in `Repositories:PlainHttpRegistries` on the three replicas of the multi-replica overlay |
 
 The multi-replica overlay unwinds two forwarded hops. No
 replica has the Docker socket; do not add the Docker workloads overlay to it. Its `backend2` and `backend3` use their
-own replica ids, plugin volumes and ports (8081, 8082) and the Manual workload provider, and read observations in
-`Polling` mode. The overlay's
-`WORKLOADS_OBSERVATION_POLL_MS`, `WORKLOADS_OBSERVATION_FOLLOWER_POLL_MS` (100 ms) and checkpoint interval (5 s) are
-test values; the product defaults are 250 ms and 60 s.
+own replica ids, plugin volumes and ports (8081, 8082) and the Manual workload provider.
 
 ### Secret files
 
@@ -1388,7 +1384,7 @@ render. An external Redis must be 8.4 or newer.
 |---|---|---|
 | `redis.builtin.enabled` | `false` | Renders a single-replica Redis StatefulSet (AOF and RDB persistence) behind a `redis` Service. It requires no password unless `redis.builtin.passwordSource` is set. |
 | `redis.builtin.image` | `redis:8.12.0-alpine` | Built-in Redis image. |
-| `redis.builtin.maxmemory` | `256mb` | Redis `maxmemory`. `k`/`m`/`g` are powers of 1000, `kb`/`mb`/`gb` powers of 1024, case-insensitive; a bare number is bytes. A value Redis would reject, or one above 1 TiB, fails the render. Also passed to observation replication as its maxmemory. |
+| `redis.builtin.maxmemory` | `256mb` | Redis `maxmemory`. `k`/`m`/`g` are powers of 1000, `kb`/`mb`/`gb` powers of 1024, case-insensitive; a bare number is bytes. A value Redis would reject, or one above 1 TiB, fails the render. |
 | `redis.builtin.resources.requests.{cpu,memory}` | `100m`, `256Mi` | Built-in Redis requests. |
 | `redis.builtin.resources.limits.{cpu,memory}` | `500m`, `512Mi` | Built-in Redis limits. |
 | `redis.builtin.persistence.{size,storageClassName}` | `2Gi`, `""` | Built-in Redis volume. |
@@ -1539,21 +1535,8 @@ start; the chart has no value for it ([plugin files](helm-values.md#plugin-files
 | `workloads.kubernetes.namespace` | `""` | Namespace the Role and RoleBinding are created in; empty is the release namespace. This grants access only: the namespace the backend orchestrates in is the one in Integrations, Workloads, which no chart value sets. Set both to the same namespace, or every call answers 403. |
 | `workloads.kubernetes.clusterRole.enabled` | `false` | Adds a read-only ClusterRole (nodes, storageclasses, namespaces get for Pod Security Admission labels, persistentvolumes get for relocation) for the test-connection probe and preflights; without it those checks report "inconclusive", the workload settings' Test provider says the storage classes cannot be listed, and demo content cannot check that the cluster has a default StorageClass. |
 | `workloads.defaultStorageClassName` | `""` | `Workloads__DefaultStorageClassName`: a StorageClass for workload volumes on a cluster with no default class (otherwise such volumes stay `Pending`). Written into the workload settings once, only while they have never been saved; from the first save the settings page owns it and this value has no effect. |
-| `workloads.observationReplication.enabled` | `null` | Adapter observations replicated through Redis so any replica can serve them (`Workloads__ObservationReplication__*`). `null` leaves it on; `false` turns it off on every replica. See [observation replication](running-multiple-replicas.md#observation-replication). |
-| `workloads.observationReplication.perStreamBudgetBytes` | `8388608` (8 MiB) | Most history one adapter stream keeps (1024 to 17179869184). Raising it keeps a longer history for late readers at up to that much Redis memory per instance, still capped by the total. |
-| `workloads.observationReplication.totalBudgetBytes` | `null` | All streams together, in bytes. `null` derives it: `totalBudgetPercentOfMaxmemory` of Redis maxmemory, less one reply per replica, capped at 64 MiB. A number replaces the derivation; raising it takes that memory from the cache, rate limits and the SignalR backplane. |
-| `workloads.observationReplication.totalBudgetPercentOfMaxmemory` | `20` | Share of Redis maxmemory the derived total may use (1-100). With `maxmemory-policy noeviction`, a higher share means writes are refused sooner. |
-| `workloads.observationReplication.handoverGraceMilliseconds` | `5000` | How long a new owner waits for the previous owner's session to close before opening its own and reporting the rest as a gap (1-300000). |
-| `workloads.observationReplication.pollIntervalMilliseconds` | `250` | Polling interval of a non-owning replica (50-10000), also Adaptive's busy interval. Raising it cuts Redis round trips. |
-| `workloads.observationReplication.readerMode` | `null` | `Polling`, `Interrupt` or `Adaptive`, spelled exactly so. `null` lets the backend resolve it: Adaptive when `idlePollIntervalMilliseconds >= pollIntervalMilliseconds`, otherwise Polling. Interrupt reads on hints with a full round every idle interval; Adaptive polls under load and uses hints while quiet. |
-| `workloads.observationReplication.idlePollIntervalMilliseconds` | `5000` | Full-round interval of Interrupt, and of Adaptive while quiet (250-30000). Raising it saves idle CPU and delays noticing a Redis restart or a new instance by up to that long; quiet Adaptive followers can lag by this much if a hint is lost. |
-| `workloads.observationReplication.checkpointIntervalSeconds` | `60` | How often the owner checkpoints the adapter's state (5-3600). Raising it writes less and leaves a longer stream to replay. |
-| `workloads.observationReplication.dormantAfterHours` | `24` | How long a closed stream is kept before the leader's sweep removes it (1-8760). |
-| `workloads.observationReplication.redisMaxmemoryBytes` | `null` | Redis maxmemory the derived total is computed from (0 to 1 TiB). `null` passes `redis.builtin.maxmemory` through with the built-in Redis and stays unset for an external one, where the derived total falls back to its 64 MiB ceiling: set it to the external Redis's maxmemory, and raise it whenever you raise that. |
 
-Every observation-replication number is a default you may override, never a fixed limit; each matches the
-backend's own default. A knob set to `null` is not rendered, and keys the chart does not surface can be set
-through `backend.extraEnv`. The workload provider's other settings (namespace, image pull secret, default
+The workload provider's other settings (namespace, image pull secret, default
 StorageClass after the first save) live in the workload settings under Integrations, Workloads and are never read
 from configuration, so the chart renders no `Workloads__Kubernetes__*` variable.
 
@@ -1684,8 +1667,6 @@ when:
   `proxy-read-timeout` annotation is below `cluster.proxyReadTimeoutSeconds`;
 - neither or both Redis modes are enabled, `redis.builtin.maxmemory` is not a Redis size or exceeds 1 TiB,
   or `redis.external` has both `password` and `existingSecret`;
-- an observation-replication knob is outside its range, `readerMode` is not `Polling`, `Interrupt` or
-  `Adaptive`, or an explicit non-Polling mode has `idlePollIntervalMilliseconds` below `pollIntervalMilliseconds`;
 - `backend.strategy` is neither `Recreate` nor `RollingUpdate`;
 - a value that the chart no longer has is set, whatever it holds: `persistence.plugins`, `databaseMigration`,
   `cluster.fullStopUpgrade` or `cluster.rollingUpdate`. The error names the value and what to do instead;
@@ -1718,8 +1699,8 @@ helm template reeve deploy/helm/reeve \
 
 ### Example and override files
 
-- `deploy/helm/reeve/values.example.yaml` is a three-replica example: `ephemeral` plugin storage, the default
-  CloudNativePG cluster `reeve-db`, the built-in Redis with a 2 GiB volume and a 1 GiB observation-replication Redis budget, an ingress
+- `deploy/helm/reeve/values.example.yaml` is a three-replica example: the default CloudNativePG cluster
+  `reeve-db`, the built-in Redis with a 2 GiB volume, an ingress
   for `reeve.example.com` with `/`, `/api`, `/hubs` and `/ws/workloads` and no `rewrite-target` annotation,
   `callbackBaseUrl: "https://reeve.example.com"`, and the JWT key, the bootstrap password and the OIDC state signing
   key taken from the `reeve-secrets` Secret. It sets no image tags.

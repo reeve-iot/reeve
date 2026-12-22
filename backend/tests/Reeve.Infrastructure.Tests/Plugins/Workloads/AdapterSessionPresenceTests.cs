@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -56,8 +57,8 @@ public sealed class AdapterSessionPresenceTests
             .Returns(Task.FromResult(atVersion is null ? GroupManifestRead.Absent : new GroupManifestRead(atVersion, false)));
     }
 
-    private void Locality(WorkloadInstance row, WorkloadSessionLocality locality) =>
-        _registry.GetLocalityAsync(row.Id, Arg.Any<CancellationToken>()).Returns(new ValueTask<WorkloadSessionLocality>(locality));
+    private void Location(WorkloadInstance row, AdapterSessionLocation location) =>
+        _registry.LocateAsync(row.Id, Arg.Any<CancellationToken>()).Returns(location);
 
     [Fact]
     public async Task NoRows_NotSessionInstance()
@@ -72,22 +73,23 @@ public sealed class AdapterSessionPresenceTests
     {
         var row = Row("scanner");
         Given([row], Manifest(Workload("scanner", WorkloadHealthMode.Container)));
-        Locality(row, WorkloadSessionLocality.Local);
+        Location(row, new AdapterSessionLocation.Here());
 
         (await Reader().ReadAsync(PluginInstance, default)).Should().Be(AdapterSessionReading.NotSessionInstance);
-        await _registry.DidNotReceiveWithAnyArgs().GetLocalityAsync(default, default);
+        await _registry.DidNotReceiveWithAnyArgs().LocateAsync(default, default);
     }
 
     [Theory]
-    [InlineData(WorkloadSessionLocality.Local)]
-    [InlineData(WorkloadSessionLocality.Remote)]
-    public async Task SessionRowLocalOrRemote_Present(WorkloadSessionLocality locality)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SessionRowLocalOrRemote_Present(bool here)
     {
+        AdapterSessionLocation location = here ? new AdapterSessionLocation.Here() : new AdapterSessionLocation.At("replica-peer");
         var up = Row("adapter");
         var down = Row("adapter-2");
         Given([up, down], Manifest(Workload("adapter", AdapterSession), Workload("adapter-2", AdapterSession)));
-        Locality(up, locality);
-        Locality(down, WorkloadSessionLocality.NoSession);
+        Location(up, location);
+        Location(down, new AdapterSessionLocation.Nowhere());
 
         (await Reader().ReadAsync(PluginInstance, default)).Should().Be(AdapterSessionReading.Present);
     }
@@ -98,8 +100,8 @@ public sealed class AdapterSessionPresenceTests
         var unreadable = Row("adapter");
         var down = Row("adapter-2");
         Given([unreadable, down], Manifest(Workload("adapter", AdapterSession), Workload("adapter-2", AdapterSession)));
-        Locality(unreadable, WorkloadSessionLocality.Unknown);
-        Locality(down, WorkloadSessionLocality.NoSession);
+        Location(unreadable, new AdapterSessionLocation.NotKnownYet());
+        Location(down, new AdapterSessionLocation.Nowhere());
 
         (await Reader().ReadAsync(PluginInstance, default)).Should().Be(AdapterSessionReading.Unknown);
     }
@@ -110,8 +112,8 @@ public sealed class AdapterSessionPresenceTests
         var unreadable = Row("adapter");
         var up = Row("adapter-2");
         Given([unreadable, up], Manifest(Workload("adapter", AdapterSession), Workload("adapter-2", AdapterSession)));
-        Locality(unreadable, WorkloadSessionLocality.Unknown);
-        Locality(up, WorkloadSessionLocality.Local);
+        Location(unreadable, new AdapterSessionLocation.NotKnownYet());
+        Location(up, new AdapterSessionLocation.Here());
 
         (await Reader().ReadAsync(PluginInstance, default)).Should().Be(AdapterSessionReading.Present);
     }
@@ -121,7 +123,7 @@ public sealed class AdapterSessionPresenceTests
     {
         var row = Row("adapter");
         Given([row], Manifest(Workload("adapter", AdapterSession)));
-        Locality(row, WorkloadSessionLocality.NoSession);
+        Location(row, new AdapterSessionLocation.Nowhere());
 
         (await Reader().ReadAsync(PluginInstance, default)).Should().Be(AdapterSessionReading.Absent);
     }
@@ -132,8 +134,8 @@ public sealed class AdapterSessionPresenceTests
         var scanner = Row("scanner");
         var adapter = Row("adapter");
         Given([scanner, adapter], Manifest(Workload("scanner", WorkloadHealthMode.Container), Workload("adapter", AdapterSession)));
-        Locality(scanner, WorkloadSessionLocality.Local);
-        Locality(adapter, WorkloadSessionLocality.NoSession);
+        Location(scanner, new AdapterSessionLocation.Here());
+        Location(adapter, new AdapterSessionLocation.Nowhere());
 
         (await Reader().ReadAsync(PluginInstance, default)).Should().Be(AdapterSessionReading.Absent);
     }
@@ -143,7 +145,7 @@ public sealed class AdapterSessionPresenceTests
     {
         var row = Row("adapter");
         Given([row], null, refused: true);
-        Locality(row, WorkloadSessionLocality.NoSession);
+        Location(row, new AdapterSessionLocation.Nowhere());
 
         (await Reader().ReadAsync(PluginInstance, default)).Should().Be(AdapterSessionReading.Unknown);
     }
@@ -154,7 +156,7 @@ public sealed class AdapterSessionPresenceTests
         var row = Row("adapter");
         Given([row], Manifest(Workload("adapter", AdapterSession)));
         _manifests.GetAtVersionAsync("source", Group, Version, Arg.Any<CancellationToken>()).Returns(Task.FromResult(GroupManifestRead.Absent));
-        Locality(row, WorkloadSessionLocality.NoSession);
+        Location(row, new AdapterSessionLocation.Nowhere());
 
         (await Reader().ReadAsync(PluginInstance, default)).Should().Be(AdapterSessionReading.Unknown);
     }
@@ -164,7 +166,7 @@ public sealed class AdapterSessionPresenceTests
     {
         var row = Row("adapter");
         Given([row], Manifest(Workload("adapter", AdapterSession)));
-        Locality(row, WorkloadSessionLocality.NoSession);
+        Location(row, new AdapterSessionLocation.Nowhere());
         var reader = Reader();
 
         await reader.ReadAsync(PluginInstance, default);
@@ -180,7 +182,7 @@ public sealed class AdapterSessionPresenceTests
         Given([row], Manifest(Workload("adapter", AdapterSession)));
         _manifests.GetAtVersionAsync("source", Group, Version, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(GroupManifestRead.Unreadable), Task.FromResult(new GroupManifestRead(Manifest(Workload("adapter", AdapterSession)), false)));
-        Locality(row, WorkloadSessionLocality.NoSession);
+        Location(row, new AdapterSessionLocation.Nowhere());
         var reader = Reader();
 
         (await reader.ReadAsync(PluginInstance, default)).Should().Be(AdapterSessionReading.Unknown);

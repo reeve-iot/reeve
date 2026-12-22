@@ -5,9 +5,6 @@ namespace Reeve.Infrastructure.Plugins;
 
 public sealed partial class PluginInstanceManager
 {
-    public bool IsSingleCopy(Guid instanceId) =>
-        GetPluginTypeId(instanceId) is { } pluginTypeId && poolHostRule.SingleCopyFor(pluginTypeId);
-
     private RemotePlugin? RemoteOf(Guid instanceId) =>
         remotePlugins().Find(instanceId) is { } remote && IsHandedOut(remote) ? remote : null;
 

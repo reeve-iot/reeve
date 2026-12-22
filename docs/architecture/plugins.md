@@ -1305,10 +1305,8 @@ the implemented interface for the other fifteen. The facts are the `ProviderType
 `PluginVersion`, the informational version of the plugin object's assembly or its assembly version, set for every
 instance. The names and the facts are read once, right after the factory returned, and a getter among them that throws
 fails the create as `factory_failed`. The backend refuses a create answer that holds a name outside
-`InstanceContracts.All` or the same name twice, that lists `discovery` without a provider type, `onboarding` without a
-kind or a display name, as `malformed_response` and disposes the created instance. A plugin that implements
-`IAdapterObservationConsumer` or `IAdapterObservationCheckpointSource` is created and started like any other: the pool
-lists no name for either and calls none of their members.
+`InstanceContracts.All` or the same name twice, or that lists `discovery` without a provider type or `onboarding`
+without a kind or a display name, as `malformed_response` and disposes the created instance.
 
 `plugin.start` answers the plugin's health and its menu, each read once the start returned and each bounded by
 `PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). A health getter that throws, or does not return
@@ -1953,18 +1951,17 @@ which run in the pool. The backend holds no load context for the instance. A sto
 and disposes the running copy before the replacement starts, and carries the plugin's [drain
 state](#who-drives-the-supervisor) over.
 
-The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never casts
-it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`, `IPluginViewProvider`,
-`IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`, `IDeviceSourceRemovalHandler`,
-`IDiscoveryProvider`, `IDeviceOnboardingProvider`, `IHttpEndpointPlugin`, `ICameraWebRtcSource`, `ICameraMediaSource`,
-`ICameraPlaneIngestSource`, `IAdapterTelemetryIngestor`, `IAdapterDataFrameIngestor` and
-`IPluginDrainable` from the contract names `plugin.create` reported, and
-answers null for every other interface. The alert subscribers of a pooled type do not load in the backend: they are
-registered as slots from the manifest's declaration and run in the pool ([the backend delivers an alert to a pooled
-subscriber through its slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)). Its
-configuration, options, repair and action flows run in
-the pool ([flows of a pooled type](#flows-of-a-pooled-type)), and its workflow blocks do not load in the backend: the
-pool describes them and the backend registers them from its declaration ([the workflow blocks of a pooled
+The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never
+casts it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`,
+`IPluginViewProvider`, `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`,
+`IDeviceSourceRemovalHandler`, `IDiscoveryProvider`, `IDeviceOnboardingProvider`, `IHttpEndpointPlugin`,
+`ICameraWebRtcSource`, `ICameraMediaSource`, `ICameraPlaneIngestSource`, `IAdapterTelemetryIngestor`,
+`IAdapterDataFrameIngestor` and `IPluginDrainable` from the contract names `plugin.create` reported, and answers null
+for every other interface. The alert subscribers of a pooled type do not load in the backend: they are registered as
+slots from the manifest's declaration and run in the pool ([the backend delivers an alert to a pooled subscriber
+through its slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)). Its configuration, options, repair and action flows run in the
+pool ([flows of a pooled type](#flows-of-a-pooled-type)), and its workflow blocks do not load in the backend: the pool
+describes them and the backend registers them from its declaration ([the workflow blocks of a pooled
 type](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-manifest)).
 
 A pooled plugin has the baseline host services (logger, audit sink, device events, issue registry, data protector, a
@@ -1972,9 +1969,9 @@ cache local to the pool process, the replica id and the granted permissions and 
 grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-host-services). Of the capabilities of a
 plugin the driver, the output, the notification, the peer call, the view, the navigation, the diagnostics, the source
 removal, the discovery, the onboarding, the HTTP endpoint, the WebRTC source, the camera media origin, the camera plane
-ingest, the adapter telemetry ingest, the adapter data frame ingest and the drain capabilities are carried for a pooled type ([views, diagnostics and source
-removal](#a-pooled-instances-views-diagnostics-and-source-removal), [discovery, onboarding and HTTP
-endpoints](#a-pooled-instances-discovery-onboarding-and-http-endpoint), [WebRTC
+ingest, the adapter telemetry ingest, the adapter data frame ingest and the drain capabilities are carried for a pooled
+type ([views, diagnostics and source removal](#a-pooled-instances-views-diagnostics-and-source-removal), [discovery,
+onboarding and HTTP endpoints](#a-pooled-instances-discovery-onboarding-and-http-endpoint), [WebRTC
 sessions](#a-pooled-instances-webrtc-sessions), [camera media origin and plane
 ingest](#a-pooled-instances-camera-media-origin-and-plane-ingest), [adapter telemetry and data
 frames](#a-pooled-instances-adapter-telemetry-and-data-frames)). Its action list is the one its menu carries, and
@@ -2207,20 +2204,18 @@ copy and no proxy is dropped with a warning that says the owning instance is not
 binding ended the proxies fail with the pool-not-running failure without a call. The proxies never log, print or put into an error a
 message or a payload: the request records print the instance id, the data kind and the payload's length.
 
-### A pooled instance's view of its adapter session
+### Where a pooled instance's adapter session is held
 
-An instance has a single copy when its type is placed in a pool
-(`IPooledCopyRule.SingleCopyFor`). The pool's supervisor runs the one copy for the whole cluster. The manager answers
-the question through the type's assigned pool. The answer follows the type's placement, so a type placed in a pool is a single copy on
-a replica that did not load the type too. Nothing of an adapter session is replicated to a single copy, and the backend
-has no call that hands it an observation, a gap notice or a checkpoint.
+An instance has a single copy when its type is placed in a pool (`IPooledCopyRule.SingleCopyFor`): the pool's
+supervisor runs the one copy for the whole cluster, and the frames of every session reach it whichever backend holds
+the session. A plugin that implements `IAdapterObservationConsumer` or `IAdapterObservationCheckpointSource` loads and
+starts as any other, and nothing calls those members.
 
-Two answers that read where a session is held follow it, and both are decided at the backend, never in the pool.
-`host.observation.freshness` and `host.observation.catch-up` for the owner's workload answer as for a local session,
-`Local` and complete, whenever any backend holds the session; they say `Unavailable` while no backend is known to hold
-it, and they cannot know the holes of a session another backend holds. `host.workloads.ownership` answers `Local` when
-any backend holds the session and never `Remote`, by the type of the binding; `NoSession`, `Unknown` and `NoTarget` are
-what the sender says.
+The answers about a session are decided at the backend, never in the pool. `host.observation.freshness` and
+`host.observation.catch-up` answer at once for a workload of the owner: `Local` and complete while any backend holds the
+session, and `Unavailable` while none is known to hold it. `host.observation.checkpoint` does nothing.
+`host.workloads.ownership` answers `Local` when any backend holds the session and never `Remote`, by the type of the
+binding; `NoSession`, `Unknown` and `NoTarget` are what the sender says.
 
 ### The workflow blocks of a pooled type are registered from the manifest
 

@@ -18,7 +18,6 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using StackExchange.Redis;
 using Xunit;
 
@@ -112,8 +111,6 @@ public sealed class PooledFeedForwarderCompositionTests
         services.WithoutNativeBootLoad();
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.RemoveAll<ObservationRedisConnection>();
-        services.AddSingleton(new ObservationRedisConnection(Substitute.For<IConnectionMultiplexer>()));
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         configure(services);
         return services.BuildServiceProvider();

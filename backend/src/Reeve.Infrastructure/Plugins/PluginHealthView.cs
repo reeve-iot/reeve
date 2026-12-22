@@ -5,7 +5,7 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain;
@@ -41,7 +41,7 @@ public sealed partial class PluginHealthView(
     IFleetReports fleetReports,
     IWorkloadInstanceRepository workloads,
     IAdapterSessionPresence sessions,
-    IWorkloadPresenceStore presence,
+    IWorkloadSessionRegistry registry,
     TimeProvider time,
     PoolAbsenceRule poolAbsence,
     PoolFailures poolFailures,
@@ -170,17 +170,15 @@ public sealed partial class PluginHealthView(
 
     private async Task<string?> OwnerAsync(IReadOnlyList<WorkloadInstance> rows, CancellationToken cancellationToken)
     {
-        try
+        foreach (var row in rows)
         {
-            foreach (var row in rows)
+            switch (await registry.LocateAsync(row.Id, cancellationToken).ConfigureAwait(false))
             {
-                if (await presence.TryGetAsync(row.Id, cancellationToken).ConfigureAwait(false) is { } entry)
-                    return entry.ReplicaId;
+                case AdapterSessionLocation.Here:
+                    return replica.ReplicaId;
+                case AdapterSessionLocation.At holder:
+                    return holder.ReplicaId;
             }
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogDebug(exception, "The session owner of a plugin instance's workloads could not be read.");
         }
 
         return null;

@@ -117,7 +117,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var older = link.RebuildOnceAsync(CancellationToken.None);
         await gated.Entered;
         gated.Visible = false;
-        store.Publish((AccessReconciler.Type, new object()));
+        store.Publish((AccessReconciler.Type, MatterGenerationRig.Access()));
         (await BoundedAsync(link.RebuildOnceAsync(CancellationToken.None))).Should().BeTrue();
         gated.Release();
 
@@ -144,7 +144,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         link.RequestRebuild();
         await gated.Entered;
         var timersDuringBuild = time.Timers;
-        store.Publish((AccessReconciler.Type, new object()));
+        store.Publish((AccessReconciler.Type, MatterGenerationRig.Access()));
         gated.Release();
         await WaitUntilAsync(() => time.Timers > timersDuringBuild);
         recorder.Snapshots.Should().Be(1, "the refused build sent nothing");
@@ -242,7 +242,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var link = LinkOver(gated.Access, store);
         var recorder = FrameRecorder.Attach(link);
         var signal = new MatterBridgeStateSignal();
-        await using var host = BuildHostFor(link, new ManualAccessChangeSource(), signal, store, owner: true);
+        await using var host = BuildHostFor(link, new ManualAccessChangeSource(), signal, store);
         await BoundedAsync(host.StartAsync(CancellationToken.None));
         await BoundedAsync(link.StartAsync(CancellationToken.None));
         await WaitUntilAsync(() => recorder.Snapshots >= 1);

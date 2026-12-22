@@ -18,7 +18,6 @@ key ring shared by every replica
 | Per-plugin blobs | Arbitrary plugin-owned encrypted storage |
 | Runtime settings | Operator-set values that are secret |
 | Object-storage payloads | Media and export payloads |
-| Workload command rows | Request payloads and responses of commands routed between replicas (setup codes, Thread datasets); cleared once delivered or consumed |
 | Workflow secret headers | `HttpRequest` node headers, with the workflow id as sub-purpose (below) |
 | Matter bridge media tickets | Short-lived tickets any replica reading the ring can verify; expiry is enforced by the protector |
 

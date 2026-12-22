@@ -179,8 +179,8 @@ listed in [plugin authoring](../development/plugin-authoring.md#connection-owner
 
 ### Plugin-derived state keeps the plugin id, never the plugin
 
-A long-lived host component that holds state derived from a plugin (an observation holder, session, checkpointer,
-timer, cache or subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference outlives the instance it came from.
+A long-lived host component that holds state derived from a plugin (a session, timer, cache or
+subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference outlives the instance it came from.
 
 ### A plugin type id has one form and is compared exactly
 
@@ -835,7 +835,8 @@ from `HomeSingletonGrain`. A new one needs three things: a grain interface of it
 `IHomeSingletonGrain`, a class that names its work in `Configure()` with `Every(name, period, work)`, and one
 `AddHomeSingleton<TGrain>()` with that interface where the feature registers its services. Every replica then makes
 sure the grain runs, at its start and whenever the set of active replicas changes, and a reminder wakes it every
-minute besides. No feature adds a lease, an ownership row or an election of its own.
+minute besides. A grain whose replica is stopping refuses that call, and the caller asks again after 5 s until the grain
+runs elsewhere. No feature adds a lease, an ownership row or an election of its own.
 
 A piece of work runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
 `Report()` and runs again at its next period. It passes on the token it receives: the token is cancelled when the
@@ -906,7 +907,7 @@ A tenure is a unit kind's ownership with its fencing token, or a held mutex. A h
 
 How each kind of holder learns of the loss:
 
-- A unit with an external effect (the Matter bridge link, the OAuth refresh, alert delivery, the secret fetch) calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
+- A unit with an external effect (the OAuth refresh, alert delivery, the secret fetch) calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
 - The applied snapshot executor, the plugin grant restore, the trusted keys revalidation and the object-storage migration use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect, reconcile or revalidation repeats.
 - Idempotent units rely on the stop token.
 - Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
@@ -924,7 +925,7 @@ The start of a run by a trigger does not read the flag. The lock or the slot tha
 
 A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
 
-A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY` and a plugin holder call answers `not-holder`. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path.
+A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY` and a plugin holder call answers `not-holder`. A new handler of a member ask names its fenced answer.
 
 ### A request that stays open ends when the host stops
 
@@ -938,13 +939,13 @@ Held slots on PostgreSQL are the workflow run slots, the camera viewer and event
 
 Some short-lived state lives only in Redis and expires by itself. A plugin flow's state, owner and end are Redis state: a step write and the end it causes commit in one transaction conditioned on the stored owner, and `SET … NX` claims on `configflow:tombstone:{flowId}` and `configflow:hookinvoked:{flowId}` decide which end wins and who calls the plugin.
 
-The app always runs as a cluster, with one replica or many: the Matter live-state relay, the plugin roll's census and the observation-replication default run at every replica count, and no setting declares a single replica. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
+The app always runs as a cluster, with one replica or many: the Matter bridge's state messages and the plugin roll's census run at every replica count, and no setting declares a single replica. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
 Rate limits are not a cluster primitive. The named policies and the failed-login gate count in Redis on every replica count and fail closed. The workload handshake limiter is per replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget or run lock unfilled refuses to start.
 
 ### A request to another replica goes through a port
 
-A replica's report, its log lines and its stop are asked through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it". A flow step or end and a plugin's holder call go through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask.
+A replica's report, its log lines, its stop, the Matter bridge's pairing actions and its resync are asked through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it". A flow step or end and a plugin's holder call go through `IReplicaRequestRelay`. No caller asks a member directly.
 
 The library writes the requests and answers of the relay to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
 
@@ -974,7 +975,7 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 - Background code that acts on that state runs one action per `IConfigActionRunner.TryRunAsync` call, which pins a generation and skips the action when the replica does not serve.
 - Readers that cannot skip, such as the ingest sink or the egress guard, read a singleton installed through `TryActivate`. Inside `TryActivate` only a reference swap or a dictionary write runs, and a view read there throws.
 - A view read outside every scope (workflow blocks, scripting, plugin facades) is an action of its own, so two such reads may answer different generations.
-- A component built from several state types takes one pin, builds from it, installs through `DeferredActivation.ActivateAcrossTypes` and rebuilds on a new generation of any input type. A deferred walk covers every key of its type, never only the changed ones.
+- A component built from several state types takes one pin, builds from it and rebuilds on a new generation of any input type. A deferred walk covers every key of its type, never only the changed ones.
 - Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>`, `IFeatureConfig<>` or `IConfigActionRunner`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
 - The plugin health view combines the pool assignment with the pool directory's live state, which no pin covers, so it
   reads the assignment through `IPoolAssignments`, which answers the applied generation as the generation guard reads
@@ -994,8 +995,6 @@ A registry write made by the type catch-up happens only while the loaded configu
 
 `stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Change its `Up`, never these. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
 
-Inside a plugin-roll turn, the activation asks `IPluginRollFenceCheck` before it raises a registration fence or replaces the registry. The check refuses when the claim's renewal came too late (later than the lease minus one renewal interval), and a refusal ends the turn. The claim keeps two replicas from fencing at once.
-
 ### Redis is mandatory on every deployment
 
 Every host that serves requests needs a reachable Redis, whatever the replica count. Sessions, sign-in challenges, rate-limit counters, cluster coordination and the realtime backplane live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
@@ -1010,7 +1009,6 @@ An operation that must be atomic in Redis uses one native command (`GETDEL`, `SE
 - A condition check blocks a thread-pool thread, and a timed-out check reads as `false`. A path that admits on a Redis error, or runs per reading or per frame, must not decide with a condition. Use `SET … IFEQ` or `DELEX … IFEQ` for a compare-and-set on one key, and decide from what an unconditional transaction returns otherwise.
 - A write a retry may repeat must be idempotent. Keep a budget a retry touches as a set of ids, not a counter (`ZADD NX` to take, `ZREM` to release).
 - A native compare-and-set that replies "not written" means that only while no command retry (`WithRetry`) wraps the database.
-- Observation replication appends with a single unconditioned `MULTI` and no `MINID` or age-based retention, because stream ids carry no time and age-based trimming would drop a live long session.
 
 ### The worker thread pool has a floor of sixteen threads
 

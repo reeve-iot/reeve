@@ -1016,7 +1016,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         public string? GetHostUpgradeRequired(Guid instanceId) => null;
         public string? GetArtifactRejected(Guid instanceId) => null;
         public IReevePlugin? GetPlugin(Guid instanceId) => null;
-        public PluginIncarnation? GetPluginIncarnation(Guid instanceId) => null;
         public IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId) => null;
     }
 }

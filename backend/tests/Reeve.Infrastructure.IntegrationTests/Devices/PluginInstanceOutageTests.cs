@@ -363,7 +363,7 @@ public sealed class PluginInstanceOutageTests
         db.PluginInstances.Single(i => i.Id == _instance).SetEnabled(false, _clock.UtcNow);
         await db.SaveChangesAsync();
 
-        var listed = await new Reeve.Infrastructure.Workloads.Gateway.Cluster.EfPluginInstanceRoster(db).ListEnabledAsync(CancellationToken.None);
+        var listed = await new Reeve.Infrastructure.Workloads.Gateway.Outage.EfPluginInstanceRoster(db).ListEnabledAsync(CancellationToken.None);
 
         listed.Should().Contain(_peerInstance).And.NotContain(_instance);
     }
