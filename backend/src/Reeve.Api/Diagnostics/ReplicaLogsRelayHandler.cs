@@ -3,7 +3,6 @@ using Microsoft.Extensions.Hosting;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
 using Reeve.Api.Logging;
-using Reeve.Api.Controllers;
 using Reeve.Contracts;
 
 namespace Reeve.Api.Diagnostics;
@@ -26,7 +25,7 @@ public sealed class ReplicaLogsRelayHandler(IReplicaRequestRelay relay, IRecover
     {
         cancellationToken.ThrowIfCancellationRequested();
         var request = JsonSerializer.Deserialize<Request>(payload, JsonOptions);
-        if (request is null || !ReplicaIds.IsSelf(request.ReplicaId, recoveryIdentity))
+        if (request is null || !string.Equals(request.ReplicaId, recoveryIdentity.ReplicaId, StringComparison.Ordinal))
             throw new InvalidOperationException("The log request does not name this replica.");
         var count = Math.Clamp(request.Count, 0, 500);
         var lines = logBuffer.GetRecent(count, out var truncated)

@@ -235,7 +235,7 @@ public sealed partial class AskTests(ClusterAcceptanceFactory factory) : IDispos
     }
 
     [Fact]
-    public async Task an_owner_cut_off_redis_is_not_reached_so_a_submit_answers_owner_busy_without_adopting_and_a_restart_answers_503()
+    public async Task an_owner_cut_off_redis_is_not_reached_so_a_submit_answers_owner_busy_without_adopting()
     {
         await PrepareAsync("ask-redis-cut");
         FencedReplica? owner = null;
@@ -264,20 +264,6 @@ public sealed partial class AskTests(ClusterAcceptanceFactory factory) : IDispos
             (await IsRunningAsync(sender.Services, owner.ReplicaId)).Should().BeTrue("only Redis was cut");
             (await HeldFlowPlugin.StoredOwnerAsync(factory.Services, flowId)).Should().Be(ownerProcess, "an owner that was not reached is not adopted from");
             plugin.Log.SubmitsOf(flowId).Should().Equal([owner.ReplicaId], "no step ran anywhere while the owner was cut off");
-
-            using (var restart = await RestartAsync(sender.Client, owner.ReplicaId))
-            {
-                restart.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable, await restart.Content.ReadAsStringAsync());
-                (await AcceptanceSupport.ErrorCodeAsync(restart)).Should().Be(RecoveryErrorCodes.ReplicaUnreachable, "the owner never took it");
-            }
-
-            factory.RestoreRedis(owner.Services);
-            factory.CutRedis(sender.Services);
-            using (var neverSent = await RestartAsync(sender.Client, owner.ReplicaId))
-            {
-                neverSent.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable, await neverSent.Content.ReadAsStringAsync());
-                (await AcceptanceSupport.ErrorCodeAsync(neverSent)).Should().Be(RecoveryErrorCodes.ReplicaUnreachable, "the sender sent nothing");
-            }
         }
         catch (Exception exception)
         {
@@ -357,9 +343,6 @@ public sealed partial class AskTests(ClusterAcceptanceFactory factory) : IDispos
 
     private static async Task<bool> IsRunningAsync(IServiceProvider host, string replicaId) =>
         ReplicaRunning.IsRunning(await host.GetRequiredService<IClusterStatus>().ReadAsync(CancellationToken.None), replicaId);
-
-    private static Task<HttpResponseMessage> RestartAsync(HttpClient client, string replicaId) =>
-        client.PostAsJsonAsync("/api/admin/recovery/restart", new RestartConfirmRequest(true, replicaId));
 
     private async Task EndAsync(Exception? failure, params FencedReplica?[] replicas)
     {

@@ -145,7 +145,7 @@ public sealed class StalledReplicaFenceTests(ClusterAcceptanceFactory factory) :
             refused.Headers.RetryAfter?.Delta.Should().BeGreaterThan(TimeSpan.Zero);
         }
 
-        foreach (var exempt in new[] { "/health/live", "/version", "/api/client-config", "/api/auth/login-options", "/api/system/status", "/api/admin/recovery/status" })
+        foreach (var exempt in new[] { "/health/live", "/version", "/api/client-config", "/api/auth/login-options", "/api/system/status" })
         {
             using var answer = await replica.Client.GetAsync(exempt);
             answer.StatusCode.Should().NotBe(HttpStatusCode.ServiceUnavailable, $"{exempt} is on the exempt list");
