@@ -30,34 +30,6 @@ public sealed class ApplicationExceptionTests
     }
 
     [Fact]
-    public void StoredSession_local_login_session_has_null_oidc_metadata()
-    {
-        var userId = Guid.NewGuid();
-        var user = new CurrentUserResponse(userId, "jane", "Jane Doe", null, false, [], []);
-
-        var session = new StoredSession(userId, user, DateTimeOffset.UtcNow);
-
-        session.OidcProviderId.Should().BeNull();
-        session.IdpRefreshToken.Should().BeNull();
-        session.IdpAccessTokenExpiresAt.Should().BeNull();
-    }
-
-    [Fact]
-    public void StoredSession_oidc_session_carries_provider_id_and_refresh_token_for_renewal()
-    {
-        var userId = Guid.NewGuid();
-        var oidcProviderId = Guid.NewGuid();
-        var expiresAt = DateTimeOffset.UtcNow.AddHours(1);
-        var user = new CurrentUserResponse(userId, "john", "John Doe", "john@example.com", false, ["member"], ["devices.view"]);
-
-        var session = new StoredSession(userId, user, DateTimeOffset.UtcNow, oidcProviderId, "idp-refresh-token", expiresAt);
-
-        session.OidcProviderId.Should().Be(oidcProviderId);
-        session.IdpRefreshToken.Should().Be("idp-refresh-token");
-        session.IdpAccessTokenExpiresAt.Should().Be(expiresAt);
-    }
-
-    [Fact]
     public void UnmappedProperty_can_be_constructed_with_expected_properties()
     {
         var prop = new UnmappedProperty("temperature", "Temperature", UnmappedPropertyValueType.Number,

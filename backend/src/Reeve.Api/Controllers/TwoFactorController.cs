@@ -63,7 +63,7 @@ public sealed class TwoFactorController(
         }
 
         if (string.IsNullOrWhiteSpace(request?.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.AddFactor))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.AddFactor, cancellationToken))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
@@ -99,7 +99,7 @@ public sealed class TwoFactorController(
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.AddFactor))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.AddFactor, cancellationToken))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
                 CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
@@ -110,7 +110,7 @@ public sealed class TwoFactorController(
             await totpService.ConfirmEnrollmentAsync(
                 userId,
                 request.Totp,
-                commitGate: () => stepUpService.TryRedeem(request.StepUpToken, userId, StepUpPurpose.AddFactor),
+                commitGate: token => stepUpService.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.AddFactor, token),
                 cancellationToken: cancellationToken);
             return NoContent();
         }
@@ -179,7 +179,7 @@ public sealed class TwoFactorController(
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.DisableTwoFactor))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.DisableTwoFactor, cancellationToken))
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
@@ -195,7 +195,7 @@ public sealed class TwoFactorController(
             await totpService.DisableAsync(
                 userId,
                 request.CurrentPassword,
-                commitGate: () => stepUpService.TryRedeem(request.StepUpToken, userId, StepUpPurpose.DisableTwoFactor),
+                commitGate: token => stepUpService.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.DisableTwoFactor, token),
                 cancellationToken: cancellationToken);
             return NoContent();
         }
@@ -229,7 +229,7 @@ public sealed class TwoFactorController(
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
-            || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.RegenerateBackupCodes))
+            || !await stepUpService.TryPeekAsync(request.StepUpToken, userId, StepUpPurpose.RegenerateBackupCodes, cancellationToken))
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
@@ -252,7 +252,7 @@ public sealed class TwoFactorController(
         {
             var codes = await backupCodeService.RegenerateAsync(
                 userId,
-                commitGate: () => stepUpService.TryRedeem(request.StepUpToken, userId, StepUpPurpose.RegenerateBackupCodes),
+                commitGate: token => stepUpService.TryRedeemAsync(request.StepUpToken, userId, StepUpPurpose.RegenerateBackupCodes, token),
                 cancellationToken: cancellationToken);
             return Ok(new BackupCodeRegenerateResponse(codes));
         }

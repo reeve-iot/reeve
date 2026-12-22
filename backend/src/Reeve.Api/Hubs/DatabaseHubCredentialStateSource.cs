@@ -1,40 +1,39 @@
 using Microsoft.EntityFrameworkCore;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Api.Hubs;
 
-public sealed class DatabaseHubCredentialStateSource(ReeveDbContext db, ISessionStore sessions, ISystemClock clock) : IHubCredentialStateSource
+public interface IHubCredentialStateSource
 {
-    public Task<SessionReadResult> ReadSessionsAsync(IReadOnlyCollection<string> sessionIds, CancellationToken cancellationToken) =>
-        sessions.GetSessionReadResultAsync(sessionIds, cancellationToken);
+    Task<IReadOnlySet<HubCredential>> ReadLiveAsync(IReadOnlyCollection<HubCredential> credentials, CancellationToken cancellationToken);
+}
 
-    public async Task<IReadOnlyDictionary<string, CredentialAuthorityVerdict>> ReadDatabaseAsync(
-        IReadOnlyList<(string ConnectionId, HubCredential Credential)> connections,
-        CancellationToken cancellationToken)
+public sealed class DatabaseHubCredentialStateSource(ReeveDbContext db, TimeProvider timeProvider) : IHubCredentialStateSource
+{
+    public async Task<IReadOnlySet<HubCredential>> ReadLiveAsync(
+        IReadOnlyCollection<HubCredential> credentials, CancellationToken cancellationToken)
     {
-        if (connections.Count == 0) return new Dictionary<string, CredentialAuthorityVerdict>();
-        var userIds = connections.Select(x => x.Credential.UserId).Distinct().ToArray();
-        var patIds = connections.Where(x => x.Credential.Kind == HubCredentialKind.PersonalAccessToken)
-            .Select(x => Guid.TryParse(x.Credential.Id, out var id) ? (Guid?)id : null).Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToArray();
-        var patIdSet = patIds.ToHashSet();
-        var now = clock.UtcNow;
-        var rows = await db.Users.AsNoTracking().Where(user => userIds.Contains(user.Id))
-            .SelectMany(user => db.PersonalAccessTokens.Where(token => token.UserId == user.Id && patIdSet.Contains(token.Id)).DefaultIfEmpty(),
-                (user, token) => new { user.Id, user.Status, PatId = (Guid?)token!.Id, token.RevokedAtUtc, token.ExpiresAtUtc })
-            .ToListAsync(cancellationToken);
-        var activeUsers = rows.Where(row => row.Status == UserStatus.Active).Select(row => row.Id).ToHashSet();
-        var activePats = rows.Where(row => row.PatId != null && row.RevokedAtUtc == null && (row.ExpiresAtUtc == null || row.ExpiresAtUtc > now))
-            .Select(row => row.PatId!.Value).ToHashSet();
-        return connections.ToDictionary(x => x.ConnectionId, x =>
-        {
-            if (!activeUsers.Contains(x.Credential.UserId)) return CredentialAuthorityVerdict.Revoked;
-            return x.Credential.Kind == HubCredentialKind.Session
-                ? CredentialAuthorityVerdict.Valid
-                : Guid.TryParse(x.Credential.Id, out var patId) && activePats.Contains(patId)
-                    ? CredentialAuthorityVerdict.Valid : CredentialAuthorityVerdict.Revoked;
-        }, StringComparer.Ordinal);
+        var sessionKeys = credentials.Where(credential => credential.Kind == HubCredentialKind.Session)
+            .Select(credential => credential.Id).ToArray();
+        var tokenIds = credentials.Where(credential => credential.Kind == HubCredentialKind.PersonalAccessToken)
+            .Select(credential => Guid.Parse(credential.Id)).ToArray();
+        var now = timeProvider.GetUtcNow();
+        var activeUsers = db.Users.Where(user => user.Status == UserStatus.Active);
+
+        var sessions = db.UserSessions
+            .Where(session => sessionKeys.Contains(session.Key) && session.ExpiresAt > now)
+            .Join(activeUsers, session => session.UserId, user => user.Id,
+                (session, user) => new { UserId = user.Id, SessionKey = (string?)session.Key, TokenId = (Guid?)null });
+        var tokens = db.PersonalAccessTokens
+            .Where(token => tokenIds.Contains(token.Id) && token.RevokedAtUtc == null && (token.ExpiresAtUtc == null || token.ExpiresAtUtc > now))
+            .Join(activeUsers, token => token.UserId, user => user.Id,
+                (token, user) => new { UserId = user.Id, SessionKey = (string?)null, TokenId = (Guid?)token.Id });
+
+        var live = await sessions.Concat(tokens).ToListAsync(cancellationToken);
+        return live.Select(row => row.TokenId is { } tokenId
+            ? new HubCredential(row.UserId, HubCredentialKind.PersonalAccessToken, tokenId.ToString())
+            : new HubCredential(row.UserId, HubCredentialKind.Session, row.SessionKey!)).ToHashSet();
     }
 }

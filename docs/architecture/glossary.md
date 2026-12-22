@@ -179,9 +179,7 @@ conditions are in [the table of an install's
 outcome](plugins.md#an-install-reports-why-its-version-is-not-offered).
 
 **Config flow** — an opt-in multi-step interactive setup a plugin drives, in place of a flat form.
-**Flow owner** is the process that started a config or repair flow and runs its every submit; another
-process **adopts** the flow — becomes its owner — once that one no longer runs (its replica stopped, crashed and its
-lease expired, or now runs another process), or when none is recorded.
+Any replica runs its steps, one at a time; the flow ends when the replica that holds its state stops.
 
 **Instance action flow** — a flow a running plugin instance offers on its action menu ("Pair device",
 "Manage admins"). The plugin decides at run time which flows exist; the host draws their steps with no

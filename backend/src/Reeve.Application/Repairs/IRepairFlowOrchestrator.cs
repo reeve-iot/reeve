@@ -1,4 +1,3 @@
-using Reeve.Application.Abstractions;
 using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Application.Repairs;
@@ -14,11 +13,7 @@ public interface IRepairFlowOrchestrator
         IReadOnlyDictionary<string, object?> answers,
         CancellationToken cancellationToken);
 
-    Task<FlowPlacement> GetPlacementAsync(Guid userId, string flowId, CancellationToken cancellationToken);
-
     Task<Guid> GetIssueIdAsync(Guid userId, string flowId, CancellationToken cancellationToken);
-
-    Task<bool> TryAdoptAsync(string flowId, ReplicaProcess? from, CancellationToken cancellationToken);
 
     Task AbortAsync(Guid userId, string flowId, CancellationToken cancellationToken);
 }
@@ -41,6 +36,11 @@ public sealed class RepairFlowNotFoundException(string flowId) : Exception($"Rep
 }
 
 public sealed class RepairFlowAccessDeniedException(string flowId) : Exception($"Access to repair flow '{flowId}' is denied.")
+{
+    public string FlowId { get; } = flowId;
+}
+
+public sealed class RepairFlowBusyException(string flowId) : Exception($"A step of repair flow '{flowId}' is already running.")
 {
     public string FlowId { get; } = flowId;
 }

@@ -78,32 +78,6 @@ public sealed class DeviceHubFilteredDeliveryMetricsTests : IDisposable
     }
 
     [Fact]
-    public async Task OnDisconnect_clears_the_user_connection_registry()
-    {
-        await factory.SeedHouseholdMemberAsync();
-
-        var userRegistry = factory.Services.GetRequiredService<IUserConnectionRegistry>();
-        var startUserCount = userRegistry.UserCount;
-
-        var connection = BuildHubConnection();
-        await connection.StartAsync();
-        try
-        {
-            await connection.InvokeAsync("SetDeviceStream", true);
-
-            userRegistry.GetConnections(TestAuthHandler.UserId).Should().Contain(connection.ConnectionId!);
-        }
-        finally
-        {
-            await connection.DisposeAsync();
-        }
-
-        await WaitForAsync(() => userRegistry.UserCount == startUserCount, TimeSpan.FromSeconds(3));
-
-        userRegistry.UserCount.Should().Be(startUserCount, "user-connection registry cleared on disconnect");
-    }
-
-    [Fact]
     public async Task all_authorized_sends_increment_filteredFalse_and_no_filteredTrue()
     {
         await factory.SeedHouseholdMemberAsync();

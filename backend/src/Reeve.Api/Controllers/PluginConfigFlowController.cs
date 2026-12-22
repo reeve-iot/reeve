@@ -1,7 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Reeve.Api.Flows;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Contracts;
@@ -17,15 +15,13 @@ namespace Reeve.Api.Controllers;
 [Route("api/plugins/config-flow")]
 [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
 public sealed class PluginConfigFlowController(
-    IConfigFlowOrchestrator orchestrator,
-    FlowSubmitRouter submitRouter) : ReeveControllerBase
+    IConfigFlowOrchestrator orchestrator) : ReeveControllerBase
 {
     /// <summary>Starts a config flow for the plugin type, returning the flow id and first step.</summary>
     [HttpPost("start")]
     [ProducesResponseType<ConfigFlowStartResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult<ConfigFlowStartResponse>> Start(
@@ -60,16 +56,8 @@ public sealed class PluginConfigFlowController(
         ArgumentException ex => new BadRequestObjectResult(CreateProblem(StatusCodes.Status400BadRequest, ex.Message)),
         InvalidOperationException ex when !DatabaseContention.IsDatabaseFault(ex) =>
             new BadRequestObjectResult(CreateProblem(StatusCodes.Status400BadRequest, ex.Message)),
-        ConfigFlowCapExceededException => CapExceededProblem(),
         _ => null,
     };
-
-    internal static ObjectResult CapExceededProblem() =>
-        new(CreateProblem(StatusCodes.Status429TooManyRequests,
-            "Too many active config flows. Please complete or cancel an existing flow before starting a new one."))
-        {
-            StatusCode = StatusCodes.Status429TooManyRequests,
-        };
 
     internal static ActionResult WithRetryAfter(HttpResponse response, ActionResult result)
     {
@@ -79,11 +67,12 @@ public sealed class PluginConfigFlowController(
     }
 
     /// <summary>Submits answers for the current step; returns the next step, done/retry/error, or a poll instruction.
-    /// Runs on the process that owns the flow, wherever the request arrives.</summary>
+    /// Runs on the process the request reaches; a flow runs one step at a time.</summary>
     [HttpPost("{flowId}/submit")]
     [ProducesResponseType<ConfigFlowSubmitResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status410Gone)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
@@ -97,47 +86,14 @@ public sealed class PluginConfigFlowController(
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
 
-        FlowPlacement placement;
-        try
-        {
-            placement = await orchestrator.GetPlacementAsync(userId, flowId, cancellationToken);
-        }
-        catch (Exception ex) when (MapSubmitException(ex) is { } mapped)
-        {
-            return mapped;
-        }
-
-        try
-        {
-            return await submitRouter.SubmitAsync(
-                FlowSubmitRouter.ConfigFlowSubmit,
-                placement,
-                new FlowSubmitEnvelope<ConfigFlowSubmitRequest>(userId, flowId, request, FlowSubmitRouter.PatTokenIdOf(User)),
-                (from, ct) => orchestrator.TryAdoptAsync(flowId, from, ct),
-                ct => SubmitHereAsync(orchestrator, userId, flowId, request, ct),
-                cancellationToken);
-        }
-        catch (PluginTypeNotLoadedException ex)
-        {
-            return TypeNotLoaded(Response, ex);
-        }
-    }
-
-    internal static async Task<ObjectResult> SubmitHereAsync(
-        IConfigFlowOrchestrator orchestrator,
-        Guid userId,
-        string flowId,
-        ConfigFlowSubmitRequest request,
-        CancellationToken cancellationToken)
-    {
         try
         {
             var result = await orchestrator.SubmitAsync(userId, flowId, request.StepId, request.Answers, cancellationToken);
-            return new OkObjectResult(MapSubmitResult(result));
+            return Ok(MapSubmitResult(result));
         }
         catch (Exception ex) when (MapSubmitException(ex) is { } mapped)
         {
-            return mapped;
+            return WithRetryAfter(Response, mapped);
         }
     }
 
@@ -160,19 +116,13 @@ public sealed class PluginConfigFlowController(
                 problem.Extensions["stepId"] = ex.StepId;
                 return new BadRequestObjectResult(problem);
             }
-            case FlowOwnerLostException:
-                return FlowSubmitRouter.OwnerBusyProblem();
+            case ConfigFlowBusyException:
+                return new ConflictObjectResult(CreateProblem(StatusCodes.Status409Conflict, "This step is already running."));
             case PluginTypeNotLoadedException ex:
                 return TypeNotLoadedProblem(ex);
             default:
                 return null;
         }
-    }
-
-    internal static ObjectResult TypeNotLoaded(HttpResponse response, PluginTypeNotLoadedException exception)
-    {
-        response.Headers.RetryAfter = PluginsController.PluginTypeNotLoadedRetryAfterSeconds;
-        return TypeNotLoadedProblem(exception);
     }
 
     internal static ObjectResult TypeNotLoadedProblem(PluginTypeNotLoadedException exception)

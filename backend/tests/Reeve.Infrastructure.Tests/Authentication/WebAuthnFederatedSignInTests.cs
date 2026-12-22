@@ -15,7 +15,7 @@ public sealed class WebAuthnFederatedSignInTests
     public async Task A_passkey_answer_hands_back_the_provider_link_its_challenge_carried(FederatedSessionLink? link)
     {
         using var fixture = await WebAuthnFixture.CreateWithRegisteredCredentialAsync();
-        var challenge = fixture.ChallengeStore.CreateChallenge(
+        var challenge = await fixture.ChallengeStore.CreateChallengeAsync(
             fixture.UserId, link is null ? "password" : "oidc", ChallengeBinding.Compute(WebAuthnFixture.Verifier), link);
         var begin = await fixture.Sut.BeginAssertionAsync(challenge, WebAuthnFixture.Verifier);
         var assertion = fixture.Authenticator.CreateAssertionResponse(begin.OptionsJson, WebAuthnFixture.RpId, WebAuthnFixture.Origin, userVerified: true);

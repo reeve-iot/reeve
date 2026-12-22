@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Devices;
-using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
@@ -21,7 +20,6 @@ public static class AuthorizationCacheServiceCollectionExtensions
         services.AddSingleton<IDeviceViewerSnapshotProvider>(sp => sp.GetRequiredService<DeviceViewerSnapshotProvider>());
         services.AddSingleton<DeviceAccessChangeSource>();
         services.AddSingleton<IDeviceAccessChangeSource>(sp => sp.GetRequiredService<DeviceAccessChangeSource>());
-        services.AddSingleton<IAdminPermissionRecheckNotifier, AdminPermissionRecheckNotifier>();
         services.AddScoped<DeviceAccessContextProvider>();
         return services;
     }

@@ -1,5 +1,6 @@
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Flows;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
@@ -8,10 +9,9 @@ using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests;
 
-internal sealed class HostedPluginFlows(PluginFlows pooled, DirectPluginFlows direct, AddedRemotePlugins added) : IPluginFlows
+internal sealed class HostedPluginFlows(
+    PluginRegistry registry, PluginFlows pooled, DirectPluginFlows direct, AddedRemotePlugins added) : IPluginFlows
 {
-    public bool IsPooled(string pluginTypeId) => pooled.IsPooled(pluginTypeId);
-
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         string pluginTypeId, IPluginFactory factory, Guid subjectId, CancellationToken cancellationToken) =>
         OfType(pluginTypeId).ConfigStartAsync(pluginTypeId, factory, subjectId, cancellationToken);
@@ -48,7 +48,7 @@ internal sealed class HostedPluginFlows(PluginFlows pooled, DirectPluginFlows di
         Guid instanceId, string actionId, string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken) =>
         OfInstance(instanceId).ActionEndedAsync(instanceId, actionId, flowId, reason, cancellationToken);
 
-    private IPluginFlows OfType(string pluginTypeId) => pooled.IsPooled(pluginTypeId) ? pooled : direct;
+    private IPluginFlows OfType(string pluginTypeId) => registry.Find(pluginTypeId) is PooledPluginFactory ? pooled : direct;
 
     private IPluginFlows OfInstance(Guid instanceId) => added.FindAdded(instanceId) is null ? pooled : direct;
 }

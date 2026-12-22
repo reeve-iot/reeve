@@ -54,7 +54,7 @@ public interface IAuthService
 
     Task ChangePasswordAsync(Guid userId, string currentPassword, string newPassword, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
-    Task CreatePasswordAsync(Guid userId, string newPassword, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
+    Task CreatePasswordAsync(Guid userId, string newPassword, Func<CancellationToken, Task<bool>>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<string?> IssuePasswordRotationTokenAsync(Guid userId, CancellationToken cancellationToken = default);
 

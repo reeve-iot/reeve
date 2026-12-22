@@ -13,6 +13,9 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Application.Secrets;
 using Reeve.Contracts;
+using Reeve.Contracts.Serialization;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Dialogs;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Secrets;
@@ -22,7 +25,6 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.Infrastructure.Plugins;
-using StackExchange.Redis;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -30,7 +32,7 @@ using System.Text.Json;
 namespace Reeve.Infrastructure.Plugins.ConfigFlow;
 
 public sealed partial class ConfigFlowOrchestrator(
-    IConfigFlowStore store,
+    IBackendCluster cluster,
     PluginRegistry pluginRegistry,
     IInstalledPluginTypeResolver typeResolver,
     IDataProtectionProvider dataProtectionProvider,
@@ -40,7 +42,6 @@ public sealed partial class ConfigFlowOrchestrator(
     ILogger<ConfigFlowOrchestrator> logger,
     IPluginHostServicesFactory hostServicesFactory,
     IPluginSystemUserResolver systemUserResolver,
-    IConnectionMultiplexer connectionMultiplexer,
     ILoggerFactory loggerFactory,
     OAuthStepHandler oauthStepHandler,
     PluginOAuthClientTokenStore oauthClientTokenStore,
@@ -49,15 +50,18 @@ public sealed partial class ConfigFlowOrchestrator(
     IInstanceConfigReader instanceConfigReader,
     ReeveDbContext dbContext,
     IPluginInstanceManager pluginInstanceManager,
-    IReplicaRequestRelay replicaRelay,
     IKnownSecretRegistry knownSecrets,
     ISecretResolver secretResolver,
     Reeve.Application.Authorization.IAuthorizationService authorizationService,
-    IConfigFlowEndNotifier endNotifier,
+    ConfigFlowEndHook endHook,
     IDeploymentCapabilities deploymentCapabilities,
     IPluginFlows flows,
     TimeProvider? timeProvider = null) : IConfigFlowOrchestrator
 {
+    internal const string DialogKind = "config";
+
+    private static readonly TimeSpan TurnSlack = TimeSpan.FromSeconds(10);
+
     private const string ConfigFlowEntityType = "ConfigFlow";
     private const string CrashedReason = "crashed";
     private const string PluginInstanceEntityType = "PluginInstance";
@@ -75,11 +79,6 @@ public sealed partial class ConfigFlowOrchestrator(
             ? options.PollingSubmitTimeoutMs
             : options.SubmitTimeoutMs;
 
-    internal const string TombstoneKeyPrefix = "configflow:tombstone:";
-
-    internal static string TombstoneKey(string flowId) => $"{TombstoneKeyPrefix}{flowId}";
-
-    internal enum EndClaim { Won, Lost, Unavailable }
     private readonly FlowAnswerProtector answerProtector = new(dataProtectionProvider, knownSecrets, logger, "config-flow");
     private readonly IDataProtector oauthTokenProtector = dataProtectionProvider.CreateProtector(PluginOAuthClientTokenStore.DataProtectorPurpose);
     private readonly ConfigFlowOptions opts = options.Value;
@@ -171,8 +170,6 @@ public sealed partial class ConfigFlowOrchestrator(
 
         var startStep = startAnswer.Value!;
 
-        await RefuseIfAtFlowCapAsync(userId, ct);
-
         var flowId = GenerateFlowId();
 
         var sensitiveByStep = new Dictionary<string, HashSet<string>>();
@@ -191,7 +188,6 @@ public sealed partial class ConfigFlowOrchestrator(
             CurrentStepId = resolvedStartStep.Id,
             UserId = userId,
             CreatedAtUtc = nowUtc,
-            Owner = replicaRelay.Local,
             StepAnswers = new Dictionary<string, Dictionary<string, object?>>(),
             AllowBack = resolvedStartStep.AllowBack,
             SensitiveFieldsByStep = sensitiveByStep,
@@ -207,7 +203,7 @@ public sealed partial class ConfigFlowOrchestrator(
             },
         };
 
-        await SaveNewFlowWithinCapAsync(state, ct);
+        await DialogOf(flowId).Open(new DialogOpening(DialogKind, userId, Write(state), TimeSpan.FromSeconds(opts.TtlSeconds)));
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.started", ConfigFlowEntityType, null,
             new { flowId, pluginTypeId }), ct);
@@ -229,9 +225,28 @@ public sealed partial class ConfigFlowOrchestrator(
         IReadOnlyDictionary<string, object?> answers,
         CancellationToken ct)
     {
-        var state = await LoadAndValidateFlowAsync(userId, flowId, ct);
+        var dialog = DialogOf(flowId);
+        var turn = await dialog.Begin(userId, TurnBound);
+        RefuseUnlessGranted(turn.Access, flowId);
+        try
+        {
+            return await RunStepAsync(turn, userId, flowId, stepId, answers, ct);
+        }
+        finally
+        {
+            await dialog.Release(turn.TurnId);
+        }
+    }
 
-        state = EnforceStepNavigation(state, stepId);
+    private async Task<ConfigFlowSubmitResult> RunStepAsync(
+        DialogTurn turn,
+        Guid userId,
+        string flowId,
+        string stepId,
+        IReadOnlyDictionary<string, object?> answers,
+        CancellationToken ct)
+    {
+        var state = EnforceStepNavigation(Read(turn.StateJson), stepId);
 
         if (IsMalformedClientValueSubmit(state, answers))
         {
@@ -240,7 +255,7 @@ public sealed partial class ConfigFlowOrchestrator(
 
         if (state.IsActionFlow)
         {
-            return await SubmitActionFlowStepAsync(state, userId, flowId, stepId, answers, ct);
+            return await SubmitActionFlowStepAsync(turn, state, userId, flowId, stepId, answers, ct);
         }
 
         var factory = await ResolveTypeAsync(state.PluginTypeId, ct);
@@ -255,7 +270,7 @@ public sealed partial class ConfigFlowOrchestrator(
 
         if (!TryDecryptSubmitAnswers(state, answers, out var decryptedCurrentAnswers, out var decryptedPriorAnswers))
         {
-            await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, ct);
+            await EndFlowAsync(state, ConfigFlowEndReason.Failed);
             return new ConfigFlowSubmitResult.Error("A sensitive answer could not be decrypted. Please restart the flow.");
         }
 
@@ -273,7 +288,7 @@ public sealed partial class ConfigFlowOrchestrator(
             oauthResult = TryUnprotectFlowTokens(flowTokens, flowId, stepId);
             if (oauthResult is null)
             {
-                await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, ct);
+                await EndFlowAsync(state, ConfigFlowEndReason.Failed);
                 return new ConfigFlowSubmitResult.Error("OAuth token decryption failed. Please restart the flow.");
             }
         }
@@ -312,7 +327,7 @@ public sealed partial class ConfigFlowOrchestrator(
 
             var pluginResult = pluginAnswer.Value!;
 
-            return await ApplyPluginResultAsync(state, stepId, answersToStore, pluginResult, userId, oauthResult, ct,
+            return await ApplyPluginResultAsync(turn, state, stepId, answersToStore, pluginResult, userId, oauthResult, ct,
                 decryptedPriorAnswers, decryptedCurrentAnswers);
         }
         catch (Exception ex) when (pending is not null && ex is not ConfigFlowNotFoundException)
@@ -370,21 +385,19 @@ public sealed partial class ConfigFlowOrchestrator(
         {
             return new PluginSubmitOutcome(await HandleTimeoutAsync(state, userId, stepId, flowId), default);
         }
-        catch (Exception ex) when (ct.IsCancellationRequested && ex is not FlowOwnerLostException)
+        catch (Exception ex) when (ct.IsCancellationRequested)
         {
             if (ex is OperationCanceledException)
                 throw;
             throw new OperationCanceledException(null, ex, ct);
         }
-        catch (Exception ex) when (ex is not FlowOwnerLostException)
+        catch (Exception ex)
         {
             logger.LogError(ex, "Unhandled exception in SubmitAsync for flow {FlowId} step {StepId}. Type: {ExceptionType}.",
                 LogValue.Safe(flowId), LogValue.Safe(stepId), ex.GetType().Name);
-            var claim = await ClaimStepEndAsync(state);
-            if (claim != EndClaim.Lost)
+            if (await EndFlowAsync(state, ConfigFlowEndReason.Failed))
                 await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, CrashedReason, state,
                     new { flowId, pluginTypeId = state.PluginTypeId, stepId, exceptionType = ex.GetType().Name }), ct);
-            await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, claim, ct);
             return new PluginSubmitOutcome(new ConfigFlowSubmitResult.Error("An internal error occurred. Please try again."), default);
         }
         finally
@@ -456,6 +469,7 @@ public sealed partial class ConfigFlowOrchestrator(
     }
 
     private async Task<ConfigFlowSubmitResult> SubmitActionFlowStepAsync(
+        DialogTurn turn,
         ConfigFlowState state,
         Guid userId,
         string flowId,
@@ -477,7 +491,7 @@ public sealed partial class ConfigFlowOrchestrator(
         }
         catch (InvalidOperationException)
         {
-            await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, ct);
+            await EndFlowAsync(state, ConfigFlowEndReason.Failed);
             return new ConfigFlowSubmitResult.Error("A sensitive answer could not be decrypted. Please restart the flow.");
         }
 
@@ -525,21 +539,19 @@ public sealed partial class ConfigFlowOrchestrator(
         {
             return await HandleTimeoutAsync(state, userId, stepId, flowId);
         }
-        catch (Exception ex) when (ct.IsCancellationRequested && ex is not FlowOwnerLostException)
+        catch (Exception ex) when (ct.IsCancellationRequested)
         {
             if (ex is OperationCanceledException)
                 throw;
             throw new OperationCanceledException(null, ex, ct);
         }
-        catch (Exception ex) when (ex is not FlowOwnerLostException)
+        catch (Exception ex)
         {
             logger.LogError(ex, "Unhandled exception in action-flow SubmitAsync for flow {FlowId} step {StepId}. Type: {ExceptionType}.",
                 LogValue.Safe(flowId), LogValue.Safe(stepId), ex.GetType().Name);
-            var claim = await ClaimStepEndAsync(state);
-            if (claim != EndClaim.Lost)
+            if (await EndFlowAsync(state, ConfigFlowEndReason.Failed))
                 await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, CrashedReason, state,
                     new { flowId, pluginTypeId = state.PluginTypeId, stepId, exceptionType = ex.GetType().Name }), ct);
-            await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, claim, ct);
             return new ConfigFlowSubmitResult.Error("An internal error occurred. Please try again.");
         }
         finally
@@ -549,53 +561,23 @@ public sealed partial class ConfigFlowOrchestrator(
 
         if (pluginAnswer.Lookup != FlowLookup.Found)
         {
-            await CleanUpFlowAsync(state, userId, ct);
+            await EndAsync(state);
             await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, CrashedReason, state,
                 new { flowId, pluginTypeId = state.PluginTypeId, stepId, reason = "action-flow-unavailable" }), ct);
             return new ConfigFlowSubmitResult.Error("The plugin action is no longer available. Please try again.");
         }
 
         var pluginResult = pluginAnswer.Value!;
-        return await ApplyPluginResultAsync(state, stepId, answersToStore, pluginResult, userId, oauthResult: null, ct);
-    }
-
-    public async Task<FlowPlacement> GetPlacementAsync(Guid userId, string flowId, CancellationToken ct)
-    {
-        var state = await LoadAndValidateFlowAsync(userId, flowId, ct);
-        var stepTimeout = TimeSpan.FromMilliseconds(Math.Max(opts.SubmitTimeoutMs, opts.PollingSubmitTimeoutMs));
-        return new FlowPlacement(state.Owner, stepTimeout, flows.IsPooled(state.PluginTypeId));
-    }
-
-    public async Task<bool> TryAdoptAsync(string flowId, ReplicaProcess? from, CancellationToken ct)
-    {
-        if (await store.GetAsync(flowId, ct) is { IsActionFlow: false } state)
-            await ResolveTypeAsync(state.PluginTypeId, ct);
-
-        if (replicaRelay.IsStopping)
-            return false;
-
-        var local = replicaRelay.Local;
-        var change = await store.ChangeOwnerAsync(flowId, from, local, ct);
-        if (change == FlowOwnerChange.Changed && logger.IsEnabled(LogLevel.Information))
-        {
-            var loggedFlowId = LogValue.Safe(flowId);
-            var previousOwner = from?.ReplicaId ?? "no recorded owner";
-            LogConfigFlowAdopted(logger, loggedFlowId, local.ReplicaId, previousOwner);
-        }
-
-        return change != FlowOwnerChange.OwnedByAnother;
+        return await ApplyPluginResultAsync(turn, state, stepId, answersToStore, pluginResult, userId, oauthResult: null, ct);
     }
 
     public async Task AbortAsync(Guid userId, string flowId, CancellationToken ct)
     {
-        var state = await LoadAndValidateFlowAsync(userId, flowId, ct);
-        var claim = await ClaimEndAsync(state);
-        if (claim == EndClaim.Lost)
-        {
-            throw new ConfigFlowNotFoundException(flowId);
-        }
-
-        await ReleaseFlowAsync(state, userId, ct);
+        var view = await DialogOf(flowId).Peek(userId);
+        RefuseUnlessGranted(view.Access, flowId);
+        var state = Read(view.StateJson);
+        await EndOrFindGoneAsync(state);
+        endHook.Tell(state, ConfigFlowEndReason.Aborted);
         object abortMetadata = state.IsActionFlow
             ? new { flowId, pluginTypeId = state.PluginTypeId, actionId = state.ActionId }
             : new { flowId, pluginTypeId = state.PluginTypeId };
@@ -605,10 +587,6 @@ public sealed partial class ConfigFlowOrchestrator(
             var flowKind = state.IsActionFlow ? "Action flow" : "Config flow";
             var loggedFlowId = LogValue.Safe(flowId);
             LogFlowAborted(logger, flowKind, loggedFlowId, userId);
-        }
-        if (claim == EndClaim.Won)
-        {
-            endNotifier.Deliver(ConfigFlowEndTarget.From(state), ConfigFlowEndReason.Aborted, state.Owner);
         }
     }
 
@@ -628,8 +606,6 @@ public sealed partial class ConfigFlowOrchestrator(
         }
 
         var startStep = startAnswer.Value!;
-
-        await RefuseIfAtFlowCapAsync(userId, ct);
 
         var flowId = GenerateFlowId();
 
@@ -665,7 +641,6 @@ public sealed partial class ConfigFlowOrchestrator(
             CurrentStepId = resolvedStartStep.Id,
             UserId = userId,
             CreatedAtUtc = nowUtc,
-            Owner = replicaRelay.Local,
             StepAnswers = seededStepAnswers,
             AllowBack = resolvedStartStep.AllowBack,
             SensitiveFieldsByStep = sensitiveByStep,
@@ -683,7 +658,7 @@ public sealed partial class ConfigFlowOrchestrator(
             OptionsFlowInstanceId = instanceId,
         };
 
-        await SaveNewFlowWithinCapAsync(state, ct);
+        await DialogOf(flowId).Open(new DialogOpening(DialogKind, userId, Write(state), TimeSpan.FromSeconds(opts.TtlSeconds)));
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "pluginoptionsflow.started", PluginInstanceEntityType, instanceId,
             new { flowId, pluginTypeId = current.PluginTypeId }), ct);
@@ -725,8 +700,6 @@ public sealed partial class ConfigFlowOrchestrator(
                 nameof(actionId));
         }
 
-        await RefuseIfAtFlowCapAsync(userId, ct);
-
         var flowId = GenerateFlowId();
 
         var sensitiveByStep = new Dictionary<string, HashSet<string>>();
@@ -743,7 +716,6 @@ public sealed partial class ConfigFlowOrchestrator(
             CurrentStepId = startStep.Id,
             UserId = userId,
             CreatedAtUtc = nowUtc,
-            Owner = replicaRelay.Local,
             StepAnswers = new Dictionary<string, Dictionary<string, object?>>(),
             AllowBack = startStep.AllowBack,
             SensitiveFieldsByStep = sensitiveByStep,
@@ -757,7 +729,7 @@ public sealed partial class ConfigFlowOrchestrator(
             ActionId = actionId,
         };
 
-        await SaveNewFlowWithinCapAsync(state, ct);
+        await DialogOf(flowId).Open(new DialogOpening(DialogKind, userId, Write(state), TimeSpan.FromSeconds(opts.TtlSeconds)));
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "pluginactionflow.started", PluginInstanceEntityType, instanceId,
             new { flowId, pluginTypeId, actionId }), ct);
@@ -788,32 +760,6 @@ public sealed partial class ConfigFlowOrchestrator(
         }
     }
 
-    private async Task RefuseIfAtFlowCapAsync(Guid userId, CancellationToken ct)
-    {
-        if (await store.GetUserFlowCountAsync(userId, ct) >= opts.MaxConcurrentPerUser)
-        {
-            throw new ConfigFlowCapExceededException(userId, opts.MaxConcurrentPerUser);
-        }
-    }
-
-    private async Task SaveNewFlowWithinCapAsync(ConfigFlowState state, CancellationToken ct)
-    {
-        if (!await store.TryReserveUserFlowSlotAsync(state.UserId, state.FlowId, opts.MaxConcurrentPerUser, ct))
-        {
-            throw new ConfigFlowCapExceededException(state.UserId, opts.MaxConcurrentPerUser);
-        }
-
-        try
-        {
-            await store.CreateAsync(state, ct);
-        }
-        catch
-        {
-            await store.ReleaseUserFlowSlotAsync(state.UserId, state.FlowId, CancellationToken.None);
-            throw;
-        }
-    }
-
     private static Exception ActionFlowUnavailable(FlowLookup lookup, Guid instanceId, string actionId) => lookup switch
     {
         FlowLookup.NotRunning => new ArgumentException($"Plugin instance '{instanceId}' is not running.", nameof(instanceId)),
@@ -827,7 +773,7 @@ public sealed partial class ConfigFlowOrchestrator(
     private async Task<ConfigFlowSubmitResult> EndSubmitWithoutConfigFlowAsync(
         ConfigFlowState state, Guid userId, string flowId, string stepId, CancellationToken ct)
     {
-        await CleanUpFlowAsync(state, userId, ct);
+        await EndAsync(state);
         await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.crashed", ConfigFlowEntityType, null,
             new { flowId, pluginTypeId = state.PluginTypeId, stepId, reason = "factory-missing" }), ct);
         return new ConfigFlowSubmitResult.Error("Plugin no longer supports config flows.");
@@ -840,10 +786,9 @@ public sealed partial class ConfigFlowOrchestrator(
         string flowId)
     {
         var ct = CancellationToken.None;
-        var claim = await ClaimStepEndAsync(state);
         logger.LogWarning("Config flow {FlowId} SubmitAsync timed out after {TimeoutMs}ms for step {StepId}.",
             LogValue.Safe(flowId), opts.SubmitTimeoutMs, LogValue.Safe(stepId));
-        if (claim != EndClaim.Lost)
+        if (await EndFlowAsync(state, ConfigFlowEndReason.TimedOut))
             await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "timeout", state,
                 new
                 {
@@ -852,7 +797,6 @@ public sealed partial class ConfigFlowOrchestrator(
                     stepId,
                     errorMessage = $"Plugin SubmitAsync timed out after {opts.SubmitTimeoutMs}ms",
                 }), ct);
-        await EndFlowAsync(state, userId, ConfigFlowEndReason.TimedOut, claim, ct);
         return new ConfigFlowSubmitResult.Error("The operation timed out. Please try again.");
     }
 
@@ -1036,136 +980,61 @@ public sealed partial class ConfigFlowOrchestrator(
             ? pid
             : Guid.NewGuid();
 
-    private async Task<ConfigFlowState> LoadAndValidateFlowAsync(Guid userId, string flowId, CancellationToken ct)
+    private TimeSpan TurnBound =>
+        TimeSpan.FromMilliseconds(Math.Max(opts.SubmitTimeoutMs, opts.PollingSubmitTimeoutMs)) + TurnSlack;
+
+    private IDialogGrain DialogOf(string flowId) => cluster.Grains.GetGrain<IDialogGrain>(flowId);
+
+    private static void RefuseUnlessGranted(DialogAccess access, string flowId)
     {
-        var state = await store.GetAsync(flowId, ct);
-        if (state is null)
+        switch (access)
         {
-            throw new ConfigFlowNotFoundException(flowId);
-        }
-        if (state.UserId != userId)
-        {
-            throw new ConfigFlowAccessDeniedException(flowId);
-        }
-
-        if (await connectionMultiplexer.GetDatabase().KeyExistsAsync(TombstoneKey(flowId)))
-        {
-            throw new ConfigFlowNotFoundException(flowId);
-        }
-
-        return state;
-    }
-
-    private async Task<EndClaim> ClaimEndAsync(ConfigFlowState state)
-    {
-        try
-        {
-            return await TryClaimEndAsync(state) ? EndClaim.Won : EndClaim.Lost;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to claim the end of flow {FlowId}. The plugin is not told.", state.FlowId);
-            return EndClaim.Unavailable;
+            case DialogAccess.Gone:
+                throw new ConfigFlowNotFoundException(flowId);
+            case DialogAccess.NotYours:
+                throw new ConfigFlowAccessDeniedException(flowId);
+            case DialogAccess.Busy:
+                throw new ConfigFlowBusyException(flowId);
         }
     }
 
-    private async Task<EndClaim> ClaimStepEndAsync(ConfigFlowState state)
+    internal static string Write(ConfigFlowState state) =>
+        JsonSerializer.Serialize(state, JsonSerializerOptionsDefaults.CanonicalWire);
+
+    internal static ConfigFlowState Read(string stateJson) =>
+        JsonSerializer.Deserialize<ConfigFlowState>(stateJson, JsonSerializerOptionsDefaults.CanonicalWire)!;
+
+    private async Task SaveAsync(DialogTurn turn, ConfigFlowState state)
     {
-        try
-        {
-            return await store.ClaimEndAsOwnerAsync(
-                state.FlowId, replicaRelay.Local, TombstoneKey(state.FlowId), replicaRelay.Local?.ReplicaId ?? "local",
-                opts.EndClaimTtl(), CancellationToken.None)
-                ? EndClaim.Won
-                : EndClaim.Lost;
-        }
-        catch (Exception ex) when (ex is not FlowOwnerLostException)
-        {
-            logger.LogWarning(ex, "Failed to claim the end of flow {FlowId}. The plugin is not told.", state.FlowId);
-            return EndClaim.Unavailable;
-        }
-    }
-
-    private async Task<bool> TryClaimEndAsync(ConfigFlowState state)
-    {
-        var db = connectionMultiplexer.GetDatabase();
-        return await db.StringSetAsync(
-            TombstoneKey(state.FlowId), replicaRelay.Local?.ReplicaId ?? "local", opts.EndClaimTtl(), false, When.NotExists, CommandFlags.None);
-    }
-
-    private async Task ReleaseFlowAsync(ConfigFlowState state, Guid userId, CancellationToken ct)
-    {
-        try
-        {
-            await store.DeleteAsync(state.FlowId, ct);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to delete config flow {FlowId} during cleanup.", state.FlowId);
-        }
-        finally
-        {
-            await store.ReleaseUserFlowSlotAsync(userId, state.FlowId, CancellationToken.None);
-        }
-    }
-
-    private async Task CleanUpFlowAsync(ConfigFlowState state, Guid userId, CancellationToken ct)
-    {
-        await ClaimEndAsync(state);
-        await ReleaseFlowAsync(state, userId, ct);
-    }
-
-    private async Task<EndClaim> EndFlowAsync(
-        ConfigFlowState state, Guid userId, ConfigFlowEndReason reason, CancellationToken ct, ReplicaProcess? owner = null) =>
-        await EndFlowAsync(state, userId, reason, await ClaimEndAsync(state), ct, owner);
-
-    private async Task<EndClaim> EndFlowAsync(
-        ConfigFlowState state, Guid userId, ConfigFlowEndReason reason, EndClaim claim, CancellationToken ct, ReplicaProcess? owner = null)
-    {
-        await ReleaseFlowAsync(state, userId, ct);
-        if (claim == EndClaim.Won)
-        {
-            endNotifier.Deliver(ConfigFlowEndTarget.From(state), reason, owner);
-        }
-
-        return claim;
-    }
-
-    private async Task ClaimPluginEndAsync(ConfigFlowState state)
-    {
-        if (await ClaimStepEndAsync(state) == EndClaim.Lost)
+        if (!await DialogOf(state.FlowId).Save(turn.TurnId, Write(state)))
         {
             throw new ConfigFlowNotFoundException(state.FlowId);
         }
     }
 
-    public async Task<ConfigFlowEndTarget?> EndExpiredAsync(string flowId, DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> EndAsync(ConfigFlowState state) => await DialogOf(state.FlowId).End() is not null;
+
+    private async Task<bool> EndFlowAsync(ConfigFlowState state, ConfigFlowEndReason reason)
     {
-        var state = await store.GetAsync(flowId, ct);
-        if (state is null)
+        var ended = await EndAsync(state);
+        if (ended)
         {
-            await store.RemoveDeadlineAsync(flowId, ct);
-            return null;
+            endHook.Tell(state, reason);
         }
 
-        if (await store.GetDeadlineAsync(flowId, ct) is not { } deadline || deadline > now)
-        {
-            return null;
-        }
+        return ended;
+    }
 
-        var won = await TryClaimEndAsync(state);
-        await ReleaseFlowAsync(state, state.UserId, ct);
-        if (!won)
+    private async Task EndOrFindGoneAsync(ConfigFlowState state)
+    {
+        if (!await EndAsync(state))
         {
-            return null;
+            throw new ConfigFlowNotFoundException(state.FlowId);
         }
-
-        var target = ConfigFlowEndTarget.From(state);
-        endNotifier.Deliver(target, ConfigFlowEndReason.Expired, state.Owner);
-        return target;
     }
 
     private async Task<ConfigFlowSubmitResult> ApplyPluginResultAsync(
+        DialogTurn turn,
         ConfigFlowState state,
         string stepId,
         Dictionary<string, object?> answersToStore,
@@ -1179,21 +1048,20 @@ public sealed partial class ConfigFlowOrchestrator(
         switch (result)
         {
             case ConfigFlowResult.NextStep next:
-                return await ApplyNextStepAsync(state, stepId, answersToStore, next, userId, decryptedPriorAnswers, decryptedCurrentAnswers, ct);
+                return await ApplyNextStepAsync(turn, state, stepId, answersToStore, next, userId, decryptedPriorAnswers, decryptedCurrentAnswers, ct);
 
             case ConfigFlowResult.Finish finish:
                 return await ApplyFinishAsync(state, stepId, finish, userId, oauthResult, decryptedPriorAnswers, decryptedCurrentAnswers, ct);
 
             case ConfigFlowResult.Retry retry:
             {
-                await store.SaveStepAsync(state, replicaRelay.Local, ct);
+                await SaveAsync(turn, state);
                 return new ConfigFlowSubmitResult.Retry(retry.Message);
             }
 
             case ConfigFlowResult.Error error:
             {
-                await ClaimPluginEndAsync(state);
-                await ReleaseFlowAsync(state, userId, ct);
+                await EndOrFindGoneAsync(state);
                 await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, CrashedReason, state,
                     new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, stepId }), ct);
                 return new ConfigFlowSubmitResult.Error(error.Message);
@@ -1201,18 +1069,19 @@ public sealed partial class ConfigFlowOrchestrator(
 
             case ConfigFlowResult.Poll poll:
             {
-                await store.SaveStepAsync(state, replicaRelay.Local, ct);
+                await SaveAsync(turn, state);
                 return new ConfigFlowSubmitResult.Poll(poll.StepId, poll.IntervalMs);
             }
 
             default:
                 logger.LogError("Unknown ConfigFlowResult type {Type} for flow {FlowId}.", result.GetType().Name, state.FlowId);
-                await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, await ClaimStepEndAsync(state), ct);
+                await EndFlowAsync(state, ConfigFlowEndReason.Failed);
                 return new ConfigFlowSubmitResult.Error("An internal error occurred.");
         }
     }
 
     private async Task<ConfigFlowSubmitResult> ApplyNextStepAsync(
+        DialogTurn turn,
         ConfigFlowState state,
         string stepId,
         Dictionary<string, object?> answersToStore,
@@ -1262,7 +1131,7 @@ public sealed partial class ConfigFlowOrchestrator(
             CurrentStepMode = resolvedNext.Mode.ToString(),
             StepHistory = newHistory,
         };
-        await store.SaveStepAsync(updated, replicaRelay.Local, ct);
+        await SaveAsync(turn, updated);
         return new ConfigFlowSubmitResult.NextStep(resolvedNext);
     }
 
@@ -1304,7 +1173,7 @@ public sealed partial class ConfigFlowOrchestrator(
         IReadOnlyDictionary<string, object?>? decryptedCurrentAnswers,
         CancellationToken ct)
     {
-        await ClaimPluginEndAsync(state);
+        await EndOrFindGoneAsync(state);
 
         if (state.IsActionFlow)
             return await FinishActionFlowAsync(state, finish, userId, ct);
@@ -1316,7 +1185,6 @@ public sealed partial class ConfigFlowOrchestrator(
         }
         catch (UnconfirmedHostFieldsException unconfirmed)
         {
-            await ReleaseFlowAsync(state, userId, ct);
             await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "refused", state,
                 new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, reason = "unconfirmed-host-fields", fields = unconfirmed.Fields }), ct);
             var labels = string.Join(", ", unconfirmed.Labels.Select(label => $"'{label}'"));
@@ -1328,7 +1196,6 @@ public sealed partial class ConfigFlowOrchestrator(
         {
             logger.LogWarning("Config flow {FlowId} finished with an invalid value in config field(s) {Fields}.",
                 state.FlowId, string.Join(", ", invalid.InvalidFields));
-            await ReleaseFlowAsync(state, userId, ct);
             await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "refused", state,
                 new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, reason = "invalid-config-fields", fields = invalid.InvalidFields }), ct);
             var labels = PluginConfigHosts.LabelsOf(invalid.InvalidFields, pluginRegistry.Find(state.PluginTypeId)?.ConfigurationSchema);
@@ -1337,14 +1204,12 @@ public sealed partial class ConfigFlowOrchestrator(
         }
         catch (CapabilitySwitchedOffException)
         {
-            await ReleaseFlowAsync(state, userId, ct);
             throw;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to {Mode} PluginInstance for flow {FlowId}.",
                 state.IsOptionsFlow ? "update" : "create", state.FlowId);
-            await ReleaseFlowAsync(state, userId, ct);
             await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.crashed", ConfigFlowEntityType, null,
                 new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, phase = state.IsOptionsFlow ? "update-instance" : "create-instance", exceptionType = ex.GetType().Name }), ct);
             return new ConfigFlowSubmitResult.Error(state.IsOptionsFlow
@@ -1352,7 +1217,6 @@ public sealed partial class ConfigFlowOrchestrator(
                 : "Failed to create the plugin instance. Please try again.");
         }
 
-        await ReleaseFlowAsync(state, userId, ct);
         await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.finished", ConfigFlowEntityType, null,
             new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, instanceId, optionsFlow = state.IsOptionsFlow }), ct);
         LogConfigFlowFinished(logger, state.FlowId, state.IsOptionsFlow ? "updated" : "created", instanceId);
@@ -1364,7 +1228,6 @@ public sealed partial class ConfigFlowOrchestrator(
     {
         if (state.ActionFlowInstanceId is Guid actionInstanceId)
         {
-            await ReleaseFlowAsync(state, userId, ct);
             await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "finished", state,
                 new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, actionId = state.ActionId }), ct);
             LogActionFlowFinishedInPlace(logger, state.FlowId, state.ActionId, actionInstanceId);
@@ -1374,7 +1237,6 @@ public sealed partial class ConfigFlowOrchestrator(
 
         logger.LogError("Action flow {FlowId} ({ActionId}) reached Finish with no ActionFlowInstanceId; aborting.",
             state.FlowId, state.ActionId);
-        await ReleaseFlowAsync(state, userId, ct);
         await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, CrashedReason, state,
             new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, actionId = state.ActionId, reason = "action-flow-missing-instance-id" }), ct);
         return new ConfigFlowSubmitResult.Error("The plugin action is no longer available. Please try again.");
@@ -1612,9 +1474,6 @@ public sealed partial class ConfigFlowOrchestrator(
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "OAuth2 step {StepId} for flow {FlowId} not yet completed by user; returning Poll.")]
     private static partial void LogOAuthStepNotYetCompleted(ILogger logger, string stepId, string flowId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Config flow {FlowId} adopted by {ReplicaId} from {PreviousOwner}.")]
-    private static partial void LogConfigFlowAdopted(ILogger logger, string flowId, string replicaId, string previousOwner);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{FlowKind} {FlowId} aborted by user {UserId}.")]
     private static partial void LogFlowAborted(ILogger logger, string flowKind, string flowId, Guid userId);

@@ -2,13 +2,20 @@ namespace Reeve.Infrastructure.Authentication;
 
 public interface IWebAuthnChallengeStore
 {
-    string CreateEnrollmentChallenge(Guid userId, string friendlyName, string optionsJson);
+    Task<string> CreateEnrollmentChallengeAsync(
+        Guid userId, string friendlyName, string optionsJson, CancellationToken cancellationToken = default);
 
-    WebAuthnEnrollmentChallengeEntry? ConsumeEnrollmentChallenge(string token);
+    Task<WebAuthnEnrollmentChallengeEntry?> ConsumeEnrollmentChallengeAsync(string token, CancellationToken cancellationToken = default);
 
-    string CreateAssertionChallenge(string parentTotpChallengeToken, Guid userId, string primaryMethod, string optionsJson);
+    Task CreateAssertionChallengeAsync(
+        string parentTotpChallengeToken,
+        Guid userId,
+        string primaryMethod,
+        string optionsJson,
+        CancellationToken cancellationToken = default);
 
-    WebAuthnAssertionChallengeEntry? ConsumeAssertionChallenge(string parentTotpChallengeToken);
+    Task<WebAuthnAssertionChallengeEntry?> ConsumeAssertionChallengeAsync(
+        string parentTotpChallengeToken, CancellationToken cancellationToken = default);
 }
 
 public sealed record WebAuthnEnrollmentChallengeEntry(
@@ -17,7 +24,6 @@ public sealed record WebAuthnEnrollmentChallengeEntry(
     string OptionsJson);
 
 public sealed record WebAuthnAssertionChallengeEntry(
-    string ParentTotpChallengeToken,
     Guid UserId,
     string PrimaryMethod,
     string OptionsJson);

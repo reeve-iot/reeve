@@ -291,7 +291,6 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", postgresConnectionString);
         builder.UseSetting("Redis:ConnectionString", redisConnectionString);
         builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
-        builder.UseSetting("RateLimiting:KeyPrefix", $"it-replica-{Guid.NewGuid():N}");
         builder.UseSetting("OpenTelemetry:EnableRedisInstrumentation", "false");
         builder.UseSetting("DetailedErrors", "true");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-replica-{Guid.NewGuid():N}");

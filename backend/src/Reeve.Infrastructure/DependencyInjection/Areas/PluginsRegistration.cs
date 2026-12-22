@@ -140,13 +140,9 @@ public static partial class ServiceCollectionExtensions
         services
             .AddOptions<ConfigFlowOptions>()
             .Bind(configuration.GetSection(ConfigFlowOptions.SectionName));
-        services.AddSingleton<IConfigFlowStore, RedisConfigFlowStore>();
         services.AddScoped<IConfigFlowOrchestrator, ConfigFlowOrchestrator>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.ConfigFlow.ConfigFlowEndHookRunner>();
-        services.AddSingleton<IConfigFlowEndNotifier>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.ConfigFlow.ConfigFlowEndHookRunner>());
-        services.AddReeveJob<ConfigFlowReconciliationJob>(ConfigFlowReconciliationJob.Key);
-
-        services.AddSingleton<IRepairFlowSessionStore, Reeve.Infrastructure.Plugins.Repairs.RedisRepairFlowSessionStore>();
+        services.AddSingleton<ConfigFlowEndHook>();
+        services.AddScoped<Reeve.Infrastructure.Dialogs.IExpiredDialogHandler, ExpiredConfigFlowHandler>();
 
         services.AddSingleton<IRepairFlowOrchestrator, Reeve.Infrastructure.Plugins.Repairs.RepairFlowOrchestrator>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Repairs.IRepairFlowHostServicesFactory, Reeve.Infrastructure.Plugins.Repairs.RepairFlowHostServicesFactory>();

@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Permissions;
 using ReeveWorkflow.EntityFrameworkCore;
-using Reeve.Api.Services;
 
 namespace Reeve.Api.Hubs;
 
@@ -12,12 +11,10 @@ namespace Reeve.Api.Hubs;
 public sealed class WorkflowExecutionHub : Hub
 {
     private readonly WorkflowDbContext _db;
-    private readonly IWorkflowWatcherRegistry _watchers;
 
-    public WorkflowExecutionHub(WorkflowDbContext db, IWorkflowWatcherRegistry watchers)
+    public WorkflowExecutionHub(WorkflowDbContext db)
     {
         _db = db;
-        _watchers = watchers;
     }
 
     public const string Route = "/hubs/workflows";
@@ -35,39 +32,13 @@ public sealed class WorkflowExecutionHub : Hub
         if (!exists)
             throw new HubException("Workflow not found or access denied.");
 
-        await _watchers.AddAsync(wfId, Context.ConnectionId);
-        try
-        {
-            await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(wfId));
-            if (Context.ConnectionAborted.IsCancellationRequested)
-            {
-                await _watchers.RemoveAsync(wfId, Context.ConnectionId);
-                await Groups.RemoveFromGroupAsync(Context.ConnectionId, GroupName(wfId));
-            }
-        }
-        catch
-        {
-            await _watchers.RemoveAsync(wfId, Context.ConnectionId);
-            throw;
-        }
+        await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(wfId));
     }
 
-    public async Task LeaveWorkflow(string workflowId)
-    {
-        if (Guid.TryParse(workflowId, out var wfId))
-        {
-            await _watchers.RemoveAsync(wfId, Context.ConnectionId);
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, GroupName(wfId));
-            return;
-        }
-        await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"workflow:{workflowId}");
-    }
-
-    public override async Task OnDisconnectedAsync(Exception? exception)
-    {
-        await _watchers.RemoveConnectionAsync(Context.ConnectionId);
-        await base.OnDisconnectedAsync(exception);
-    }
+    public Task LeaveWorkflow(string workflowId) =>
+        Guid.TryParse(workflowId, out var wfId)
+            ? Groups.RemoveFromGroupAsync(Context.ConnectionId, GroupName(wfId))
+            : Task.CompletedTask;
 
     public static string GroupName(Guid workflowId) => $"workflow:{workflowId}";
 }

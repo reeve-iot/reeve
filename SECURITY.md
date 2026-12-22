@@ -81,7 +81,7 @@ secret providers and the workload gateway probe.
 tokens, per-plugin blobs and object-storage payloads are encrypted with ASP.NET Data Protection under
 per-feature purposes (per plugin instance for plugin blobs), over a key ring stored in the database and
 shared by all replicas. The key ring is wrapped by an external key-encryption key only when one is
-configured. An identity provider's refresh token is held unencrypted in the Redis session record.
+configured. An identity provider's refresh token is encrypted the same way in the session row.
 
 **Audit.** Privileged mutations write structured audit rows. Role and permission changes made through
 the administration API, issuing and revoking personal access tokens, and adding or removing a second
@@ -146,8 +146,8 @@ Postgres-native tooling described in [backup and restore](docs/operations/backup
 - Treat a plugin install as a code-deployment decision: install plugins only from publishers you would trust to run
   any other program on your server.
 - Review the blocked-egress log when an integration appears to do nothing.
-- Keep plugin workloads away from Redis: it holds the session store, and whoever can read or write it can take or
-  mint a signed-in session. The Compose stack and the Helm chart's built-in Redis require a password by default
+- Keep plugin workloads away from Redis: it holds sign-in challenges and flow state, and whoever can read or write it
+  can interfere with a sign-in. The Compose stack and the Helm chart's built-in Redis require a password by default
   (Compose reads `secrets/redis-password`; the chart generates one into `<fullname>-redis` unless
   `redis.builtin.passwordSource` names one, and refuses under `argocd.enabled` until it does). On Kubernetes the chart creates no network
   policy, so add one of your own that admits only the backend pods (an example is in

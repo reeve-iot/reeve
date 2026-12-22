@@ -130,7 +130,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\Fakes\InMemoryOidcHandoffStore.cs" Link="Shared\Fakes\InMemoryOidcHandoffStore.cs" />
-    <Compile Include="..\Shared\Fakes\InMemoryRateLimitStorage.cs" Link="Shared\Fakes\InMemoryRateLimitStorage.cs" />
     <Compile Include="..\Shared\Fakes\LoginAttemptGates.cs" Link="Shared\Fakes\LoginAttemptGates.cs" />
     <Compile Include="..\Shared\Fakes\FakeAlertSubscriberSlots.cs" Link="Shared\Fakes\FakeAlertSubscriberSlots.cs" />
     <Compile Include="..\Shared\Fakes\TestMeterFactory.cs" Link="Shared\Fakes\TestMeterFactory.cs" />

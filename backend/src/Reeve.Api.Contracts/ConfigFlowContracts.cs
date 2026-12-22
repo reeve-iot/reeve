@@ -14,14 +14,6 @@ public static class ConfigFlowErrorCodes
     /// prior abort, or prior finish).</summary>
     public const string ConfigFlowExpired = "CONFIG_FLOW_EXPIRED";
 
-    /// <summary>Returned on 503 when the process running a config or repair flow could not take a submit in
-    /// time; the flow is kept and the client retries after <c>Retry-After</c>.</summary>
-    public const string FlowOwnerBusy = "FLOW_OWNER_BUSY";
-
-    /// <summary>Returned on 504 when the process running a flow took a submit and did not answer in time. It may still
-    /// run the step, so the client does not repeat it on its own.</summary>
-    public const string FlowOwnerNoAnswer = "FLOW_OWNER_NO_ANSWER";
-
     /// <summary>Returned on 503 when the flow's plugin type is installed but not loaded on the server that must run
     /// it yet. Nothing changed and the flow is kept; the client retries.</summary>
     public const string PluginTypeNotLoaded = "PLUGIN_TYPE_NOT_LOADED";
