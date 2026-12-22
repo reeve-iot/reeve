@@ -6,6 +6,15 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 
 internal static class MatterBridgeStateLoader
 {
+    private const string DescriptorsOfExposedDevices = """
+        SELECT state.device_source_id AS "SourceId", md5(state.capability_descriptor_json::text) AS "DescriptorHash"
+        FROM integration.device_cloud_exposure AS exposure
+        JOIN core.device_sources AS source ON source."LogicalDeviceId" = exposure.logical_device_id
+        JOIN core.device_current_states AS state ON state.device_source_id = source."Id"
+        WHERE exposure.metadata_json -> 'isExposed' = 'true'::jsonb
+        ORDER BY state.device_source_id
+        """;
+
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
     internal static async Task<MatterBridgeRows> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken)
@@ -38,7 +47,10 @@ internal static class MatterBridgeStateLoader
             .Select(label => new MatterAreaLabelRow(label.LogicalDeviceId, label.AreaId, label.Label))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return new MatterBridgeRows(options, devices, scenes) { AreaLabels = areaLabels };
+        var descriptors = await db.Database.SqlQueryRaw<MatterDescriptorRow>(DescriptorsOfExposedDevices)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return new MatterBridgeRows(options, devices, scenes) { AreaLabels = areaLabels, Descriptors = descriptors };
     }
 
     internal static MatterDeviceExposure? ExposureOf(JsonDocument? document)

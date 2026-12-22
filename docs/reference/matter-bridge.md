@@ -174,8 +174,9 @@ grant does. A rebuild takes each state once at its start, and changes that arriv
 rebuild with the newest state. The result goes to the bridge only when it differs from the last one the bridge
 received. A resync sends it in any case, and so does a rebuild 25 seconds after the last send, which a tick asks for
 when nothing else does. That heals what a lost request left behind.
-A descriptor change of an exposed device appends a `matter_bridge:{id}` change entry, so the bridge hears of a
-structural change without waiting for the tick.
+The state of the bridge covers the stored descriptors of the exposed devices, so a descriptor change reaches the
+holder on whichever replica it runs, without waiting for the tick. A state report changes no descriptor and wakes
+nothing.
 
 `reeve_matter_bridge_button_presses_total{outcome}` counts button presses: `delivered`, `deduplicated` and
 `send_failed` on the holder, and `forwarded`, `no_receiver`, `dropped`, `stale` and `queue_full` on the sender.

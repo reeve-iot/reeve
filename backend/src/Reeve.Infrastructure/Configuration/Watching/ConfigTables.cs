@@ -63,6 +63,8 @@ internal sealed partial class ConfigTables
         Of<SceneBridgeExposure>(ConfigGroup.Matter, e => e.IsExposed),
         Of<Scene>(ConfigGroup.Matter, e => e.Name, e => e.IsEnabled),
         Of<DeviceAreaLabel>(ConfigGroup.Matter, e => e.AreaId, e => e.Label),
+        Of<DeviceSource>(ConfigGroup.Matter, e => e.LogicalDeviceId),
+        Of<DeviceCurrentState>(ConfigGroup.Matter, e => e.CapabilityDescriptorJson),
 
         Of<EgressAllowlistEntry>(ConfigGroup.Egress, e => e.Kind, e => e.Pattern, e => e.Enabled),
         Of<UtilityMeter>(ConfigGroup.UtilityMeters, e => e.SourceDeviceId, e => e.SourceProperty, e => e.MeasurementKind),
@@ -117,11 +119,10 @@ internal sealed partial class ConfigTables
         var text = sql.Replace("\"", string.Empty, StringComparison.Ordinal);
         foreach (Match write in writes.Matches(text))
         {
-            var assigned = write.Groups["verb"].ValueSpan.Equals("update", StringComparison.OrdinalIgnoreCase)
-                ? Assignments().Match(text, write.Index + write.Length).Value
-                : null;
+            var updates = write.Groups["verb"].ValueSpan.Equals("update", StringComparison.OrdinalIgnoreCase);
+            var named = (updates ? Assignments() : InsertedColumns()).Match(text, write.Index + write.Length);
             groups.UnionWith(tables[write.Groups["table"].Value]
-                .Where(table => assigned is null || table.Columns?.IsMatch(assigned) == true)
+                .Where(table => named.Success && table.Columns is { } columns ? columns.IsMatch(named.Value) : !updates)
                 .Select(table => table.Group));
         }
 
@@ -148,4 +149,7 @@ internal sealed partial class ConfigTables
 
     [GeneratedRegex(@"\bset\b.*?(?=\bwhere\b|\bfrom\b|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex Assignments();
+
+    [GeneratedRegex(@"\G\s*(?:as\s+\w+\s*)?\([^)]*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex InsertedColumns();
 }
