@@ -21,7 +21,7 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
                status sections, command rows, boot state, roll turns,
                backend cluster membership and reminders (schema cluster)
    Redis:      hint bus, member-ask transport, window claims, SignalR backplane,
-               sessions and sign-in flow stores, rate-limit counters
+               sessions and sign-in flow stores
 ```
 
 ## The cluster library

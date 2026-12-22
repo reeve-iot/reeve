@@ -569,9 +569,7 @@ provider is state, not configuration. The kinds are:
 - Refusals. Removing `db`, the active provider, the target of a running migration or
   the source of a migration awaiting purge; editing the target of a running migration, the source of a migration awaiting
   purge, or the location (bucket, endpoint, prefix, path style, root path) of the active provider, while credentials and
-  region may change; switching to an unknown provider, to the active one, or while a migration runs; aborting when no migration runs (`storage_abort_nothing_running`); adding, editing or
-  removing any provider, any switch and any abort, while the replicas run more than one build
-  (`storage_mixed_fleet`, decided with `IHostBuildConsensus`, failing closed when the fleet cannot be read). One pure
+  region may change; switching to an unknown provider, to the active one, or while a migration runs; aborting when no migration runs (`storage_abort_nothing_running`). One pure
   decision function holds these rules. Every state conflict is a `409` with an `errorCode` naming the reason
   (`storage_provider_active`, `storage_provider_in_migration`,
   `storage_provider_location_locked`, `storage_provider_migration_target`, `storage_provider_built_in`,

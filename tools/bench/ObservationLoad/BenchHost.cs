@@ -8,6 +8,7 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -340,6 +341,13 @@ internal sealed class BenchRepository(IReadOnlyList<WorkloadInstance> rows) : IW
 
 internal sealed class BenchSessionRegistry : IWorkloadSessionRegistry
 {
+    public event Action<WorkloadSessionInfo>? LocalSessionOpened { add { } remove { } }
+
+    public event Action<WorkloadSessionInfo>? LocalSessionClosed { add { } remove { } }
+
+    public ValueTask<AdapterSessionLocation> LocateAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<AdapterSessionLocation>(new AdapterSessionLocation.Nowhere());
+
     public ValueTask<bool> IsOnlineAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult(false);
 

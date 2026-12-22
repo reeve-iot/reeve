@@ -392,9 +392,7 @@ open of a scope, the start and ended calls of a flow, the menu read, a discovery
 30 s. The camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The
 open and the sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or
 data frame carries 30 s and its failure leaves the session open, and the gateway's own bound on a stalled dispatch
-closes a session only when one envelope's dispatch outlasts it. An observation and a gap notice carry 30 s, and a
-failure of either is recorded by the reader as a failed observer. A checkpoint create or restore carries the handover
-drain timeout plus 10 s and at least 30 s, so the proxy never reports a timeout before the bound its caller waits. The
+closes a session only when one envelope's dispatch outlasts it. The
 capture of drain state carries the manager's capture budget plus 10 s and at least 30 s, its restore 30 s, and either
 failing leaves the reload going without the state. A flow's submit, a view build, a diagnostics collection, a
 diagnostics view and an onboarding context or commission carry the caller's bound plus 10 s and at least 30 s (for the
@@ -841,6 +839,25 @@ of its feature. The silo's own `TimeProvider` is the wall clock Orleans needs, a
 explicit case of [one clock](#one-clock), as is the certificate of the silo, issued on the wall clock. `IApplicationScopes.Open()` returns a full
 scope, so a grain resolves from it only the scoped services of its own feature, and review holds that ([the bridge](cluster.md#the-bridge-to-application-services)).
 
+### Exactly one in the home is a home singleton
+
+Work that must run once in the home, whatever the number of replicas, lives in a grain with the key 0 that derives
+from `HomeSingletonGrain`. A new one needs three things: a grain interface of its own that extends
+`IHomeSingletonGrain`, a class that names its work in `Configure()` with `Every(name, period, work)`, and one
+`AddHomeSingleton<TGrain>()` with that interface where the feature registers its services. Every replica then makes
+sure the grain runs, at its start and whenever the set of active replicas changes, and a reminder wakes it every
+minute besides. No feature adds a lease, an ownership row or an election of its own.
+
+A piece of work runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
+`Report()` and runs again at its next period. It passes on the token it receives: the token is cancelled when the
+grain stops, and the stop waits for the work to end, so work that ignores it holds up the stop of the replica. What a
+grain needs around its work goes into `OnStartingAsync` and `OnStoppingAsync`; a start that throws fails the
+activation, is not followed by a stop and is tried again.
+
+Two copies can run for a moment while a silo is dying, because the replica that is cut off does not know yet that it
+was replaced. Work whose effect must not happen twice therefore claims it with a conditional `UPDATE` in the database
+first. No secret goes into the state of a grain, which is stored in plain text.
+
 ### The silo never starts in safe mode
 
 A replica in safe mode starts no silo of the backend cluster, for the whole life of the process. In every other replica the
@@ -934,7 +951,7 @@ Some short-lived state lives only in Redis and expires by itself. The baby monit
 
 The app always runs as a cluster, with one replica or many: the Matter live-state relay, the plugin roll's census, the host-build comparison, the observation-replication default and the replica-id conflict check run at every replica count, and no setting switches any of them off. The replica count a feature needs is read from the active silos of the backend cluster, never from configuration.
 
-Rate limits are not a cluster primitive. The named policies and the failed-login gate count in Redis on every replica count and fail closed. The workload handshake limiter is per replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget, fire de-duplication or run lock unfilled refuses to start.
+Rate limits are not a cluster primitive. The named policies, the failed-login gate and the workload handshake limiter count in the memory of each replica. The workflow engine library is told it has peers at every replica count, so a host that leaves its run budget, fire de-duplication or run lock unfilled refuses to start.
 
 ### A request to another replica goes through the relay port, sealed
 
@@ -992,7 +1009,7 @@ Inside a plugin-roll turn, the reload guard asks `IPluginRollFenceCheck` before 
 
 ### Redis is mandatory on every deployment
 
-Every host that serves requests needs a reachable Redis, whatever the replica count. Sign-in challenges, rate-limit counters, cluster coordination and the realtime backplane live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
+Every host that serves requests needs a reachable Redis, whatever the replica count. Sign-in challenges, cluster coordination and the realtime backplane live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
 
 `--migrate-only` composes the host without Redis. Nothing it resolves may read the Redis options.
 
@@ -1165,7 +1182,7 @@ The workflow scripting block runs user code with full privileges of the process 
 ### Sign-in rules
 
 - A passkey is never the only way in. The rule that every account keeps a way in counts passwords and live provider links only, because a passkey is bound to one handset. A sensitive ceremony needs a purpose-bound step-up token, plus the current password when the account has one.
-- Failed password sign-ins are counted in the rate-limit storage by source address, never on the account, because an account lock lets anyone lock anyone out. Wrong authenticator codes are the one count kept on the account, and backup codes and passkeys are never refused by it. The address is `HttpContext.Connection.RemoteIpAddress` after the forwarded-headers middleware, never a header or body field. A forwarded-header trust-list entry that does not parse fails the boot.
+- Failed password sign-ins are counted by source address, never on the account, because an account lock lets anyone lock anyone out. Wrong authenticator codes are the one count kept on the account, and backup codes and passkeys are never refused by it. The address is `HttpContext.Connection.RemoteIpAddress` after the forwarded-headers middleware, never a header or body field. A forwarded-header trust-list entry that does not parse fails the boot.
 - An operation that changes what an account can do or how it signs in writes its audit row in the same save. Audit metadata and logs never carry a plaintext secret: no challenge tokens, raw credential ids, session ids, setup passcodes, pairing codes or private keys. A line that must correlate a session across replicas carries a short non-reversible fingerprint.
 - Write roles through `User.AssignRole` and `User.ReplaceRoles` and status through `User.SetStatus`. The entity refuses to take the built-in administrator out of Active or give it a role set without Administrator, and `BuiltInAdministratorGuardInterceptor` enforces this at save (409 with `built_in_administrator`, and 403 for deleting the Administrator role). Writes that skip the change tracker (`ExecuteUpdate`, `ExecuteDelete`, raw SQL) bypass it, so do not use them on user, role and user-role tables.
 

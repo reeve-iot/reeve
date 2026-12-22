@@ -68,8 +68,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private FakeMediaPlane? mediaPlane;
     private readonly SemaphoreSlim resetLock = new(1, 1);
     private readonly System.Collections.Concurrent.ConcurrentBag<Guid> runningTestPlugins = [];
-    private readonly string rateLimitKeyRoot = $"it-{Guid.NewGuid():N}";
-    private int rateLimitHostCount;
 
     private static string? CiPostgresHost => Environment.GetEnvironmentVariable("CI_POSTGRES_HOST");
     private static string? CiRedisHost => Environment.GetEnvironmentVariable("CI_REDIS_HOST");
@@ -130,9 +128,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Cluster:Redis:AskAuthenticationKey", "IntegrationTestAskAuthenticationKeyAtLeast32BytesLong0123");
         builder.UseSetting("Workflow:Engine:ReplicaId", $"it-{Guid.NewGuid():N}");
         builder.UseSetting("Cluster:RetentionInterval", "1.00:00:00");
-        builder.UseSetting(
-            "RateLimiting:KeyPrefix",
-            $"{rateLimitKeyRoot}-{Interlocked.Increment(ref rateLimitHostCount).ToString(CultureInfo.InvariantCulture)}");
         builder.UseSetting("OpenTelemetry:EnableRedisInstrumentation", "false");
         builder.UseSetting("OpenTelemetry:TracesEndpoint", string.Empty);
         builder.UseSetting("Metrics:PrometheusEnabled", "true");
@@ -461,8 +456,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     private static void DisposeRateLimiters(object server)
     {
-        var middleware = FindInPipeline(server, "Microsoft.AspNetCore.RateLimiting.RateLimitingMiddleware")
-            ?? throw new InvalidOperationException("The disposed host's pipeline has no RateLimitingMiddleware to release.");
+        var middleware = FindRateLimiting(server);
         foreach (var field in middleware.GetType().GetFields(BindingFlags.NonPublic | BindingFlags.Instance))
         {
             if (field.GetValue(middleware) is System.Threading.RateLimiting.PartitionedRateLimiter<Microsoft.AspNetCore.Http.HttpContext> limiter)
@@ -754,7 +748,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 await AppendDeviceResetAndAcknowledgeAsync();
             }
 
-            await DeleteRateLimitCountersAsync();
+            ResetRateLimits();
 
             Services.GetRequiredService<Reeve.Infrastructure.Helpers.HelperEvaluationQueue>().DrainForTest();
             Services.GetRequiredService<Reeve.Infrastructure.Helpers.HelperEvaluationWorker>().ResetDebounceStateForTest();
@@ -767,35 +761,23 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     protected virtual bool KeepsPoolAuthorityAcrossResets => false;
 
-    private async Task DeleteRateLimitCountersAsync()
+    private void ResetRateLimits()
     {
-        var redis = Services.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
-        var database = redis.GetDatabase();
-        foreach (var endpoint in redis.GetEndPoints())
-        {
-            var server = redis.GetServer(endpoint);
-            if (server.IsReplica)
-            {
-                continue;
-            }
-
-            var batch = new List<StackExchange.Redis.RedisKey>(500);
-            await foreach (var key in server.KeysAsync(database.Database, $"{rateLimitKeyRoot}-*", pageSize: 1000))
-            {
-                batch.Add(key);
-                if (batch.Count == 500)
-                {
-                    await database.KeyDeleteAsync(batch.ToArray());
-                    batch.Clear();
-                }
-            }
-
-            if (batch.Count > 0)
-            {
-                await database.KeyDeleteAsync(batch.ToArray());
-            }
-        }
+        Services.GetRequiredService<Reeve.Infrastructure.Authentication.LoginAttemptGate>().ResetForTest();
+        var middleware = FindRateLimiting(Server);
+        var type = middleware.GetType();
+        var limiter = type.GetField("_endpointLimiter", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("The RateLimitingMiddleware has no endpoint limiter to replace.");
+        var create = type.GetMethod("CreateEndpointLimiter", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("The RateLimitingMiddleware cannot create another endpoint limiter.");
+        var spent = (IDisposable)limiter.GetValue(middleware)!;
+        limiter.SetValue(middleware, create.Invoke(middleware, null));
+        spent.Dispose();
     }
+
+    private static object FindRateLimiting(object server) =>
+        FindInPipeline(server, "Microsoft.AspNetCore.RateLimiting.RateLimitingMiddleware")
+        ?? throw new InvalidOperationException("The host's pipeline has no RateLimitingMiddleware.");
 
     private static async Task TerminateConnectionsAsync(NpgsqlConnection adminConnection, string database)
     {

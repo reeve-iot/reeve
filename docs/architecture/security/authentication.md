@@ -309,14 +309,14 @@ password". A failed attempt is recorded even if the client hangs up after provin
 Repeated failed password sign-ins block the **source address**, never the account
 ([constraint](../constraints.md#sign-in-rules)). Each
 `POST /api/auth/login` that gets past the `DisableLocalLogin` refusal takes a permit for its address,
-before the account is looked up except on a safe-mode replica (below), from a fixed window of
+before the account is looked up except while administrators may use their password (below), from a fixed window of
 `Auth:Lockout:DurationSeconds` (900) that the address's first counted attempt starts. Past
 `Auth:Lockout:MaxAttempts` (5) the request is refused. The permit is kept on a wrong password, an unknown
 name, an inactive account or an error before the verdict, and returned when the password is right. A
-safe-mode refusal of a member never takes one. A success does not clear earlier failures: with any valid
+refusal of a member then never takes one. A success does not clear earlier failures: with any valid
 account at the same address, an attacker could otherwise reset his own budget. Concurrent guesses cannot
 overshoot: at most `MaxAttempts` permits are held per address at once, so no more than that many can be
-waiting on a verdict together. A returned permit is handed to whichever window is running when the verdict
+waiting on a verdict together. Each replica counts for itself, so N replicas allow up to N times as many. A returned permit is handed to whichever window is running when the verdict
 lands; if the window turned over after the permit was taken, the return frees a slot in the next one.
 Timed that way, a caller with a valid account can move unused budget forward, so one window can verify up
 to twice `MaxAttempts` passwords, while the average stays at most `MaxAttempts` per window length.
@@ -324,7 +324,7 @@ to twice `MaxAttempts` passwords, while the average stays at most `MaxAttempts` 
 
 **Accepted:** because a correct password holds its permit until its verdict, more than `MaxAttempts`
 correct sign-ins racing from one address can briefly see 429 until the earlier ones hand their permits
-back, and a return that keeps losing to concurrent takes leaves its permit spent. That is the price of
+back. That is the price of
 never holding more than `MaxAttempts` permits per address at once.
 
 A blocked address gets 429 with `Retry-After` set to the seconds left in its window, the problem detail
@@ -360,12 +360,12 @@ count off with the address lock.
 **Accepted:** someone who has the password can keep the account's authenticator-code sign-in locked by
 spending its budget every window. The account still signs in with a backup code or a passkey, and an
 administrator who sets a new password ends the attacker's supply of challenges. That is the price of
-bounding guesses at one account to `MaxAttempts` per window, about 480 a day, from any number of addresses.
+bounding guesses at one account to `MaxAttempts` per window and replica, about 480 a day on one replica, from any number of addresses.
 
-### Every counter and one-time token holds across replicas
+### Every challenge and one-time token holds across replicas
 
 Behind a balancer with no session affinity, concurrent requests for one account land on different
-replicas. Every piece of security state is therefore counted or consumed in one atomic step in shared
+replicas. Every challenge and one-time token is therefore counted or consumed in one atomic step in shared
 storage, never read, changed in memory and written back, which lets two requests read the same value.
 Stores live in Redis because the halves of a ceremony may land on different pods.
 
@@ -379,15 +379,14 @@ Stores live in Redis because the halves of a ceremony may land on different pods
 | Step-up proof | Redis | `GETDEL` |
 | Admin-issued TOTP reset link | Redis | `GETDEL` |
 | OIDC hand-off | Redis | `GETDEL`; a wrong verifier burns the hand-off |
-| Failed-login permits per source address | Redis, through the rate-limit storage | `INCR` and `PEXPIRE ... NX` in one transaction take a permit and start the window; a `DECR` in a transaction conditioned on the key existing and being above zero returns one |
 
 Single-use always means one `GETDEL`, never a `GET` then a `DEL`, and a malformed payload counts as
 absent. The passkey, step-up, admin-reset-link and OIDC hand-off stores live in Redis on every replica
-count; there is no in-memory variant. Every named rate-limit policy counts through the rate-limit storage
-in Redis, shared by every replica (see [rate limiting](authorization.md#rate-limiting)).
+count; there is no in-memory variant. The named rate limits and the failed-login lock count in the memory of
+each replica (see [rate limiting](authorization.md#rate-limiting)).
 
-When Redis is unreachable these doors fail closed: the rate limiter, the failed-login lock and the
-challenge stores throw, and the request is answered with an error rather than let through uncounted. A
+When Redis is unreachable the challenge stores throw, and the request is answered with an error rather than
+let through. A
 factor change that races a verify on the same account (a disable, an admin reset or a code-sheet
 regeneration saved just after a verify spent a step or a code) is answered 409, and repeating it succeeds.
 
@@ -567,36 +566,45 @@ phone has no equivalent of the web application's OIDC challenge entry point. The
 hand-off, because Android fixes `android:host` in the manifest at build time and a self-hosted deployment's host
 is unknown then. The residual risk is in [known limitations](known-limitations.md).
 
-## Local sign-in and safe mode
+## Local sign-in and the administrator password
 
-`DisableLocalLogin` refuses every password sign-in, before any account is looked up. A replica in safe mode
-lifts that refusal for **accounts that hold the Administrator role**: the built-in administrator seeded from
-the `BootstrapAdmin` configuration section and any other account given that role. Safe mode turns every OIDC
-endpoint off, so without this a broken provider would lock the operators out of the Cluster tab. An
-administrator must still be Active and give the right password.
+`DisableLocalLogin` refuses every password sign-in with 403, before any account is looked up and before anything is
+counted. When the identity provider is down, that locks everybody out, so the deployment can admit administrators by
+password: `Authentication:Oidc:AdministratorPasswordSignIn` (default off, read when the process starts).
 
-On a healthy replica `DisableLocalLogin` answers 403 before anything is counted. On a safe-mode replica every
-other name, including a member, a custom role carrying the same permissions, and a name that does not exist,
+When nobody can sign in because the provider is down:
+
+1. Set `Authentication__Oidc__AdministratorPasswordSignIn=true` in the environment of every backend container (under
+   Compose in `environment` of the backend service, in the Helm chart in `backend.extraEnv`) and restart them.
+2. Sign in with an administrator's password. The login page shows the password form next to the providers.
+3. Repair the provider, or its settings.
+4. Remove the setting and restart.
+
+While the setting is on, single sign-on keeps working for everybody, and each start logs a warning. It changes
+nothing while `DisableLocalLogin` is off.
+
+The setting lifts the refusal for **accounts that hold the Administrator role**: the built-in administrator seeded
+from the `BootstrapAdmin` configuration section and any other account given that role. An administrator must still be
+Active, give the right password, pass the second factor and rotate a password that is flagged must-change.
+
+Every other name, including a member, a custom role carrying the same permissions, and a name that does not exist,
 is refused with the same 403 before its password is checked and before the
 [failed-login lock](#timing-and-the-failed-login-lock) is consulted, so the refusal neither counts against the
-address nor answers a password question the healthy replicas would not. An administrator's name then goes
-through the lock like any sign-in: 429 from a blocked address, and a wrong password counts against the address
-only. A refusal is audited as `auth.login.safe_mode_refused`. When an administrator's password passes, the
-replica records `auth.login.safe_mode_bypass`. That entry says only that the password was accepted. The entry
-saved with it says what followed: a password change, a second-factor challenge or a session.
+address nor answers a password question. An administrator's name then goes through the lock like any sign-in: 429 from
+a blocked address, and a wrong password counts against the address only. A refusal is audited as
+`auth.login.administrator_password_refused`. When an administrator's password passes, the audit log records
+`auth.login.administrator_password_used`. That entry says only that the password was accepted. The entry saved with
+it says what followed: a password change, a second-factor challenge or a session.
 
-**The refusal discloses which names are administrators. This is accepted.** In safe mode with
-`DisableLocalLogin` set, members and unknown names answer 403, while an administrator answers 401 for a wrong
-password and 401 when disabled, and only an administrator's attempt spends the time of a password hash.
-Anyone who can reach a safe-mode replica can therefore list the administrator names. A healthy replica gives
-no such signal.
+**The refusal discloses which names are administrators. This is accepted.** While both settings are on, members and
+unknown names answer 403, while an administrator answers 401 for a wrong password and 401 when disabled, and only an
+administrator's attempt spends the time of a password hash. Anyone who can reach the login page can therefore list
+the administrator names until the setting is removed.
 
-**What the rule costs.** A safe-mode replica answers sign-in (its fence exempts it) and a Compose balancer
-still sends it requests, so an administrator can sign in with a password against policy by retrying until the
-request lands there; a Kubernetes Service lists no safe-mode pod. An administrator already holds
-`integrations.manage`, which turns `DisableLocalLogin` off, so this gives the role nothing it lacks, but it
-gives someone holding an administrator's password, and not their identity-provider session, a way past the
-provider. Do not widen it to members or to any permission-based test: the rule names the Administrator
+**What the rule costs.** An administrator already holds `integrations.manage`, which turns `DisableLocalLogin` off,
+so the setting gives the role nothing it lacks, but it gives someone holding an administrator's password, and not
+their identity-provider session, a way past the provider. That is why it is off by default and set in the deployment,
+not in the application. Do not widen it to members or to any permission-based test: the rule names the Administrator
 role, not its permissions, and a custom role carrying every one of them is still refused.
 
 **The built-in administrator is kept usable.** It is the one administrator the rule is guaranteed to find
@@ -609,7 +617,7 @@ whatever the claim says, and the `auth.oidc.roles_synced` entry records `builtIn
 of the database initializer finds it by the flag, recreates it if missing, gives it a password from
 `BootstrapAdmin:InitialPassword` if it has none, and restores the Administrator role. It leaves status alone:
 the built-in administrator's status is the operator's decision, and a disabled one only produces a warning,
-since other password-holding administrators are still admitted in safe mode. Since failures are counted per
+since other password-holding administrators are still admitted. Since failures are counted per
 address, nobody can lock the built-in administrator out with wrong passwords; they can only block the address
 they are counted as, which is their own when the proxy chain is configured as above and a shared proxy's when
 it is not. The way out when the password or second factor is lost, or the operator's own address is blocked,
@@ -673,9 +681,8 @@ described in [clients](../clients.md); the security-relevant rules are these.
 | Every federated user is suddenly an ordinary member | The roles claim name is wrong, or its values name no role here. Read the role-sync audit entry. |
 | Every signed-in request answers 503 with `database_unavailable` | The database does not answer, and this replica has no copy of the session from the last fifteen minutes. The session itself is kept; requests succeed again once the database answers. |
 | Federated sign-in refused with "ask an administrator to attach this identity" | The matched account has a password, or the e-mail already belongs to an account. |
-| Federated sign-in fails now and then with 503 "OIDC is disabled while the host is running in safe mode", or the login page shows only the password form with no provider button | One replica is in safe mode and the balancer sent that step of the flow, or the login page's options request, to it. Reloading usually lands elsewhere; bring the replica out of safe mode from the Cluster tab. |
 | Two accounts for one person | The subject matched no link and no authoritative e-mail matched an account, so the identity was auto-provisioned; a provider username never selects an account. Resolve the duplicate and attach the link by hand. |
-| An administrator's password sign-in works now and then although local login is disabled | The request landed on a replica in safe mode, which admits administrators. Each one is audited as `auth.login.safe_mode_bypass`. Members get 403 on every replica. |
+| Nobody can sign in because the identity provider is down and local login is disabled | Turn on `Authentication:Oidc:AdministratorPasswordSignIn`, restart and sign in with an administrator's password ([steps](#local-sign-in-and-the-administrator-password)). Members keep getting 403. |
 | Sign-in answers 429 "Too many failed sign-in attempts from this address" | The source address used up `Auth:Lockout:MaxAttempts` (five) inside its window (fifteen minutes). `Retry-After` gives the seconds left. |
 | Every user is refused with 429 at once after a few wrong passwords from anyone | Forwarded headers are not trusted for the proxy in front, so every client counts as the proxy's address. The log warns that `X-Forwarded-For` from the proxy was ignored; turn forwarded headers on (the Compose and Helm defaults) and, if the proxy is outside the private ranges, add it to the trusted networks (`TRUST_SUBNETS`, `forwardedHeaders.trustedNetworks`). |
 | Every user is refused with 429 at once, and no warning about an ignored `X-Forwarded-For` | The header was applied, but the entry `ForwardLimit` hops from the right is a proxy's for every client: a hop in front of the ingress is not counted, or a TCP proxy without PROXY protocol hides the client. An uncounted HTTP proxy that is trusted shows as the warning that the counted address is in the trusted networks while `X-Forwarded-For` still names an earlier hop. The blocked address in the `auth.login.blocked` audit entry, and in the backend's "Password sign-ins from {address} are blocked" log line, is then one of your own proxies or nodes. Count every hop in `ForwardLimit`, trust each one, and pass the client through TCP proxies with PROXY protocol. |

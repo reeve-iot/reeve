@@ -44,7 +44,6 @@ public sealed class ConfigurationBindingTests
         Setting<CoordinationOptions>("Coordination:PeerGrace", "00:05:00", o => o.PeerGrace, TimeSpan.FromMinutes(5)),
         Setting<SessionOptions>("Sessions:LifetimeDays", "7", o => o.LifetimeDays, 7),
         Setting<RedisOptions>("Redis:ConnectionString", "127.0.0.1:2,connectTimeout=100", o => o.ConnectionString, "127.0.0.1:2,connectTimeout=100"),
-        Setting<RateLimitingStorageOptions>("RateLimiting:KeyPrefix", "rl-test", o => o.KeyPrefix, "rl-test"),
         Setting<TriggerRunOptions>("Automations:TriggerRuns:MaxConcurrent", "7", o => o.MaxConcurrent, 7),
         Setting<PostgresOptions>("Database:CommandTimeoutSeconds", "45", o => o.CommandTimeoutSeconds, 45),
         Setting<JwtOptions>("Authentication:Jwt:Issuer", "issuer-test", o => o.Issuer, "issuer-test"),
