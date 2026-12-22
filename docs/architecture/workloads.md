@@ -440,9 +440,7 @@ reconciler read presence as ground truth, never local socket state.
 - A local socket whose presence is gone, or names another replica or session, is force-closed only after
   two consecutive known-good orphan observations.
 - The server's own work is not peer silence. A sink call still running after three liveness windows (270 s
-  at the default heartbeat) is stalled: the session closes with the cause `DispatchStalled`. Where
-  observation replication runs, a reconnected session's frames wait for the stalled call, but only up to
-  `HandoverDrainTimeout` (the grace plus 5 s by default).
+  at the default heartbeat) is stalled: the session closes with the cause `DispatchStalled`.
 - Locality is Unknown on a fault, never Remote. Callers of a locality query fail open.
 
 The session-outage pass marks a session plugin's devices offline once the session has been absent for the
@@ -495,8 +493,7 @@ never mis-attributed.
   connected, could not be reached or runs another build than this replica (a pool restarting, or a pool that does not
   run the new image yet during an upgrade) logs at Warning instead, under its own 10-minute mute per plugin instance, so
   that it does not hide an Error of the same instance: the start of the instance after the pool returns resyncs the
-  sessions and re-asserts the dropped frame. A plugin's observation delivery, checkpoint creation and restore calls
-  follow the same Warning rule, and the observation gap that follows recovers them.
+  sessions and re-asserts the dropped frame.
 - A frame for an instance that is not running is dropped with a warning that names the instance and says nothing can
   interpret the frame.
 - When a pooled instance is deleted, a replica that neither served the delete nor answered the instance's spec keeps its
@@ -523,8 +520,7 @@ carries the sidecar's obligations so a workload author does not re-derive them.
   or the evacuation before a reload, also resets it, so the sidecar's first reconnect attempt comes within the
   first backoff step.
 - Private data kinds: `PublishAsync(payload, dataKind, typeInfo)` (`publishData(payload, dataKind)` in
-  Node) sends a kind the gateway hands to the plugin's `IAdapterDataFrameIngestor` and replicates to the
-  replicas listing it in `ObservedDataKinds`. A blank kind, a well-known one (`state`, `discovered`,
+  Node) sends a kind the gateway hands to the plugin's `IAdapterDataFrameIngestor`. A blank kind, a well-known one (`state`, `discovered`,
   `health`), `snapshot`, and a frame above the 1 MiB cap are refused with an argument error. A data frame
   is best-effort: no snapshot carries it, so a frame the queue dropped is not re-sent. A kind that holds
   current state is re-published from `OnSnapshotSent` (`onSnapshotSent`), which runs after every connect.
@@ -546,76 +542,6 @@ non-consented instance. Batches are capped at 1000 items. A hardware-inventory r
 path the operator consented the reporting workload to inspect (`privileges.hostPaths`, which under `/dev`
 can only be `/dev/serial` or `/dev/dri`). The node name is still the reporter's own claim: one credential
 serves every node of a per-node scan.
-
-## Observation replication
-
-An adapter's session terminates on one replica, chosen by the session registry's presence. When replication is on, the
-owner appends the frames its plugin opts into to one Redis stream chain per workload instance, and every other replica
-reads that chain into its own copy of the plugin, where it has one. Replication is opt-in per session and follows the
-resolved coordination setting unless `Workloads:ObservationReplication:Enabled` says otherwise. Which frames a plugin
-may opt in is on [integrations](integrations.md). Operating it is in [running multiple
-replicas](../operations/running-multiple-replicas.md).
-
-### A plugin with one copy replicates nothing
-
-Replication exists so that several copies of a plugin see one session. A pooled plugin has one copy when the
-installation's type is placed in a pool
-([plugins](plugins.md#a-pooled-instances-adapter-observation-and-checkpoints)). For such an owner the opt-in
-resolves Off on every backend: no session appends a frame and builds no checkpointer and no
-dispatch gate, no replica follows its workloads, and the plugin gets no observation, gap notice or checkpoint call. No
-frames are replicated. An in-process plugin keeps the setting's answer.
-
-The observation view follows from the same fact. For a plugin with one copy it answers `Local` while any backend holds
-the session, and `Unavailable` while none is known to hold it. It cannot know the holes of a session another backend
-holds. The same holds for the admin diagnostics of an instance, which read the view of the owning plugin on whichever
-backend serves the request; a backend whose client of the pool is not connected reads `Unavailable`.
-
-### Replication is data, not coordination
-
-The stream's cursor orders the sessions of an instance and owns nothing. Presence and the durable command
-rows decide which replica holds the socket and who executes a command. A write from a session the cursor
-does not name is refused. No ownership decision reads the stream (see [cluster](cluster.md)).
-
-### Entries are sequenced, and gaps are reported
-
-The owner tags each entry with a sequence number. A follower reads the chain in order and records gaps
-(cold start, Redis restart, a non-replicating owner, queue overflow, undecodable entries). Only a plugin
-checkpoint, published by the owner on request, closes a gap. A plugin that cannot restore one keeps the
-gap and behaves as a non-owner without replication.
-
-### Appends are fenced by stream ids and a write permission
-
-An append is one transaction: the entries as `XADD`, then `HSETEX … FXX` on the cursor, which succeeds only
-while the session's permission `w:<session>:<nonce>` exists. Both halves are needed. Id order alone lets a
-stale cursor write land on a successor's cursor, and the permission alone lets time-based ids land after the
-successor's marker. A writer whose write ended ambiguously swaps the nonce and fences the stream with
-`XSETID` before it writes again. No Lua is used
-([constraints](constraints.md#redis-runs-no-server-side-code)).
-
-Rules to keep:
-
-- A session's entries all carry its open (or last re-arm) marker's millisecond, so a stream id says where
-  an entry stands, not when it was written. No `MINID` or age-based retention may be added.
-- The cursor and stream-id shape is not additive. A change to it is gated or re-keyed before builds roll
-  ([constraints](constraints.md#a-release-rolls-inside-its-window-and-a-full-stop-is-kept-for-the-rest)).
-
-The store uses a dedicated Redis connection, because a conditioned transaction holds the shared
-multiplexer's write lock for a round trip. Stream sizes are bounded by byte shares of a budget derived from
-Redis `maxmemory` (20 percent by default). A small share only shortens history, reported as gaps.
-
-### Readers default to Adaptive
-
-A non-owning replica's reader runs in one of three modes. The owner publishes a lossy hint on the cluster
-bus after each committed append. Correctness never rests on the hint.
-
-| Mode | Behaviour |
-|---|---|
-| `Polling` | reads on the fixed poll interval |
-| `Interrupt` | reads a hinted instance at once; a full round at the long idle interval is the backstop |
-| `Adaptive` | waits on hints while quiet, polls after deliveries, returns to hints after eight empty rounds |
-
-An unset mode resolves to `Adaptive` when the idle interval is at least the poll interval, otherwise to
-`Polling`.
 
 ## Updates
 

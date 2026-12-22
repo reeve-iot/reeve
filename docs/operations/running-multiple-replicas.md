@@ -7,7 +7,6 @@ The backend always runs as a cluster, whether it has one replica or many. No set
 - the Matter bridge's live-state relay
 - the plugin roll's census of live replicas, and its fleet, which is the active silos of the backend cluster
 - the membership reads behind the status page
-- observation replication, on unless you turn it off
 - the `Cluster:LeaseTtl` allowance in the redescribe deadline
 - the replica-id conflict check
 - host-build comparison, owned work, held mutexes, [requests between replicas](#requests-between-replicas) and [how configuration reaches every replica](#how-configuration-reaches-every-replica)
@@ -126,7 +125,6 @@ A config or repair flow runs every submit on the replica that started it, becaus
 | No Docker workloads | No replica has the Docker socket, the `docker` group or the `reeve-workloads` network. The Docker workloads overlay is for a single backend, so leave it out. Workloads run on the Manual provider with the adapter on the host. |
 | Per-replica state | Each replica owns its plugin root, and the first backend keeps the base file's `reeve-plugins` volume. Every replica carries the same set of Android passkey origins (`AUTHENTICATION__WEBAUTHN__ANDROIDOWNBUILDORIGIN`, generated with `mobile/tools/apk-key-hash.sh`). |
 | Shutdown | Each peer sets `stop_grace_period: 214s` and `Hosting__ShutdownTimeoutSeconds: "204"`, 10 s apart as the chart's grace period is, so a stop that begins saving at the host's deadline finishes before the container is killed. |
-| Test intervals | The overlay shortens the observation-replication intervals (poll 100 ms, idle and hint intervals) and sets the followers to `Polling` for the multi-replica observation test. Do not copy these values. The product defaults are 250 ms and 60 s. |
 
 ### What trails a change made on another replica
 
@@ -134,7 +132,7 @@ Plugin install and instance changes, config and repair flows, the recovery resta
 
 | Area | Effect behind round-robin |
 |---|---|
-| Replica-count consumers | The plugin roll and the device event sink read the declared count. Observation shares use live membership after their first successful refresh. Workload session relays, Matter bridge frame relays and defaulted cluster-port warnings run on every replica. The Matter live-state relay, forwarder and owner-side primary-database probe run on every replica. |
+| Replica-count consumers | The plugin roll and the device event sink read the declared count. Workload session relays, Matter bridge frame relays and defaulted cluster-port warnings run on every replica. The Matter live-state relay, forwarder and owner-side primary-database probe run on every replica. |
 | Matter bridge | State and button presses behind round-robin are in [the Matter bridge guide](matter-bridge.md#how-commands-behave-across-replicas). |
 | Device and energy access | Every access check (device reads, lists and commands, camera media, analytics and utility meters) and every realtime push is decided from the `access` configuration state, which each replica rebuilds when an access change is applied. A role, override, time window or user-status change is honoured on a replica once the write that made it is acknowledged. A replica that does not serve (starting, or fenced) refuses an access check with `ReplicaNotServingException` and sends no push. |
 | Automations and helpers | An automation or trigger edit wakes every replica's trigger sync when the `automation` or `workflow` generation holding it is applied there, so arming follows within moments. A replica that has not applied it yet waits for the generation or for the next 30 s cycle of the owning path (the trigger host's for leader-owned trigger types, which are the triggers of pooled plugins too, and the replica's own for feed-driven ones). In that window the old trigger's fires start no run. A webhook served by the trigger leader can keep the previous secret or enabled state for at most the 30 s sync. A workflow, inputs or debug-mode edit applies from the next run without re-arming. A helper edit or a device rename re-wires every serving replica's helper graph once the write is acknowledged. |
@@ -186,7 +184,7 @@ These unit kinds are registered on every replica and placed by the cluster libra
 
 | Group | Kinds |
 |---|---|
-| Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the observation sweep, the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
+| Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
 | Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
@@ -248,7 +246,7 @@ The Matter bridge link holds the tenure itself. How its commands behave across r
 
 The workload library's reconciler, watch plane, retained-volume scan and repairs run under a leader the library elects
 itself. That leadership makes a node the leader of nothing else: the node that leads plugin communication does not have
-to lead the workloads. The host's own workload units (presence, orphan and observation sweeps) are placed by the cluster
+to lead the workloads. The host's own workload units (presence and orphan sweeps) are placed by the cluster
 library as above.
 
 The leadership is a held mutex with the key `workloads-engine`. It is taken only once the replica serves, and renewed every 10 s. It ends at its time to live after a crash, so failover after a lost node takes up to about 35 s (the 30 s time to live plus the engine's 5 s retry). A fence ends it at fence step 3. The engine stops its units on `Lost`, and the overlap is the units' stop time beyond that step, including the container actions and workload row writes of the passes in flight. A draining replica loses it at drain start: the engine stops its units first, then resigns, and only then can a peer lead. After readmission the engine elects again.
@@ -373,7 +371,7 @@ With a PostgreSQL standby, the library waits for synchronous replication before 
 | A device's push | Who may receive it is read at broadcast time from the `access` state of the generation the push reads. A revoked or disabled user is out of the audience on every serving replica once the change is acknowledged. A replica that does not serve skips the push. |
 | Replica status reports | See [replica identity and status](#replica-identity-and-status). |
 | The admin hub | Each replica rechecks its tracked admin connections when it applies an access change and every 5 s. With a working database, removal is within one backstop interval. During a database outage, a connection is removed after `RecheckGrace` has elapsed since its last successful check. Checks run one at a time, so with a stalled database removal can take `RecheckGrace` plus one check timeout per tracked admin connection. `AdminPermissionRevalidation:Interval` and `CheckTimeout` must be from 1 ms to about 49.7 days, and `RecheckGrace` may be zero but not negative. |
-| Adapter observations | A sidecar's session terminates on one replica, so only that replica's plugin hears its frames. With observation replication on, the frames a plugin opts into also reach the other replicas through Redis ([observation replication](#observation-replication)). A pooled plugin on a cluster has one copy and hears the frames of every session: the replica that holds the session sends each one to the instance in its pool ([adapter frames of a plugin with one copy](#adapter-frames-of-a-plugin-with-one-copy)). |
+| Adapter frames | A sidecar's session terminates on one replica. That replica sends each frame to the plugin's one copy, the instance in its pool ([adapter frames of a plugin with one copy](#adapter-frames-of-a-plugin-with-one-copy)). |
 
 ### A plugin update reloads one replica at a time
 
@@ -411,7 +409,6 @@ Redis is mandatory on every deployment. Start-up aborts if it does not answer PI
 - workload adapter presence (the ground truth for session liveness)
 - telemetry last values and copy claims
 - window claims for fire de-duplication and cooldowns
-- observation-replication streams
 
 Failure behaviour differs by feature:
 
@@ -423,12 +420,12 @@ Failure behaviour differs by feature:
 | Workload presence | A read for one instance propagates the fault, so a Redis blip is never read as "offline" and healthy sockets are not force-closed. Fleet-wide presence reads and writes swallow faults. |
 | Workload handshake limiter | Fails open |
 | OAuth, repair and config flows | Cannot resume on a peer replica |
-| Cross-replica frame delivery | Commands to a device whose adapter session another replica holds fail for the length of the outage, with or without observation replication |
+| Cross-replica frame delivery | Commands to a device whose adapter session another replica holds fail for the length of the outage |
 | Cluster-bus subscriptions | A subscription made during the outage logs `Cluster bus: Redis disconnected; subscription to channel … deferred until reconnect` at Warning and subscribes when Redis returns. A subscribe that times out while connected logs `failed to subscribe to channel …; retrying` and is retried from 5 s, doubling, capped at 5 min. Once subscribed, a component that mirrors database state re-reads it. Hints published meanwhile are not replayed. |
 
-Redis Cluster is supported: Reeve avoids multi-key commands, and observation keys share an `{instanceId}` hash tag. The `redis` health check is degraded-tagged: `Degraded` on a failed ping, `Unhealthy` after three in a row, and it never pulls a replica out of rotation.
+Redis Cluster is supported: Reeve avoids multi-key commands. The `redis` health check is degraded-tagged: `Degraded` on a failed ping, `Unhealthy` after three in a row, and it never pulls a replica out of rotation.
 
-**Protect Redis.** It holds sessions, flow state and device observations. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it and read session ids. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
+**Protect Redis.** It holds sessions, flow state and the last telemetry values. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it and read session ids. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
 
 ### Telemetry de-duplication
 
@@ -446,34 +443,11 @@ Readings with no usable timestamp are recorded at each replica's capture time, s
 
 When Redis fails, the store fails open at once while disconnected and skips Redis for five seconds after a failure (each attempted operation bounded to 500 ms). Ingest continues, repeated change-only values can add rows, and cross-replica copy suppression is unavailable for that time. `reeve_telemetry_dedup_store_failures_total` counts failures and skipped calls.
 
-## Observation replication
+## Adapter sessions across replicas
 
-A workload adapter holds one session, on one replica. Where the plugin has a copy on every replica, only the copy beside
-the session sees the adapter's frames and builds its view of the devices from them. Observation replication gives the
-other copies those frames.
-
-`Workloads:ObservationReplication:Enabled` controls whether this path runs. Unset, it is on. Set `Workloads__ObservationReplication__Enabled=false` to turn it off, on a single replica too. The chart leaves it unset, and the Compose multi-replica overlay sets it on.
-
-- The owner appends the frame kinds a plugin opts into to one Redis stream per workload instance. Kinds the plugin does not list, such as the Matter adapter's key-value store, never leave the owner's process.
-- Every other replica polls the streams of the instances its plugins follow and hands the frames to the plugin's observer, in order. The owner keeps calling the ingestor, and commands, replies and every side effect stay on the owner.
-- Loss is reported, never assumed away. A replica that cannot vouch for its view tells the plugin through a gap, and the plugin falls back to what it does without replication until a checkpoint closes the gap.
-
-A plugin that has one copy replicates nothing. A pooled plugin on a cluster is such a plugin, so no stream is written or
-read for its adapters on any replica, and no frames are replicated. Its view reads `Local` while any backend holds the
-session. In-process plugins follow the setting above. Its device state feed is the other path that changes for it, and
-is described in [the state feed of a pooled plugin](#the-state-feed-of-a-pooled-plugin).
-
-Nothing here engages on a single replica, and correctness does not depend on the numbers below. A budget that is too small makes history shorter and gaps more frequent, but does not make any replica act on wrong state. The options and their defaults are in [configuration](workloads-configuration.md#observation-replication). Every budget and limit is a default an operator may override, and the chart's Redis `maxmemory` is only the chart's default too.
-
-**Membership and the budget.** The observation budget uses live cluster membership, refreshed in the background once
-the cached view reaches `InstanceCountCacheSeconds` (10 s). Writers continue with the cached share meanwhile. A join
-or leave can leave replicas with different derived budgets for at most that interval plus the bounded membership read.
-A draining replica leaves the count but can keep reading until shutdown, overstating the budget by at most
-`ReaderMaxReplyBytes` for that peer. A crashed replica can stay counted for the membership lease, understating it by
-the same amount. An explicit `TotalBudgetBytes` does not vary with membership. Until the first refresh completes, the
-share assumes one instance and one replica. A refresh that exceeds `InstanceCountRefreshTimeoutMilliseconds` counts as
-a failed read, logged once per outage, and failed reads keep the last successful count. When replication is disabled,
-calculating the share makes no membership read.
+A workload adapter holds one session, on one replica. The plugin has one copy, whatever the number of replicas, and it
+hears the frames of every session. Its device state feed is described in [the state feed of a pooled
+plugin](#the-state-feed-of-a-pooled-plugin).
 
 ### Adapter frames of a plugin with one copy
 
@@ -487,9 +461,9 @@ A pooled plugin has one copy, an instance grain in its pool, which every backend
 - A frame for an instance that is reloading or restarting is dropped. The replica that holds the session asks the adapter to reconnect when the pool's observation first shows the instance running again, so the snapshot follows the start.
 - When a pooled instance is deleted, a replica that neither served the delete nor answered the instance's spec keeps its cached owner and sink for the instance until it restarts. No frames arrive for them, because the workloads are torn down before the row is deleted.
 
-### Plugin reloads and replicated sessions
+### Plugin reloads and adapter sessions
 
-A session resolves its opt-in once, when it opens, so a reload ends the sessions of the plugin it reloads, on each replica, by itself. There is nothing to do after installing a plugin update. The replica doing the reload declines new registrations for that plugin's workload instances, closes the sessions it owns, waits for the ones that replicate observation to finish closing, swaps the assembly and lifts the refusal. The adapter reconnects on its own, and the session that comes back resolves its opt-in against the loaded plugin. An instance with the opt-in off has no replication state to drain, so its close is ordered but not awaited.
+A reload ends the sessions of the plugin it reloads, on each replica, by itself. There is nothing to do after installing a plugin update. The replica doing the reload declines new registrations for that plugin's workload instances, closes the sessions it owns, swaps the assembly and lifts the refusal. It does not wait for a closing session to finish. The adapter reconnects on its own.
 
 You see a short burst of refusals in the gateway log, and one session recycle per workload instance of that plugin:
 
@@ -498,16 +472,13 @@ Declining the workload session for instance 0c73170d…: the plugin instance …
 replica. The adapter will reconnect.
 ```
 
-A plugin update reloads one replica at a time, so an adapter the reloading replica refuses reconnects to another one. An install that is not an update and a configuration edit reload every replica at once. The recycle is then fleet-wide, and observation stops for the assembly swap plus the adapter's reconnect delay. The reload first tries to send each session it evacuates a CLOSE frame (best effort, bounded at 2 s), so an adapter on a current SDK starts its backoff again from the first step. Each refusal during the reload then counts as a failed attempt and advances its jittered backoff (500 ms doubling toward a 30 s cap), so the gap is longer than the swap itself and still shorter than a pod restart.
+A plugin update reloads one replica at a time, so an adapter the reloading replica refuses reconnects to another one. An install that is not an update and a configuration edit reload every replica at once. The recycle is then fleet-wide, and the plugin gets no frames for the assembly swap plus the adapter's reconnect delay. The reload first tries to send each session it evacuates a CLOSE frame (best effort, bounded at 2 s), so an adapter on a current SDK starts its backoff again from the first step. Each refusal during the reload then counts as a failed attempt and advances its jittered backoff (500 ms doubling toward a 30 s cap), so the gap is longer than the swap itself and still shorter than a pod restart.
 
-**If a session will not close, the reload goes ahead anyway** after `Workloads:Gateway:InstallEvacuationTimeoutSeconds` (15 s) and names the instance that was still live. Its owner will not vouch for the rest of that session.
-
-**Three things make a reload proceed without that protection, and each says so at warning level.** Grep the gateway log of the replica that reloaded before you conclude a reload was clean:
+**Two things make a reload proceed without that protection, and each says so at warning level.** Grep the gateway log of the replica that reloaded before you conclude a reload was clean:
 
 | What happened | What the log says |
 |---|---|
 | The workload instances could not be read, so nothing was fenced | `Reloading plugin instance … WITHOUT fencing its workload sessions` |
-| A session would not finish closing inside the evacuation timeout | `Reloading with workload instance … still live after …` |
 | The reload outran `Workloads:Gateway:InstallFenceMaxHoldSeconds` (120 s) and the fence lifted under it | `The registration fence for plugin instance … expired before its reload finished` |
 
 A clean reload logs `Fenced N workload instance(s) of plugin instance … for its reload` and nothing else. That line is the only positive evidence: without it, a reload that fenced nothing reads exactly like one that fenced everything.
@@ -515,118 +486,6 @@ A clean reload logs `Fenced N workload instance(s) of plugin instance … for it
 An assembly swap is not the only thing that replaces a plugin object. Editing an instance's configuration does it too,
 in its pool. Both take the same fence, so expect one session recycle per workload instance when you edit a live
 integration.
-
-### Reading the metrics
-
-**`behind_owner_seconds` depends on the reader mode.** With `Polling` at the default 250 ms interval, mean lag is near half a second. Quiet `Adaptive` and `Interrupt` readers can add up to the 5 s idle interval when a hint is lost. Alert on the trend, not the absolute value: a view that keeps falling further behind is a Redis or sizing problem.
-
-**`behind_owner_seconds` does not measure how slow the owner's plugin is.** It is the age of the owner's cursor (Redis time minus the last time the owner touched its high-water mark), and the heartbeat touches that mark every second whether or not a frame moved. `reeve_workload_observation_publish_delay_seconds` measures each frame from its arrival at the gateway to its append to the stream, so it carries the owner's dispatch time, which the stream waits for. Read the two together: `publish_delay_seconds` says how long the owner took to rule on a frame, and `behind_owner_seconds` how far a follower trails the owner's cursor once it was published.
-
-**`reeve_workload_observation_incomplete`.** Page on `side="owner"`, which answers "is the owner's own view holed". A reader that may not restore a checkpoint (the session owner following its own instance outside a handover) reports 0 on `side="replica"`. One that is draining, and may restore, reports what it finds. A plugin install ends the sessions of the plugin it reloads, so the sessions that come back have nothing against them. A `side="owner"` that stays at 1 after an install points to a real problem, unless one of the three warnings above is in that replica's log, in which case that reload ran wholly or partly unfenced.
-
-`side="owner"` has one blind spot. It is reported when a session's handover runs, and a session whose consumer could not be resolved within two seconds at open has no handover, so an instance can hold a live session with neither side reporting. It logs at warning: `Resolving the observation consumer of workload … failed or took longer than …; the session dispatches without a handover`. If an instance is absent from both series while its adapter is plainly connected, look for that line. Restarting the adapter builds the session again.
-
-### Choosing a reader mode
-
-Every replica that does not hold an adapter's session reads that adapter's stream. `ReaderMode` decides when:
-
-| Mode | Reads | Idle cost | Delay of the first entry after a quiet spell |
-|---|---|---|---|
-| `Polling` | Every `PollInterval` (250 ms), whether or not anything was appended | 3.7 rounds a second; about 3 to 3.5 % of a core per reader process | Up to one `PollInterval`; 150 to 160 ms p50 in the bench |
-| `Interrupt` | When the owner's hint arrives, plus a full round every `IdlePollInterval` (5 s) | 0.2 rounds a second; about 1.2 to 1.8 % of a core | A pub/sub round trip, about 30 ms p50 in the bench; up to `IdlePollInterval` if the hint is lost |
-| `Adaptive` (default) | Like `Interrupt` while quiet, like `Polling` from the first entry until eight empty rounds pass | As `Interrupt` while quiet | As `Interrupt` after a quiet spell, as `Polling` under steady traffic |
-
-The figures come from an isolated bench on a shared desktop CPU (`tools/bench/workload-observation-replication/`), not from a full backend or small hardware. Up to one entry a second per instance, `Interrupt` is the cheaper and faster of the two hinted modes, and `Adaptive` pays off only at hint rates well above that.
-
-A plugin that calls `CatchUpAsync` when translating a command reads the owner's cursor at once, whatever the mode. Commands are unaffected by the mode.
-
-- A lost hint costs latency, never data. The full round reads every instance, and a bus reconnect triggers one. The worst case is `IdlePollInterval`, when a hint is lost, when an owner runs a host that publishes no hints, or when an owner uses `Polling`.
-- The idle interval delays noticing a Redis restart, an owner that stopped replicating, and a newly installed instance, each by up to `IdlePollInterval`. The interval counts from the end of the last full round, so a run of hints can never postpone it.
-- A failed round backs off (one `PollInterval`, doubling to a 5 s cap) before it is retried. While a retry is owed, no dirty round runs, so a storm of hints cannot postpone or skip the retry.
-- Under sustained traffic, each instance can cause a read per owner batch (up to 50 a second at the 20 ms batch interval). `Adaptive` switches to one full round per interval instead.
-- Session open and close markers are not hinted. A reader waiting on hints sees a closed session on its next full round.
-- `BehindOwner`, shown in the Replication badge of the physical device page's header (Advanced mode) and returned by `GetFreshnessAsync`, adds how long ago the reader last read the cursor to the owner's own lag. On a quiet `Interrupt` or `Adaptive` replica it grows to about `IdlePollInterval` plus up to a 1 s heartbeat. That is expected, and the `behind_owner_seconds` metric still reports the owner's lag at the moment of a round.
-
-Set the mode with `Workloads__ObservationReplication__ReaderMode`, or `workloads.observationReplication.readerMode` in the chart. Every replica should run the same mode. A mixed fleet is safe but slower: an `Interrupt` or `Adaptive` replica hears no hint from an owner on `Polling`, so it reads that owner's instances only on its full round. When replication is off, no reader loop runs.
-
-### What it keeps in Redis
-
-Per workload instance, all under one hash tag: the stream (`reeve:workload:obs:{<instance id, no dashes>}`), a cursor hash that orders sessions, the latest checkpoint the owner's plugin produced, and the last measured size. Cluster-wide: the set of instances that hold observation bytes (`reeve:workload:obs:instances`), which divides the budget, and a liveness key.
-
-**Retention has no time limit.** An entry stays until its instance's share pushes it out. A quiet instance's stream can hold frames that are weeks old. A stopped instance keeps its stream and checkpoint until its chain has been closed for `DormantAfterHours` (24 hours), when the sweep deletes them. That is the price of a session order that survives restarts. The stream holds only what plugins opted in to. Checkpoints hold whatever the plugin chose to put in them, and the plugin contract forbids secrets there.
-
-**Disabling the feature does not free its memory.** The sweep that trims and removes streams runs only while the feature is enabled, so the keys stay as they were. Nothing reads them, and turning it back on continues the same chain. To get the memory back, delete `reeve:workload:obs:*` while the feature is off.
-
-### Cost model
-
-```text
-share   = min(PerStreamBudgetBytes, total / instances)
-total   = TotalBudgetBytes, or when unset
-          min(64 MiB, TotalBudgetPercentOfMaxmemory% × RedisMaxmemoryBytes − replicas × ReaderMaxReplyBytes)
-history = share / (entries per second × bytes per entry)
-```
-
-The budget bounds memory whatever the traffic. At rest the streams hold at most `total`, and between an append and its trim at most 1.5 × `total`. Each replica adds, transiently, one poll reply (`ReaderMaxReplyBytes`) and one append batch per session it owns. What varies between installations is how much history the budget buys, and so how often a lagging replica recovers from a checkpoint instead of reading.
-
-An entry costs its payload plus field names and an id, roughly two hundred bytes on top of the payload. Measure your own ([below](#sizing-from-your-own-measurements)).
-
-`instances` counts every instance holding observation bytes, including a stopped one whose chain has not been dormant for `DormantAfterHours`. An instance whose plugin opts into nothing, or whose session ran with replication off, is not counted. Adding one shrinks every share. Each stream converges to its new share on its next append, and quiet ones on the next sweep.
-
-`CheckpointIntervalSeconds` has to fit inside that history. A restoring replica takes the checkpoint's state and resumes reading from the id the checkpoint named. When the checkpoint is older than the history the share buys, that id has been trimmed, so the replica reports a `SequenceJump` and reads on from wherever the stream starts. It recovers, but every such recovery costs a gap. The default is 60 s, which 8 MiB covers only below roughly sixty entries a second at 2 KB an entry, and far less at larger frames. In the bench, 64 KiB entries at 50/s left 2.5 s of history, and with checkpoints every 5 s two runs in four reported the jump. A 24 MiB share, or a 1 s interval, cleared it in every run. Set the interval from `history`, not from the default.
-
-Without `RedisMaxmemoryBytes` (an external Redis the chart cannot see) the derived total is its 64 MiB ceiling.
-
-The owner's cost is one guarded Redis transaction and one memory measurement per batch (a batch every 20 ms while frames arrive, sooner under load), plus a heartbeat each second when nothing was appended. An idle heartbeat is one guarded transaction with no memory measurement and no trim, and a session's first heartbeat trims once. A replica's cost is a couple of pipelined round trips per poll, whatever the number of instances it follows.
-
-As arithmetic with the defaults: with the chart's 256 MiB `maxmemory` and two replicas, `total` is min(64, 51.2 − 2) = 49.2 MiB. Each instance gets the full 8 MiB up to six instances, and the share falls below the 1 MiB `MinShareBytes` from the fiftieth. How much history 8 MiB buys depends on the adapter's traffic, which ranges from a few frames a minute in a quiet home to hundreds a second while a large fabric re-primes after an adapter restart.
-
-A share below `MinShareBytes` refuses nothing. Histories get shorter, larger checkpoints are rejected (a checkpoint may use at most half the share), and replicas report more `trimmed-past` gaps and gaps that stay open. The health check and `reeve_workload_observation_share_below_min` report it.
-
-### Sizing from your own measurements
-
-Size from what your deployment does, with replication enabled, over a period that includes the busiest thing it does (an adapter restart, a rolling backend restart):
-
-1. **Traffic per workload:** `sum by (workload, kind) (rate(reeve_workload_observations_appended_total[5m]))`.
-2. **What a stream holds, and for how long.** `reeve_workload_observation_bytes` is reported by the replica that owns the session, so sum it across replicas. `reeve_workload_observation_share_bytes` is already the largest share across a replica's instances of the workload, so take the max across replicas. In Redis, `MEMORY USAGE reeve:workload:obs:{<instance id, no dashes>} SAMPLES 0` gives one stream's bytes, and `XINFO STREAM` on the same key gives its first and last entry ids. Entry ids are Redis time in milliseconds, so their difference is the history that stream holds.
-3. **Whether that history is enough.** A replica falls behind by more than the history only when it stalls (a paused process, a slow plugin observer, a poll loop that could not reach Redis). Rising `reeve_workload_observation_gaps_total{reason="trimmed-past"}` means it happens, and a long `reeve_workload_observation_checkpoint_age_seconds` means the recovery it forces replays a lot.
-4. **The instance count:** `SCARD reeve:workload:obs:instances`, or the count the health check prints.
-5. **Headroom for everything else:** Redis's `used_memory` against `maxmemory`, with replication on. Redis runs with `noeviction`, so a full Redis refuses writes. The observation writer pauses on that refusal (`reeve_workload_observation_writer_paused`), but the cache, sessions and backplane feel it too.
-
-`reeve_workload_observation_budget_needed_bytes{knob}` says which limit binds and what it has to become to restore `MinShareBytes` for the current count. While the share is under it, exactly one of `knob="maxmemory"`, `"total_budget"` or `"per_stream_budget"` is above zero, the same knob and figure the health check names. Then:
-
-- Raise Redis `maxmemory`, and `RedisMaxmemoryBytes` with it. The chart does this for its built-in Redis. For any other, set `workloads.observationReplication.redisMaxmemoryBytes`. This helps only while the derived total is under its 64 MiB ceiling, which is when the gauge names `maxmemory`.
-- Set `TotalBudgetBytes` for more than the ceiling, or a figure you choose. It is used as given, so make sure Redis has room for 1.5 × that value on top of everything else. The health check reports a total above half of `RedisMaxmemoryBytes`. Once a total is set, or `MinShareBytes × instances` passes the ceiling, the gauge and the health check name `total_budget`.
-- To give each instance more history without growing the total, raise `PerStreamBudgetBytes`, but only if the total divided by the instance count is already above it. Otherwise the total binds.
-
-Recovery times measured on a test setup of two replicas, two workload instances and one Redis, with the feature on. They are that setup's numbers, not a guarantee, but the right order of magnitude to alarm against:
-
-| What happened | Back to a named owner |
-|---|---:|
-| Both replicas restarted, one at a time | 1 min 57 s |
-| The replica holding the sessions was killed | 31 s |
-| Redis was restarted | 13 s unavailable; every stream, cursor and the presence key survived |
-
-The handover does not wait on a supersede notification. The time is spent noticing a dead replica and waiting for the adapter to reconnect, and `HandoverGrace` (5 s) does not set it either.
-
-A rolling restart, one replica at a time with each waiting for `/health/ready`, leaves every replica reporting the instance complete again (the owner from its own session, the others through replication). A replica that comes back finds the chain where it left it and reads forward. One whose position the share has passed recovers from the owner's checkpoint. Watch `reeve_workload_observation_gaps_total` through the rollout: a `cold-start` per instance on a replica that lost its position is expected, and anything else is worth reading. Read how far a follower runs behind from `reeve_workload_observation_behind_owner_seconds`, where it should sit near the poll interval.
-
-### Health, sweep and diagnostics
-
-The `observation-replication` check in `/health/details` is degraded-tagged and never unhealthy: without replication, plugins do what they do on a single replica. It reads only in-process state, never Redis, and reports, naming up to three instances at a time:
-
-- a share below `MinShareBytes`, with the `maxmemory` or `TotalBudgetBytes` that would restore it
-- `TotalBudgetBytes` above half of `RedisMaxmemoryBytes`
-- a writer on this replica paused by Redis's out-of-memory refusal for longer than `OomRetryMaxSeconds`
-- this replica's view of an instance incomplete for more than five minutes. This leaves out an instance whose session this replica holds (the owner side reports that), and only notes, without degrading, one whose plugin cannot restore a checkpoint.
-- a poll loop that has not finished a round in ten of its longest regular sleeps (`PollInterval` in `Polling`, `IdlePollInterval` in `Interrupt` and `Adaptive`, so 50 s at the default idle interval), or in 10 s (twice its longest backoff), whichever is longer
-
-The `reeve_workload_observation_reader_mode` gauge and the start-up line `Observation reader loop started (mode …)` confirm which mode a replica runs.
-
-The leader runs a sweep every `InstanceRegistrationSeconds` (60 s). It reconciles the instance set with the cursors in Redis, trims streams that have reached their share, and deletes dormant chains and keys left without a cursor. It also marks the chain of any instance whose session never opened one, so that every replica sees the gap (`reeve_workload_observation_taints_total{source="not_replicating"}`). Every step is idempotent, and a failure costs that instance, not the pass.
-
-**A gap in the feature itself is not trusted.** Every replica running the feature extends the liveness key. It lapses after 120 s with no such replica, or when Redis loses it. The sweep then marks every chain as broken once (`reeve_workload_observation_taints_total{source="alive_lost"}`). Turning it off everywhere, or a full outage longer than two minutes, therefore costs one checkpoint round per instance when it comes back. Turning it off on one replica does not, because that replica's sessions are still recorded in the chain, without their frames, and the others report the time as a gap.
-
-The device detail page shows, in Advanced mode, each workload instance's state on the replica that served the page: where its view comes from (the local session, replication, or neither), whether it is complete, how far behind the owner it is, and whether the owner is paused.
 
 ## The state feed of a pooled plugin
 

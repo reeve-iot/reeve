@@ -43,9 +43,9 @@ The `reeve_cluster` schema belongs to the library. Reeve reads it for diagnosis 
 it only through the library. The one direct read is the start-up window check ([rolling upgrades](#rolling-upgrades)).
 
 The app always runs as a cluster, with one replica or many. Owned work, held mutexes, fire de-duplication, the
-host-build check, requests between replicas, configuration writes, the Matter bridge's live-state relay, the plugin
-roll's census and observation replication (on by default) run at every replica count. Only observation replication has an off switch,
-and no setting declares a replica count: the replicas that count are the active silos of the backend cluster.
+host-build check, requests between replicas, configuration writes, the Matter bridge's live-state relay and the plugin
+roll's census run at every replica count. No setting switches any of them off or declares a replica count: the
+replicas that count are the active silos of the backend cluster.
 
 ### PostgreSQL decides, Redis hints
 
@@ -211,7 +211,7 @@ section makes the roll's census incomplete, and the roll waits.
 ### The roster is the library's
 
 Every roster reader goes through the library's members: the status page, replica removal, the plugin roll's census, the
-host-build check, observation shares, requests between replicas, the recovery restart, the replica logs and the redescribe
+host-build check, requests between replicas, the recovery restart, the replica logs and the redescribe
 walk. Reeve keeps no membership table or heartbeat of its own. A crashed replica stops counting as running when its lease
 runs out (`Cluster:LeaseTtl`).
 
@@ -258,7 +258,7 @@ list is advisory, because a kind can show on two replicas for a moment while it 
 Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
 triggers only), the OAuth token
 refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
-workload presence, orphan and observation sweeps and the demo content runs.
+workload presence and orphan sweeps and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
 
@@ -348,7 +348,7 @@ effort, and each channel has a database-authoritative backstop.
 | Device ingest view changed | The view's absolute time to live |
 | Gateway presence events | The shared presence store |
 | Session frame nudge (`reauth`) | The next sweep |
-| Device-history sweep requested, observation appended | The owner's or reader's own timer |
+| Device-history sweep requested | The owner's own timer |
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
 full-stop release ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-full-stop-release)), or a mixed-build
