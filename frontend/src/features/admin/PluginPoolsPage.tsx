@@ -60,7 +60,7 @@ function PoolReplicas({ pool }: { pool: PluginPoolResponse }) {
 }
 
 function spreadResultText(moved: number): string {
-  if (moved === 0) return 'Nothing to move: the plugins are already spread evenly.'
+  if (moved === 0) return 'No plugin was moved.'
   return moved === 1 ? '1 plugin is moving to another replica.' : `${moved} plugins are moving to other replicas.`
 }
 

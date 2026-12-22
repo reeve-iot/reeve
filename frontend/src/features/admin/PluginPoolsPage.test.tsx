@@ -286,7 +286,7 @@ describe('PluginPoolsPage', () => {
   })
 
   it.each([
-    [0, /nothing to move: the plugins are already spread evenly/i],
+    [0, /no plugin was moved/i],
     [1, /1 plugin is moving to another replica/i],
     [4, /4 plugins are moving to other replicas/i],
   ])('asks before it spreads the plugins and then says that %i are moving', async (moved, text) => {
@@ -310,10 +310,12 @@ describe('PluginPoolsPage', () => {
     expect(spreads).toBe(1)
   })
 
-  it('keeps the spread dialog with the backend text when the pool refuses', async () => {
+  it.each([
+    ['pool_spread_mixed_builds', 'The active replicas of the pool run different builds, so an update of the pool is under way. Try again once the update ends.'],
+    ['pool_spread_under_way', 'A spread of the pool is under way: plugins it moved have not started yet. Try again once they run.'],
+  ])('keeps the spread dialog with the backend text when the pool refuses with %s', async (code, text) => {
     listPools([defaultPool, { ...connectedPool, replicas: 2, activeReplicas: 2 }])
-    const text = 'The active replicas of the pool run different builds, so an update of the pool is under way. Try again once the update ends.'
-    server.use(http.post('/api/plugins/pools/garage/spread', () => refusal(409, 'pool_spread_mixed_builds', text)))
+    server.use(http.post('/api/plugins/pools/garage/spread', () => refusal(409, code, text)))
 
     await renderApp({ path: PATH })
     await userEvent.click(await screen.findByRole('button', { name: /spread plugins evenly on garage pool/i }))
