@@ -9,6 +9,7 @@ import type { PluginPoolDetailsResponse } from '../../contracts/generated/plugin
 import type { WorkloadLogsResponse } from '../../contracts/generated/workloads'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
+import { workloadQueryKeys } from '../workloads/queryKeys'
 
 const PATH = '/app/admin/plugin-pools/garage'
 const lampId = '11111111-1111-4111-8111-111111111111'
@@ -196,6 +197,19 @@ describe('PluginPoolDetailPage', () => {
     expect(screen.queryByText(/session diagnostics/)).not.toBeInTheDocument()
   })
 
+  it('keeps what was typed into a setting when a later read of the deployment fails', async () => {
+    serveDeployed('docker', { providerAvailable: true, lines: [], truncated: false, message: null })
+    await render()
+    await userEvent.click(await screen.findByRole('button', { name: 'Settings of Garage pool' }))
+    await userEvent.type(await screen.findByLabelText(/Label/), 'north wall')
+    server.use(http.get('/api/workloads/bbbbbbbb-0000-4000-8000-000000000001', () => new HttpResponse(null, { status: 503 })))
+
+    await act(() => queryClient.refetchQueries({ queryKey: workloadQueryKeys.detail('bbbbbbbb-0000-4000-8000-000000000001') }))
+
+    expect(await screen.findByText(/The state of the deployment could not be read/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Label/)).toHaveValue('north wall')
+  })
+
   it('counts a disabled instance without a state as disabled', async () => {
     serve({
       ...healthy,
@@ -249,7 +263,13 @@ function serveDeployed(provider: 'docker' | 'manual', logs: WorkloadLogsResponse
       enabled: true,
       createdAtUtc: '2026-05-21T08:00:00Z',
       version: '1.0.0',
-      deploymentJson: '{}',
+      deploymentJson: JSON.stringify({
+        schemaVersion: 1,
+        workloads: [{
+          id: 'plugin-pool',
+          parameters: [{ name: 'label', type: 'string', displayName: 'Label' }],
+        }],
+      }),
       availableVersion: null,
       updateIntentId: null,
       workloads: [{ workloadInstanceId, workloadId: 'plugin-pool', state: 'Degraded' }],
