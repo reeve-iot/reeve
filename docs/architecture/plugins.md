@@ -830,27 +830,43 @@ of the other replicas stay where they are. The API is marked experimental in Orl
 that one call).
 
 Orleans by itself migrates a shutting-down silo's activation only when it has queued requests and deactivates an idle
-one, so the pool silo asks for the move. `SiloMigration` is a silo lifecycle participant whose stop runs at the `Active`
-stage, before the catalog deactivates the silo's activations. For each running `PluginInstanceGrain`, the
-`HostRegistryGrain` and the `PoolSupervisorGrain` active on the silo (they enter and leave a silo-local set,
-`LocalMigrants`, as they become movable and stop), it sets a placement hint for a peer that is Active in the membership
-and present in the cluster manifest (what placement uses; otherwise the hint is dropped), chosen from the grain id's
-hash, and calls `MigrateOnIdle`, all within the silo's stop budget. A grain whose request fails is logged once and
-deactivates with the silo. A silo with no Active peer migrates nothing. `PluginInstanceGrain` is a migration
-participant: `OnDeactivateAsync` stops the instance and keeps its drain bytes in grain storage, as for any deactivation,
-and remembers whether the instance was running when the deactivation began. `OnDehydrate` writes the build and the
-generation of a running instance under a versioned context key and writes nothing for any other instance. `OnRehydrate`
-reads them, and `OnActivateAsync` on the new silo only records the carried build and generation. A one-shot grain timer,
-due at once, then starts the instance as a turn of the activated grain through the normal start path, so a long start
-neither runs against the activation timeout nor holds the stop of the silo that sent it: the spec is pulled through a
-host call and the drain is restored from grain storage. A start that fails leaves the instance as a failed `Start` does,
-with no retry. An instance that arrives without a context, or with one it cannot read (written by another build; one
-warning is logged), arrives idle, and the supervisor's next sweep (a departure's, or an ensure's) decides about it.
-`HostRegistryGrain` is a participant as well: it carries its live entries, observer references and registration times
-included, so `Home`, `Any`, `Replicas` and `Incarnations` answer at once on the new silo, which is not in warmup when it
-arrives with a table. `TypeScopeGrain` holds plugin objects that cannot be dehydrated and is marked
-`[Immovable(ImmovableKind.Rebalancer)]`; on a stop its activations end and the owners of alert slots open them
-again.
+one, so the pool silo asks for the move and waits for it. `SiloMigration` is a silo lifecycle participant whose stop
+runs at the `Active` stage, before the silo announces that it is shutting down and before the catalog deactivates its
+activations. It takes each running `PluginInstanceGrain`, the `HostRegistryGrain` and the `PoolSupervisorGrain` active
+on the silo (they enter and leave a silo-local set, `LocalMigrants`, as they become movable and stop) and calls
+`IGrainContext.Migrate` on them in two groups. The instances and the registry are asked first, all at once, and the silo
+waits until every one of them has deactivated; only then is the supervisor asked and waited for, so that a supervisor on
+its new silo does not send a start to an instance that is still leaving. Each request carries a placement hint for a
+peer that is Active in the membership and present in the cluster manifest (what placement uses; otherwise the hint is
+dropped), chosen from the grain id's hash. A grain that placement selects no other silo for is deactivated where it is.
+
+The silo has to be Active while the grains move. A moving instance releases its spec through a host call that a backend
+replica answers. A backend told that a gateway is stopping sends its reply through another silo, and that silo has no
+route to a caller on a silo that has announced its stop: the reply is discarded, the instance waits until the stop budget
+ends, and the hand-over is lost.
+
+The wait has a share of the silo's stop budget, `PoolSilo.StopBudget` less `PoolDeadlines.ShutdownTeardown` (13 s of 18
+s), so that 5 s remain for announcing the stop and deactivating the other grains. Both groups wait within it. When it
+ends while instances are still leaving, the supervisor is asked all the same and not waited for, one warning counts the
+grains that have not moved and the silo goes on with its stop. A grain can become movable while the others move, so the
+silo looks at the set again after each wait and asks the ones it has not asked yet, choosing from the peers that are
+Active then. It stops asking when the set holds nothing new or no peer is left, so a silo with no Active peer moves
+nothing.
+
+`PluginInstanceGrain` is a migration participant: `OnDeactivateAsync` stops the instance and keeps its drain bytes in
+grain storage, as for any deactivation, and remembers whether the instance was running when the deactivation began.
+`OnDehydrate` writes the build and the generation of a running instance under a versioned context key and writes nothing
+for any other instance. `OnRehydrate` reads them, and `OnActivateAsync` on the new silo only records the carried build
+and generation. A one-shot grain timer, due at once, then starts the instance as a turn of the activated grain through
+the normal start path, so a long start neither runs against the activation timeout nor holds the stop of the silo that
+sent it: the spec is pulled through a host call and the drain is restored from grain storage. A start that fails leaves
+the instance as a failed `Start` does, with no retry. An instance that arrives without a context, or with one it cannot
+read (written by another build; one warning is logged), arrives idle, and the supervisor's next sweep (a departure's, or
+an ensure's) decides about it. `HostRegistryGrain` is a participant as well: it carries its live entries, observer
+references and registration times included, so `Home`, `Any`, `Replicas` and `Incarnations` answer at once on the new
+silo, which is not in warmup when it arrives with a table. `TypeScopeGrain` holds plugin objects that cannot be
+dehydrated and is marked `[Immovable(ImmovableKind.Rebalancer)]`; on a stop its activations end and the owners of
+alert slots open them again.
 
 ### The supervisor follows the membership
 
@@ -908,11 +924,13 @@ s) fit inside the bound with room left, and so that the bound stays below the 30
 default. The silo's budget does not limit the single steps. The stop of an instance in the grain path is bounded by the
 lifecycle step budget and the teardown clock of the instance host, it includes the release of the spec through a host
 call and the write of the drain, and the deactivation of a grain that moves is bounded by Orleans' deactivation timeout.
-When the 18 s run out, Orleans stops waiting for the silo: a hand-over still in flight is lost, the instance ends as
-after the death of its replica, and the supervisor starts it again in the sweep that the departure of the silo starts.
-That case is refused as rare and has no mechanism of its own. When the bound fires before the process has ended, it
-writes one line to the standard error stream and ends the process with that code. A `ProcessExit` handler of a plugin
-runs inside `Environment.Exit` and is not covered. What starts the process again is the container's own restart.
+Of the silo's 18 s the moves have 13 s ([a graceful stop moves the instances](#a-graceful-stop-moves-the-instances));
+the other 5 s are for announcing the stop and deactivating the grains that did not move. When the 18 s run out, Orleans
+stops waiting for the silo: a hand-over still in flight is lost, the instance ends as after the death of its replica,
+and the supervisor starts it again in the sweep that the departure of the silo starts. That case is refused as rare and
+has no mechanism of its own. When the bound fires before the process has ended, it writes one line to the standard error
+stream and ends the process with that code. A `ProcessExit` handler of a plugin runs inside `Environment.Exit` and is
+not covered. What starts the process again is the container's own restart.
 
 A handler's cancellation token is cancelled through `CancellationTokenSource.CancelAsync`, so the callbacks a plugin
 registered on it run on the thread pool, whether the cancel comes from the caller, from the handler's deadline or from

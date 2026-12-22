@@ -2,39 +2,39 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
 
-namespace Reeve.Roll.Probe;
+namespace Reeve.E2e.Probe;
 
-public sealed class RollProbeRegistration : IPluginRegistration
+public sealed class ProbeRegistration : IPluginRegistration
 {
-    public IReadOnlyCollection<IPluginFactory> GetPluginFactories() => [new RollProbeFactory()];
+    public IReadOnlyCollection<IPluginFactory> GetPluginFactories() => [new ProbeFactory()];
 }
 
-public sealed class RollProbeFactory : IPluginFactory
+public sealed class ProbeFactory : IPluginFactory
 {
-    public string PluginTypeId => "roll.probe";
-    public string DisplayName => "Roll harness placement probe";
+    public string PluginTypeId => "e2e.probe";
+    public string DisplayName => "Placement probe";
     public string Description => "Runs an action step on the instance and holds it until a second action releases it.";
     public PluginCategory Category => PluginCategory.Input;
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
     public IReadOnlyList<string> RequestedPermissions => [];
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
-        => new RollProbePlugin(instanceId);
+        => new ProbePlugin(instanceId);
 }
 
-internal sealed class RollProbePlugin : IReevePlugin, IInstanceActionFlowProvider
+internal sealed class ProbePlugin : IReevePlugin, IInstanceActionFlowProvider
 {
     private readonly SemaphoreSlim released = new(0);
 
-    public RollProbePlugin(Guid instanceId) =>
+    public ProbePlugin(Guid instanceId) =>
         InstanceActionFlows =
         [
-            new RollProbeAction("probe", async cancellationToken =>
+            new ProbeAction("probe", async cancellationToken =>
             {
                 await released.WaitAsync(cancellationToken);
                 return Ran(instanceId);
             }),
-            new RollProbeAction("release", _ =>
+            new ProbeAction("release", _ =>
             {
                 released.Release();
                 return Task.FromResult(Ran(instanceId));
@@ -58,7 +58,7 @@ internal sealed class RollProbePlugin : IReevePlugin, IInstanceActionFlowProvide
     });
 }
 
-internal sealed class RollProbeAction(string actionId, Func<CancellationToken, Task<ConfigFlowResult>> run) : IInstanceActionFlow
+internal sealed class ProbeAction(string actionId, Func<CancellationToken, Task<ConfigFlowResult>> run) : IInstanceActionFlow
 {
     public string ActionId => actionId;
 
