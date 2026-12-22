@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Application.Automations;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.PluginAbstractions;
@@ -77,7 +76,7 @@ public sealed class FirePayloadSchemaTests
     public static IEnumerable<object[]> EveryInTreeFactory() =>
     [
         [new DeviceEventTriggerPluginFactory(Substitute.For<IDeviceEventFeed>(), NullLogger<DeviceEventTriggerPlugin>.Instance)],
-        [new WebhookTriggerPluginFactory(Substitute.For<IWebhookTriggerService>())],
+        [new WebhookTriggerPluginFactory()],
 
         [new CameraObjectDetectedTriggerPluginFactory(Substitute.For<IDeviceEventFeed>(), new FakeCooldownGate())],
         [new CameraPlateRecognizedTriggerPluginFactory(Substitute.For<IDeviceEventFeed>())],

@@ -29,6 +29,7 @@ public sealed class SessionSurfaceCoordinator : IDisposable
     private readonly ISystemClipboard? systemClipboard;
     private readonly IBabyMonitorSessions babyMonitor;
     private readonly BackgroundLocationReporter? locationReporter;
+    private readonly INotificationCursorStore? notificationCursorStore;
     private readonly Action<string> log;
     private readonly TimeSpan signInSurfaceTimeout;
     private readonly TimeProvider time;
@@ -58,7 +59,8 @@ public sealed class SessionSurfaceCoordinator : IDisposable
         TimeSpan? signInSurfaceTimeout = null,
         IViewModeService? viewModeService = null,
         TimeProvider? timeProvider = null,
-        BackgroundLocationReporter? locationReporter = null)
+        BackgroundLocationReporter? locationReporter = null,
+        INotificationCursorStore? notificationCursorStore = null)
     {
         this.sessionService = sessionService ?? throw new ArgumentNullException(nameof(sessionService));
         this.shortcutPublisher = shortcutPublisher;
@@ -77,6 +79,7 @@ public sealed class SessionSurfaceCoordinator : IDisposable
         this.systemClipboard = systemClipboard;
         this.babyMonitor = babyMonitor;
         this.locationReporter = locationReporter;
+        this.notificationCursorStore = notificationCursorStore;
         this.log = log ?? (message => System.Diagnostics.Debug.WriteLine(message));
         this.signInSurfaceTimeout = signInSurfaceTimeout ?? SignInSurfaceTimeout;
         time = timeProvider ?? TimeProvider.System;
@@ -197,6 +200,8 @@ public sealed class SessionSurfaceCoordinator : IDisposable
         Invoke("passkey recovery-code carrier", passkeyRecoveryCodeState, state => state.Clear());
 
         Invoke("location retry queue", locationReporter, reporter => reporter.ClearPending());
+
+        Invoke("notification cursor", notificationCursorStore, store => store.Clear());
 
         Invoke("system clipboard", systemClipboard, clipboard =>
         {

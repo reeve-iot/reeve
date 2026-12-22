@@ -486,7 +486,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
         new(instance, incarnation, new InstanceState.Running(
             [],
             new InstanceBuild(Type, "sha", "digest", 1),
-            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, version), PoolPluginJson.Default.InstanceFacts),
+            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, version), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
             incarnation));
 

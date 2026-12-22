@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 
@@ -20,12 +19,11 @@ internal interface IPluginInstanceStarter
     bool TryRequestStart(Guid instanceId, out Task<PluginInstanceManager.LaneAnswer> completion);
 }
 
-internal sealed partial class PluginInstanceConvergence(
+internal sealed class PluginInstanceConvergence(
     IClusterGenerations generations,
     IPluginInstanceRowReconciler rowReconciler,
     IPluginInstanceStarter starter,
     PluginRuntimeRecords runtimeRecords,
-    ISafeModeState safeMode,
     IOptions<PluginsOptions> options,
     TimeProvider timeProvider,
     ILogger<PluginInstanceConvergence> logger,
@@ -35,12 +33,6 @@ internal sealed partial class PluginInstanceConvergence(
 
     public async Task RunAsync(IGeneration generation, long readSeq, bool membershipChanged, CancellationToken superseded)
     {
-        if (safeMode.IsActive)
-        {
-            LogPluginInstanceConvergenceSafeMode(logger, generation.Head);
-            return;
-        }
-
         try
         {
             using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
@@ -109,7 +101,4 @@ internal sealed partial class PluginInstanceConvergence(
             logger.LogWarning(ex, "Plugin instance {InstanceId} did not start on its committed row; the recovery sweep tries again.", instanceId);
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance convergence: safe mode is active, so generation head {Head} is not applied.")]
-    private static partial void LogPluginInstanceConvergenceSafeMode(ILogger logger, long head);
 }

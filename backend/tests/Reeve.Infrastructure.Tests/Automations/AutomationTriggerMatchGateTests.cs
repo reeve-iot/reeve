@@ -7,6 +7,7 @@ using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
@@ -221,6 +222,23 @@ public sealed class AutomationTriggerMatchGateTests
     }
 
     [Theory]
+    [InlineData("configuration")]
+    [InlineData("type")]
+    public async Task A_fire_matched_before_an_edit_does_not_start_a_run_and_one_matched_after_it_does(string edit)
+    {
+        await using var world = World.Create(AutomationTriggerMatchMode.Any);
+        var firing = world.AddTrigger("StateChange");
+        world.Save();
+        var stale = world.Fire(firing);
+
+        world.Edit(firing, edit);
+
+        var subject = await world.Gate.LoadAsync(world.AutomationId, CancellationToken.None);
+        (await world.Gate.AdmitRunAsync(stale, subject, CancellationToken.None)).Should().BeNull();
+        (await world.Gate.AdmitRunAsync(world.Fire(firing), subject, CancellationToken.None)).Should().Be(world.RunNow());
+    }
+
+    [Theory]
     [InlineData("workflow")]
     [InlineData("inputs")]
     [InlineData("debug")]
@@ -391,6 +409,9 @@ public sealed class AutomationTriggerMatchGateTests
             var trigger = _db.AutomationTriggers.AsNoTracking().SingleOrDefault(t => t.Id == triggerId);
             return trigger is null ? new ArmedTriggerIdentity("StateChange", "{\"none\":true}") : new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson);
         }
+
+        public AutomationFire Fire(Guid triggerId) =>
+            new(AutomationId, triggerId, Armed(triggerId).TriggerTypeId, Armed(triggerId).ConfigurationJson, Now, null, null, null);
 
         public AutomationRunParameters RunNow() =>
             _db.Automations.AsNoTracking().Where(a => a.Id == AutomationId)

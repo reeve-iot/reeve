@@ -1,5 +1,5 @@
 import { HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { hubConnectionBuilder } from './hubConnection'
+import { createRestartLoop, hubConnectionBuilder, IMMEDIATE_RECONNECT, type RestartLoop } from './hubConnection'
 
 type EventHandler = (payload: unknown) => void
 
@@ -13,10 +13,9 @@ interface Subscriber {
 }
 
 let connection: HubConnection | null = null
-let restartTimer: ReturnType<typeof setTimeout> | null = null
+let restartLoop: RestartLoop | null = null
 let starting: Promise<void> | null = null
-let restartAttempt = 0
-let connectedOnce = false
+let startedBefore = false
 const subscribers = new Set<Subscriber>()
 const registeredMethods = new Set<string>()
 
@@ -37,22 +36,9 @@ function registerMethod(target: HubConnection, method: string) {
 }
 
 function announceConnected(connect: AdminHubConnect) {
-  connectedOnce = true
   for (const subscriber of subscribers) {
     subscriber.onConnected?.(connect)
   }
-}
-
-function scheduleRestart() {
-  if (restartTimer !== null || subscribers.size === 0) {
-    return
-  }
-  const delay = Math.min(2_000 * 2 ** restartAttempt, 30_000)
-  restartAttempt += 1
-  restartTimer = setTimeout(() => {
-    restartTimer = null
-    start()
-  }, delay)
 }
 
 function start() {
@@ -60,11 +46,11 @@ function start() {
   if (!target || starting || target.state !== HubConnectionState.Disconnected) {
     return
   }
-  const firstStart = !connectedOnce && restartAttempt === 0
+  const firstStart = !startedBefore
+  startedBefore = true
   starting = target.start().then(
     () => {
       starting = null
-      restartAttempt = 0
       if (connection === target) {
         announceConnected({ firstStart })
       }
@@ -72,7 +58,7 @@ function start() {
     () => {
       starting = null
       if (connection === target) {
-        scheduleRestart()
+        restartLoop?.schedule()
       }
     },
   )
@@ -83,10 +69,11 @@ function ensureConnection(): HubConnection {
     return connection
   }
   const built = hubConnectionBuilder('/hubs/admin')
-    .withAutomaticReconnect([0, 1000, 2000, 5000, 10000])
+    .withAutomaticReconnect(IMMEDIATE_RECONNECT)
     .configureLogging(LogLevel.Warning)
     .build()
   connection = built
+  restartLoop = createRestartLoop(start)
   built.onreconnected(() => {
     if (connection === built) {
       announceConnected({ firstStart: false })
@@ -94,7 +81,7 @@ function ensureConnection(): HubConnection {
   })
   built.onclose(() => {
     if (connection === built) {
-      scheduleRestart()
+      restartLoop?.schedule()
     }
   })
   return built
@@ -105,12 +92,9 @@ function teardown() {
   connection = null
   starting = null
   registeredMethods.clear()
-  restartAttempt = 0
-  connectedOnce = false
-  if (restartTimer !== null) {
-    clearTimeout(restartTimer)
-    restartTimer = null
-  }
+  startedBefore = false
+  restartLoop?.cancel()
+  restartLoop = null
   if (target && target.state !== HubConnectionState.Disconnected) {
     void target.stop().catch(() => undefined)
   }

@@ -220,8 +220,8 @@ Each replica reports its status every 3 seconds, and every 30 seconds Reeve rais
 those reports and the pools' membership, naming the replicas (`plugin.pool_degraded` names the pool and its counts). They clear only when reports show the condition has gone, except `plugin.pool_degraded`, which clears when the pool's membership shows every replica active. A replica refused at start
 by the build window raises the warning `cluster.start_refused` for 10 minutes. A release inside the running build's
 window upgrades a multi-replica installation by a rolling update. A full-stop release keeps the full stop; see
-[upgrading](../operations/upgrading.md#upgrading-a-release-rolls-replica-by-replica). The chart's
-`cluster.fullStopUpgrade` is off by default.
+[upgrading](../operations/upgrading.md#upgrading-a-release-rolls-replica-by-replica). The chart stops every backend pod
+before the new ones start unless `backend.strategy` is `RollingUpdate`.
 
 The maintenance pass also raises `cluster.boot_failing` and `workload.volumes_awaiting_decision` (retained volumes no
 workload claims). A plugin roll alert is a warning while waiting and an error when halted, and clears when the roll ends.
@@ -356,15 +356,18 @@ The triggers are `StateChange`, `Cron`, `Sun`, `DeviceEvent`, `Webhook`, `Geofen
 `CameraObjectDetected`, `CameraPlateRecognized`, `CameraSoundDetected` and `CameraMotion`.
 
 Schedule and solar triggers use the household clock and coordinates. While the home has no location a `Sun` trigger does
-not fire, the editor and the home settings page say so, and System status shows `home.location_missing`. A trigger that
-cannot be armed for at least 30 seconds raises one warning alert per automation, `automation.trigger_unarmed`, which
-clears once the trigger arms, and the trigger of a pooled plugin raises it as any other.
+not fire, the editor and the home settings page say so, and System status shows `home.location_missing`. A schedule runs up
+to 10 minutes late after an interruption. One missed by more does not run and raises `automation.schedule_missed`. A
+trigger that can never fire, because its type does not exist or its schedule or configuration is invalid, raises one
+warning alert per automation, `automation.trigger_unarmed`, which clears once the trigger is corrected.
 
 A `Webhook` trigger is only a signal. The body of an accepted call is stored for inspection and replay but never mapped
-into workflow inputs. A call refused for its secret is not stored.
+into workflow inputs. A call refused for its secret is not stored. An accepted call is answered with 202 once its start is
+decided, and with 503 when it could not be stored or started.
 
-A `StateChange` trigger fires on the first real change after it is armed (created, edited, enabled, restarted or failed
-over to). A device that has never reported only seeds it. The target value is required, and the form does not save
+A `StateChange` trigger compares a report with the stored state it replaced, so it fires on the first real change after it
+is created, edited or enabled and after a restart. The first report of a device has nothing to compare with and does not
+fire. The target value is required, and the form does not save
 without it.
 
 An edit to an automation or its triggers takes effect on every replica within moments. A workflow, input or debug-mode
@@ -842,12 +845,12 @@ Several backend replicas can run behind a load balancer with no session affinity
 [Multi-replica cluster](../architecture/cluster.md).
 
 - PostgreSQL 18 or newer is required. PostgreSQL decides ownership, liveness and held slots. Redis is mandatory
-  on every deployment and carries fire de-duplication, trigger cooldowns and hints. A Redis outage never stops a
+  on every deployment and carries claims, sessions and hints. A Redis outage never stops a
   replica. Lost hints cost one poll, and listeners re-read database state when Redis returns.
 - Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica and the migrate-only
   job included. Startup is refused when neither is set. A replica raises `cluster.replica_id_conflict` when another
   process claims its id.
-- Single-owner units (trigger host, workflow resume, repository sync, OAuth refresh, bridge link, presence sweep)
+- Single-owner units (workflow resume, repository sync, OAuth refresh, bridge link, presence sweep)
   each run on one replica. The workload reconciler, watcher and retained scan run under an elected leader.
 - A configuration write is answered once every serving replica has applied it. A replica that cannot keep up fences
   itself instead of serving stale configuration.
@@ -1085,10 +1088,11 @@ minutes while it is active and unacknowledged.
 
 - A phone rings once per episode. The first alert it hears rings, even if it joined mid-episode. Later alerts are a
   quiet "nobody has answered yet" notification. The phone remembers the episode, so a restart does not ring again.
-- Only a detection rings: a new episode and the test alarm. Every failure is one quiet notification that follows
-  silent mode and Do Not Disturb, plus a status on the session screen. A problem sounds only the first time it
-  appears. If it comes back, it is shown silently until that room has been problem-free for ten minutes or the
-  session is restarted.
+- A new episode and the test alarm ring. Every failure is first one quiet notification that follows silent mode
+  and Do Not Disturb, plus a status on the session screen. Monitoring that stays broken for 5 minutes rings
+  once, for at most 20 seconds, and says what is wrong in which room; the phone's settings can turn that off. A
+  problem notification sounds only the first time it appears. If it comes back, it is shown silently until that
+  room has been problem-free for ten minutes or the session is restarted.
 - **OK** on a phone stops its ring and removes its notification, and tells the server, which stops the re-alerts.
   The episode itself continues.
 - A member can send a **test alarm** to their own phone. It is rate-limited, never reaches anyone else and is not
@@ -1114,10 +1118,11 @@ optional sound toggle, PTZ for members with device control, a status strip and r
   lock screen.
 - A readiness screen checks notifications, alarm volume, Do Not Disturb, battery optimisation and exact alarms. It
   never blocks Start.
-- Each phone chooses its alarm style, sound, alarm volume and an optional automatic stop time. It is told after
-  twelve hours that the monitor is still on. Alarm volume is 0 to 100 percent, 25 percent after install, set by a
-  slider or typed. It does not change the system alarm volume. At 0 percent the ring only vibrates and readiness
-  warns. The system alarm volume caps the level, and readiness warns when it is lower.
+- Each phone chooses its alarm style, sound, alarm volume, whether broken monitoring rings and an optional
+  automatic stop time. It is told after twelve hours that the monitor is still on. Alarm volume is 0 to 100
+  percent, 25 percent after install, set by a slider or typed. It does not change the system alarm volume. At 0
+  percent the ring only vibrates and readiness warns. The system alarm volume caps the level, and readiness
+  warns when it is lower.
 - If the app is killed or the phone restarts, the phone says once that the monitor stopped. It does not resume by
   itself. Signing out ends every session on the phone.
 - Managers see in the web app who is watching each profile.

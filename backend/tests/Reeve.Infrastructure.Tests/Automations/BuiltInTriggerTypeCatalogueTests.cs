@@ -21,7 +21,6 @@ public sealed class BuiltInTriggerTypeCatalogueTests
             Substitute.For<IDeviceStateFeed>(),
             Substitute.For<IDeviceEventFeed>(),
             new Lazy<IUserLocationFeed>(() => Substitute.For<IUserLocationFeed>()),
-            Substitute.For<IWebhookTriggerService>(),
             Substitute.For<IServiceScopeFactory>(),
             null!,
             NullLoggerFactory.Instance,

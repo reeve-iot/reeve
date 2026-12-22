@@ -9,7 +9,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
 
@@ -57,23 +56,6 @@ public sealed class PluginArtifactStoreReconcilerTests
         logger.Warnings.Should().ContainSingle().Which.Should().Contain("offline-plugin");
         await populator.Received(1).TryPopulateStoredArtifactAsync(
             healthy.RepositoryId, "2.0.0", Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Does_nothing_at_all_in_safe_mode()
-    {
-        var populator = Substitute.For<IPluginStoredArtifactPopulator>();
-        var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        var safeMode = Substitute.For<ISafeModeState>();
-        safeMode.IsActive.Returns(true);
-        var reconciler = new PluginArtifactStoreReconciler(
-            scopeFactory, populator, safeMode, NullLogger<PluginArtifactStoreReconciler>.Instance);
-
-        var result = await reconciler.RunCycleAsync(CancellationToken.None);
-
-        result.Should().Be(default(PluginArtifactStoreReconcileResult));
-        scopeFactory.DidNotReceive().CreateScope();
-        await populator.DidNotReceiveWithAnyArgs().TryPopulateStoredArtifactAsync(default, default!, default);
     }
 
     [Fact]
