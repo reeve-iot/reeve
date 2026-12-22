@@ -1,14 +1,13 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginGrantConvergence
 {
-    Task RunAsync(IGeneration generation, CancellationToken superseded);
+    Task RunAsync(PluginConfig config, CancellationToken superseded);
 }
 
 internal sealed class PluginGrantConvergence(
@@ -21,7 +20,7 @@ internal sealed class PluginGrantConvergence(
 {
     public const string AggregateType = "plugin_grant";
 
-    public async Task RunAsync(IGeneration generation, CancellationToken superseded)
+    public async Task RunAsync(PluginConfig config, CancellationToken superseded)
     {
         try
         {
@@ -30,7 +29,7 @@ internal sealed class PluginGrantConvergence(
                 return;
             grantReconciler.ResetRecoveryBackoffs();
 
-            var store = new GenerationPluginGrantStore(generation.Get<PluginGrantState>(AggregateType));
+            var store = new GenerationPluginGrantStore(config.Grants);
             await DeferredWorkRetry.RunAsync(_ => WalkAsync(store, interrupted.Token), options.Value, timeProvider, interrupted.Token)
                 .ConfigureAwait(false);
         }

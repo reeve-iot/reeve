@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 
 namespace Reeve.Api.IntegrationTests.MultiReplicaTotp;
 
@@ -84,6 +85,7 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
         var throwaway = Track(new TotpReplicaApiFactory(fixture));
         _ = throwaway.Services;
         throwaway.Services.GetRequiredService<IKeyManager>().RevokeAllKeys(DateTimeOffset.UtcNow, "test");
+        await DeletePoolAuthorityAsync(throwaway);
         await DisposeReplicaAsync(throwaway);
         replicas.Remove(throwaway);
 
@@ -363,6 +365,15 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
         using var scope = replica.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await dbContext.Database.ExecuteSqlRawAsync("DELETE FROM integration.data_protection_keys");
+        await DeletePoolAuthorityAsync(replica);
+    }
+
+    private static async Task DeletePoolAuthorityAsync(TotpReplicaApiFactory replica)
+    {
+        using var scope = replica.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().IntegrationSettings
+            .Where(setting => setting.IntegrationKey == PoolCaStore.IntegrationKey && setting.SettingKey == PoolCaStore.SettingKey)
+            .ExecuteDeleteAsync();
     }
 
     private static IKeyManager KeyManager(TotpReplicaApiFactory replica) =>

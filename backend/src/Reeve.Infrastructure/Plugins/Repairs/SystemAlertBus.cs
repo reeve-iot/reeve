@@ -83,7 +83,7 @@ internal sealed class SystemAlertBus(
 
     private async Task<BuiltSubscriber> BuildOneAsync(
         IServiceProvider scoped, PluginAlertSubscriberType entry, PluginGrantSnapshot identity,
-        Reeve.Cluster.IGeneration? builtOn, CancellationToken ct)
+        PluginConfig? builtOn, CancellationToken ct)
     {
         var facade = await PluginExtensionGrantScope
             .BuildForIdentityAsync(scoped, entry.OwnerPluginTypeId, identity.RepositoryId, identity.Requested,
@@ -312,7 +312,7 @@ internal sealed class SystemAlertBus(
     private async Task<(List<BuiltSubscriber> Built, AlertSubscriberReplacement? Failure)> BuildPlannedAsync(
         IServiceProvider scoped,
         List<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)> plan,
-        Reeve.Cluster.IGeneration? builtOn,
+        PluginConfig? builtOn,
         string pluginTypeId,
         CancellationToken cancellationToken)
     {
@@ -360,7 +360,7 @@ internal sealed class SystemAlertBus(
     }
 
     private async Task<BuiltSubscriber> BuildFreshAsync(
-        IServiceProvider scoped, PluginAlertSubscriberType entry, Reeve.Cluster.IGeneration? builtOn, CancellationToken ct)
+        IServiceProvider scoped, PluginAlertSubscriberType entry, PluginConfig? builtOn, CancellationToken ct)
     {
         var facade = await PluginExtensionGrantScope
             .BuildAsync(scoped, entry.OwnerPluginTypeId, entry.RequestedFallback, logger, builtOn, ct).ConfigureAwait(false);

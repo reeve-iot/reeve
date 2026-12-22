@@ -21,13 +21,11 @@ public sealed class CameraMotionGrainTests : IAsyncLifetime
     private BackendTestCluster cluster = null!;
 
     public async ValueTask InitializeAsync() =>
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup(
-            (services, _) =>
-            {
-                services.AddSingleton<IMotionEdgePublisher>(edges);
-                services.AddBackendSiloService<IMotionEdgePublisher>();
-            },
-            BackendSilo.GrainAssemblies));
+        cluster = await BackendTestCluster.StartAsync(2, services =>
+        {
+            services.AddSingleton<IMotionEdgePublisher>(edges);
+            services.AddBackendSiloService<IMotionEdgePublisher>();
+        });
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
@@ -61,7 +59,7 @@ public sealed class CameraMotionGrainTests : IAsyncLifetime
 
         foreach (var silo in cluster.Silos)
         {
-            await cluster.StopGracefullyAsync(silo);
+            await cluster.StopAsync(silo);
         }
 
         edges.TryNext(out var stopped).Should().BeTrue();

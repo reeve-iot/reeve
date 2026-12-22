@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Auditing;
 using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
@@ -33,7 +34,7 @@ internal sealed class PluginInstanceStartAttempt(
     private string? compatibilityWarning;
     private long startedOnRevision;
     private long startedOnReadSeq;
-    private Reeve.Cluster.IGeneration? builtOn;
+    private PluginConfig? builtOn;
 
     private PluginAssemblyPathSelection resolved = new PluginAssemblyPathSelection.Missing(false);
     private string assemblyPath = "";

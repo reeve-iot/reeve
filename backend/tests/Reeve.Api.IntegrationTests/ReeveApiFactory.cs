@@ -19,6 +19,7 @@ using Microsoft.Extensions.Hosting;
 using Npgsql;
 using NSubstitute;
 using Reeve.Api;
+using Reeve.Api.IntegrationTests.BackendCluster;
 using Reeve.Application.Authentication;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.Devices;
@@ -70,6 +71,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly System.Collections.Concurrent.ConcurrentBag<Guid> runningTestPlugins = [];
     private readonly string rateLimitKeyRoot = $"it-{Guid.NewGuid():N}";
     private int rateLimitHostCount;
+    private readonly ApiSilos silos = new();
 
     private static string? CiPostgresHost => Environment.GetEnvironmentVariable("CI_POSTGRES_HOST");
     private static string? CiRedisHost => Environment.GetEnvironmentVariable("CI_REDIS_HOST");
@@ -117,29 +119,13 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public string RedisConnectionString => $"{EffectiveRedisHost}:{EffectiveRedisPort}";
 
-    private sealed class LoggedFatalErrors : Orleans.Runtime.IFatalErrorHandler
-    {
-        public bool IsUnexpected(Exception exception) => false;
-
-        public void OnFatalException(object? sender, string? context, Exception? exception) =>
-            Console.Error.WriteLine($"A silo of the test host stopped: {context} {exception}");
-    }
-
-    private static int FreeTcpPort()
-    {
-        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        silos.AddTo(builder);
         builder.UseSetting("Bootstrap:WatchdogEnabled", "false");
         builder.UseSetting("BootstrapAdmin:InitialPassword", "TestPassword123!");
         builder.UseSetting("BabyMonitor:Enabled", "true");
-        builder.UseSetting("BackendCluster:AdvertisedAddress", "127.0.0.1");
-        builder.UseSetting("BackendCluster:SiloPort", FreeTcpPort().ToString(CultureInfo.InvariantCulture));
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", PostgresConnectionString);
@@ -165,6 +151,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Authentication:WebAuthn:AllowedOrigins:1", "https://localhost");
         builder.UseSetting("Authentication:WebAuthn:SignCountStrictness", "Strict");
         builder.UseSetting("Authentication:WebAuthn:ChallengeTtlSeconds", "300");
+        builder.UseSetting("BabyMonitor:ProfileRefreshSeconds", "1");
         builder.UseSetting("BabyMonitor:HealthFailingSeconds", "3");
         builder.UseSetting("BabyMonitor:PictureProbeWarmupSeconds", "86400");
 
@@ -226,9 +213,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             {
                 services.Remove(mdnsProvider);
             }
-
-            services.AddSingleton(new Reeve.Infrastructure.BackendCluster.BackendSiloExtension(
-                silo => silo.Services.AddSingleton<Orleans.Runtime.IFatalErrorHandler>(new LoggedFatalErrors())));
 
             UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
 
@@ -397,11 +381,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public new async ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);
-        if (mediaPlane is not null)
-        {
-            await mediaPlane.DisposeAsync();
-        }
-
         try
         {
             await base.DisposeAsync();
@@ -412,12 +391,21 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         catch (ObjectDisposedException)
         {
         }
-
-        if (!UseCiServices)
+        finally
         {
-            await StopContainerAsync(redisContainerName);
-            await StopContainerAsync(postgresContainerName);
+            if (mediaPlane is not null)
+            {
+                await mediaPlane.DisposeAsync();
+            }
+
+            if (!UseCiServices)
+            {
+                await StopContainerAsync(redisContainerName);
+                await StopContainerAsync(postgresContainerName);
+            }
         }
+
+        silos.AssertNoneDied();
     }
 
     protected override void Dispose(bool disposing)
@@ -703,6 +691,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         DiscordWebhookHttpResponder = null;
         InstallFaultInjector.Disarm();
         WorkflowInsertFaultInjector.Disarm();
+        silos.AssertNoneDied();
         await resetLock.WaitAsync();
         var devicesMayBeStale = false;
         try

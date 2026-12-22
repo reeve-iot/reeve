@@ -25,20 +25,18 @@ public sealed class HealthAlertsGrainTests : IHealthAlertCheck
     [Fact]
     public async Task The_home_runs_the_registered_checks_once_the_cluster_is_up()
     {
-        await using var cluster = await BackendTestCluster.StartAsync(1, new SiloSetup(
-            (services, _) =>
-            {
-                services.AddSingleton(new ReplicaStatusAlertReconciler(
-                    Substitute.For<IReplicaRosterReader>(), Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-                    Substitute.For<IOpenAlertReader>(), Substitute.For<IPoolAlertFacts>(), Substitute.For<ISystemClock>(),
-                    NullLogger<ReplicaStatusAlertReconciler>.Instance));
-                services.AddBackendSiloService<ReplicaStatusAlertReconciler>();
-                services.AddSingleton<HealthAlertPass>();
-                services.AddBackendSiloService<HealthAlertPass>();
-                services.AddSingleton(new HealthAlertCheckRegistration(typeof(HealthAlertsGrainTests)));
-                services.AddScoped(_ => this);
-            },
-            BackendSilo.GrainAssemblies));
+        await using var cluster = await BackendTestCluster.StartAsync(1, services =>
+        {
+            services.AddSingleton(new ReplicaStatusAlertReconciler(
+                Substitute.For<IReplicaRosterReader>(), Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
+                Substitute.For<IOpenAlertReader>(), Substitute.For<IPoolAlertFacts>(), Substitute.For<ISystemClock>(),
+                NullLogger<ReplicaStatusAlertReconciler>.Instance));
+            services.AddBackendSiloService<ReplicaStatusAlertReconciler>();
+            services.AddSingleton<HealthAlertPass>();
+            services.AddBackendSiloService<HealthAlertPass>();
+            services.AddSingleton(new HealthAlertCheckRegistration(typeof(HealthAlertsGrainTests)));
+            services.AddScoped(_ => this);
+        });
 
         await cluster.Silos[0].Grains.GetGrain<IHealthAlertsGrain>(0).EnsureRunning();
 

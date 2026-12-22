@@ -1,4 +1,4 @@
-using Reeve.Cluster;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -28,20 +28,20 @@ public interface IPooledInstances
     IReadOnlyList<(Guid InstanceId, string PluginTypeId, string PoolId)> Running();
 }
 
-internal sealed class PooledInstances(IClusterGenerations generations, PluginRegistry registry, PooledProxies proxies, PoolEnsureSignal signal, PoolBackoffResets resets, IPoolOperations operations, Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients, TimeProvider clock) : IPooledInstances
+internal sealed class PooledInstances(IConfigView<PluginConfig> view, PluginRegistry registry, PooledProxies proxies, PoolEnsureSignal signal, PoolBackoffResets resets, IPoolOperations operations, Func<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolClientRoster> clients, TimeProvider clock) : IPooledInstances
 {
     public bool Owns(Guid instanceId) =>
-        generations.Current is { } generation
-        && generation.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).Rows.TryGetValue(instanceId, out var row)
-        && IsPooledType(generation, row.PluginTypeId);
+        view.TryGet() is { } config
+        && config.Instances.Rows.TryGetValue(instanceId, out var row)
+        && IsPooledType(config, row.PluginTypeId);
 
     public bool IsRunning(Guid instanceId) => proxies.IsRunning(instanceId);
 
     public string? PoolOf(Guid instanceId) => proxies.PoolOf(instanceId);
 
     public bool ServesLiveType(string pluginTypeId) =>
-        generations.Current is { } generation
-        && generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).TryPoolOf(pluginTypeId) is { } poolId
+        view.TryGet() is { } config
+        && config.Assignments.TryPoolOf(pluginTypeId) is { } poolId
         && clients().Connected().Any(pool => string.Equals(pool.PoolId, poolId, StringComparison.Ordinal));
 
     public PluginHealthReport? HealthOf(Guid instanceId) => proxies.HealthOf(instanceId);
@@ -57,7 +57,7 @@ internal sealed class PooledInstances(IClusterGenerations generations, PluginReg
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            return await proxies.WhenStartedAsync(instanceId, generations.Current?.Head ?? 0, bound.Token).ConfigureAwait(false);
+            return await proxies.WhenStartedAsync(instanceId, view.TryGet()?.Number ?? 0, bound.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -73,7 +73,7 @@ internal sealed class PooledInstances(IClusterGenerations generations, PluginReg
         signal.Notify();
     }
 
-    private bool IsPooledType(IGeneration generation, string pluginTypeId) =>
-        generation.Get<PluginPoolAssignmentState>(PluginPoolAssignmentState.AggregateType).TryPoolOf(pluginTypeId) is not null
+    private bool IsPooledType(PluginConfig config, string pluginTypeId) =>
+        config.Assignments.TryPoolOf(pluginTypeId) is not null
         || registry.FindRegistered(pluginTypeId)?.Factory is PooledPluginFactory;
 }

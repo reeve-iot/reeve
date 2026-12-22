@@ -37,18 +37,16 @@ public sealed class BabyMonitorProfileGrainTests : IAsyncLifetime, IBabyMonitorM
     }
 
     public async ValueTask InitializeAsync() =>
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup(
-            (services, _) =>
-            {
-                var cameras = Substitute.For<IBabyMonitorCameraReader>();
-                cameras.ReadAsync(camera, Arg.Any<CancellationToken>()).Returns(new BabyMonitorCameraReading(true, false, null));
-                services.AddSingleton(new BabyMonitorRooms(
-                    this, cameras, Substitute.For<ICameraMotionReader>(), Substitute.For<IBabyMonitorPictureProbe>(), this,
-                    Options.Create(new BabyMonitorOptions { Enabled = true }), TimeProvider.System, TimeProvider.System.GetUtcNow(),
-                    NullLogger<BabyMonitorRoom>.Instance));
-                services.AddBackendSiloService<BabyMonitorRooms>();
-            },
-            BackendSilo.GrainAssemblies));
+        cluster = await BackendTestCluster.StartAsync(2, services =>
+        {
+            var cameras = Substitute.For<IBabyMonitorCameraReader>();
+            cameras.ReadAsync(camera, Arg.Any<CancellationToken>()).Returns(new BabyMonitorCameraReading(true, false, null));
+            services.AddSingleton(new BabyMonitorRooms(
+                this, cameras, Substitute.For<ICameraMotionReader>(), Substitute.For<IBabyMonitorPictureProbe>(), this,
+                Options.Create(new BabyMonitorOptions { Enabled = true }), TimeProvider.System, TimeProvider.System.GetUtcNow(),
+                NullLogger<BabyMonitorRoom>.Instance));
+            services.AddBackendSiloService<BabyMonitorRooms>();
+        });
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
@@ -62,8 +60,8 @@ public sealed class BabyMonitorProfileGrainTests : IAsyncLifetime, IBabyMonitorM
         (await second.AcknowledgeAsync(episode, user)).Should().BeTrue();
         (await first.GetStateAsync()).Episode!.AcknowledgedBy.Should().Be(user);
 
-        await cluster.StopGracefullyAsync(cluster.Silos[0]);
-        await cluster.StopGracefullyAsync(cluster.Silos[0]);
+        await cluster.StopAsync(cluster.Silos[0]);
+        await cluster.StopAsync(cluster.Silos[0]);
         var restarted = Room(await cluster.AddSiloAsync());
 
         var restored = (await restarted.StartSessionAsync(user, "phone")).State!.Episode!;

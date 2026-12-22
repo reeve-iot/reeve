@@ -38,18 +38,16 @@ public sealed class BabyMonitorFailoverTests : IAsyncLifetime, IBabyMonitorMessa
     }
 
     public async ValueTask InitializeAsync() =>
-        cluster = await BackendTestCluster.StartAsync(2, new SiloSetup(
-            (services, _) =>
-            {
-                var cameras = Substitute.For<IBabyMonitorCameraReader>();
-                cameras.ReadAsync(camera, Arg.Any<CancellationToken>()).Returns(new BabyMonitorCameraReading(true, false, null));
-                services.AddSingleton(new BabyMonitorRooms(
-                    this, cameras, Substitute.For<ICameraMotionReader>(), Substitute.For<IBabyMonitorPictureProbe>(), this,
-                    Options.Create(new BabyMonitorOptions { Enabled = true }), TimeProvider.System, TimeProvider.System.GetUtcNow(),
-                    NullLogger<BabyMonitorRoom>.Instance));
-                services.AddBackendSiloService<BabyMonitorRooms>();
-            },
-            BackendSilo.GrainAssemblies));
+        cluster = await BackendTestCluster.StartAsync(2, services =>
+        {
+            var cameras = Substitute.For<IBabyMonitorCameraReader>();
+            cameras.ReadAsync(camera, Arg.Any<CancellationToken>()).Returns(new BabyMonitorCameraReading(true, false, null));
+            services.AddSingleton(new BabyMonitorRooms(
+                this, cameras, Substitute.For<ICameraMotionReader>(), Substitute.For<IBabyMonitorPictureProbe>(), this,
+                Options.Create(new BabyMonitorOptions { Enabled = true }), TimeProvider.System, TimeProvider.System.GetUtcNow(),
+                NullLogger<BabyMonitorRoom>.Instance));
+            services.AddBackendSiloService<BabyMonitorRooms>();
+        });
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
 
@@ -140,7 +138,7 @@ public sealed class BabyMonitorFailoverTests : IAsyncLifetime, IBabyMonitorMessa
     private async Task<IBabyMonitorProfileGrain> KillTheRoomsReplicaAsync()
     {
         var host = await cluster.Silos[0].Grains.GetGrain<IManagementGrain>(0).GetActivationAddress(Room(cluster.Silos[0]));
-        await cluster.StopUngracefullyAsync(cluster.Silos.Single(silo => silo.Address.Equals(host)));
+        await cluster.KillAsync(cluster.Silos.Single(silo => silo.Address.Equals(host)));
         return Room(cluster.Silos.Single());
     }
 
