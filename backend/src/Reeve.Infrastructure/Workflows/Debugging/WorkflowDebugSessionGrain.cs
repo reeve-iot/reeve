@@ -18,7 +18,7 @@ internal sealed partial class WorkflowDebugSessionGrain(
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
 
-    [SingleNodeState("Lives in the session's one activation. A lost activation loses the session, which answers as one that does not exist; the run goes on without its debugger or is cancelled when it asks.")]
+    [SingleNodeState("Lives in the session's one activation. A lost activation loses the session, which answers as one that does not exist; a run that has not attached yet is cancelled when it asks, a held run stays held until the orphan timeout cancels it, and an attached run that is activated again goes on without its debugger.")]
     private WorkflowDebugSession? session;
 
     private Guid SessionId => this.GetPrimaryKey();
@@ -132,6 +132,11 @@ internal sealed partial class WorkflowDebugSessionGrain(
 
         var (answer, effects) = held.Attach(Now);
         await Record(effects);
+        if (answer is WorkflowDebugAttach.Attached)
+        {
+            await Workflow(held).DebuggerAttached(SessionId);
+        }
+
         return answer;
     }
 
@@ -161,6 +166,8 @@ internal sealed partial class WorkflowDebugSessionGrain(
 
         return session;
     }
+
+    private IWorkflowGrain Workflow(WorkflowDebugSession held) => GrainFactory.GetGrain<IWorkflowGrain>(held.WorkflowId);
 
     private IWorkflowRunGrain Run() => GrainFactory.GetGrain<IWorkflowRunGrain>(SessionId);
 
@@ -211,7 +218,7 @@ internal sealed partial class WorkflowDebugSessionGrain(
         WorkflowCancelAnswer cancellation;
         try
         {
-            cancellation = await GrainFactory.GetGrain<IWorkflowGrain>(held.WorkflowId).Cancel(SessionId);
+            cancellation = await Workflow(held).Cancel(SessionId);
         }
         catch (Exception fault)
         {

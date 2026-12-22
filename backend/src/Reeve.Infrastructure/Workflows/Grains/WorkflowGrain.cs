@@ -82,6 +82,12 @@ internal sealed partial class WorkflowGrain(
 
     public Task PlaceReleased() => ReconcileCoreAsync();
 
+    public Task DebuggerAttached(Guid executionId)
+    {
+        debugged.Remove(executionId);
+        return Task.CompletedTask;
+    }
+
     public Task Reconcile() => ReconcileCoreAsync();
 
     public async Task<WorkflowCancelAnswer> Cancel(Guid executionId)

@@ -210,6 +210,7 @@ internal sealed class WorkflowDebugSession(Guid id, Guid workflowId, Guid ownerU
             return [];
         }
 
+        orphaned = pause is { } held && at >= held.OrphanDeadline;
         var lasted = ClosePause(at);
         Move(StateOf(ending), at);
         return [.. lasted, new WorkflowDebugEffect.Completed(State.ToString()), new WorkflowDebugEffect.Ended(Outcome())];
@@ -222,7 +223,6 @@ internal sealed class WorkflowDebugSession(Guid id, Guid workflowId, Guid ownerU
             return [];
         }
 
-        orphaned |= now >= held.OrphanDeadline;
         pause = null;
         return [new WorkflowDebugEffect.PauseLasted(now - held.Since)];
     }

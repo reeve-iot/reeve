@@ -21,6 +21,10 @@ public interface IWorkflowGrain : IGrainWithGuidKey
     [Alias("PlaceReleased")]
     Task PlaceReleased();
 
+    [OneWay]
+    [Alias("DebuggerAttached")]
+    Task DebuggerAttached(Guid executionId);
+
     [Alias("Reconcile")]
     Task Reconcile();
 

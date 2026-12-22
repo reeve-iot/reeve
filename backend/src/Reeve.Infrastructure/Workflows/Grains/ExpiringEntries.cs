@@ -21,6 +21,8 @@ internal sealed class ExpiringEntries<TKey, TValue>(TimeProvider time)
         return found;
     }
 
+    public void Remove(TKey key) => entries.Remove(key);
+
     private void DropExpired()
     {
         foreach (var (key, entry) in entries)
