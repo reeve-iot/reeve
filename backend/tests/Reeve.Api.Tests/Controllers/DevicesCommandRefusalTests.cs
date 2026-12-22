@@ -51,10 +51,10 @@ public sealed class DevicesCommandRefusalTests
     private async Task<ActionResult> CommandAsync(string endpoint, string? code)
     {
         var sources = Substitute.For<ISourceTargetedCommandDispatcher>();
-        _devices.SendCanonicalCommandAsync(default, default, default!, default, default).ReturnsForAnyArgs(_ => Refuse(code));
-        _devices.SendCanonicalCommandFromValuesAsync(default, default, default!, default, default).ReturnsForAnyArgs(_ => Refuse(code));
-        sources.SendCanonicalCommandToSourceAsync(default, default, default!, default, default).ReturnsForAnyArgs(_ => Refuse(code));
-        sources.SendCanonicalCommandFromValuesToSourceAsync(default, default, default!, default, default).ReturnsForAnyArgs(_ => Refuse(code));
+        _devices.SendCanonicalCommandAsync(default, default, default!, default).ReturnsForAnyArgs(_ => Refuse(code));
+        _devices.SendCanonicalCommandFromValuesAsync(default, default, default!, default).ReturnsForAnyArgs(_ => Refuse(code));
+        sources.SendCanonicalCommandToSourceAsync(default, default, default!, default).ReturnsForAnyArgs(_ => Refuse(code));
+        sources.SendCanonicalCommandFromValuesToSourceAsync(default, default, default!, default).ReturnsForAnyArgs(_ => Refuse(code));
         var physical = new PhysicalDevicesController(Substitute.For<IPhysicalDeviceService>(), sources, Substitute.For<ILogicalDeviceService>(),
             Substitute.For<IWorkloadObservationDiagnostics>(), Substitute.For<IAuthorizationService>())
         {
@@ -63,10 +63,10 @@ public sealed class DevicesCommandRefusalTests
 
         return endpoint switch
         {
-            "device canonical" => (await Controller().SendCanonicalCommand(Guid.NewGuid(), Request, null, CancellationToken.None)).Result!,
-            "device by-value" => (await Controller().SendCanonicalCommandByValue(Guid.NewGuid(), ByValue, null, CancellationToken.None)).Result!,
-            "source canonical" => (await physical.SendCanonicalCommand(Guid.NewGuid(), Request, null, CancellationToken.None)).Result!,
-            "source by-value" => (await physical.SendCanonicalCommandByValue(Guid.NewGuid(), ByValue, null, CancellationToken.None)).Result!,
+            "device canonical" => (await Controller().SendCanonicalCommand(Guid.NewGuid(), Request)).Result!,
+            "device by-value" => (await Controller().SendCanonicalCommandByValue(Guid.NewGuid(), ByValue)).Result!,
+            "source canonical" => (await physical.SendCanonicalCommand(Guid.NewGuid(), Request)).Result!,
+            "source by-value" => (await physical.SendCanonicalCommandByValue(Guid.NewGuid(), ByValue)).Result!,
             _ => throw new ArgumentOutOfRangeException(nameof(endpoint)),
         };
     }

@@ -420,7 +420,7 @@ deployment, after a 10-second grace so the owner's timer goes first. A per-stret
 closer's claim lapses after a minute; a failed close is retried with backoff (1 s doubling to 30 s). The gate key, not
 the index score, decides whether a stretch ended; an index member without a record gets no stop, nor does a deleted
 camera, and the closer does not depend on the database (when it cannot answer, the camera counts as existing).
-Delivery is at least once, and a repeated edge carries the same identity, which the trigger deduplicates. Re-arm
+Delivery is at least once, and a repeated edge carries the same identity. Re-arm
 timings have a one-second floor against clock skew, and gate, opener, closer and probe share one wall clock, not the
 workflow clock.
 
@@ -462,7 +462,7 @@ its own event rather than a richer object detection, because recognition resolve
 canonical-only and has no Matter counterpart.
 
 Detection and plate events carry the camera's own event id, which builds the links to that detection's snapshot and
-clip and tells two detections apart in the fire-dedup key. Two dedicated camera trigger types read these events; the
+clip and tells two detections apart. Two dedicated camera trigger types read these events; the
 generic device-event trigger's picker keeps its scene-controller filter, which every existing button automation
 depends on, so it is not widened to cameras. Detection projection runs before deduplication, or a message refused as a
 false positive consumes the tracked object's identity and swallows the corrected follow-up.

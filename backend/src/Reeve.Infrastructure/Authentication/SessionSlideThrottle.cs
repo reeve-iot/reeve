@@ -1,13 +1,11 @@
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Authentication;
 
 public sealed class SessionSlideThrottle(IMemoryCache cache, IOptions<RedisOptions> options)
 {
-    [SingleNodeState("Per-replica memory of when each session's next TTL slide is due; never consulted to accept or refuse a request. A replica that has not seen the session, or has evicted it, slides once more — one extra EXPIRE pair and cookie re-issue, which is harmless.")]
     private readonly IMemoryCache cache = cache;
 
     private readonly TimeSpan interval = TimeSpan.FromMinutes(options.Value.SessionSlideIntervalMinutes);

@@ -122,8 +122,6 @@ public static partial class ServiceCollectionExtensions
                 sp.GetRequiredService<Automations.IRetiringBlocksStartGate>()));
             workflows.Seams.NodeValidator.Use<Automations.Seams.ReeveWorkflowNodeValidator>();
             workflows.Seams.StartArgumentValidator.Use<Automations.Seams.ReeveWorkflowStartArgumentValidator>();
-            workflows.Seams.ExecutionGate.Use(sp => new Automations.Seams.ReeveWorkflowExecutionGate(
-                sp.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>()));
             workflows.Seams.Blocks.Use(sp => sp.GetRequiredService<Automations.WorkflowBlockRegistry>());
             workflows.Seams.RunSlotGate.Use(sp => new Automations.Seams.ReeveRunSlotGate(
                 sp.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.ClusterMutexProvider>(),
