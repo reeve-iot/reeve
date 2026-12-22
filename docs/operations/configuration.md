@@ -680,9 +680,10 @@ embedded inside a free-text value is not caught.
   releases are deleted, once per update, because the store is shared. A digest named by any installation record,
   a kept version or another release stays, because a restarting replica downloads the version its record names.
 - **Boot re-pull.** On a replica whose local plugin storage is empty, every repository-installed artifact that
-  has an installation record is pulled again before the on-disk scan. The step never aborts the start: an
-  unreachable source is retried later. A record that points at a deleted repository is refused for good; a
-  repository added again gets a new id and does not adopt the old record.
+  has an installation record is pulled again in the background, after the on-disk scan, and its type is registered
+  once its files are back. The step never aborts the start: an unreachable source is retried later. A record that
+  points at a deleted repository is refused for good; a repository added again gets a new id and does not adopt the old
+  record.
 - **Store reconciliation.** One replica stores missing artifacts in the
   background, not at boot, so readiness does not wait for downloads. An offline source is a normal condition of
   an old install.
