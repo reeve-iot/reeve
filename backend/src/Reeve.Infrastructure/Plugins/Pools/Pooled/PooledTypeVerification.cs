@@ -11,7 +11,6 @@ using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -80,11 +79,8 @@ internal sealed class PooledTypeVerification(
     }
 
     private readonly Lock sync = new();
-    [SingleNodeState("The verification verdicts this process holds for the types of the pools it verified against, keyed by pool and declaration. A peer replica verifies for itself, and a restarted process starts with none and verifies each type again when it next uses it.")]
     private readonly Dictionary<string, Dictionary<string, Task>> verdicts = [];
-    [SingleNodeState("The refusals this process raised for the declarations it verified, keyed by type, pool, file and declaration. A refusal is kept on this replica only: a peer replica refuses from its own verification, and the refusal ends when the type is registered again, released, a later verification of the same file and declaration passes in the same pool, or the process restarts.")]
     private readonly Dictionary<string, PooledTypeRefusal> refusals = new(StringComparer.Ordinal);
-    [SingleNodeState("The describe calls this process has open to the pools, so that a pool may read the files of the type it is verifying from this replica before the type is assigned to it. A peer replica serves its own describes, and a restarted process has none open.")]
     private readonly Dictionary<(PoolReplicaId Replica, string TypeKey), int> describing = [];
     private readonly ConditionalWeakTable<PluginDeclaration, string> canonicalForms = new();
 

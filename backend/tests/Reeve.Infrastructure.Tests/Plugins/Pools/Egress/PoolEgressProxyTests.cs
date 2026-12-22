@@ -5,7 +5,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Security;
@@ -686,7 +685,7 @@ public sealed class PoolEgressProxyTests
         await using var rig = await EgressProxyRig.StartAsync();
         var proxy = new PoolEgressProxy(
             rig.Grants, rig.Guard, Options.Create(new SsrfGuardOptions()), Options.Create(new PluginPoolsOptions { EgressProxy = PooledEgressParts.AdvertisedSection() }),
-            new SafeModeState(false, null), rig.Time, NullLogger<PoolEgressProxy>.Instance);
+            rig.Time, NullLogger<PoolEgressProxy>.Instance);
 
         var endPoint = () => proxy.EndPoint;
 
@@ -806,26 +805,6 @@ public sealed class PoolEgressProxyTests
     }
 
     [Fact]
-    public async Task In_safe_mode_no_listener_is_started()
-    {
-        using var holder = new TcpListener(IPAddress.Loopback, 0);
-        holder.Start();
-        await using var proxy = NewProxy(
-            new PoolEgressProxyOptions
-            {
-                ListenAddress = "127.0.0.1",
-                Port = ((IPEndPoint)holder.LocalEndpoint).Port,
-                AdvertisedHost = EgressProxyRig.AdvertisedHost,
-            },
-            safeMode: true);
-
-        await proxy.StartAsync(TestContext.Current.CancellationToken);
-
-        proxy.AdvertisedEndPoint.Should().BeNull();
-        proxy.EndPoint.Should().BeNull();
-    }
-
-    [Fact]
     public async Task A_line_of_the_listener_names_it()
     {
         await using var rig = await EgressProxyRig.StartAsync();
@@ -879,14 +858,14 @@ public sealed class PoolEgressProxyTests
         proxy.AdvertisedEndPoint!.Value.Host.Should().Be("2001:db8::1");
     }
 
-    private static PoolEgressProxy NewProxy(PoolEgressProxyOptions section, bool safeMode = false, ILogger<PoolEgressProxy>? logger = null)
+    private static PoolEgressProxy NewProxy(PoolEgressProxyOptions section, ILogger<PoolEgressProxy>? logger = null)
     {
         var options = Options.Create(new SsrfGuardOptions());
         var guard = new SsrfGuard(options, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
         return new PoolEgressProxy(
             new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance), guard, options,
             Options.Create(new PluginPoolsOptions { EgressProxy = section }),
-            new SafeModeState(safeMode, safeMode ? "test" : null), TimeProvider.System, logger ?? NullLogger<PoolEgressProxy>.Instance);
+            TimeProvider.System, logger ?? NullLogger<PoolEgressProxy>.Instance);
     }
 
     [Fact]

@@ -1,4 +1,3 @@
-using Reeve.Workloads.Abstractions;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,7 +9,6 @@ internal sealed class PoolHostObservers(Func<IEnumerable<IPoolHostEndpoints>> en
 {
     private readonly Lazy<IReadOnlyList<IPoolHostEndpoints>> endpoints = new(() => [.. endpointsOf()]);
 
-    [SingleNodeState("The observers this process offers to the pools. A peer replica offers its own, and a restarted process builds them again when its pool clients connect.")]
     private readonly ConcurrentDictionary<string, PoolHostObserver> observers = new(StringComparer.Ordinal);
 
     public static PoolReplicaId IdOf(string backendReplicaId, string poolId) =>
