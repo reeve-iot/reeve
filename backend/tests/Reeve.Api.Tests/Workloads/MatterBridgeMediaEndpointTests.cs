@@ -16,7 +16,6 @@ using Reeve.Application.Devices;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Cameras;
-using Reeve.Cluster.AspNetCore;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Workloads.Gateway;
@@ -178,7 +177,6 @@ public sealed class MatterBridgeMediaEndpointTests
             DataProtectionProvider.Create(nameof(MatterBridgeMediaEndpointTests)), new UtcNowClock());
 
         var services = new ServiceCollection();
-        services.AddSingleton<ClusterConnections>();
         services.AddSingleton<Reeve.Api.Hubs.CredentialConnectionRegistry>();
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));

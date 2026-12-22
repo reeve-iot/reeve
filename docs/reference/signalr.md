@@ -53,8 +53,8 @@ realtime at all, because the hubs offer the WebSocket transport only.
 
 In the web application every hub connection is built by `hubConnectionBuilder` in `frontend/src/lib/hubConnection.ts`.
 The Android app's `SignalRDeviceHubConnectionFactory` sets the same two options (WebSockets only, negotiation skipped).
-Every hub accepts WebSockets only, so a client cannot fall back to server-sent events or long polling. `OpenWebSocketTracking`
-keeps the list of open WebSockets, which the replica closes when it stops. A fence closes none.
+Every hub accepts WebSockets only, so a client cannot fall back to server-sent events or long polling.
+A replica that stops closes its open sockets. A fence closes none.
 
 When a connection closes, the web application's restart loop (`createRestartLoop`) reconnects, normally to another
 replica. The device, admin, workflow and workflow-debug hubs use that loop. It starts a closed connection every 5 s plus up to 1 s of random delay, at once

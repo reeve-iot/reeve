@@ -43,7 +43,6 @@ internal static class Pipeline
         {
             KeepAliveInterval = TimeSpan.FromSeconds(25)
         });
-        app.UseMiddleware<OpenWebSocketTracking>();
 
         app.UseMiddleware<Reeve.Api.Authentication.CrossSiteSessionRequestMiddleware>((object)allowedOrigins);
         app.UseAuthentication();

@@ -8,9 +8,10 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Automations;
 using Reeve.Application.Helpers;
-using Reeve.Cluster;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Tests.Shared;
+using Reeve.Workloads.Testing;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Maintenance;
@@ -26,11 +27,16 @@ public sealed class MaintenanceStepWorld : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         var databaseName = $"maintenance_steps_{Guid.NewGuid():N}";
-        await using (await TestDbContextFactory.CreateAsync(databaseName))
+        await using (var db = await TestDbContextFactory.CreateAsync(databaseName))
         {
+            _ = db.Workloads();
         }
 
         provider = Compose(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName));
+        foreach (var snapshot in provider.GetServices<IConfigSnapshot>())
+        {
+            await snapshot.ReloadAsync(CancellationToken.None);
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -65,6 +71,7 @@ public sealed class MaintenanceStepWorld : IAsyncLifetime
             sp.GetRequiredService<Reeve.Infrastructure.BackendCluster.BackendReplicas>().Self.ReplicaId));
         services.AddSingleton(Substitute.For<IClusterBus>());
         services.AddSingleton(Substitute.For<IHelperDeviceRenameHandler>());
+        services.AddClusterServices(configuration);
         services.AddSingleton(Substitute.For<IAuthorizationService>());
         services.AddSingleton(Substitute.For<ICurrentUserAccessor>());
         services.AddSingleton(Substitute.For<IWorkflowExecutionNotifier>());

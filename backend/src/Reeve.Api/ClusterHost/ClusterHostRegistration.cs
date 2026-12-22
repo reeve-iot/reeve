@@ -49,7 +49,6 @@ internal static class ClusterHostRegistration
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ClusterOptions>,
             Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCallBudgetValidator>());
-        services.AddSingleton<ClusterConnections>();
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>());
         services.AddClusterMutex(configuration);
 

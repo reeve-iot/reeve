@@ -37,6 +37,7 @@ internal sealed partial class ConfigTables
             ConfigGroup.Devices, e => e.LogicalDeviceId, e => e.PluginInstanceId, e => e.ExternalId, e => e.Priority, e => e.DeviceType),
 
         Of<User>(ConfigGroup.Access, e => e.Status),
+        Of<Role>(ConfigGroup.Access),
         Of<Permission>(ConfigGroup.Access, e => e.Code),
         Of<RolePermission>(ConfigGroup.Access, e => e.RoleId, e => e.PermissionId),
         Of<UserRole>(ConfigGroup.Access, e => e.UserId, e => e.RoleId),
