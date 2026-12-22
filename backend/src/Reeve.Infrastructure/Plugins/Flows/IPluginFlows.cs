@@ -25,8 +25,6 @@ public sealed record ActionEntry(string ActionId, string Label, string? Required
 
 public interface IPluginFlows
 {
-    bool IsPooled(string pluginTypeId);
-
     Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         string pluginTypeId, IPluginFactory factory, Guid subjectId, CancellationToken cancellationToken);
 

@@ -80,15 +80,13 @@ public sealed class ActionFlowRunnerViewModelTests
         api.Aborts.Should().BeEmpty();
     }
 
-    [Theory]
-    [InlineData(ConfigFlowErrorCodes.FlowOwnerBusy)]
-    [InlineData(ConfigFlowErrorCodes.PluginTypeNotLoaded)]
-    public async Task A_submit_the_host_could_not_run_yet_is_repeated_a_second_later_until_it_runs(string code)
+    [Fact]
+    public async Task A_submit_the_host_could_not_run_yet_is_repeated_a_second_later_until_it_runs()
     {
         FlowStartsWith(Step("info", "InfoMessage"));
         SubmitsThrowThenReturn([
-            new ApiException((int)HttpStatusCode.ServiceUnavailable, "busy", code),
-            new ApiException((int)HttpStatusCode.ServiceUnavailable, "busy", code)]);
+            new ApiException((int)HttpStatusCode.ServiceUnavailable, "loading", ConfigFlowErrorCodes.PluginTypeNotLoaded),
+            new ApiException((int)HttpStatusCode.ServiceUnavailable, "loading", ConfigFlowErrorCodes.PluginTypeNotLoaded)]);
         var vm = Runner();
 
         var run = vm.RunAsync(Entry());
@@ -108,11 +106,11 @@ public sealed class ActionFlowRunnerViewModelTests
     }
 
     [Fact]
-    public async Task A_submit_the_host_keeps_refusing_as_busy_fails_after_the_retry_window()
+    public async Task A_submit_the_host_keeps_refusing_as_not_loaded_fails_after_the_retry_window()
     {
         FlowStartsWith(Step("info", "InfoMessage"));
         api.SubmitHandler = (_, _, _) => throw new ApiException(
-            (int)HttpStatusCode.ServiceUnavailable, "busy", ConfigFlowErrorCodes.FlowOwnerBusy);
+            (int)HttpStatusCode.ServiceUnavailable, "loading", ConfigFlowErrorCodes.PluginTypeNotLoaded);
         var vm = Runner();
 
         var run = vm.RunAsync(Entry());
@@ -127,7 +125,7 @@ public sealed class ActionFlowRunnerViewModelTests
         await run;
 
         vm.Phase.Should().Be(ActionFlowPhase.Failed);
-        vm.Message.Should().Be("busy");
+        vm.Message.Should().Be("loading");
         api.Submits.Count.Should().BeInRange(249, 251, "one attempt a second for the retry window");
     }
 
