@@ -30,7 +30,7 @@ public sealed class ReplicaLogsRelayHandler(IReplicaRequestRelay relay, IRecover
             throw new InvalidOperationException("The log request does not name this replica.");
         var count = Math.Clamp(request.Count, 0, 500);
         var lines = logBuffer.GetRecent(count, out var truncated)
-            .Select(entry => new RecoveryLogEntry(entry.TimestampUtc, entry.Level, entry.Message, entry.Exception))
+            .Select(entry => new SystemLogLine(entry.TimestampUtc, entry.Level, entry.Message, entry.Exception))
             .ToArray();
         return Task.FromResult(JsonSerializer.Serialize(new SystemReplicaLogsResponse(request.ReplicaId, lines, truncated), JsonOptions));
     }
