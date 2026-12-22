@@ -38,13 +38,16 @@ interface CommandAttempt {
   accepted: boolean
 }
 
-function refusedBeforePluginStart(attempt: CommandAttempt, instanceId: string) {
+function refusedBeforeDelivery(attempt: CommandAttempt, instanceId: string) {
   if (attempt.status !== 502) {
     return false
   }
   const problem = JSON.parse(attempt.body) as { errorCode?: string; detail?: string }
-  return problem.errorCode === 'device.command.failed'
-    && problem.detail === `The command was not carried out: The instance ${instanceId.replaceAll('-', '')} is not running in this pool.`
+  if (problem.errorCode !== 'device.command.failed') {
+    return false
+  }
+  return problem.detail === `The command was not carried out: The instance ${instanceId.replaceAll('-', '')} is not running in this pool.`
+    || (problem.detail?.includes('was not delivered to the simulator (outcome=NoSession)') ?? false)
 }
 
 test.describe('a pooled virtual device on a pool of several replicas', () => {
@@ -218,8 +221,8 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
       if (command.accepted) {
         return true
       }
-      if (refusedBeforePluginStart(command, instanceId)) {
-        throw new Error(`the plugin never got the command: ${command.body}`)
+      if (refusedBeforeDelivery(command, instanceId)) {
+        throw new Error(`the command did not reach the simulator yet: ${command.body}`)
       }
       throw new FatalWaitError(`the command after the rollout failed: ${JSON.stringify(command)}`)
     }, PLUGIN_START_DEADLINE_MS, 1_000)
