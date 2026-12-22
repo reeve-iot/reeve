@@ -847,8 +847,8 @@ Several backend replicas can run behind a load balancer with no session affinity
 - Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica and the migrate-only
   job included. Startup is refused when neither is set. A replica raises `cluster.replica_id_conflict` when another
   process claims its id.
-- Single-owner units (trigger host, workflow resume, repository sync, bridge link, presence sweep)
-  each run on one replica. The workload reconciler, watcher and retained scan run under an elected leader.
+- Single-owner units (trigger host, bridge link, presence sweep) each run on one replica. Periodic clean-ups,
+  the repository sync and the network scan run once in the home, on one replica. The workload reconciler, watcher and retained scan run under an elected leader.
 - A configuration write is answered once every serving replica has applied it. A replica that cannot keep up fences
   itself instead of serving stale configuration.
 - Every upgrade stops the whole fleet first. A replica exits with code 76, without counting toward safe mode,
@@ -1319,7 +1319,7 @@ A blocked outbound call raises one `egress.denied` alert per subject (a core cli
 
 Blob-shaped state lives in named providers: the built-in database provider plus any number of local filesystem or S3-compatible providers. They are edited on the Object storage page, or declared by the deployment with `Managed:ObjectStorage`, which makes the list read-only while switching stays available. See [object storage](../operations/configuration.md#object-storage).
 
-Switching providers is a verified copy-and-flip migration that works on any number of replicas. Once the switch is accepted no replica writes to the old backend, and none uses it once the flip commits. One replica drives a migration at a time, and another replica taking over resumes where it stands. A migration that copies existing data ends by deleting target objects outside its snapshot. An operator with `home.manage` can abort a running migration from the Object storage page. The migration is marked failed and audited, and writes resume on the current provider. Objects already copied stay on the target until the next migration to it deletes them.
+Switching providers is a verified copy-and-flip migration that works on any number of replicas. Nothing is copied before every active replica has confirmed that it refuses writes, and a replica that does not answer fails the migration. After the flip a replica that missed the message follows within a minute, and until then it only reads the old backend. One replica runs a migration at a time. When it stops, another one copies again from the start. A migration ends by deleting target objects that the source does not hold. A failed one is not repeated by itself. An operator with `home.manage` can abort a running migration from the Object storage page. The migration is marked failed and audited, and writes resume on the current provider. Objects already copied stay on the target until the next migration to it deletes them.
 
 ### Resilience
 

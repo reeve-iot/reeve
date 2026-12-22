@@ -94,8 +94,7 @@ every test factory and the design-time factory included, registers the Timescale
 | `telemetry.device_state_events` | `OccurredAtUtc` | 90 days | none |
 | `telemetry.device_event_logs` | `OccurredAtUtc` | 90 days | none |
 | `telemetry.media_plane_viewer_negotiations` | `StartedAt` | 62 days | none |
-| `telemetry.integration_events` | `OccurredAtUtc` | **none** | none |
-| `automations.webhook_invocations` | `Timestamp` | **none** | none |
+| `automations.webhook_invocations` | `Timestamp` | 90 days | none |
 | `core.user_locations` | `RecordedAtUtc` | 30 days | none |
 
 - Converting a populated table into a hypertable is irreversible in practice. Reversing it is a manual
@@ -284,8 +283,9 @@ and utility buckets start at the request's `from`, so totals over one window agr
 ## Retention
 
 **Every daily-growing table sits in one of two regimes**: a hypertable with a retention policy, or a
-relational table with a scheduled bulk-delete service. Two hypertables sit in neither (integration events and
-webhook invocations, see the [table](#time-series-storage)) and grow until an operator adds a policy. The workflow library owns the retention of its own execution tables.
+relational table with a scheduled bulk delete, which is a [maintenance step](cluster.md#background-work). The
+[table](#time-series-storage) lists every hypertable with its policy. The workflow library owns the retention of its own
+execution tables.
 
 **Retention and compression intervals live in the migration.** The matching application settings
 (`Analytics:RawRetentionDays`, `Analytics:HourlyRetentionDays`) are descriptive only; nothing at runtime reads
@@ -295,14 +295,14 @@ is range-validated at start-up ([rule](constraints.md#retention-and-destructive-
 
 **Audit retention is a scheduled bulk delete, not chunk dropping.** The audit trail is a regular relational
 table with a composite index on timestamp and event type, queried by arbitrary filter combinations and
-exported, which suits an indexed table; chunk dropping would buy little at these volumes. A background service
-deletes entries past the configured retention once a day, starting at boot, so retention cost shows up as write
-load and table bloat: reindex and vacuum after shortening it. Exports stream rows straight to the response body
+exported, which suits an indexed table; chunk dropping would buy little at these volumes. The maintenance step
+`audit-retention` deletes entries past the configured retention once a day and after every start, so retention cost
+shows up as write load and table bloat: reindex and vacuum after shortening it. Exports stream rows straight to the response body
 and paginate by keyset on the composite ordering pair. Erasing one subject's entries has no product surface; it
 is a database operation.
 
-Command cleanup (pending command timeouts and the old command-log purge) runs each minute on the replica that
-owns it.
+The step `command-clean-up` (pending command timeouts and the old command-log purge) runs every minute, once in the
+home.
 
 ## Deletion and cascade semantics
 
@@ -333,8 +333,8 @@ hard-deleted only through `LogicalDeviceRemoval`
   so they are removed and recreated under the target inside the same unit of work; the target wins any collision
   by construction, and a concurrent colliding write becomes a conflict response.
 - Deleting a plugin instance hard-deletes every logical device whose sources all belong to that instance,
-  with its command logs, scene actions, cloud exposures and per-device access overrides, and signals the history
-  sweep. A device that also has a source from another plugin only loses that source. Removing the last instance of
+  with its command logs, scene actions, cloud exposures and per-device access overrides. The [history
+  sweep](#device-history-sweep) finds what is left. A device that also has a source from another plugin only loses that source. Removing the last instance of
   a plugin type also drops the recorded consent grant, so a re-install asks again and a hijacked plugin cannot
   reuse an old grant.
 - Uninstalling the plugin type cascades none of this. It is refused while any instance exists, and removes
@@ -397,9 +397,6 @@ explicitly in the user-deletion path; their snapshots cascade, and neither remov
 - Bulk delete and bulk update open and commit their own transaction and do not join a pending save. When such
   a statement must be atomic with a later save, wrap both in one explicit transaction; they enlist in an ambient one
   ([rule](constraints.md#non-rollbackable-side-effects-happen-after-the-commit)).
-- A claim that advances a state machine does not move past the state whose work is still running.
-  Snapshot-then-copy pipelines need a distinct snapshotting state and a re-entrant claim, or a crash mid-snapshot
-  resumes treating an incomplete set as complete.
 - Check-then-insert is serialised by an advisory lock or backed by a unique index. Workflow names act as a
   natural key for demo seeding, so the seeder takes a transaction-scoped advisory lock before creating workflows.
   Advisory locks go through the package ([rule](constraints.md#advisory-locks)).
@@ -511,21 +508,21 @@ provider is state, not configuration. The kinds are:
 | Kind | Default cap | Notes |
 |---|---|---|
 | Database (default) | 50 MB | Stores `bytea` in one buffer, so streaming is parity only; the read loop enforces the cap while reading. Bounded by large-object write latency and replication lag. |
-| Local filesystem | 5 GB | Writes payload and sidecar to fsync'd temp files and renames them, payload first, so a failure leaves a stale temp file but never a half-written object or a desynchronised sidecar. Only a missing file reads as a missing object: a sidecar that cannot be opened or parsed fails the read, the listing and so a migration, and a write over a corrupt sidecar replaces it. |
+| Local filesystem | 5 GB | Writes payload and sidecar to fsync'd temp files and renames them, payload first, so a failure leaves a stale temp file but never a half-written object or a desynchronised sidecar. Only a missing file reads as a missing object: a sidecar that cannot be opened or parsed fails the read, the listing and so a switch, and a write over a corrupt sidecar replaces it. |
 | S3-compatible | 5 GB | The cap is where multipart upload becomes mandatory. The secret key is stored encrypted next to the provider. |
 
 - The list. `db` is built in: always listed, with no settings, never edited or removed, and its name is reserved.
   Any other provider takes a name matching `^[a-z0-9][a-z0-9-]{0,62}$`, so two buckets or two paths coexist; a backend
   instance belongs to a provider name, not to a kind. Providers live in `core.object_storage_providers` (name, kind,
   settings without the secret, the secret encrypted under the runtime-settings purpose). The table is the change-log
-  aggregate `object-storage`: a list edit reaches every replica through the change log, and the singleton the gate and
-  the backends read is installed by the reconciler's deferred step (and by the boot check). The gate and the backends read
+  aggregate `object-storage`: a list edit reaches every replica through the change log, and the singleton the backends
+  read is installed by the reconciler's deferred step (and by the boot check). Every storage call and the switch read
   that singleton, the admin page and the refusals read the table under the migration mutex, and
   `IFeatureConfig<ObjectStorageConfig>` (feature key `object-storage`) serves `EnsureWritable()` and, when the feature is
   managed, the managed list.
 - Managed list. When the deployment declares `Managed:ObjectStorage` the list comes from that section alone: the
   table is neither read nor written, the reconciler publishes nothing, and the same singleton is installed from the
-  section at boot and on every valid reload, so the gate and the backends read the managed list live (a changed
+  section at boot and on every valid reload, so the backends read the managed list live (a changed
   credential, region or plain secret key applies on the next call, with no change entry). Add, edit and remove are refused with
   `feature_managed`; switching, the migration and purge stay state and work on the managed list. The list must hold the
   active provider, the target of a running migration and the source of a finished migration that is not purged yet. The
@@ -556,7 +553,7 @@ provider is state, not configuration. The kinds are:
   overlap, and purge refuses a source that overlaps the active provider. Endpoints compare after normalisation: an empty
   endpoint and any `amazonaws.com` host are one endpoint, and the scheme case, the default port and a trailing slash are
   ignored. Spelling cannot see aliases (an IP address and a DNS name, a symlink, a bind mount), so the two destructive
-  points also probe identity: before a migration copies (the engine, after the snapshot) and before a purge, a
+  points also probe identity: before a switch copies and before a purge, a
   uniquely named object is written through the target (the active provider for a purge) and read through the source;
   when it is visible the operation is refused with `storage_provider_same_storage` (a failed migration carries it in its
   error) and the probe object is deleted either way. The database is never probed. The source of the last completed
@@ -581,83 +578,68 @@ provider is state, not configuration. The kinds are:
   Add, edit and remove call `EnsureWritable()`; switching and aborting do not.
 
 Caps are overridable per backend through the [runtime settings store](#runtime-settings-store). An unknown backend name
-has an unknown cap, which callers read as "refuse", never as "no cap". Only the caps are cached per replica: they are
-invalidated when the migration history or the active provider changes and when the engine starts a run, and a malformed
-caps blob falls back to the defaults. Provider settings are read from the installed list on every call.
+has an unknown cap, which callers read as "refuse", never as "no cap". Each replica keeps the caps in memory and drops
+them at every reload of the storage state. A malformed caps blob falls back to the defaults. Provider settings are read
+from the installed list on every call.
 
-### Every operation reads the backend from the database
+### Every replica keeps the storage state in memory
 
-Which backend serves a call, and whether a write may run, is read from the database by every storage operation (active
-backend and latest migration row in one snapshot), never from a replica's memory, so a lagging replica cannot write to
-the old backend after a cutover. The cached state is a hint used only for the synchronous size cap.
+Which backend serves a call, and whether a write may run, is a small state in the memory of each replica
+(`ObjectStorageStateCache`): the active backend and the latest migration row. Both are read from the database in one
+statement.
 
-- Calls hold shared gate leases for the operation lifetime. General admission is held only while a call enters; writes
-  also take write admission while entering and hold a shared write lease for the operation. Claim closes write
-  admission and drains write leases; cutover closes general admission and drains every lease.
-- Each admission hold is capped at half the storage-call wait timeout. A postponed claim or cutover is scanned again
-  after a 3, 6, 12, 24, 48, then 60 second backoff, reset to 3 seconds after a completed attempt. Reads continue from
-  the source while a claim waits on write leases.
-- A joined transaction re-enters without admission through its transaction marker, and nested calls through an ambient
-  marker; a joined lease reached from another context without that transaction may still wait for admission. A failed
-  admission statement on a joined application connection is not recovered by the owned-connection cleanup.
-- For the database backend the gate joins the caller's transaction, so object and lease commit or vanish together.
-  Outside a caller's own transaction a call holds the gate on a connection from a pool reserved for storage.
-- No statement waits on a lock: both sides try and retry, so PostgreSQL never queues a shared request behind an
-  exclusive waiter, and a dead host's locks are freed once PostgreSQL drops its connection. The gate is one of the two
-  places a session advisory lock may be taken
-  ([rule](constraints.md#advisory-locks)).
-- Key listing runs under the lease but yields after releasing it, so a caller's own storage calls in the loop never
-  wait on a backend switch.
+- The state is loaded before the first storage call, which waits for it. After that no call waits for the database to
+  learn its backend.
+- A replica loads the state again when the bus message `object_storage_state_changed` arrives, when another replica
+  joins, every 60 seconds, and when a switch asks it to. A reload that fails is logged and keeps the last state.
+- Reads and key listings go to the active backend, also while a switch is open.
+- Writes and deletes are refused with `ObjectStorageMigrationInProgressException` while a switch is open.
+- For the database backend a call inside the caller's own transaction uses that transaction, so the object commits or
+  vanishes with it. Any other call uses a context of its own.
+- A key listing reads all names before it hands out the first one, so a caller may use the storage inside its loop.
+
+A replica that missed the bus message at the end of a switch reads the old backend and refuses writes for up to a
+minute. The old backend keeps its objects until the purge, so those reads still find them.
 
 ### Switching backend
 
-A backend switch snapshots the source, **validates every object fits the target's cap before a single byte moves**
-(naming the first offending namespace, key, size and cap), then copies, verifies and flips in a single transaction.
-The copy step ends by deleting from the target every object the snapshot does not hold, so a target that still has
-objects from a previous migration (a provider switched back to without a purge, or one a failed migration left a partial
-copy on) mirrors the source at cutover and nothing deleted in the meantime comes back. Writes throw a defined migration-in-progress error while a migration runs; reads continue from the source. The old
-backend is retained until an operator explicitly purges it.
+A switch is one row in `core.object_storage_migration` with the status `pending`, `copying`, `done` or `failed`. The
+first two mean that the switch is open. Starting it commits the row and tells the other replicas. Then it asks the
+maintenance step `storage-switch` to run at once ([background work](cluster.md#background-work)); the step also looks
+for an open row every minute. The run, in order:
 
-- A switch is refused when `MigrateExistingData` is false (data is never silently lost), when the target is not
-  registered, when it re-points the same backend, or when a non-terminal migration exists. The migration row and the
-  target configuration commit together, and each backend's configuration lives under its own key, so source and target
-  coexist for the whole migration and resume and rollback still resolve the source.
-- The migration is a resumable state machine stored as text: pending, snapshotting, resnapshotting, copying,
-  verifying, cutover, done, failed. Only done and failed are terminal, and any unrecognised value is non-terminal (fail
-  closed). The snapshot is destructive, so entry uses compare-and-sets that change the value: a self-assigning
-  compare-and-set gives no exclusion under READ COMMITTED, so snapshotting to resnapshotting is a value change exactly
-  one racer wins.
-- The owner's writes are fenced; its claim and cutover stay compare-and-sets. The owner of
-  `object-storage-migration` writes the snapshot's delete (in chunks of 5000 rows), each batch of 500 objects, each
-  progress flush and every status save as a fenced transaction of its own, committing only while it holds the tenure, so
-  a paused former owner cannot overwrite what the new owner snapshotted. The claim and the cutover hold the storage drain
-  (admission locks for up to 30 seconds), which a fence bounded at 5 seconds cannot, so they are ordinary transactions
-  guarded by a compare-and-set on the migration's status. The cutover marks the migration done and updates the runtime
-  settings in one transaction, its status write before the flip: operations that resolved the source finish first, and
-  every later one on any replica sees the target. A refused tenure ends the pass without a failure write; an unknown
-  commit outcome ends it too, and the retry re-reads the row.
-- Fenced transactions need `transaction_timeout` 0 for the role, the database and the session; the cluster library
-  refuses a connection with a non-zero value, which fails the boot migration.
-- An operator can abort a running migration from any replica, though only the owner drives it. The abort is one
-  conditional write that marks the latest migration failed (`Aborted by an operator.`) only while it is unfinished,
-  together with a `storage.migration.aborted` audit entry naming source and target. It does not take the migration
-  mutex, which a claim holds while it waits on the drain, and it is refused in a mixed fleet, because an older engine would overwrite the failed row. A migration that finished first is
-  left alone and the abort answers `storage_abort_nothing_running`; a cutover that is committing holds the row, so the
-  abort waits for it and then finds it done. Every status save and progress flush of the owner, and the step before
-  verification deletes anything (checked under the fence before each batch of deletes), is conditional on the row being
-  unfinished, and the first one that finds it failed ends the pass without writing, so an owner that wakes up late cannot
-  undo the abort or cut over. The owner also reads the row every 5 seconds while a pass runs and cancels the pass when
-  it finds it failed, so a pass stuck in a storage call ends without waiting for that call. Writes resume on the
-  source as soon as the row is failed. What was copied stays in the target until a later migration to it deletes it
-  before verifying.
-- Verification that may be incomplete refuses cutover and leaves the rewind to an operator. Failures are recorded by a
-  fenced write that never overwrites a finished migration. Purge deletes the source only after a done cutover. Starting a
-  switch, claiming it and purging share a mutex, so a purge never runs beside a new copy.
-- Each migrated object has a progress row holding its captured sensitive flag and plaintext size, so a non-sensitive
-  object streams. Migration rows carry a database identity sequence, independent of replica clocks.
-- The maintenance step `storage-switch` runs the open switch, once in the home. A hosted service on every replica polls
-  (up to 60 seconds) to warm the hint and invalidates the three per-replica configuration readers when the backend
-  changed (a stale S3 reader misbehaves).
+1. It sets the row to `copying`.
+2. It asks every active replica, itself included, to read the storage state again and so to refuse writes. When the
+   target is a local folder, it first writes a marker file there, and each replica has to find and read that file. This
+   finds a replica that does not have the folder mounted. A replica that cannot read the file, stopped or did not answer
+   within 10 seconds fails the switch, and the error names it.
+3. It waits 30 seconds, so that writes that were already running can end.
+4. It refuses a target that shares its storage with the source.
+5. It lists the source and checks that every object fits the target's cap. The first one that does not is named with its
+   key, size and cap, and nothing has been copied by then.
+6. It copies every object, with its sensitive flag, and saves the progress every 100 objects.
+7. It lists both sides and compares them. An object that is missing in the target, or a non-sensitive one with another
+   size, fails the switch. Objects that only the target holds are deleted, so an old copy from an earlier switch does not
+   come back.
+8. Under the migration mutex, one transaction sets the row from `copying` to `done` and makes the target the active
+   backend. A bus message tells the other replicas.
+
+- **An interrupted copy starts again.** When the replica that copies stops or dies, the row stays open and the step runs
+  again on a replica that is active. It copies everything from the start. No progress is kept per object.
+- **Any other error ends the switch.** The row turns `failed` with the reason, the source stays the active backend and
+  writes work again. Nothing repeats a failed switch by itself: a person reads the reason and starts it again.
+- **The comparison sees names and sizes only.** A write that runs longer than the 30 seconds is lost for the target when
+  it ends after the comparison, or when it changes an object that was already copied without changing its size.
+- **An abort works from any replica.** It is one conditional update that sets an open row to `failed`, with a
+  `storage.migration.aborted` audit entry that names source and target. It takes no mutex. The run ends without a change
+  at its next progress save, or at the last step, because each of these updates expects the row to be `copying`. An abort
+  that finds no open row answers `storage_abort_nothing_running`.
+- **A switch is refused** when `migrateExistingData` is false, when the target is unknown or already active, when a
+  switch is open, or when the replica that takes the request cannot write to the target folder.
+- **Starting a switch, the provider edits and the purge exclude each other** through the migration mutex, a
+  transaction-scoped advisory lock. A request that finds it held answers `storage_busy`. The last step of a switch waits for it.
+- **The purge** deletes the objects of the source of the last finished switch and marks that switch purged. Only a person
+  starts it. Until then the old backend keeps everything it held at the switch.
 
 What stays relational: structured per-field integration configuration surfaced in the admin interface, live workflow
 execution state (it needs transactional guarantees with other tables), helper configuration whose dependency tracking is
@@ -882,7 +864,7 @@ per-workflow or bundle export, and automation patterns by blueprints. See
 | A metric never appears in the hourly aggregate | The aggregate holds rows with a numeric value only; text and boolean metrics are excluded by design. |
 | Telemetry timestamps sit up to two minutes before or after the ingestion log line | The row is recorded under the device's own timestamp when it lies within `TelemetryIngest:SourceTimeWindow` of receipt; a clock further off is recorded at receive time. |
 | A reading is stored twice during a Redis outage | Cross-replica de-duplication fails open; each replica stores its copy, and the duplicate is counted. |
-| Disk grows without bound on a telemetry table | Two hypertables (integration events and webhook invocations) ship with no retention policy, and the application settings do not enforce retention; the database job does. |
+| Disk grows without bound on a telemetry table | The retention job of that hypertable is missing or fails in the database. The application settings do not enforce retention; the database job does. |
 | Audit cleanup spikes CPU rather than dropping chunks | Audit retention is a bulk delete on a regular table, so it bloats. |
 | Replicas collide on start-up with duplicate-key errors | Several are applying schema and seed at once without the boot lock; the lock serialises them and the loser re-runs the idempotent initializer. |
 | Devices and their history are gone after a plugin was removed | The removal was an instance delete: every source of those devices belonged to that instance, so the aggregates were hard-deleted and the sweep removed their history. Devices with a second source only lost that source. Uninstalling the type cascades nothing and is refused while any instance exists. |

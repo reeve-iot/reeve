@@ -355,6 +355,15 @@ in its status report and listed on the Cluster tab; advisory, so a kind may brie
 takes the kind and stops it when the kind is lost, and `JobUnit` runs a periodic job's loop only while the kind is
 owned. Both retry a start that throws, with a growing backoff, until the kind is lost.
 
+**Maintenance step** (also background step) — one piece of periodic work of the home, such as a clean-up or the repository
+sync: a class that does the work once, with a period and a time limit. **Maintenance grain** — the one grain that runs all
+steps for the whole home, on one replica at a time. The box "Background work" on the Cluster tab lists the steps.
+
+**Repository sync grain** — the grain that runs every sync of one repository or index, one after another.
+
+**Storage switch** — the move of all objects from the active object storage provider to another one. While it is open, writes
+to the object storage are refused.
+
 **Held mutex** (`ClusterMutex`) — a per-key exclusion whose holder lives outside a unit: a held slot of the cluster
 library with a limit of one, a 30 s time to live and a renewal every 10 s. Its `Lost` token fires, for good, at a fence,
 at drain start, when its renewal is refused or overdue, and at disposal; the holder stops its work and then releases.

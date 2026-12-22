@@ -144,7 +144,7 @@ Plugin install and instance changes, config and repair flows, the recovery resta
 | Cross-replica commands | Opening a Matter bridge pairing window, rotating its code and removing a fabric answer 200 only once the bridge's own report shows the result, whichever replica served the call and whichever holds the bridge link. A resync answers 200 once the link holder has requested the rebuild. A replica that holds the link unit without a live link answers 400. When no replica holds the unit (as on a single node in safe mode), the call waits up to 10 s and answers 503. A 504 means the bridge did not report in time and the outcome is unknown. A 503 with `Retry-After: 1` means no replica held the link, or its holder was busy or unreachable, so nothing ran. A plugin configuration change, disable or uninstall is answered once every serving replica has applied it. |
 | Device source removal notice | When an operator removes a device source or a whole device, the replica that served the DELETE tells the owning plugin (if it implements `IDeviceSourceRemovalHandler`) once the removal has committed, from a detached task bounded to 30 s. A replica that stops between the commit and the call, a timeout or a plugin failure leaves the plugin untold, and nothing retries. |
 | Plugin permission grants | A permission change reaches every replica through the `plugin_grant` generation, in effect on a serving replica when the write is acknowledged. Each replica reloads every instance of that type that disagrees with the row, and rebuilds disagreeing plugin alert subscribers. Until the reload runs, the replica does not dispatch to a disagreeing facade. The convergence repeats at doubling intervals (`Plugins:TypeCatchUpRetryDelay` up to `Plugins:TypeCatchUpRetryMaxDelay`) until everything agrees. A reload that failed after it stopped the instance is left to the recovery sweep (`Plugins:InstanceSweepInterval`, 60 s). An unreadable grant row keeps the old grant until the database answers. A start whose grant identity could not be resolved runs on an empty grant until the next generation or restart corrects it. The reload is a stop and start, so a plugin holding work between calls loses it. |
-| Object-storage backend switch | Writes are refused from the moment a switch is accepted, while reads continue from the source through the claim. Cutover changes the active backend only after all storage leases drain, and long leases postpone a drain to a later scan. |
+| Object-storage backend switch | Each replica keeps in memory which backend is active and whether a switch is open. A message from the replica that changed it arrives within moments. A replica that missed it follows within a minute; until then it reads the old backend and refuses writes. Nothing is copied before every active replica has confirmed that it refuses writes ([object-storage backend switch](#object-storage-backend-switch)). |
 | Camera viewer budget | Held slots in PostgreSQL, counted inside the statement that grants one, so replicas do not over-admit outside a fence or a rolling update. A database error or an unknown commit still admits the viewer (the limiter degrades open). A replica that is not serving refuses it. |
 
 ## Single-replica ownership costs
@@ -174,20 +174,20 @@ PostgreSQL arbitrates ownership, liveness and held slots, so a partition collaps
 
 Locks that guard owned work (plugin operations, plugin connections, workflow runs, the workloads engine) are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
 
-Session advisory locks remain only for the boot steps (`BootLock`: the database initializer and the demo seed). These run before the replica serves or outside its fence. They need a database session that belongs to their client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
+One session advisory lock remains, the one of the database initializer (`BootLock`), which runs before the replica serves. It needs a database session that belongs to its client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
 
 The database initializer creates the first data-protection key before any replica loads its key ring, under a transaction-scoped advisory lock. Serving replicas also run this check at boot when migrations are disabled. The lock makes concurrent replicas create at most one replacement when all stored keys have expired or been revoked. A serving replica that cannot reach PostgreSQL fails through the counted boot-failure path rather than starting with a private key ring.
 
-Each replica is a member of the cluster library, which holds its lease and its status sections. Reeve elects no coordinator and keeps no assignment map. Work that must run on one replica is a unit kind registered with the cluster library, which places it. Placement is best-effort and correctness is hard: churn at the placement layer can cause a brief gap or a duplicated attempt, never double execution.
+Each replica is a member of the cluster library, which holds its lease and its status sections. Reeve elects no coordinator and keeps no assignment map. Work that must run on one replica is a unit kind registered with the cluster library, which places it, or a [background step](#background-steps). Placement is best-effort and correctness is hard: churn at the placement layer can cause a brief gap or a duplicated attempt, never double execution.
 
 ### Placed unit kinds
 
-These unit kinds are registered on every replica and placed by the cluster library.
+These unit kinds are registered on every replica and placed by the cluster library. Periodic clean-up and refresh work is not among them: it runs as [background steps](#background-steps).
 
 | Group | Kinds |
 |---|---|
 | Workloads and devices | the presence sweep (which also keeps the session-outage streaks) and the observation sweep |
-| Plugins and repositories | the plugin artifact store repair |
+| Plugins | the plugin artifact store repair |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
 | Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
@@ -210,30 +210,55 @@ Each job asks the library whether the replica still owns the kind immediately be
 | `trusted-keys-revalidation` | Once at the start of the tenure, then every 30 seconds. It revalidates the installed signatures only when the hash of the trusted and revoked keys differs from the last one it revalidated, and is the only writer of that hash. A key write through the API wakes it (a hint on the cluster bus), so the recorded verdicts follow within seconds. A failing pass is retried on the same list after 30 seconds, then after twice as long, to at most 15 minutes, and a changed list runs at once. |
 | `plugin-pool-follower` | Once at the start of the tenure, then every minute. It starts the plugin pools' update when it widens nothing ([updating the pools](plugin-pools.md#updating-the-pools)) |
 
+The trigger host stops firing its schedule-driven and inbound triggers when the stop begins and disarms them when it loses the kind. Triggers fed by a per-replica ingest feed stay armed on every replica.
+
+The Matter bridge link holds the tenure itself. How its commands behave across replicas is in [the Matter bridge guide](matter-bridge.md#how-commands-behave-across-replicas).
+
+### Background steps
+
+Periodic clean-up and refresh work is a list of steps. One replica runs them all for the whole home, and another one takes over when it stops. After such a move, and after a restart, every step runs once within the first minute. That is safe, because every step can be repeated.
+
+System status, tab Cluster, box "Background work" shows each step with its last success, its next run and its last error. The times start again when the work moves to another replica. A step that keeps failing is tried again after five minutes at the latest, and after an hour without a success it raises the alert `background.step_failing` ([alerts](../reference/alerts.md)). How the steps work inside is in [the cluster architecture](../architecture/cluster.md#background-work).
+
+| Step | In the box | Period | What you notice |
+|---|---|---|---|
+| `catalogue` | Sync the repositories | 1 minute | Plugin, blueprint and widget repositories and indexes that are due are synced: 6 hours after a success, and 5, 10, 20 minutes and so on up to 6 hours after failures. A failed repository shows its error on its own row and does not make the step fail. |
+| `storage-switch` | Switch the file store | 1 minute, and at once when you press Switch | Runs an open switch of the object storage. |
+| `discovery-scan` | Scan the network for devices | `Discovery:IntervalSeconds` (5 minutes), and on "Scan now" | New devices appear among the discovered devices. The network of the replica that runs the step is scanned. |
+| `secret-references` | Check the secrets for changes | `SecretReferences:RefreshIntervalSeconds` (15 minutes), and on "Refresh secret references" | A plugin restarts once when a secret it uses has changed. |
+| `command-clean-up` | Close and delete old device commands | 1 minute | A device command without an outcome after 5 minutes reads as timed out. Commands older than 90 days are deleted. |
+| `onboarding-sessions` | Close expired device setups | 1 minute | A device setup that nobody finished ends as expired or failed. Old ones are deleted. |
+| `device-follow-ups` | Follow up on changed devices | 1 minute | Alerts about devices are raised and cleared, and automations that use a removed device stop. |
+| `device-model-retention` | Delete retired devices | 1 hour | Old model events and retired devices are deleted. |
+| `device-history-orphans` | Delete the history of removed devices | 10 minutes, 1 minute while there is more | The history of removed devices is deleted. |
+| `media-paths` | Remove unused camera streams | 5 minutes, 1 minute while a path is in use | Camera paths that no camera needs any more leave the media plane. |
+| `workload-orphans` | Remove workloads without a plugin | `Workloads:OrphanSweep:Interval` (5 minutes) | Workloads that no plugin and no application owns are removed. The step is missing from the list when `Workloads:OrphanSweep:Enabled` is `false`. |
+| `storage-class-seed` | Set the storage class of workloads | 1 day | `Workloads:DefaultStorageClassName` is written to the workload settings while they have never been saved. |
+| `blueprint-validation` | Check the installed blueprints | 1 day | An installed blueprint that names a device or another part that is gone turns `BindingError`, and its workflow is switched off. |
+| `discovery-clean-up` | Delete old discovered devices | 1 day | Discovered devices that have expired are deleted. |
+| `audit-retention` | Delete old audit entries | 1 day | Audit entries older than `Audit:RetentionDays` are deleted. |
+| `blocked-egress-retention` | Delete old blocked requests | 1 day | Old entries of blocked requests are deleted. |
+| `idle-sign-ins` | Keep unused plugin sign-ins alive | 1 day | A plugin sign-in that was not renewed for 7 days is renewed, so it does not lapse. |
+
+A daily step has no fixed hour. It runs a day after its last run, counted from the last start or move of the background work.
+
 **Secret reference refresh.** The step `secret-references` runs once in the home, on its interval and on `POST /api/secrets/references/refresh` on any replica. It asks every replica to read the referenced secrets again and restarts each affected plugin instance once, after all of them did.
 
 - The call waits for the pass and answers `202`, or `503` with the reason when the pass failed. A request during a pass is served by one more pass after it. Past the proxy read timeout of 120 s the browser sees a `504` while the refresh still completes.
 - A replica that does not answer within 60 s is named in the log, and the pass goes on without it. If it was the only one that held the old value, restart the plugins that use the secret.
 
-Demo content is seeded by one run at a time for the whole installation, not inside the request that asks for it. A start while a run is active answers that run. Any replica answers the state of the last run. When the replica that carries the run stops, the run fails with "The run was interrupted by a restart. Start it again.", and a new run reuses what it left. The devices count as synced only when they appear in the database within 30 s. When the plugin instance cannot run, the outcome says why.
+**Demo content.** It is not a step. It is seeded by one run at a time for the whole installation, not inside the request that asks for it. A start while a run is active answers that run. Any replica answers the state of the last run. When the replica that carries the run stops, the run fails with "The run was interrupted by a restart. Start it again.", and a new run reuses what it left. The devices count as synced only when they appear in the database within 30 s. When the plugin instance cannot run, the outcome says why.
 
-An object-storage backend switch is run by the maintenance step `storage-switch`, which runs once in the home and has no
-time limit. A switch asked of any replica starts the step at once; if that request does not reach it, the step takes the
-switch up within a minute. When the replica that copies stops, the switch stays open and the next run copies again from
-the start. A switch that fails is shown on the Object storage page and does not run again by itself. An abort asked of
-any replica marks the switch failed directly, and the run ends at its next progress save. A replica in safe mode runs no
-maintenance steps, so a switch waits while every replica is in safe mode.
+**Storage switch.** The step `storage-switch` has no time limit. A switch asked of any replica starts the step at once; if that request does not reach it, the step takes the switch up within a minute. When the replica that copies stops, the switch stays open and the next run copies again from the start. A switch that fails is shown on the Object storage page, not as a failed step, and does not run again by itself. An abort asked of any replica marks the switch failed directly, and the run ends at its next progress save. See [object-storage backend switch](#object-storage-backend-switch).
 
-The trigger host stops firing its schedule-driven and inbound triggers when the stop begins and disarms them when it loses the kind. Triggers fed by a per-replica ingest feed stay armed on every replica.
-
-The Matter bridge link holds the tenure itself. How its commands behave across replicas is in [the Matter bridge guide](matter-bridge.md#how-commands-behave-across-replicas).
+A replica in safe mode runs no steps. While every replica is in safe mode, none runs and a switch waits.
 
 ### The workloads engine
 
 The workload library's reconciler, watch plane, retained-volume scan and repairs run under a leader the library elects
 itself. That leadership makes a node the leader of nothing else: the node that leads plugin communication does not have
-to lead the workloads. The host's own workload units (presence, orphan and observation sweeps) are placed by the cluster
-library as above.
+to lead the workloads. The host's own presence and observation sweeps are placed by the cluster library, and the
+orphan sweep is a [background step](#background-steps).
 
 The leadership is a held mutex with the key `workloads-engine`. It is taken only once the replica serves, and renewed every 10 s. It ends at its time to live after a crash, so failover after a lost node takes up to about 35 s (the 30 s time to live plus the engine's 5 s retry). A fence ends it at fence step 3. The engine stops its units on `Lost`, and the overlap is the units' stop time beyond that step, including the container actions and workload row writes of the passes in flight. A draining replica loses it at drain start: the engine stops its units first, then resigns, and only then can a peer lead. After readmission the engine elects again.
 
@@ -264,13 +289,13 @@ A readmitted replica takes new tenures. The units it held start again only if th
 
 **What can overlap a peer after a fence.** A peer can start once fence step 3 has passed. Work on the fenced replica that has not stopped by then overlaps it:
 
-- a unit with an effect outside the cluster (the Matter bridge link, alert delivery, the recovery override announcement, the secret fetch): one call already past its ownership check
+- a unit with an effect outside the cluster (the Matter bridge link, alert delivery, the recovery override announcement): one call already past its ownership check
 - the workloads engine: its units' stop time beyond step 3, with the container actions and workload row writes of the passes in flight
 - the workload lock: the rest of one provider switch
 - a plugin connection: its close time when it observes `Lost`, or its poll interval plus its close time when it polls `IsStillOwnedAsync`
 - a `Single` workflow run: up to 10 s of non-dispatch steps after step 0, plus the step's cancel time
 - the workflow library's sweeps: the rest of one pass
-- a plugin install, update, sync or retention pass, a broadcast apply on one replica, or the creation of an instance under the update-start lock: one step
+- a plugin install, update or retention pass, a broadcast apply on one replica, or the creation of an instance under the update-start lock: one step
 - a config or repair flow: nothing, because a step that finishes after a peer adopted the flow is not written
 
 At a drain the mutex holders do not overlap, because each releases only after its effects stopped. A unit whose stop runs past `StopBudget` can overlap its successor by one call already past its check.
@@ -349,7 +374,7 @@ With a synchronous PostgreSQL standby a commit waits for the standby before it i
 | A replica in safe mode | See [below](#a-replica-in-safe-mode). |
 | The workflow debugger | The paused run lives in the memory of the replica that executes it. A step, resume or kill arriving on another replica is published over Redis and applied by the replica holding the run, and its pause events reach every replica's hub through the backplane. A command lost to a Redis disconnect does nothing: the run stays paused until the command is sent again or the orphan timeout kills it. A replica that dies mid-run takes the run with it. |
 | Sign-in and second-factor limits | Every attempt counter, challenge and one-time token, and every named rate-limit budget, is counted or consumed in one atomic step in Redis or PostgreSQL, so requests spread across replicas get no more tries than one replica allows. The named budgets and the failed-login gate fail closed while Redis does not answer. The global concurrency cap and the workload handshake limiter are per replica, because they guard that replica's own connection pool and crypto work. |
-| Object-storage backend switch | Decided in the database on every storage call ([object-storage backend switch](#object-storage-backend-switch)). |
+| Object-storage backend switch | One replica copies, and every active replica has to take part ([object-storage backend switch](#object-storage-backend-switch)). |
 | Plugin object storage | Shared across replicas but last-write-wins with no version precondition. Pair it with a lease when mutual exclusion matters. A filesystem backend makes it per replica. |
 | MQTT client ids of plugins | Must be replica-unique; a plugin derives them from `ReplicaId` ([replica identity](#replica-identity-and-status)). For a plugin that has one copy, `ReplicaId` is the id of the replica that answered the instance's spec (its binding's home), which changes when the instance reloads. An id derived from it stays unique because there is one copy. |
 | Telemetry | No replica is elected to write it ([telemetry de-duplication](#telemetry-de-duplication)). |
@@ -657,18 +682,16 @@ A fenced replica stops its unit kinds at fence step 0 and leaves the rest of the
 Its plugin instances keep running and receiving device events, so an automation fired by an event that only the fenced
 replica hears does not run during the fence. An event a peer also hears runs there. A plugin connection lease reads lost
 from fence step 0: a plugin that observes `IPluginConnectionLease.Lost` or polls `IsStillOwnedAsync` closes its connection and disposes the lease,
-after which a peer may take the device. The plugin operation locks read lost from step 0 too, so an install, update,
-sync or retention pass stops at its next step. The demo seed's boot lock stays held, because it is taken only at boot.
-A fire queued just before the fence is dropped. Two races remain at the instant of the fence: an alert delivery
-already in flight spends an attempt, and the boot-time demo seeder can try to start an instance that is already
-running.
+after which a peer may take the device. The plugin operation locks read lost from step 0 too, so an install, update
+or retention pass stops at its next step. A fire queued just before the fence is dropped. One race remains at the
+instant of the fence: an alert delivery already in flight spends an attempt.
 
 ### A replica in safe mode
 
 A replica in safe mode is fenced on the host side. `/health/ready` answers 503, so on Kubernetes the Service drops it, and a middleware refuses every request outside the fenced-member exemptions with 503 `replica_not_serving`. Compose's balancer ignores readiness, so there only the refusal applies. It stays `Serving` in the cluster library, so a peer's Cluster tab lists it and restarts it over the member ask. A lone replica is not reachable through the Service until it restarts. See [troubleshooting](troubleshooting.md#a-single-replica-in-safe-mode-on-kubernetes).
 
 - It does not take the workloads-engine mutex. It advertises the `safe-mode` capability before it joins, and the placer
-  gives it no kind that forbids it. The trigger host, alert delivery, the secret rotation, the
+  gives it no kind that forbids it. The trigger host, alert delivery, the
   artifact-store repair, the Matter bridge link, the config-flow
   reconciliation, the baby monitor and `plugin-pool-follower` run on a peer. A lone replica in safe mode leaves those unowned and keeps running
   the database-only kinds.
@@ -719,7 +742,7 @@ The sequence around it, a full stop, is in [upgrading](upgrading.md#rolling-back
 
 An object-storage backend switch holds on any number of replicas. Every replica keeps the active backend and the open switch in memory, reads both from the database before its first storage call, and reads them again when a peer announces a change and at least once a minute. Before anything is copied, every active replica is asked to read that state again and, for a filesystem target, to read a file the running replica just wrote there. A replica that cannot, or does not answer within 10 seconds, fails the switch, and the error names it. Purge the old backend a minute after the admin page shows the migration done, when no replica reads it any more. Do not switch backends during a rolling update, since a replica still on an older release does not take part. The provider list is a change-log aggregate (`object-storage`): adding, editing or removing a provider reaches every replica through the change log without polling.
 
-- From the moment every replica answered, writes are refused everywhere. The copy starts 30 seconds later, so a write that was already running ends first and is part of what is copied. A write that still lands afterwards makes the final comparison fail the switch and name the object.
+- From the moment every replica answered, writes are refused everywhere. The copy starts 30 seconds later, so a write that was already running ends first and is part of what is copied. A write that runs longer can fail the switch, which then names the object, or be missing in the new backend, because the final comparison sees only names and sizes. Start a switch while no large upload is running.
 - A switch whose replica stops keeps its place: the next run of the maintenance step `storage-switch` starts the copy again from the beginning, and what the target holds in excess is deleted before the switch ends.
 - While a migration runs, object-storage writes are blocked, so an install refuses with `artifact_store_migrating` and a `503` until it finishes. Reads reach the source backend throughout, so a cold replica can still boot from a stored artifact.
 - A replica that missed the announcement of the end keeps reading the old backend and refusing writes for up to a minute.

@@ -3278,16 +3278,15 @@ object, an upload and a key listing, and a WebRTC session of a camera plugin, wi
 own](#a-pooled-instances-webrtc-sessions). A binding holds at most 64 handles in all, of which at most 4 are uploads, and the one that would exceed a limit is
 refused `limit_reached`, naming the resource `handles` or `uploads`. At most 48 WebRTC sessions of an instance are open
 at a replica, which the viewer seats of the instance count ([the sessions](#a-pooled-instances-webrtc-sessions)). An
-upload is capped on its own because it holds the storage gate's lease from its open until its end, and the lease is a
-database connection inside a transaction for every backend. A lease that is held delays the drain of a storage
-migration, so an upload is bounded twice more: the bindings of one pool replica hold at most 16 uploads together
+upload is capped on its own because the storage reads it from its open until its end, so it holds resources of the
+backend all that time, and one that runs into a [storage switch](data.md#switching-backend) can fail the switch or be
+missing in the new backend. An upload is therefore bounded twice more: the bindings of one pool replica hold at most 16 uploads together
 (`MaxUploadsPerReplica`), and the seventeenth is refused `limit_reached` for the resource `replica-uploads` until one
 ends by commit, close, idle timeout, lifetime or unbinding; and an upload lives at most 15 minutes from its open
 (`UploadLifetime`), however steadily it is fed. A second call on a handle that another call is using is refused
 `handle_busy`. The backend logs at Information the closing of a handle for idleness and, with a different message, its
 closing at the lifetime, naming the subject of the binding (an instance id, or the subject id of a scope), the handle
-and the limit. A replica's place of an upload returns when its disposal has ended, which is after its storage hold is
-released.
+and the limit. A replica's place of an upload returns when its disposal has ended.
 
 A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
 `handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of

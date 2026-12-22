@@ -285,12 +285,12 @@ at render time for this reason; a value passed through `backend.extraEnv` goes a
 | `REEVE_PRIMARY_DB_CONNECTION` | unset | Design-time only: the connection string the EF tooling's context factory uses. The running host never reads it |
 
 **Budget the connections.** Every pool counts against the server's `max_connections` on every replica: the
-primary pool, the object-storage pool, the optional replica pool, and the cluster library's own pools (four
+primary pool, the optional replica pool, and the cluster library's own pools (four
 bounded by `Database:Pool:MaxSize` for membership, member writes, acknowledgements and the owned store, a
 renewal pool of 8, a read-index pool of 16, and unpooled applier connections; real use is a handful, but
 budget for the caps). Keep each pool's maximum at most 80 percent of `max_connections`, less superuser slots,
 health probes and backup tooling. The Compose stack runs Postgres with `max_connections=100`; raise it
-together with both pools.
+together with the pools.
 
 Migrations run under a distributed initialiser lock, so one replica initialises while the others wait and
 retry. The initialiser refuses to boot on model drift no migration describes. An unknown migration id after the last
@@ -807,7 +807,7 @@ The settings of the workload gateway, the orchestrator, the plugin roll and obse
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Discovery:IntervalSeconds` | `300` | Sweep cadence |
+| `Discovery:IntervalSeconds` | `300` | How often the step `discovery-scan` scans |
 | `Discovery:CandidateTtlMinutes` | `60` | How long an unclaimed candidate survives |
 | `Discovery:MaxCandidates` | `1000` | Candidates kept at once |
 | `Discovery:InventoryTtlMinutes` | `10080` | How long a hardware-inventory row counts as present. Only a manual scan stamps rows, so a device unplugged right after a scan is still offered for a week |
@@ -822,8 +822,8 @@ a remote forwarder.
 
 ## Onboarding
 
-Device onboarding sessions are stored in the database and shared by every replica; one replica runs their
-maintenance sweeps.
+Device onboarding sessions are stored in the database and shared by every replica. The step `onboarding-sessions` ends
+expired ones, once in the home.
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -890,7 +890,7 @@ alert catalogue.
 | `TelemetryIngest:SourceTimeWindow` | `00:02:00` | Above zero, at most a day. A reading is stored under the device's own timestamp only when that lies this close to the moment it was received, in either direction, and is no further than this behind the series' latest stored reading. Otherwise it is stored under the receive time. The same window bounds how current device state is ordered and how far ahead of receipt a device time can keep state fresh. A wider window keeps more readings at their true time but lets a skewed bridge clock move rows into another billing period |
 | `TelemetryIngest:CopyDedupWindow` | `00:00:03` | Above zero, at most a minute. Applies at every replica count. How long an untimed reading claim is kept, so another replica hearing the same message does not store it again. A repeat in the holder's own stream stays eligible to store |
 | `TelemetryIngest:CopyClaimCommitWindow` | `00:00:30` | Above the dedup window, at most an hour. How long a claim is held while its batch commits; after the commit it expires at `CopyDedupWindow` from the reading time. A process killed mid-batch holds its claim this long |
-| `Audit:RetentionDays` | `365` | 1-3650. Enforced by a daily bulk delete, starting at boot |
+| `Audit:RetentionDays` | `365` | 1-3650. Enforced by the daily step `audit-retention`, which also runs after every start |
 | `Alerts:Retention` | `30.00:00:00` | How long an alert whose condition has ended is kept after it was last seen; between `1.00:00:00` and `3650.00:00:00`, and a value outside that range stops start-up. An alert whose condition is still active is never purged, and silences and snoozes outlive the alert row |
 | `DeviceModel:EventRetention` | `30.00:00:00` | Retention for model events and finished jobs; between `1.00:00:00` and `3650.00:00:00` |
 | `DeviceModel:RedescribeCallTimeout` | `00:02:00` | Longest one plugin redescribe call may take |
@@ -910,8 +910,7 @@ alert catalogue.
 
 **The analytics retention settings are descriptive only.** Nothing at runtime reads them; the database job enforces
 retention. Change the policy in the database *and* the setting, or the configuration file misleads the next
-operator. Several history tables ship with no retention policy at all (integration events, user locations, webhook
-invocations) and grow until you add one.
+operator. Every history table and its policy is listed in [time-series storage](../architecture/data.md#time-series-storage).
 
 ### Workflow version history
 

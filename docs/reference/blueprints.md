@@ -242,7 +242,7 @@ the `403`, shows the checkbox with the named nodes and sends the action again wi
 | `BindingError` | At least one binding no longer resolves. The workflow is disabled by detaching its triggers, and the page shows a banner with a Repair action. |
 | `Disabled` | Administratively disabled. |
 
-A background service re-validates every active installation daily and flips stale ones to `BindingError`. An
+The maintenance step `blueprint-validation` re-validates every active installation daily and flips stale ones to `BindingError`. An
 installation whose blueprint left the catalogue keeps its status, and update and repair answer `404` for it. A manual
 endpoint runs the same pass on demand, rate-limited per user.
 

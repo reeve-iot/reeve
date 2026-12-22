@@ -758,7 +758,7 @@ never on a row count, and an unresolvable upstream leaves the live data untouche
 
 A gate in front of a user-visible or safety-relevant effect (viewer slots, trigger cooldowns, window claims,
 baby-monitor alert checks, state freshness) admits on any answer it cannot act on and logs once. A step that
-deletes or rewrites durable data (the blueprint catalogue swap, the object-storage migration, the media-plane
+deletes or rewrites durable data (the blueprint catalogue swap, the object-storage switch, the media-plane
 sweep, device-model rewrites) refuses on anything unconfirmed. Duplicates are preferred to silence, and inaction
 to loss.
 
@@ -848,7 +848,11 @@ from `HomeSingletonGrain`. A new one needs three things: a grain interface of it
 sure the grain runs, at its start and whenever the set of active replicas changes, and a reminder wakes it every
 minute besides. No feature adds a lease, an ownership row or an election of its own.
 
-A piece of work runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
+Periodic work of the home needs no singleton of its own. It is a
+[maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which the one maintenance grain runs. A new home
+singleton is for work that has to keep state or connections between its runs.
+
+A piece of work of `Every` runs at once and then per period, and never overlaps with itself. One that throws is logged, shown by
 `Report()` and runs again at its next period. It passes on the token it receives: the token is cancelled when the
 grain stops, and the stop waits for the work to end, so work that ignores it holds up the stop of the replica. What a
 grain needs around its work goes into `OnStartingAsync` and `OnStoppingAsync`; a start that throws fails the
@@ -857,6 +861,35 @@ activation, is not followed by a stop and is tried again.
 Two copies can run for a moment while a silo is dying, because the replica that is cut off does not know yet that it
 was replaced. Work whose effect must not happen twice therefore claims it with a conditional `UPDATE` in the database
 first. No secret goes into the state of a grain, which is stored in plain text.
+
+### Periodic work of the home is a maintenance step
+
+A new periodic job that must run once in the home is a class that implements `IMaintenanceStep` and one
+`AddMaintenanceStep<T>(name, period, timeLimit)` line ([how to add one](cluster.md#adding-a-step)). It brings no loop,
+timer, lease or retry of its own.
+
+- A step can be repeated at any time and can run twice for a moment. Its effects are idempotent or claimed with a
+  conditional `UPDATE`.
+- A step throws when it fails, so that the failure is shown and raises the alert. It never logs an error and reports
+  success.
+- A step passes on its token, which fires at the time limit and at the stop of the process.
+
+### A grain that syncs a repository is never called back
+
+Work that excludes a second run for the same thing, and that no other thing has to wait for, is a grain with that thing
+as its key. The repository sync grains (`IRepositorySyncGrain`) and the sign-in grains (`IPluginOAuthGrain`) are such
+grains. They are not reentrant. Sync calls go from an index to its repositories and from a repository to the
+installation of plugin updates, never the other way: code that installs or updates a plugin does not start a repository
+sync. A sign-in grain answers how the refresh ended, never with a token.
+
+### A storage switch copies only after every replica refuses writes
+
+Code reaches the object storage through `IObjectStorage`, which reads the active backend and the open switch from the
+replica's memory on every call. A caller does not remember the backend or the answer of an earlier call. A write or delete is refused with
+`ObjectStorageMigrationInProgressException` while a switch is open, and the caller passes that on as "try again later".
+The switch copies only after every active replica has confirmed that it knows the switch, and the last step is one
+conditional update of an unfinished switch ([switching backend](data.md#switching-backend)). A replica that does not
+answer fails the switch; it is never skipped.
 
 ### The silo never starts in safe mode
 
@@ -888,7 +921,7 @@ What a user may see or do is decided from the `access` state of the generation t
 
 ### Exclusive work is placed by the cluster library
 
-Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Work that must run on one replica is a unit kind registered with the library, which places it on one serving replica. Every kind needs an eligibility filter: a kind that skips in safe mode or needs a running plugin forbids the `safe-mode` capability (`SafeModeCapability.NotInSafeMode`), and a database-only kind takes `SafeModeCapability.Anywhere`. A periodic driver that must run once per cluster is a unit kind. Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
+Every replica, a single replica included, is a member of the cluster library. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Exclusive work that is bound to the tenure of a serving replica (the trigger host, the Matter bridge link, alert delivery) is a unit kind registered with the library, which places it on one serving replica. New periodic work is not a unit kind but a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step). Every kind needs an eligibility filter: a kind that skips in safe mode or needs a running plugin forbids the `safe-mode` capability (`SafeModeCapability.NotInSafeMode`), and a database-only kind takes `SafeModeCapability.Anywhere`. Placement churn may cause a brief gap or a repeated attempt, never double execution. A unit with an effect outside the cluster checks its tenure before the effect.
 
 Membership, liveness and each replica's build come only from the library's members. Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`, never on the library's epoch, which also changes on an in-process fence and rejoin.
 
@@ -918,8 +951,8 @@ A tenure is a unit kind's ownership with its fencing token, or a held mutex. A h
 
 How each kind of holder learns of the loss:
 
-- A unit with an external effect (the Matter bridge link, alert delivery, the secret fetch) calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
-- The applied snapshot executor, the plugin grant restore, the trusted keys revalidation and the object-storage migration use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect, reconcile or revalidation repeats.
+- A unit with an external effect (the Matter bridge link, alert delivery) calls `EnsureOwner()` immediately before each effect. It can overlap a peer by one call in flight.
+- The applied snapshot executor, the plugin grant restore and the trusted keys revalidation use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect, reconcile or revalidation repeats.
 - Idempotent units and the trigger host rely on the stop token.
 - Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
 - Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
@@ -932,7 +965,7 @@ How each kind of holder learns of the loss:
 
 The cluster library stops every unit kind at fence step 0, and every held mutex fires `Lost` there. Everything else that acts for the fleet observes the singleton `ReplicaEligibility`, which is turned off at fence step 4. That covers plugin dispatch, the flow submit router and its relayed handlers, the device-model job worker and the trigger fire path. While it is off the replica runs no flow step, adopts no flow, claims no job or trigger fire, and hands no running plugin instance to a caller. Only `ReplicaReadmissionHostedService` turns it on again, after a `Serving` read of the cluster phase taken after the latest fence. Readiness is not an input.
 
-A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
+A new periodic job is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), which a grain runs and a fence does not stop, so a step is safe to repeat. A new per-key exclusion is a held mutex or a grain per key. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
 
 A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path.
 
@@ -1106,7 +1139,7 @@ A contract step expands first: a build stops using the object (the expand, shipp
 
 ### A hot table is never rebuilt in a rolling release
 
-A release that builds an index on, or rewrites, one of these tables is a full-stop release: the telemetry hypertables (`telemetry.device_telemetry`, `device_event_logs`, `device_state_events`, `integration_events`, `media_plane_viewer_negotiations`), `telemetry.device_telemetry_hourly`, `core.user_locations`, `automations.webhook_invocations`, the workflow journal tables and `reeve_cluster.change_log`. The build locks writes from every replica. A migration never builds an index `CONCURRENTLY`, because a concurrent build waits on every open transaction, a peer's wait for the migration lock included, and neither replica migrates.
+A release that builds an index on, or rewrites, one of these tables is a full-stop release: the telemetry hypertables (`telemetry.device_telemetry`, `device_event_logs`, `device_state_events`, `media_plane_viewer_negotiations`), `telemetry.device_telemetry_hourly`, `core.user_locations`, `automations.webhook_invocations`, the workflow journal tables and `reeve_cluster.change_log`. The build locks writes from every replica. A migration never builds an index `CONCURRENTLY`, because a concurrent build waits on every open transaction, a peer's wait for the migration lock included, and neither replica migrates.
 
 ### A frozen name is renamed only by a full-stop release
 
