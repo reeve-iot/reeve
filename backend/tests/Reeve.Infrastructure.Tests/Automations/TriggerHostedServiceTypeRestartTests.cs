@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Automations;
-using Reeve.Application.Bootstrap;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Automations;
@@ -66,7 +65,7 @@ public sealed class TriggerHostedServiceTypeRestartTests
 
         var runner = new TriggerSyncRunner(
             scopeFactory, triggerRegistry, workflowEngine, reloader,
-            new SafeModeState(false, null), NullLogger<TriggerSyncRunner>.Instance,
+            NullLogger<TriggerSyncRunner>.Instance,
             TestTriggerRunDispatcher.Unstarted(), TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), TestTriggerSync.FixedSource(), TestTriggerSync.Serving());

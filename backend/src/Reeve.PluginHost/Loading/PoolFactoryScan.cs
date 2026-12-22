@@ -22,9 +22,6 @@ public static partial class PoolFactoryScan
     public static IReadOnlyList<IWorkflowBlockFactory> BlockFactories(Assembly assembly) =>
         PoolLoadFailures.Translate(() => PluginFactoryScan.BlockFactories(assembly));
 
-    public static IReadOnlyList<ITriggerPluginFactory> TriggerFactories(Assembly assembly) =>
-        PoolLoadFailures.Translate(() => PluginFactoryScan.TriggerFactories(assembly));
-
     public static IReadOnlyList<Type> AlertSubscriberTypes(Assembly assembly) =>
         PoolLoadFailures.Translate(() => PluginFactoryScan.AlertSubscriberTypes(assembly));
 

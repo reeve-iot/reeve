@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Contracts.Serialization;
 using Reeve.Infrastructure.Integrations.MatterBridge;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Cluster;
 
@@ -15,7 +14,6 @@ public sealed class MatterBridgeLiveStateRelay : IMatterBridgeLiveStateRelay, ID
     private readonly IClusterBus bus;
     private readonly ILogger<MatterBridgeLiveStateRelay> logger;
     private readonly Lock sync = new();
-    [SingleNodeState("Local handlers and reconcile callbacks for the bridge link held by this process; state values cross replicas on the cluster bus.")]
     private readonly ConcurrentDictionary<Guid, (Func<MatterBridgeLiveState, CancellationToken, Task> Handler, Func<CancellationToken, Task>? Reconcile)> subscribers = new();
     private IDisposable? busSubscription;
 
