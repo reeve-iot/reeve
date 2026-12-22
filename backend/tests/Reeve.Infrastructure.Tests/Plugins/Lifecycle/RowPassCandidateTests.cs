@@ -43,13 +43,11 @@ public sealed class RowPassCandidateTests : PluginInstanceManagerExitTestBase
         var start = manager.StartInstanceWithResultAsync(id, default);
         (await _rows.NextReadAsync()).Release(new PluginInstanceRow(TypeId, true, 1));
         await entered.Task.WaitAsync(ScriptedRowStore.Guard);
-        IRunningPluginInstances real = manager;
-        var readSeq = real.NextReadSequence();
         var instances = new PublishesAfterRunningSnapshot(manager, release, start);
         var reconciler = new PluginInstanceRowReconciler(instances, NullLogger<PluginInstanceRowReconciler>.Instance);
         var disabled = PluginInstanceState.Build([(id, TypeId, false, 1L)], null);
 
-        var pass = await reconciler.ReconcileFromStateAsync(disabled, readSeq, _ => true, default).WaitAsync(ScriptedRowStore.Guard);
+        var pass = await reconciler.ReconcileFromStateAsync(disabled, _ => true, default).WaitAsync(ScriptedRowStore.Guard);
         await manager.SettledAsync(id).WaitAsync(ScriptedRowStore.Guard);
 
         instances.Published.Should().BeTrue("the start must have published while the pass was collecting its candidates");

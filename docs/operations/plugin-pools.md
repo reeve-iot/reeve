@@ -407,8 +407,8 @@ does](../architecture/plugins.md#a-move-reports) is in the architecture; [what t
 do](troubleshooting.md#a-pool-or-assignment-refusal) is in troubleshooting.
 
 **A pending move.** An instance that still runs in the pool its type left shows "Runs in <pool>" under its type, with
-the reason of the last attempt when one failed. The backend repeats the reload after 15 seconds, then at doubling
-intervals up to 5 minutes, until the instance has moved or the assignment changes; an instance that is not running
+the reason of the last attempt when one failed. The backend repeats the reload after 1, 5 and 15 seconds and
+then every 60 seconds, until the instance has moved or the assignment changes; an instance that is not running
 starts in the new pool at its next start. A refusal found before the old copy stops keeps the instance running where it
 is: the type's build is refused by this host (the entry, its manifest, its factory declaration or its start checks) or
 by the pool's verification, a type with network egress meets `egress_proxy_not_configured`, or the target pool is away

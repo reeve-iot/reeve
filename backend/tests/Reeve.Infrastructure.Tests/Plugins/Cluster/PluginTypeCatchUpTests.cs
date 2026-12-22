@@ -26,7 +26,6 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     private static readonly Guid Repo = Guid.NewGuid();
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ApplyBound = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
     private readonly FakePluginConfigView _store = new();
     private readonly CancellationTokenSource _stopping = new();
@@ -141,19 +140,6 @@ public sealed class PluginTypeCatchUpTests : IDisposable
         _applier.PrepareStarts.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_type_with_an_open_update_intent_is_left_to_its_roll()
-    {
-        _updates.HasOpenUpdateAsync(Type, Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
-        var v1 = State(null, (Type, "1.0.0"));
-        var g = _store.Publish(types: v1);
-        var run = Catch().RunAsync(g, _store.Superseded);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-
-        _applier.PrepareStarts.Should().BeEmpty();
-        _store.Publish(types: State(v1, (Type, "1.0.0"), ("acme.other", "1.0.0")));
-        await run.WaitAsync(Bound);
-    }
 
     [Fact]
     public async Task Nothing_runs_before_boot_finished()
@@ -181,12 +167,9 @@ public sealed class PluginTypeCatchUpTests : IDisposable
         await _applier.Prepared("2.0.0").WaitAsync(Bound);
 
         _applier.Release("2.0.0");
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+
+        (await run.WaitAsync(Bound)).Should().BeFalse("one type is not applied yet");
         _applier.Writes.Should().Equal("2.0.0");
-        _time.Advance(RetryDelay);
-        await _applier.Prepared("1.0.0").WaitAsync(Bound);
-        _applier.Release("1.0.0");
-        await run.WaitAsync(Bound);
     }
 
     [Fact]
@@ -263,36 +246,25 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     }
 
     [Fact]
-    public async Task An_apply_that_fails_is_retried_after_a_backoff_and_converges()
+    public async Task An_apply_that_fails_leaves_the_work_unfinished_and_the_next_run_applies_it()
     {
         _applier.Script("1.0.0", (_, _) => throw new InvalidOperationException("object store fault"));
         var g = _store.Publish(types: State(null, (Type, "1.0.0")));
-        var run = Catch().RunAsync(g, _store.Superseded);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        var catchUp = Catch();
+        (await catchUp.RunAsync(g, _store.Superseded).WaitAsync(Bound)).Should().BeFalse();
 
-        _applier.Attempts("1.0.0").Should().Be(1);
-        _time.Advance(RetryDelay);
-        await _applier.Prepared("1.0.0").WaitAsync(Bound);
-        _applier.Release("1.0.0");
-        await run.WaitAsync(Bound);
-
-        _applier.Writes.Should().Equal("1.0.0");
+        await AppliedOnTheNextRun(catchUp, g);
     }
 
     [Fact]
-    public async Task An_apply_that_did_not_run_for_want_of_the_artifact_is_retried()
+    public async Task An_apply_that_did_not_run_for_want_of_the_artifact_leaves_the_work_unfinished()
     {
         _applier.Script("1.0.0", (_, _) => Task.FromResult(ActivationOutcome.NotRun("1.0.0", DidNotRunReason.NotReady, "artifact not present")));
         var g = _store.Publish(types: State(null, (Type, "1.0.0")));
-        var run = Catch().RunAsync(g, _store.Superseded);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        var catchUp = Catch();
+        (await catchUp.RunAsync(g, _store.Superseded).WaitAsync(Bound)).Should().BeFalse();
 
-        _time.Advance(RetryDelay);
-        await _applier.Prepared("1.0.0").WaitAsync(Bound);
-        _applier.Release("1.0.0");
-        await run.WaitAsync(Bound);
-
-        _applier.Writes.Should().Equal("1.0.0");
+        await AppliedOnTheNextRun(catchUp, g);
     }
 
     [Fact]
@@ -311,36 +283,17 @@ public sealed class PluginTypeCatchUpTests : IDisposable
             return ActivationOutcome.Ran("1.0.0", [], "cancelled before the activation ran", stopping: false);
         });
         var g = _store.Publish(types: State(null, (Type, "1.0.0")));
-        var run = Catch().RunAsync(g, _store.Superseded);
+        var catchUp = Catch();
+        var cutOff = catchUp.RunAsync(g, _store.Superseded);
         await _time.TimerWithDue(ApplyBound).WaitAsync(Bound);
         _time.Advance(ApplyBound);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        (await cutOff.WaitAsync(Bound)).Should().BeFalse();
 
-        _time.Advance(RetryDelay);
+        var run = catchUp.RunAsync(g, _store.Superseded);
         await _applier.Prepared("1.0.0").WaitAsync(Bound);
         _time.Advance(TimeSpan.FromSeconds(30));
 
         _applier.LastToken.IsCancellationRequested.Should().BeFalse("the second attempt may take twice the first bound");
-        _applier.Release("1.0.0");
-        await run.WaitAsync(Bound);
-        _applier.Writes.Should().Equal("1.0.0");
-    }
-
-    [Fact]
-    public async Task The_wait_between_retries_doubles()
-    {
-        _applier.Script("1.0.0", (_, _) => throw new InvalidOperationException("one"), (_, _) => throw new InvalidOperationException("two"));
-        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
-        var run = Catch().RunAsync(g, _store.Superseded);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        _time.Advance(RetryDelay);
-        await _time.TimerWithDue(RetryDelay * 2).WaitAsync(Bound);
-
-        _time.Advance(RetryDelay);
-
-        _applier.Attempts("1.0.0").Should().Be(2, "the second wait is twice the first");
-        _time.Advance(RetryDelay);
-        await _applier.Prepared("1.0.0").WaitAsync(Bound);
         _applier.Release("1.0.0");
         await run.WaitAsync(Bound);
         _applier.Writes.Should().Equal("1.0.0");
@@ -362,54 +315,29 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     }
 
     [Fact]
-    public async Task A_retry_waiting_on_its_backoff_ends_when_a_newer_generation_supersedes_it()
-    {
-        _applier.Script("1.0.0", (_, _) => throw new InvalidOperationException("fault"));
-        var v1 = State(null, (Type, "1.0.0"));
-        var g1 = _store.Publish(types: v1);
-        var run = Catch().RunAsync(g1, _store.Superseded);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-
-        _store.Publish(types: State(v1, (Type, "2.0.0")));
-        await run.WaitAsync(Bound);
-
-        _time.Advance(TimeSpan.FromMinutes(10));
-        _applier.Attempts("1.0.0").Should().Be(1);
-    }
-
-    [Fact]
     public async Task A_type_left_to_its_roll_is_applied_once_the_update_closes()
     {
         _updates.HasOpenUpdateAsync(Type, Arg.Any<CancellationToken>()).Returns(Task.FromResult(true), Task.FromResult(false));
         var g = _store.Publish(types: State(null, (Type, "1.0.0")));
-        var run = Catch().RunAsync(g, _store.Superseded);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        var catchUp = Catch();
+        (await catchUp.RunAsync(g, _store.Superseded).WaitAsync(Bound)).Should().BeFalse();
         _applier.PrepareStarts.Should().BeEmpty();
 
-        _time.Advance(RetryDelay);
-        await _applier.Prepared("1.0.0").WaitAsync(Bound);
-        _applier.Release("1.0.0");
-        await run.WaitAsync(Bound);
-
-        _applier.Writes.Should().Equal("1.0.0");
+        await AppliedOnTheNextRun(catchUp, g);
     }
 
     [Fact]
-    public async Task A_removal_the_peer_deferred_is_retried_until_it_finishes()
+    public async Task A_removal_that_was_put_off_or_failed_leaves_the_work_unfinished_until_it_is_done()
     {
         _applier.OrphanResults(() => true, () => throw new IOException("disk"), () => false);
         var g = _store.Publish(types: PluginTypeState.Build([], [("Acme.Gone", DateTimeOffset.UnixEpoch)], null));
-        var run = Catch().RunAsync(g, _store.Superseded);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        _applier.OrphanCalls.Should().Be(1);
+        var catchUp = Catch();
 
-        _time.Advance(RetryDelay);
-        await _time.TimerWithDue(RetryDelay * 2).WaitAsync(Bound);
-        _applier.OrphanCalls.Should().Be(2);
-        _time.Advance(RetryDelay * 2);
-        await run.WaitAsync(Bound);
+        List<bool> settled = [];
+        for (var run = 0; run < 3; run++)
+            settled.Add(await catchUp.RunAsync(g, _store.Superseded).WaitAsync(Bound));
 
-        _applier.OrphanCalls.Should().Be(3);
+        settled.Should().Equal(false, false, true);
     }
 
     [Fact]
@@ -454,12 +382,9 @@ public sealed class PluginTypeCatchUpTests : IDisposable
     public async Task An_install_that_did_not_take_is_logged_at_warning_with_what_happens_next()
     {
         _applier.Script("1.0.0", (_, _) => Task.FromResult(ActivationOutcome.NotRun("1.0.0", DidNotRunReason.NotReady, "artifact not present")));
-        var v1 = State(null, (Type, "1.0.0"));
-        var g = _store.Publish(types: v1);
-        var run = Catch().RunAsync(g, _store.Superseded);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        _store.Publish(types: State(v1, (Type, "2.0.0")));
-        await run.WaitAsync(Bound);
+        var g = _store.Publish(types: State(null, (Type, "1.0.0")));
+
+        await Catch().RunAsync(g, _store.Superseded).WaitAsync(Bound);
 
         _log.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("artifact not present") && entry.Message.Contains("trying again later"));
     }
@@ -478,6 +403,16 @@ public sealed class PluginTypeCatchUpTests : IDisposable
         _log.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
     }
 
+    private async Task AppliedOnTheNextRun(PluginTypeCatchUp catchUp, PluginConfig config)
+    {
+        var run = catchUp.RunAsync(config, _store.Superseded);
+        await _applier.Prepared("1.0.0").WaitAsync(Bound);
+        _applier.Release("1.0.0");
+
+        (await run.WaitAsync(Bound)).Should().BeTrue();
+        _applier.Writes.Should().Equal("1.0.0");
+    }
+
     private PluginTypeCatchUp Catch()
     {
         var identity = Substitute.For<IReplicaIdentity>();
@@ -490,8 +425,6 @@ public sealed class PluginTypeCatchUpTests : IDisposable
             Options.Create(new PluginsOptions
             {
                 TypeCatchUpTimeout = ApplyBound,
-                TypeCatchUpRetryDelay = RetryDelay,
-                TypeCatchUpRetryMaxDelay = TimeSpan.FromMinutes(5),
             }),
             _time, _log, lifetime);
     }

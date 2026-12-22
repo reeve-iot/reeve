@@ -23,7 +23,10 @@ public sealed class PluginInstanceState(FrozenDictionary<Guid, PluginInstanceRow
             entries[id] = previous is not null && previous.Rows.TryGetValue(id, out var old) && old == built ? old : built;
         }
 
-        return new PluginInstanceState(entries.ToFrozenDictionary());
+        return previous is not null && previous.Rows.Count == entries.Count
+            && entries.All(entry => ReferenceEquals(previous.Rows.GetValueOrDefault(entry.Key), entry.Value))
+            ? previous
+            : new PluginInstanceState(entries.ToFrozenDictionary());
     }
 
     public bool MembershipDiffers(PluginInstanceState? previous) =>

@@ -22,12 +22,10 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
 {
     private const string Type = "acme.driver";
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
     private readonly FakePluginConfigView _store = new();
     private readonly FakeRunning _running = new();
     private readonly FakeStarter _starter = new();
-    private readonly TimerLog _time = new();
     private readonly RecordingLogger<PluginInstanceConvergence> _logger = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
@@ -43,15 +41,8 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
 
     public void Dispose() => _stopping.Dispose();
 
-    private PluginInstanceConvergence Convergence()
-    {
-        var lifetime = Substitute.For<IHostApplicationLifetime>();
-        lifetime.ApplicationStopping.Returns(_stopping.Token);
-        return new PluginInstanceConvergence(
-            _store, new PluginInstanceRowReconciler(_running, NullLogger<PluginInstanceRowReconciler>.Instance), _starter, _records,
-            Options.Create(new PluginsOptions()), _time,
-            _logger, lifetime);
-    }
+    private PluginInstanceConvergence Convergence() =>
+        new(_store, new PluginInstanceRowReconciler(_running, NullLogger<PluginInstanceRowReconciler>.Instance), _starter, _records, _logger);
 
     private PluginRuntimeRecords Records()
     {
@@ -70,9 +61,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
 
     private PluginConfig Publish(PluginInstanceState state) => _store.Publish(instances: state);
 
-    private Task Run(
-        PluginConfig generation, long readSeq = 10, bool membershipChanged = false, CancellationToken? superseded = null) =>
-        (_sut ??= Convergence()).RunAsync(generation, readSeq, membershipChanged, superseded ?? CancellationToken.None);
+    private Task<bool> Run(PluginConfig generation) => (_sut ??= Convergence()).RunAsync(generation, CancellationToken.None);
 
     [Fact]
     public async Task A_disabled_row_stops_the_running_instance_with_the_read_stamp()
@@ -81,9 +70,9 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         _running.Running(id, revision: 1);
         var generation = Publish(Rows(null, (id, false, 1)));
 
-        await Run(generation, readSeq: 42).WaitAsync(Bound);
+        await Run(generation).WaitAsync(Bound);
 
-        _running.Stops.Should().Equal((id, 42L));
+        _running.Stops.Should().Equal((id, 5L));
         _running.Forgotten.Should().BeEmpty("the row is still there, so only the copy goes");
     }
 
@@ -94,9 +83,9 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         _running.Running(id, revision: 1);
         var generation = Publish(Rows(null));
 
-        await Run(generation, readSeq: 7).WaitAsync(Bound);
+        await Run(generation).WaitAsync(Bound);
 
-        _running.Stops.Should().Equal((id, 7L));
+        _running.Stops.Should().Equal((id, 5L));
         _running.Forgotten.Should().Equal(id);
     }
 
@@ -107,9 +96,9 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         _running.Running(id, revision: 1);
         var generation = Publish(Rows(null, (id, true, 2)));
 
-        await Run(generation, readSeq: 9).WaitAsync(Bound);
+        await Run(generation).WaitAsync(Bound);
 
-        _running.Restarts.Should().Equal((id, 2L, 9L));
+        _running.Restarts.Should().Equal((id, 2L, 5L));
     }
 
     [Fact]
@@ -225,49 +214,46 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         _running.Stops.Should().ContainSingle();
     }
 
-    [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 0)]
-    public async Task A_change_of_membership_tells_the_targetable_cache(bool membershipChanged, int signals)
+    [Fact]
+    public async Task Only_a_change_of_membership_tells_the_targetable_cache()
     {
         var seen = 0;
         _records.TargetableMayHaveChanged += () => seen++;
-        var generation = Publish(Rows(null));
+        var id = Guid.NewGuid();
+        var first = Publish(Rows(null, (id, true, 1)));
+        await Run(first).WaitAsync(Bound);
+        await Run(Publish(Rows(first.Instances, (id, true, 2)))).WaitAsync(Bound);
+        seen.Should().Be(1);
 
-        await Run(generation, membershipChanged: membershipChanged).WaitAsync(Bound);
+        await Run(Publish(Rows(first.Instances))).WaitAsync(Bound);
 
-        seen.Should().Be(signals);
+        seen.Should().Be(2);
     }
 
     [Fact]
-    public async Task A_start_request_that_could_not_be_issued_is_walked_again_after_the_retry_delay()
+    public async Task A_start_request_that_could_not_be_issued_leaves_the_work_unfinished()
     {
         var id = Guid.NewGuid();
         _starter.Needs.Add(id);
         _starter.ThrowOnce = true;
         var generation = Publish(Rows(null, (id, true, 0)));
 
-        var run = Run(generation);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        run.IsCompleted.Should().BeFalse("the walk waits out the delay before it tries again");
-        _time.Advance(RetryDelay);
-        await run.WaitAsync(Bound);
+        (await Run(generation).WaitAsync(Bound)).Should().BeFalse();
+        (await Run(generation).WaitAsync(Bound)).Should().BeTrue();
 
         _starter.Started.Should().Equal(id);
     }
 
     [Fact]
-    public async Task A_stop_request_that_could_not_be_issued_is_walked_again()
+    public async Task A_stop_request_that_could_not_be_issued_leaves_the_work_unfinished()
     {
         var id = Guid.NewGuid();
         _running.Running(id, revision: 1);
         _running.ThrowOnceOnStop = true;
         var generation = Publish(Rows(null, (id, false, 1)));
 
-        var run = Run(generation);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        _time.Advance(RetryDelay);
-        await run.WaitAsync(Bound);
+        (await Run(generation).WaitAsync(Bound)).Should().BeFalse();
+        (await Run(generation).WaitAsync(Bound)).Should().BeTrue();
 
         _running.Stops.Should().ContainSingle().Which.Id.Should().Be(id);
     }
@@ -280,26 +266,9 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         _starter.Refuse = true;
         var generation = Publish(Rows(null, (id, true, 0)));
 
-        await Run(generation).WaitAsync(Bound);
+        (await Run(generation).WaitAsync(Bound)).Should().BeTrue();
 
         _starter.Attempts.Should().Be(1, "a refusal is the lane's to retry and the recovery start's after it");
-    }
-
-    [Fact]
-    public async Task A_generation_that_is_superseded_while_it_waits_to_retry_asks_for_nothing_more()
-    {
-        var id = Guid.NewGuid();
-        _starter.Needs.Add(id);
-        _starter.ThrowOnce = true;
-        var generation = Publish(Rows(null, (id, true, 0)));
-        using var superseded = new CancellationTokenSource();
-
-        var run = Run(generation, superseded: superseded.Token);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        await superseded.CancelAsync();
-        await run.WaitAsync(Bound);
-
-        _starter.Attempts.Should().Be(1, "a newer generation walks every row again");
     }
 
     private sealed class FakeRunning : IRunningPluginInstances
@@ -319,7 +288,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
                 _restartRefused.Add(id);
         }
 
-        public long NextReadSequence() => 1;
+        public long NextReadSequence() => 5;
 
         public IReadOnlyList<RunningInstanceRevision> RunningRevisions() => _running.ToArray();
 

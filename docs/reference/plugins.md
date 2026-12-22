@@ -139,8 +139,8 @@ generation carries the files.
   start is cancelled without a retry, and the newer generation starts, restarts or forgets the instance against its
   own rows. A running instance whose configuration revision is behind its row, or whose grant disagrees with the
   current one, is reported as not running and receives no dispatch until the replica has reloaded it.
-- Work that fails or is refused is retried at doubling intervals from `Plugins:TypeCatchUpRetryDelay` up to
-  `Plugins:TypeCatchUpRetryMaxDelay`, until a pass finds everything agreeing or a newer generation supersedes it.
+- Work that fails or is refused is retried after 1, 5 and 15 seconds and then every 60 seconds, until a pass finds
+  everything agreeing or a newer configuration supersedes it.
   The recovery sweep (`Plugins:InstanceSweepInterval`, 60 seconds by default) starts enabled instances that are not
   running, such as one whose restart failed after it stopped the copy.
 
@@ -446,8 +446,8 @@ Installed plugin types converge through a third generation type, `plugin_type`. 
 type's entry, each replica pulls the artifact for every installed type it does not hold at the recorded version and
 registers it, unless a newer generation has replaced the entry meanwhile. A walk that leaves an entry unfinished for a
 reason that can pass (a pull cut off by `Plugins:TypeCatchUpTimeout`, a replica not ready, a busy lock, a type held by
-an open update) waits `Plugins:TypeCatchUpRetryDelay` and walks again, doubling the wait up to
-`Plugins:TypeCatchUpRetryMaxDelay`. An artifact the install judged invalid is not retried. A replica in safe mode
+an open update) walks again after 1, 5 and 15 seconds and then every 60 seconds, and each repeat gives a pull twice
+the time of the one before, up to 16 times `Plugins:TypeCatchUpTimeout`. An artifact the install judged invalid is not retried. A replica in safe mode
 applies nothing, and a replica still booting waits for its boot first.
 
 Two versions of one type never prepare at once, and an uninstall waits for an activation in flight. An update reloads

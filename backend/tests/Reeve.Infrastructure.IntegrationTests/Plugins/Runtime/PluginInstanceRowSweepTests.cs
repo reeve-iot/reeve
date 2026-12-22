@@ -413,10 +413,9 @@ public sealed class PluginInstanceRowSweepTests : PluginInstanceManagerExitTestB
             var ids = instances.PendingStarts().Concat(instances.RunningRevisions().Select(revision => revision.InstanceId))
                 .Concat(instances.FaultedNotRunning()).Distinct().ToList();
             var stored = await rows.LoadAsync(ids, ct);
-            var readSeq = instances.NextReadSequence();
             var state = Reeve.Infrastructure.Plugins.Cluster.PluginInstanceState.Build(
                 stored.Select(pair => (pair.Key, pair.Value.PluginTypeId, pair.Value.IsEnabled, pair.Value.ConfigRevision)), null);
-            return await inner.ReconcileFromStateAsync(state, readSeq, _ => true, ct);
+            return await inner.ReconcileFromStateAsync(state, _ => true, ct);
         }
     }
 
