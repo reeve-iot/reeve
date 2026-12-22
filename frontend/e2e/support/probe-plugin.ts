@@ -108,7 +108,7 @@ export async function runHeldProbe(api: APIRequestContext, instanceId: string) {
   }
 
   const releaseHeldSteps = async () => {
-    for (let held = HELD_STEPS - ended.length; held > 0; held--) {
+    for (let remaining = HELD_STEPS - ended.length; remaining > 0; remaining--) {
       await submitAction(api, await startAction(api, instanceId, 'release'))
     }
   }
@@ -125,7 +125,9 @@ export async function runHeldProbe(api: APIRequestContext, instanceId: string) {
       throw new Error(`placement: ${JSON.stringify(placement)}`)
     }, HELD_DEADLINE_MS)
   } catch (error) {
-    await releaseHeldSteps()
+    await releaseHeldSteps().catch((releaseError: unknown) => {
+      throw new AggregateError([error, releaseError], `${String(error)}; the release failed too: ${String(releaseError)}`)
+    })
     throw error
   }
   await releaseHeldSteps()
