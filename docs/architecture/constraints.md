@@ -987,7 +987,7 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 - Background code reads the views directly and does nothing while `TryGet` answers null, which it does while the replica does not serve.
 - Readers that cannot skip, such as the ingest sink or the egress guard, read a singleton installed through `TryActivate`. Inside `TryActivate` only a reference swap or a dictionary write runs, and a view read there throws.
 - A view read outside every scope (workflow blocks, scripting, plugin facades) is an action of its own, so two such reads may answer different generations.
-- A component built from several state types takes one pin, builds from it, installs through `DeferredActivation.ActivateAcrossTypes` and rebuilds on a new generation of any input type. A deferred walk covers every key of its type, never only the changed ones.
+- A component built from several state types takes each state once at the start of a build, passes the objects on, runs one build at a time and builds again after `Changed` of any input type. A deferred walk covers every key of its type, never only the changed ones.
 - Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>` or `IFeatureConfig<>`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
 - The plugin health view combines the pool assignment with the pool directory's live state, which no pin covers, so it
   reads the assignment through `IPoolAssignments`, which answers the applied generation as the generation guard reads

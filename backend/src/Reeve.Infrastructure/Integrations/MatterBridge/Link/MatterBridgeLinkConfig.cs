@@ -1,11 +1,11 @@
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 
-internal sealed record MatterBridgeLinkConfig(IGeneration Pin, MatterBridgeOptions Options, PluginGrantTypeState Grant)
+internal sealed record MatterBridgeLinkConfig(MatterBridgeOptions Options, PluginConfig Plugins)
 {
-    internal static PluginGrantTypeState GrantKeyStateOf(IGeneration pinned) =>
-        pinned.Get<PluginGrantState>(PluginGrantConvergence.AggregateType).KeyState(MatterBridgeWellKnownIds.AdapterType);
+    internal PluginGrantTypeState Grant => GrantOf(Plugins);
+
+    internal static PluginGrantTypeState GrantOf(PluginConfig plugins) =>
+        plugins.Grants.KeyState(MatterBridgeWellKnownIds.AdapterType);
 }

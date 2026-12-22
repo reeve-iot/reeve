@@ -17,12 +17,14 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts;
 using Reeve.Contracts.Serialization;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Spin = Reeve.Infrastructure.Tests.Plugins.Spin;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -94,14 +96,14 @@ public sealed class MatterBridgeCrossReplicaTests
                 ingestRead, Substitute.For<IDeviceControlAccess>(), Substitute.For<ISceneControlAccess>())));
         var resolver = Substitute.For<IPluginSystemUserResolver>();
         resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
+        var ingestViews = new DerivedMatterViews(
+            Guid.NewGuid(), new MatterBridgeOptions(Enabled: true, BridgeIdentityId: BridgeIdentityId), ingestRead,
+            Substitute.For<ISceneControlAccess>(), () => new HashSet<Guid>());
         await using var forwarder = new MatterBridgeLiveStateForwarder(ingestFeed,
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance), ingestRelay,
             new InertMatterBridgeButtonPressRelay(), IngestIdentity, new PressMetricsProbe().Metrics,
             Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), linkClient,
-            new DerivedMatterGenerations(
-                Guid.NewGuid(), new MatterBridgeOptions(Enabled: true, BridgeIdentityId: BridgeIdentityId), ingestRead,
-                Substitute.For<ISceneControlAccess>(), () => new HashSet<Guid>()),
-            MatterGenerationRig.Scopes(), new MatterBridgeStateSignal(),
+            ingestViews.Matter, ingestViews.Devices, new MatterBridgeStateSignal(),
             factory, resolver, TimeProvider.System, NullLogger<MatterBridgeLiveStateForwarder>.Instance);
         await BoundedAsync(forwarder.StartAsync(CancellationToken.None));
         await WaitUntilAsync(() => ingestReadCount() >= 2);
@@ -182,15 +184,15 @@ public sealed class MatterBridgeCrossReplicaTests
         var resolver = Substitute.For<IPluginSystemUserResolver>();
         resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
         var ingestMetrics = new PressMetricsProbe();
+        var ingestViews = new DerivedMatterViews(
+            Guid.NewGuid(), new MatterBridgeOptions(Enabled: true, BridgeIdentityId: BridgeIdentityId), ingestRead,
+            Substitute.For<ISceneControlAccess>(), () => new HashSet<Guid>());
         var forwarder = new MatterBridgeLiveStateForwarder(
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), ingestEvents,
             new InertMatterBridgeLiveStateRelay(), new MatterBridgeButtonPressRelay(broker.BusFor("ingest"), NullLogger<MatterBridgeButtonPressRelay>.Instance),
             IngestIdentity, ingestMetrics.Metrics,
             Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), linkClient,
-            new DerivedMatterGenerations(
-                Guid.NewGuid(), new MatterBridgeOptions(Enabled: true, BridgeIdentityId: BridgeIdentityId), ingestRead,
-                Substitute.For<ISceneControlAccess>(), () => new HashSet<Guid>()),
-            MatterGenerationRig.Scopes(), new MatterBridgeStateSignal(),
+            ingestViews.Matter, ingestViews.Devices, new MatterBridgeStateSignal(),
             factory, resolver, TimeProvider.System, NullLogger<MatterBridgeLiveStateForwarder>.Instance);
         await BoundedAsync(forwarder.StartAsync(CancellationToken.None));
         await WaitUntilAsync(() => ingestReadCount() >= 2);
@@ -477,19 +479,18 @@ public sealed class MatterBridgeCrossReplicaTests
     }
 
     [Fact]
-    public async Task A_state_signal_wakes_the_config_pass_which_reloads_on_changed_options()
+    public async Task A_change_of_the_matter_state_wakes_the_config_pass_which_reloads_on_changed_options()
     {
         var settings = new MutableMatterSettings(new MatterBridgeOptions(true, BridgeIdentityId: BridgeIdentityId));
         var probe = new LinkStartProbe();
         var gate = new MutableLinkGate(true);
-        var signal = new MatterBridgeStateSignal();
-        await using var host = NewConvergenceHost(settings, probe, gate, new FakeTimeProvider(), signal);
+        await using var host = NewConvergenceHost(settings, probe, gate, new FakeTimeProvider());
         await host.StartAsync(CancellationToken.None);
         await gate.Enter!(CancellationToken.None);
         await probe.WaitForStartsAsync(1);
 
         settings.Options = settings.Options with { InstanceId = "changed" };
-        signal.Raise();
+        settings.Matter.RaiseChanged();
 
         await probe.WaitForStopsAsync(1);
         await probe.WaitForStartsAsync(2);
@@ -502,7 +503,7 @@ public sealed class MatterBridgeCrossReplicaTests
         var plug = LightSummary(DeviceType.Outlet);
         var settings = new MutableMatterSettings(new MatterBridgeOptions(true, BridgeIdentityId: BridgeIdentityId))
         {
-            Grants = MatterGenerationRig.GrantedTypes("Light", "Outlet"),
+            Grants = MatterViews.GrantedTypes("Light", "Outlet"),
             Devices = [light, plug],
         };
         var builtOn = new ConcurrentQueue<PluginConfig?>();
@@ -532,9 +533,9 @@ public sealed class MatterBridgeCrossReplicaTests
         await gate.Enter!(CancellationToken.None);
         await probe.WaitForStartsAsync(1);
         await WaitUntilAsync(() => host.LinkForTest?.ExposedVisibleDevicesForTest.Count == 2);
-        builtOn.Should().ContainSingle().Which.Should().NotBeNull("the facade is built from the pin the options came from");
+        builtOn.Should().ContainSingle().Which.Should().NotBeNull("the facade is built from the plugin state the grant came from");
 
-        settings.Grants = MatterGenerationRig.GrantedTypes("Light");
+        settings.Grants = MatterViews.GrantedTypes("Light");
         signal.Raise();
 
         await probe.WaitForStopsAsync(1);
@@ -569,7 +570,7 @@ public sealed class MatterBridgeCrossReplicaTests
         var second = settings.ExpectRead();
         signal.Raise();
         await second.WaitAsync(TimeSpan.FromSeconds(5));
-        attempts.Should().Be(1, "a generation of an input does not retry a start that just failed");
+        attempts.Should().Be(1, "a change of an input does not retry a start that just failed");
 
         time.Advance(TimeSpan.FromSeconds(30));
         await WaitUntilAsync(() => Volatile.Read(ref attempts) == 2);
@@ -600,7 +601,7 @@ public sealed class MatterBridgeCrossReplicaTests
     }
 
     [Fact]
-    public async Task The_config_pass_reads_options_from_one_pin_and_skips_when_not_serving()
+    public async Task The_config_pass_reads_the_options_once_and_skips_when_not_serving()
     {
         var time = new FakeTimeProvider();
         var settings = new MutableMatterSettings(new MatterBridgeOptions(true, BridgeIdentityId: BridgeIdentityId)) { Serving = false };
@@ -619,7 +620,7 @@ public sealed class MatterBridgeCrossReplicaTests
         time.Advance(TimeSpan.FromSeconds(30));
         await serving.WaitAsync(TimeSpan.FromSeconds(5));
         await probe.WaitForStartsAsync(1);
-        settings.Reads.Should().Be(2, "one pin per pass, however many decisions the pass makes");
+        settings.Reads.Should().Be(2, "one read per pass, however many decisions the pass makes");
     }
 
     private static MatterBridgeIntegrationHost NewConvergenceHost(
@@ -652,64 +653,45 @@ public sealed class MatterBridgeCrossReplicaTests
             Substitute.For<IMatterBridgeSessionChannel>(),
             Substitute.For<IMatterBridgeInboundFrameRelay>(), new InertMatterBridgeLiveStateRelay(), new InertMatterBridgeButtonPressRelay(),
             Substitute.For<IMatterBridgeLiveStateReader>(),
-            Substitute.For<Reeve.Application.Devices.IDeviceAccessChangeSource>(),
-            settings, MatterGenerationRig.Scopes(), signal ?? new MatterBridgeStateSignal(), new PressMetricsProbe().Metrics,
+            settings.Matter, settings.DeviceStates, new FakeConfigView<AccessState>(), settings.Plugins, signal ?? new MatterBridgeStateSignal(), new PressMetricsProbe().Metrics,
             NullLogger<MatterBridgeIntegrationHost>.Instance, timeProvider: timeProvider,
             configReconcileInterval: TimeSpan.FromSeconds(30));
         return host;
     }
 
-    private sealed class MutableMatterSettings : IClusterGenerations
+    private sealed class MutableMatterSettings
     {
         private readonly ConcurrentDictionary<int, TaskCompletionSource> reads = new();
         private readonly AsyncLocal<bool> hostFlow = new();
-        private readonly FakeGenerationStore store = new();
-        private MatterBridgeOptions options;
         private int readsCount;
-        private PluginGrantState grants = MatterGenerationRig.NoGrants();
-        private IReadOnlyList<TypedDeviceSummaryResponse> devices = [];
 
         public MutableMatterSettings(MatterBridgeOptions initial)
         {
-            options = initial;
-            Publish();
+            Options = initial;
+            Matter = new ComputedConfigView<MatterBridgeState>(ReadMatter);
+            DeviceStates = new ComputedConfigView<DeviceState>(() => MatterViews.DeviceStateOf([.. Devices]));
+            Plugins.Publish();
         }
 
-        public IReadOnlyList<TypedDeviceSummaryResponse> Devices
-        {
-            get => devices;
-            set
-            {
-                devices = value;
-                Publish();
-            }
-        }
+        public ComputedConfigView<MatterBridgeState> Matter { get; }
+
+        public ComputedConfigView<DeviceState> DeviceStates { get; }
+
+        public FakePluginConfigView Plugins { get; } = new();
+
+        public IReadOnlyList<TypedDeviceSummaryResponse> Devices { get; set; } = [];
 
         public PluginGrantState Grants
         {
-            get => grants;
-            set
-            {
-                grants = value;
-                Publish();
-            }
+            set => Plugins.Publish(grants: value);
         }
 
-        public MatterBridgeOptions Options
-        {
-            get => options;
-            set
-            {
-                options = value;
-                Publish();
-            }
-        }
+        public MatterBridgeOptions Options { get; set; }
 
         public int Reads => Volatile.Read(ref readsCount);
         public bool FailNextRead { get; set; }
         public bool Serving { get; set; } = true;
         public Action<int>? OnRead { get; set; }
-        public IGeneration? Current => store.Current;
 
         public Task ExpectRead()
         {
@@ -721,24 +703,21 @@ public sealed class MatterBridgeCrossReplicaTests
 
         public void CountReadsOfThisFlow() => hostFlow.Value = true;
 
-        public IGeneration? TryPin()
+        private MatterBridgeState? ReadMatter()
         {
-            if (!hostFlow.Value)
-                return store.TryPin();
-            var count = Interlocked.Increment(ref readsCount);
-            if (reads.TryRemove(count, out var signal)) signal.TrySetResult();
-            if (FailNextRead)
+            if (hostFlow.Value)
             {
-                FailNextRead = false;
-                throw new InvalidOperationException("temporary state read failure");
+                var count = Interlocked.Increment(ref readsCount);
+                if (reads.TryRemove(count, out var signal)) signal.TrySetResult();
+                if (FailNextRead)
+                {
+                    FailNextRead = false;
+                    throw new InvalidOperationException("temporary state read failure");
+                }
+                OnRead?.Invoke(count);
             }
-            OnRead?.Invoke(count);
-            return Serving ? store.TryPin() : null;
+            return Serving ? MatterViews.BridgeState(Options, Devices.Select(device => device.Id)) : null;
         }
-
-        private void Publish() => store.Publish(MatterGenerationRig.States(
-            MatterGenerationRig.BridgeState(options, devices.Select(device => device.Id)),
-            MatterGenerationRig.DeviceStateOf([.. devices]), grants));
     }
 
     private sealed class MutableLinkGate(bool owner) : IMatterBridgeLinkGate
@@ -1518,6 +1497,7 @@ public sealed class MatterBridgeCrossReplicaTests
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
+        var views = new MatterViews();
         return new MatterBridgeIntegrationHost(
             scopeFactory ?? IngestViewCaching.SinkScopeFactory(clock),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
@@ -1534,8 +1514,7 @@ public sealed class MatterBridgeCrossReplicaTests
             new InertMatterBridgeLiveStateRelay(),
             new InertMatterBridgeButtonPressRelay(),
             Substitute.For<IMatterBridgeLiveStateReader>(),
-            Substitute.For<Reeve.Application.Devices.IDeviceAccessChangeSource>(),
-            Substitute.For<IClusterGenerations>(), MatterGenerationRig.Scopes(), new MatterBridgeStateSignal(), new PressMetricsProbe().Metrics,
+            views.Matter, views.Devices, views.Access, views.Plugins, new MatterBridgeStateSignal(), new PressMetricsProbe().Metrics,
             hostLogger ?? NullLogger<MatterBridgeIntegrationHost>.Instance);
     }
 
@@ -1558,7 +1537,7 @@ public sealed class MatterBridgeCrossReplicaTests
         var options = new MatterBridgeOptions(Enabled: true, InstanceId: "matter-bridge-test", BridgeIdentityId: BridgeIdentityId);
         var scenes = Substitute.For<ISceneControlAccess>();
         var stateReader = liveStateReader ?? new MutableLiveStateReader();
-        var derived = new DerivedMatterGenerations(BridgeIdentityId, options, read, scenes, () => new HashSet<Guid>());
+        var derived = new DerivedMatterViews(BridgeIdentityId, options, read, scenes, () => new HashSet<Guid>());
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
         var scopes = scopeFactory ?? IngestViewCaching.SinkScopeFactory(clock);
@@ -1583,7 +1562,7 @@ public sealed class MatterBridgeCrossReplicaTests
             liveStateRelay ?? new InertMatterBridgeLiveStateRelay(),
             pressRelay ?? new InertMatterBridgeButtonPressRelay(),
             stateReader,
-            derived, MatterGenerationRig.Scopes(),
+            derived.OfLink,
             () => { },
             isOwner ?? (() => true),
             metrics ?? new PressMetricsProbe().Metrics,

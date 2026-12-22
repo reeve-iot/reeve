@@ -2,9 +2,9 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.Cluster;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.Reconciling;
@@ -35,8 +35,8 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
     private readonly IMatterBridgeLinkGate linkGate;
     private readonly IMatterBridgeIntegrationHost integrationHost;
     private readonly IMatterBridgeLinkClient linkClient;
-    private readonly IClusterGenerations generations;
-    private readonly IClusterScopeAccessor scopes;
+    private readonly IConfigView<MatterBridgeState> matter;
+    private readonly IConfigView<DeviceState> devices;
     private readonly MatterBridgeStateSignal stateSignal;
     private readonly IPluginHostServicesFactory hostServicesFactory;
     private readonly IPluginSystemUserResolver systemUserResolver;
@@ -97,8 +97,8 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
         IMatterBridgeLinkGate linkGate,
         IMatterBridgeIntegrationHost integrationHost,
         IMatterBridgeLinkClient linkClient,
-        IClusterGenerations generations,
-        IClusterScopeAccessor scopes,
+        IConfigView<MatterBridgeState> matter,
+        IConfigView<DeviceState> devices,
         MatterBridgeStateSignal stateSignal,
         IPluginHostServicesFactory hostServicesFactory,
         IPluginSystemUserResolver systemUserResolver,
@@ -114,8 +114,8 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
         this.linkGate = linkGate;
         this.integrationHost = integrationHost;
         this.linkClient = linkClient;
-        this.generations = generations;
-        this.scopes = scopes;
+        this.matter = matter;
+        this.devices = devices;
         this.stateSignal = stateSignal;
         this.hostServicesFactory = hostServicesFactory;
         this.systemUserResolver = systemUserResolver;
@@ -143,6 +143,8 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
     {
         typedFeed.SubscribeCanonical(OnState);
         eventFeed.Subscribe(eventHandler);
+        matter.Changed += RequestExposureRefresh;
+        devices.Changed += RequestExposureRefresh;
         stateSubscription = stateSignal.Subscribe(RequestExposureRefresh);
         loop = Task.Run(() => DrainAsync(stop.Token), CancellationToken.None);
         pressLoop = Task.Run(() => DrainPressesAsync(stop.Token), CancellationToken.None);
@@ -457,10 +459,7 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
 
     private async Task<bool> RefreshExposureAsync(CancellationToken ct)
     {
-        using var scope = scopes.BeginBackground();
-        if (generations.TryPin() is not { } pinned) return false;
-        var state = pinned.Get<MatterBridgeState>(MatterBridgeReconciler.Type);
-        var deviceState = pinned.Get<DeviceState>(DeviceReconciler.Type);
+        if (matter.TryGet() is not { } state || devices.TryGet() is not { } deviceState) return false;
 
         var userId = await systemUserResolver.GetSystemUserIdAsync(ct).ConfigureAwait(false);
         var services = await hostServicesFactory.CreateAsync(new PluginHostServicesContext(
@@ -476,10 +475,10 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
         {
             var access = services.TryGet<IDeviceReadAccess>();
             if (access is null) return true;
-            var devices = await access.GetVisibleDevicesForUserAsync(userId, ct).ConfigureAwait(false);
+            var visible = await access.GetVisibleDevicesForUserAsync(userId, ct).ConfigureAwait(false);
             var current = new HashSet<Guid>();
             var currentControllers = new HashSet<Guid>();
-            foreach (var device in devices)
+            foreach (var device in visible)
             {
                 if (!deviceState.TryGetRecord(device.Id, out var record)
                     || !Enum.TryParse<DeviceType>(record.DeviceType, ignoreCase: false, out var type)
@@ -526,6 +525,8 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
         {
             typedFeed.UnsubscribeCanonical(OnState);
             eventFeed.Unsubscribe(eventHandler);
+            matter.Changed -= RequestExposureRefresh;
+            devices.Changed -= RequestExposureRefresh;
             stateSubscription?.Dispose();
             stateSubscription = null;
             await stop.CancelAsync().ConfigureAwait(false);

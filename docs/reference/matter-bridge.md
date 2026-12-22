@@ -165,12 +165,15 @@ instead of de-duplicating commands. See
   also forces a resend of every exposed device on the second consecutive probe that reads a new bridge session id, and
   at least 10 minutes after the previous forced pass. A single node uses its complete local feed and registers neither
   relay.
-- Configuration and exposure changes do not travel on the bus. They reach every replica as `matter_bridge`
-  generations, which wake the link owner's configuration pass and rebuild.
+- Configuration and exposure changes do not travel on the bus. Every replica reads them through `IConfigView<>`, and
+  `Changed` of the view wakes the link owner's configuration pass and rebuild.
   See [Configuration-derived state is read through a generation](../architecture/constraints.md#configuration-derived-state-is-read-through-a-generation).
 
-The owner rebuilds the exposure gate from a pinned generation, and an exposure change reaches the gate when the owner
-applies its generation. A fixed 25-second tick also asks for a rebuild, which heals what a lost request left behind.
+The owner rebuilds the exposure gate when the state of the bridge, the devices or the access rules changes, or a plugin
+grant does. A rebuild takes each state once at its start, and changes that arrive while it runs lead to one more
+rebuild with the newest state. The result goes to the bridge only when it differs from the last one the bridge
+received. A resync sends it in any case, and so does a rebuild 25 seconds after the last send, which a tick asks for
+when nothing else does. That heals what a lost request left behind.
 A descriptor change of an exposed device appends a `matter_bridge:{id}` change entry, so the bridge hears of a
 structural change without waiting for the tick.
 
