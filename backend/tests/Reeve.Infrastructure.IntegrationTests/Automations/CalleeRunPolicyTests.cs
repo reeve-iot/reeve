@@ -204,12 +204,29 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_draft_that_calls_another_users_workflow_is_never_told_its_name()
+    {
+        var stranger = Guid.NewGuid();
+        await db.SeedUserAsync(stranger);
+        var theirs = SeededWorkflow.New(
+            Guid.NewGuid(), "Somebody's secret", null, SeededWorkflow.StartOnly, null, null, true, stranger, Now, executionTimeoutSeconds: 60);
+        await db.SeedWorkflowAsync(theirs);
+        var caller = await SeedAsync("Caller", SeededWorkflow.StartOnly);
+
+        var saved = await UpdateAsync(caller, "Caller", Calling(theirs.Id), null, null, publish: false);
+
+        saved.Diagnostics.Should().NotContain(finding => finding.Message.Contains("secret"));
+        saved.Diagnostics.Should().NotContain(finding => finding.RuleId == MachineLinkRules.CalleeRunPolicy);
+    }
+
+    [Fact]
     public async Task A_start_is_not_judged_by_the_callee_run_policy()
     {
         var callee = await SeedAsync("Callee", SeededWorkflow.StartOnly, timeout: 60);
+        var caller = await SeedAsync("Caller", SeededWorkflow.StartOnly);
 
         Task<IReadOnlyList<WorkflowValidationFinding>> Judge(WorkflowValidationPhase phase) => validator.ValidateAsync(
-            new WorkflowNodeValidationRequest(Guid.NewGuid(), Guid.NewGuid(), phase,
+            new WorkflowNodeValidationRequest(caller, Guid.NewGuid(), phase,
             [
                 new WorkflowNodeToValidate(
                     CanvasPath.Root, "call", "SubWorkflow",

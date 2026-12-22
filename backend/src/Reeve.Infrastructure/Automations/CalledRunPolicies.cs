@@ -17,7 +17,8 @@ internal static class CalledRunPolicies
             return [];
 
         var callees = await db.Workflows.AsNoTracking()
-            .Where(workflow => called.Contains(workflow.Id))
+            .Where(workflow => called.Contains(workflow.Id)
+                && db.Workflows.Any(caller => caller.Id == callerId && caller.CreatedByUserId == workflow.CreatedByUserId))
             .Select(workflow => new { workflow.Id, workflow.Name, workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson })
             .ToDictionaryAsync(workflow => workflow.Id, cancellationToken).ConfigureAwait(false);
         var policies = callees.ToDictionary(
