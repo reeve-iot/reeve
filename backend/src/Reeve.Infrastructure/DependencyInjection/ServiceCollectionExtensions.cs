@@ -20,7 +20,6 @@ public static partial class ServiceCollectionExtensions
         RegisterSessions(services, configuration);
         RegisterOidcRefresh(services);
         RegisterOidcSettings(services);
-        RegisterRateLimits(services, configuration);
         RegisterObservationReplicationMode(services);
         RegisterMatterRelays(services);
         RegisterReplicaRequests(services, configuration);

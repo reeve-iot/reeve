@@ -28,19 +28,6 @@ public sealed class AlertSignInSessionStore(
         return sessionId;
     }
 
-    public Task<bool> ReplaceIdpRefreshTokenAsync(string sessionId, string spentToken, string rotatedToken, CancellationToken cancellationToken = default) =>
-        inner.ReplaceIdpRefreshTokenAsync(sessionId, spentToken, rotatedToken, cancellationToken);
-
-    public Task<bool> WriteIdpRefreshAsync(string sessionId, string expectedRefreshToken, CurrentUserResponse user, string? idpRefreshToken,
-        DateTimeOffset? idpAccessTokenExpiresAt, DateTimeOffset lastOidcRoleSyncAt, CancellationToken cancellationToken = default) =>
-        inner.WriteIdpRefreshAsync(sessionId, expectedRefreshToken, user, idpRefreshToken, idpAccessTokenExpiresAt, lastOidcRoleSyncAt, cancellationToken);
-
-    public Task<bool> ReplaceSessionUserAsync(string sessionId, CurrentUserResponse user, CancellationToken cancellationToken = default) =>
-        inner.ReplaceSessionUserAsync(sessionId, user, cancellationToken);
-
-    public Task<bool> DeleteSessionIfRefreshTokenAsync(string sessionId, string refreshToken, CancellationToken cancellationToken = default) =>
-        inner.DeleteSessionIfRefreshTokenAsync(sessionId, refreshToken, cancellationToken);
-
     public Task<StoredSession?> GetSessionAsync(string sessionId, CancellationToken cancellationToken = default) => inner.GetSessionAsync(sessionId, cancellationToken);
 
     public Task<SessionReadResult> GetSessionReadResultAsync(IReadOnlyCollection<string> sessionIds, CancellationToken cancellationToken = default) =>
@@ -50,5 +37,5 @@ public sealed class AlertSignInSessionStore(
 
     public Task DeleteAllUserSessionsAsync(Guid userId, CancellationToken cancellationToken = default) => inner.DeleteAllUserSessionsAsync(userId, cancellationToken);
 
-    public Task RefreshSessionTtlAsync(string sessionId, Guid userId, CancellationToken cancellationToken = default) => inner.RefreshSessionTtlAsync(sessionId, userId, cancellationToken);
+    public Task<bool> SlideSessionAsync(string sessionId, CancellationToken cancellationToken = default) => inner.SlideSessionAsync(sessionId, cancellationToken);
 }

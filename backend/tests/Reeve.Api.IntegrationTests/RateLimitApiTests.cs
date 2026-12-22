@@ -1,11 +1,10 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence.SeedData;
-using StackExchange.Redis;
 
 namespace Reeve.Api.IntegrationTests;
 
@@ -22,128 +21,84 @@ public sealed class RateLimitApiTests
     }
 
     [Fact]
-    public void IConnectionMultiplexer_is_registered_exactly_once_in_DI()
+    public async Task A_user_past_the_budget_gets_429_with_the_seconds_to_wait()
     {
-        using var probeFactory = factory.WithWebHostBuilder(builder =>
+        var client = factory.CreateClient();
+        TestAuthHandler.UserId = await CreateMemberAsync();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => CreateTokenAsync(client, $"token-{i}")));
+
+        responses.Count(response => response.StatusCode == HttpStatusCode.Created).Should().Be(5);
+        var refused = responses.Where(response => response.StatusCode == HttpStatusCode.TooManyRequests).ToList();
+        refused.Should().HaveCount(3);
+        refused.Should().AllSatisfy(response =>
+            int.Parse(response.Headers.GetValues("Retry-After").Single(), CultureInfo.InvariantCulture).Should().BeInRange(1, 3600));
+        foreach (var response in responses)
         {
-            builder.UseSetting("RateLimiting:KeyPrefix", $"probe-{Guid.NewGuid():N}");
-        });
-        _ = probeFactory.CreateClient();
-
-        var allMultiplexers = probeFactory.Services.GetServices<IConnectionMultiplexer>().ToList();
-        allMultiplexers.Should().HaveCount(1,
-            "the Redis backend must reuse the existing singleton — no second multiplexer may be registered");
-
-        var resolved = probeFactory.Services.GetRequiredService<IConnectionMultiplexer>();
-        resolved.Should().BeSameAs(allMultiplexers[0]);
+            response.Dispose();
+        }
     }
 
     [Fact]
-    public async Task POST_pat_with_redis_storage_returns_429_after_5_requests_for_same_user()
+    public async Task Each_user_has_a_budget_of_their_own()
     {
-        using var redisFactory = factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("RateLimiting:KeyPrefix", $"probe-redis-{Guid.NewGuid():N}");
-        });
-        var client = redisFactory.CreateClient();
+        var client = factory.CreateClient();
+        var alice = await CreateMemberAsync();
+        var bob = await CreateMemberAsync();
+        TestAuthHandler.UserId = alice;
+        await SpendTokenBudgetAsync(client);
 
-        var userId = await factory.CreateUserAsync(
-            $"probe-redis-{Guid.NewGuid():N}", SeedIds.HouseholdMemberRoleId);
-        TestAuthHandler.UserId = userId;
+        TestAuthHandler.UserId = bob;
+        using var response = await CreateTokenAsync(client, "bob");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task Policies_with_the_same_partition_key_do_not_share_a_budget()
+    {
+        var client = factory.CreateClient();
+        TestAuthHandler.UserId = await CreateMemberAsync();
+        await SpendTokenBudgetAsync(client);
+
+        using var response = await client.PostAsJsonAsync(
+            "/api/users/me/password", new ChangePasswordRequest("Wrong!Horse9", "Correct!Horse9", "Correct!Horse9"));
+
+        response.StatusCode.Should().NotBe(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
+    public async Task Anonymous_requests_are_counted_by_client_address()
+    {
+        using var limited = factory.WithWebHostBuilder(builder => builder.UseSetting("RateLimiting:Auth:PermitLimit", "2"));
+        var client = limited.CreateClient();
 
         var statuses = new List<HttpStatusCode>();
-        for (var i = 1; i <= 6; i++)
+        for (var i = 0; i < 3; i++)
         {
-            using var response = await client.PostAsJsonAsync(
-                "/api/users/me/tokens",
-                new CreatePersonalAccessTokenRequest($"probe-redis-{i}", null));
+            using var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest($"nobody-{i}", "Wrong!Horse9"));
             statuses.Add(response.StatusCode);
         }
 
-        statuses.Take(5).Should().AllBeEquivalentTo(HttpStatusCode.Created,
-            "first 5 PAT creations must succeed under the 5/hour Redis-backed budget");
-        statuses[5].Should().Be(HttpStatusCode.TooManyRequests,
-            "the 6th PAT creation in the same window must be throttled by the shared Redis counter");
+        statuses.Take(2).Should().NotContain(HttpStatusCode.TooManyRequests);
+        statuses[2].Should().Be(HttpStatusCode.TooManyRequests);
     }
 
-    [Fact]
-    public async Task POST_pat_with_redis_storage_does_not_carry_budget_across_different_users()
+    private Task<Guid> CreateMemberAsync() =>
+        factory.CreateUserAsync($"limited-{Guid.NewGuid():N}", SeedIds.HouseholdMemberRoleId);
+
+    private static Task<HttpResponseMessage> CreateTokenAsync(HttpClient client, string name) =>
+        client.PostAsJsonAsync("/api/users/me/tokens", new CreatePersonalAccessTokenRequest(name, null));
+
+    private static async Task SpendTokenBudgetAsync(HttpClient client)
     {
-        using var redisFactory = factory.WithWebHostBuilder(builder =>
+        for (var i = 0; i < 5; i++)
         {
-            builder.UseSetting("RateLimiting:KeyPrefix", $"probe-partition-{Guid.NewGuid():N}");
-        });
-        var client = redisFactory.CreateClient();
-
-        var aliceId = await factory.CreateUserAsync(
-            $"probe-alice-{Guid.NewGuid():N}", SeedIds.HouseholdMemberRoleId);
-        var bobId = await factory.CreateUserAsync(
-            $"probe-bob-{Guid.NewGuid():N}", SeedIds.HouseholdMemberRoleId);
-
-        TestAuthHandler.UserId = aliceId;
-        for (var i = 1; i <= 5; i++)
-        {
-            using var response = await client.PostAsJsonAsync(
-                "/api/users/me/tokens",
-                new CreatePersonalAccessTokenRequest($"alice-{i}", null));
-            response.StatusCode.Should().Be(HttpStatusCode.Created);
-        }
-        using (var blocked = await client.PostAsJsonAsync(
-            "/api/users/me/tokens",
-            new CreatePersonalAccessTokenRequest("alice-6", null)))
-        {
-            blocked.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+            using var created = await CreateTokenAsync(client, $"spent-{i}");
+            created.StatusCode.Should().Be(HttpStatusCode.Created);
         }
 
-        TestAuthHandler.UserId = bobId;
-        using var bobResponse = await client.PostAsJsonAsync(
-            "/api/users/me/tokens",
-            new CreatePersonalAccessTokenRequest("bob-1", null));
-        bobResponse.StatusCode.Should().Be(HttpStatusCode.Created,
-            "the Redis-backed counter must partition by user id, not be shared");
-    }
-
-    [Fact]
-    public async Task Redis_storage_counter_survives_api_instance_restart()
-    {
-        var sharedKeyPrefix = $"probe-redis-restart-{Guid.NewGuid():N}";
-
-        var userId = await factory.CreateUserAsync(
-            $"restart-user-{Guid.NewGuid():N}", SeedIds.HouseholdMemberRoleId);
-        TestAuthHandler.UserId = userId;
-
-        using (var instanceA = factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("RateLimiting:KeyPrefix", sharedKeyPrefix);
-        }))
-        {
-            var clientA = instanceA.CreateClient();
-            await instanceA.Services.WaitUntilServingAsync();
-            for (var i = 1; i <= 5; i++)
-            {
-                using var ok = await clientA.PostAsJsonAsync(
-                    "/api/users/me/tokens",
-                    new CreatePersonalAccessTokenRequest($"redis-restart-A-{i}", null));
-                ok.StatusCode.Should().Be(HttpStatusCode.Created);
-            }
-            using var aThrottled = await clientA.PostAsJsonAsync(
-                "/api/users/me/tokens",
-                new CreatePersonalAccessTokenRequest("redis-restart-A-6", null));
-            aThrottled.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-        }
-
-        using (var instanceB = factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("RateLimiting:KeyPrefix", sharedKeyPrefix);
-        }))
-        {
-            var clientB = instanceB.CreateClient();
-            await instanceB.Services.WaitUntilServingAsync();
-            using var stillBlocked = await clientB.PostAsJsonAsync(
-                "/api/users/me/tokens",
-                new CreatePersonalAccessTokenRequest("redis-restart-B-1", null));
-            stillBlocked.StatusCode.Should().Be(HttpStatusCode.TooManyRequests,
-                "the Redis-backed counter must persist across an API instance restart");
-        }
+        using var refused = await CreateTokenAsync(client, "refused");
+        refused.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
     }
 }

@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.RateLimiting;
 using Reeve.Tests.Shared.Fakes;
 
 namespace Reeve.Infrastructure.Tests.Authentication;
@@ -16,17 +15,10 @@ public sealed class LoginAttemptGateTests
     private static readonly IPAddress Household = IPAddress.Parse("198.51.100.20");
 
     private readonly TestClock clock = new(new DateTimeOffset(2026, 9, 26, 12, 0, 0, TimeSpan.Zero));
-    private readonly InMemoryRateLimitStorage storage;
     private readonly RecordingLogger logger = new();
 
-    public LoginAttemptGateTests()
-    {
-        storage = new InMemoryRateLimitStorage(clock);
-    }
-
     private LoginAttemptGate Gate(bool enabled = true) => new(
-        storage,
-        Options.Create(new RateLimitingStorageOptions()),
+        clock,
         Options.Create(new LoginLockoutOptions { MaxAttempts = MaxAttempts, DurationSeconds = 900, Enabled = enabled }),
         logger);
 
@@ -62,11 +54,44 @@ public sealed class LoginAttemptGateTests
     }
 
     [Fact]
-    public async Task Every_replica_sees_the_block_one_replica_counted()
+    public async Task Wrong_codes_and_wrong_passwords_are_counted_apart()
     {
-        await FailAsync(Gate(), Attacker, MaxAttempts);
+        var gate = Gate();
+        var user = Guid.NewGuid();
+        for (var i = 0; i < MaxAttempts; i++)
+        {
+            (await gate.BeginTotpAsync(user)).Blocked.Should().BeFalse();
+        }
 
-        (await Gate().BeginAsync(Attacker)).Blocked.Should().BeTrue();
+        (await gate.BeginTotpAsync(user)).Blocked.Should().BeTrue();
+        (await gate.BeginTotpAsync(Guid.NewGuid())).Blocked.Should().BeFalse();
+        (await gate.BeginAsync(Attacker)).Blocked.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_return_after_the_window_ended_takes_nothing_from_the_next_one_below_zero()
+    {
+        var gate = Gate();
+        var attempt = await gate.BeginAsync(Attacker);
+        clock.UtcNow = clock.UtcNow.AddSeconds(900);
+
+        await gate.ReturnAsync(attempt);
+
+        await FailAsync(gate, Attacker, MaxAttempts);
+        (await gate.BeginAsync(Attacker)).Blocked.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_full_gate_forgets_the_oldest_address()
+    {
+        var gate = Gate();
+        await FailAsync(gate, Attacker, MaxAttempts);
+        for (var i = 0; i < LoginAttemptGate.MaxTrackedSubjects; i++)
+        {
+            await gate.BeginTotpAsync(Guid.NewGuid());
+        }
+
+        (await gate.BeginAsync(Attacker)).Blocked.Should().BeFalse();
     }
 
     [Fact]
