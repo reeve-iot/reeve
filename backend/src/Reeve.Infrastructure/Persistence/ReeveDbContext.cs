@@ -106,6 +106,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PluginRollTurn> PluginRollTurns => Set<PluginRollTurn>();
 
+    public DbSet<PluginOperation> PluginOperations => Set<PluginOperation>();
+
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     public DbSet<EgressAllowlistEntry> EgressAllowlistEntries => Set<EgressAllowlistEntry>();
@@ -1338,6 +1340,33 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.ArtifactManifestJson)
                 .IsRequired(false);
             builder.HasIndex(entity => new { entity.RepositoryId, entity.PluginTypeId }).IsUnique();
+        });
+
+        modelBuilder.Entity<PluginOperation>(builder =>
+        {
+            builder.ToTable("plugin_operations", IntegrationSchema);
+            builder.HasKey(entity => entity.Id);
+            builder.Property(entity => entity.Id).HasColumnName("id").ValueGeneratedNever();
+            builder.Property(entity => entity.PluginTypeId).HasColumnName("plugin_type_id").HasMaxLength(100).IsRequired();
+            builder.Property(entity => entity.RepositoryId).HasColumnName("repository_id");
+            builder.Property(entity => entity.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(30).IsRequired();
+            builder.Property(entity => entity.FromVersion).HasColumnName("from_version").HasMaxLength(100);
+            builder.Property(entity => entity.ToVersion).HasColumnName("to_version").HasMaxLength(100);
+            builder.Property(entity => entity.Phase).HasColumnName("phase").HasConversion<string>().HasMaxLength(30).IsRequired();
+            builder.Property(entity => entity.ReasonCode).HasColumnName("reason_code").HasMaxLength(100);
+            builder.Property(entity => entity.Reason).HasColumnName("reason").HasMaxLength(PluginOperation.ReasonLength);
+            builder.Property(entity => entity.ActorUserId).HasColumnName("actor_user_id").IsRequired();
+            builder.Property(entity => entity.ReplicaId).HasColumnName("replica_id").HasMaxLength(200).IsRequired();
+            builder.Property(entity => entity.StartedUtc).HasColumnName("started_utc").IsRequired();
+            builder.Property(entity => entity.ChangedUtc).HasColumnName("changed_utc").IsRequired();
+            builder.Property(entity => entity.FinishedUtc).HasColumnName("finished_utc").IsConcurrencyToken();
+            builder.Property(entity => entity.WorkloadUpdateIntentId).HasColumnName("workload_update_intent_id");
+            builder.HasIndex(entity => entity.PluginTypeId)
+                .HasDatabaseName("ux_plugin_operations_open_type")
+                .HasFilter("finished_utc IS NULL")
+                .IsUnique();
+            builder.HasIndex(entity => new { entity.PluginTypeId, entity.StartedUtc })
+                .HasDatabaseName("ix_plugin_operations_type_started");
         });
 
         modelBuilder.Entity<PluginUninstallTombstone>(builder =>

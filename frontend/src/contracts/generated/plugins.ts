@@ -657,6 +657,28 @@ export const pluginNavEntryResponseSchema = z.object({
 })
 export type PluginNavEntryResponse = z.infer<typeof pluginNavEntryResponseSchema>
 
+export const pluginOperationKindSchema = z.enum(['Install', 'Update', 'Uninstall'])
+export type PluginOperationKind = z.infer<typeof pluginOperationKindSchema>
+
+export const pluginOperationPhaseSchema = z.enum(['Installing', 'CheckingInPool', 'UpdatingContainers', 'Done', 'Failed'])
+export type PluginOperationPhase = z.infer<typeof pluginOperationPhaseSchema>
+
+export const pluginOperationSchema = z.object({
+  id: guidSchema,
+  pluginTypeId: z.string(),
+  kind: pluginOperationKindSchema,
+  phase: pluginOperationPhaseSchema,
+  fromVersion: z.string().nullable(),
+  toVersion: z.string().nullable(),
+  reasonCode: z.string().nullable(),
+  reason: z.string().nullable(),
+  startedUtc: z.iso.datetime({ offset: true }),
+  changedUtc: z.iso.datetime({ offset: true }),
+  finishedUtc: z.iso.datetime({ offset: true }).nullable(),
+  workloadUpdateIntentId: guidSchema.nullable(),
+})
+export type PluginOperation = z.infer<typeof pluginOperationSchema>
+
 export const pluginPermissionEntrySchema = z.object({
   code: z.string(),
   requested: z.boolean(),

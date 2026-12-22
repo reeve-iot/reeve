@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Operations;
 
 namespace Reeve.Infrastructure.DependencyInjection;
 
@@ -48,6 +49,7 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterPluginInstall(IServiceCollection services)
     {
+        services.AddPluginOperations();
         services.AddSingleton<Reeve.Infrastructure.Plugins.InstalledPluginManifestCache>();
         services.AddSingleton<Reeve.Infrastructure.Workloads.WorkloadManifestParseMemo>();
 

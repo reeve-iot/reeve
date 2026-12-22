@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220233140_AddPluginPoolReplicas";
+    public override string LastMigrationId => "20261222090821_AddPluginOperations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2840,6 +2840,94 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                         SignatureStatus = 0,
                         UpdatedAtUtc = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                     });
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.PluginOperation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("ActorUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("actor_user_id");
+
+                b.Property<DateTimeOffset>("ChangedUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("changed_utc");
+
+                b.Property<DateTimeOffset?>("FinishedUtc")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("finished_utc");
+
+                b.Property<string>("FromVersion")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("from_version");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("Phase")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("phase");
+
+                b.Property<string>("PluginTypeId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("plugin_type_id");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("reason");
+
+                b.Property<string>("ReasonCode")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("reason_code");
+
+                b.Property<string>("ReplicaId")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("replica_id");
+
+                b.Property<Guid?>("RepositoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("repository_id");
+
+                b.Property<DateTimeOffset>("StartedUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("started_utc");
+
+                b.Property<string>("ToVersion")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("to_version");
+
+                b.Property<Guid?>("WorkloadUpdateIntentId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("workload_update_intent_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PluginTypeId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_plugin_operations_open_type")
+                    .HasFilter("finished_utc IS NULL");
+
+                b.HasIndex("PluginTypeId", "StartedUtc")
+                    .HasDatabaseName("ix_plugin_operations_type_started");
+
+                b.ToTable("plugin_operations", "integration");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.PluginPool", b =>
