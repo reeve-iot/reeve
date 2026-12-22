@@ -39,12 +39,12 @@ public sealed class DeviceCommandDeliveryResultTests
     {
         var devices = Substitute.For<IDeviceService>();
         var sources = Substitute.For<ISourceTargetedCommandDispatcher>();
-        devices.SendCanonicalCommandAsync(default, default, default!, default, default).ReturnsForAnyArgs(answer);
-        devices.SendCanonicalCommandFromValuesAsync(default, default, default!, default, default).ReturnsForAnyArgs(answer);
-        devices.SetRawPropertiesAsync(default, default, default!, default, default).ReturnsForAnyArgs(answer);
-        sources.SendCanonicalCommandToSourceAsync(default, default, default!, default, default).ReturnsForAnyArgs(answer);
-        sources.SendCanonicalCommandFromValuesToSourceAsync(default, default, default!, default, default).ReturnsForAnyArgs(answer);
-        sources.SetRawPropertiesOnSourceAsync(default, default, default!, default, default).ReturnsForAnyArgs(answer);
+        devices.SendCanonicalCommandAsync(default, default, default!, default).ReturnsForAnyArgs(answer);
+        devices.SendCanonicalCommandFromValuesAsync(default, default, default!, default).ReturnsForAnyArgs(answer);
+        devices.SetRawPropertiesAsync(default, default, default!, default).ReturnsForAnyArgs(answer);
+        sources.SendCanonicalCommandToSourceAsync(default, default, default!, default).ReturnsForAnyArgs(answer);
+        sources.SendCanonicalCommandFromValuesToSourceAsync(default, default, default!, default).ReturnsForAnyArgs(answer);
+        sources.SetRawPropertiesOnSourceAsync(default, default, default!, default).ReturnsForAnyArgs(answer);
 
         var context = new ControllerContext
         {
@@ -67,12 +67,12 @@ public sealed class DeviceCommandDeliveryResultTests
         var id = Guid.NewGuid();
         return endpoint switch
         {
-            "device canonical" => await logical.SendCanonicalCommand(id, Request, null, CancellationToken.None),
-            "device by-value" => await logical.SendCanonicalCommandByValue(id, new CanonicalCommandByValueRequest(Values), null, CancellationToken.None),
-            "device raw" => await logical.SetRawProperties(id, new RawPropertyWriteRequest(Values), null, CancellationToken.None),
-            "source canonical" => await physical.SendCanonicalCommand(id, Request, null, CancellationToken.None),
-            "source by-value" => await physical.SendCanonicalCommandByValue(id, new CanonicalCommandByValueRequest(Values), null, CancellationToken.None),
-            "source raw" => await physical.SetRawProperties(id, new RawPropertyWriteRequest(Values), null, CancellationToken.None),
+            "device canonical" => await logical.SendCanonicalCommand(id, Request),
+            "device by-value" => await logical.SendCanonicalCommandByValue(id, new CanonicalCommandByValueRequest(Values)),
+            "device raw" => await logical.SetRawProperties(id, new RawPropertyWriteRequest(Values)),
+            "source canonical" => await physical.SendCanonicalCommand(id, Request),
+            "source by-value" => await physical.SendCanonicalCommandByValue(id, new CanonicalCommandByValueRequest(Values)),
+            "source raw" => await physical.SetRawProperties(id, new RawPropertyWriteRequest(Values)),
             _ => throw new ArgumentOutOfRangeException(nameof(endpoint)),
         };
     }
