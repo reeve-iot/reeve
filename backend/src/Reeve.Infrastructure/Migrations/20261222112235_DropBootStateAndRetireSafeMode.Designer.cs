@@ -2795,6 +2795,12 @@ partial class _20261222112235_DropBootStateAndRetireSafeMode
                 b.Property<bool>("IsEnabled")
                     .HasColumnType("boolean");
 
+                b.Property<bool>("IsNotificationSink")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("is_notification_sink");
+
                 b.Property<string>("PluginTypeId")
                     .IsRequired()
                     .HasMaxLength(100)
@@ -2833,6 +2839,7 @@ partial class _20261222112235_DropBootStateAndRetireSafeMode
                         CreatedAtUtc = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                         DisplayName = "System",
                         IsEnabled = true,
+                        IsNotificationSink = false,
                         PluginTypeId = "system",
                         RequiresReauth = false,
                         SignatureStatus = 0,
@@ -5109,7 +5116,7 @@ partial class _20261222112235_DropBootStateAndRetireSafeMode
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
-                b.Property<Guid>("AlertId")
+                b.Property<Guid?>("AlertId")
                     .HasColumnType("uuid")
                     .HasColumnName("alert_id");
 
@@ -5135,8 +5142,13 @@ partial class _20261222112235_DropBootStateAndRetireSafeMode
                     .HasColumnName("created_at_utc")
                     .HasDefaultValueSql("now()");
 
+                b.Property<DateTimeOffset>("ExpiresAtUtc")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at_utc")
+                    .HasDefaultValueSql("now() + interval '24 hours'");
+
                 b.Property<string>("Fingerprint")
-                    .IsRequired()
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("fingerprint");
@@ -5164,11 +5176,11 @@ partial class _20261222112235_DropBootStateAndRetireSafeMode
                     .HasColumnName("next_attempt_at_utc")
                     .HasDefaultValueSql("now()");
 
-                b.Property<int>("Occurrence")
+                b.Property<int?>("Occurrence")
                     .HasColumnType("integer")
                     .HasColumnName("occurrence");
 
-                b.Property<int>("Severity")
+                b.Property<int?>("Severity")
                     .HasColumnType("integer")
                     .HasColumnName("severity");
 
@@ -5188,6 +5200,10 @@ partial class _20261222112235_DropBootStateAndRetireSafeMode
                     .HasColumnType("character varying(200)")
                     .HasColumnName("title");
 
+                b.Property<long?>("UserNotificationId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("user_notification_id");
+
                 b.HasKey("Id");
 
                 b.HasIndex("CompletedAtUtc")
@@ -5201,12 +5217,19 @@ partial class _20261222112235_DropBootStateAndRetireSafeMode
                 b.HasIndex("SinkInstanceId")
                     .HasDatabaseName("ix_alert_delivery_outbox_sink_instance");
 
+                b.HasIndex("UserNotificationId", "SinkInstanceId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_alert_delivery_outbox_user_notification_sink")
+                    .HasFilter("user_notification_id IS NOT NULL");
+
                 b.HasIndex("AlertId", "Occurrence", "Severity", "SinkInstanceId")
                     .IsUnique()
                     .HasDatabaseName("ux_alert_delivery_outbox_alert_occurrence_severity_sink");
 
                 b.ToTable("alert_delivery_outbox", "core", t =>
                     {
+                        t.HasCheckConstraint("ck_alert_delivery_outbox_parent", "num_nonnulls(alert_id, user_notification_id) = 1");
+
                         t.HasCheckConstraint("ck_alert_delivery_outbox_severity", "severity BETWEEN 0 AND 3");
 
                         t.HasCheckConstraint("ck_alert_delivery_outbox_state", "state IN ('Pending', 'Sent', 'Failed', 'Skipped', 'Superseded')");
@@ -5638,6 +5661,55 @@ partial class _20261222112235_DropBootStateAndRetireSafeMode
                     .HasDatabaseName("ix_applied_snapshot_versions_superseded_at_utc");
 
                 b.ToTable("applied_snapshot_versions", "core");
+            });
+
+        modelBuilder.Entity("Reeve.Infrastructure.Notifications.UserNotificationRow", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("CameraMediaJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("camera_media");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc")
+                    .HasDefaultValueSql("now()");
+
+                b.Property<string>("Level")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("level");
+
+                b.Property<string>("Message")
+                    .IsRequired()
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("message");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("title");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId", "Id")
+                    .HasDatabaseName("ix_user_notifications_user");
+
+                b.ToTable("user_notifications", "core");
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.ObjectStorage.Migration.ObjectStorageMigrationEntity", b =>
@@ -6544,14 +6616,18 @@ partial class _20261222112235_DropBootStateAndRetireSafeMode
                 b.HasOne("Reeve.Infrastructure.Alerts.AlertRow", null)
                     .WithMany()
                     .HasForeignKey("AlertId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.Cascade);
 
                 b.HasOne("Reeve.Domain.Entities.PluginInstance", null)
                     .WithMany()
                     .HasForeignKey("SinkInstanceId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.HasOne("Reeve.Infrastructure.Notifications.UserNotificationRow", null)
+                    .WithMany()
+                    .HasForeignKey("UserNotificationId")
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.Alerts.AlertRow", b =>
@@ -6596,6 +6672,15 @@ partial class _20261222112235_DropBootStateAndRetireSafeMode
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.Alerts.AlertUserStateRow", b =>
+            {
+                b.HasOne("Reeve.Domain.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Reeve.Infrastructure.Notifications.UserNotificationRow", b =>
             {
                 b.HasOne("Reeve.Domain.Entities.User", null)
                     .WithMany()

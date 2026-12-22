@@ -278,7 +278,7 @@ public sealed class AlertDeliveryOutboxTests
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE core.alert_delivery_outbox SET completed_at_utc = now() - interval '8 days' WHERE state = 'Superseded'");
 
-        (await new EfAlertDeliveryOutbox(db).PurgeCompletedAsync()).Should().Be(1);
+        (await new EfAlertDeliveryOutbox(db).PurgeAsync()).Should().Be(1);
     }
 
     [Fact]

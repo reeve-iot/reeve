@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration;
 
@@ -17,44 +19,11 @@ public static partial class ServiceCollectionExtensions
             .Bind(configuration.GetSection(CameraMotionOptions.SectionName))
             .ValidateAnnotations<CameraMotionOptions, CameraMotionOptionsAnnotationsValidator>(CameraMotionOptions.SectionName)
             .ValidateOnStart();
-        services.AddSingleton<Reeve.Infrastructure.Cameras.Motion.IMotionStretchStore>(sp =>
-            new Reeve.Infrastructure.Cameras.Motion.RedisMotionStretchStore(sp.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>()));
-        services.AddSingleton<Reeve.Infrastructure.Cameras.Motion.ICameraMotionReader>(sp =>
-            new Reeve.Infrastructure.Cameras.Motion.RedisCameraMotionReader(sp.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>()));
-        services.AddSingleton<Reeve.Infrastructure.Cameras.Motion.IMotionStretchLedger>(sp =>
-            new Reeve.Infrastructure.Cameras.Motion.RedisMotionStretchLedger(sp.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>()));
-        services.AddSingleton<Reeve.Infrastructure.Cameras.Motion.IMotionCameraCheck, Reeve.Infrastructure.Cameras.Motion.DatabaseMotionCameraCheck>();
-        services.AddSingleton<Reeve.Infrastructure.Cameras.Motion.IMotionEdgePublisher>(sp =>
-            new Reeve.Infrastructure.Cameras.Motion.MotionEdgePublisher(sp.GetRequiredService<Reeve.Infrastructure.Plugins.DeviceEventEdgePublisher>()));
-        services.AddSingleton(sp => new Reeve.Infrastructure.Cameras.Motion.MotionStretchCloser(
-            sp.GetRequiredService<Reeve.Infrastructure.Cameras.Motion.IMotionStretchLedger>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Cameras.Motion.IMotionCameraCheck>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Cameras.Motion.IMotionEdgePublisher>(),
-            TimeProvider.System,
-            sp.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
-            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cameras.Motion.MotionStretchCloser>>()));
-        services.AddSingleton<Reeve.Infrastructure.Cameras.Motion.IMotionStretchOpener>(sp =>
-            new Reeve.Infrastructure.Cameras.Motion.MotionStretchOpener(
-                sp.GetRequiredService<Reeve.Infrastructure.Cameras.Motion.IMotionStretchLedger>(),
-                sp.GetRequiredService<Reeve.Infrastructure.Cameras.Motion.MotionStretchCloser>(),
-                sp.GetRequiredService<Reeve.Infrastructure.Cameras.Motion.IMotionEdgePublisher>(),
-                TimeProvider.System,
-                sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cameras.Motion.MotionStretchOpener>>()));
-        services.AddHostedService(sp => new Reeve.Infrastructure.Cameras.Motion.MotionStretchProbe(
-            sp.GetRequiredService<Reeve.Infrastructure.Cameras.Motion.MotionStretchCloser>(),
-            TimeProvider.System,
-            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cameras.Motion.MotionStretchProbe>>()));
-        services.AddSingleton<Reeve.Infrastructure.Cameras.Motion.ICameraMotionGate>(sp => new Reeve.Infrastructure.Cameras.Motion.CameraMotionGate(
-            sp.GetRequiredService<Reeve.Infrastructure.Cameras.Motion.IMotionStretchStore>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Cameras.Motion.IMotionStretchOpener>(),
-            TimeProvider.System,
-            sp.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
-            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cameras.Motion.CameraMotionGate>>()));
-        services.AddSingleton<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(sp => new Reeve.Infrastructure.Cameras.Motion.CameraPtzQuietWindow(
-            sp.GetRequiredService<Reeve.Infrastructure.Cameras.Motion.IMotionStretchStore>(),
-            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Configuration.CameraMotionOptions>>(),
-            TimeProvider.System,
-            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cameras.Motion.CameraPtzQuietWindow>>()));
+        services.AddSingleton<IMotionEdgePublisher, MotionEdgePublisher>();
+        services.AddBackendSiloService<IMotionEdgePublisher>();
+        services.AddSingleton<ICameraMotionReader, CameraMotionReader>();
+        services.AddSingleton<ICameraMotionGate, CameraMotionGate>();
+        services.AddSingleton<ICameraPtzQuietWindow, CameraPtzQuietWindow>();
     }
 
     private static void RegisterMediaPlane(IServiceCollection services, IConfiguration configuration)

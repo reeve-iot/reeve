@@ -248,7 +248,7 @@ placement pass after it serves.
 
 Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
 triggers only), the OAuth token
-refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
+refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the
 workload presence, orphan and observation sweeps and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
@@ -291,7 +291,7 @@ They take `BootLock`, a PostgreSQL session lock on its own connection, and wait 
 
 | Use | Primitive | When the store does not answer |
 |---|---|---|
-| Fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
+| Fire de-duplication, trigger cooldowns | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
 | Workflow run slots (`Parallel`, `Queued`), camera viewer and event-media slots | PostgreSQL held slot | Admits |
 | OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
@@ -671,7 +671,7 @@ registered it ([replicas share one path](camera-webrtc-signalling.md#replicas-sh
 the Cluster tab reads "Did not answer". No table, history or alert follows it: the container platform shows a container that
 does not start, and its reason is the last line of that container's log.
 
-**Alerts.** The alert reconciler runs every 30 s on the owner of `replica-status-alert`. It raises on conditions a report
+**Alerts.** The alert reconciler runs every 30 s in the [health pass](../reference/alerts.md#the-health-pass), on one replica. It raises on conditions a report
 shows and clears one only while every active replica has answered. An unknown condition clears nothing. A replica that has
 left the list holds nothing. When the fleet cannot be read, the pass does nothing. The alert row keeps the original raise
 time.

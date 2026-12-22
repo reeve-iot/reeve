@@ -1,13 +1,11 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Alerts;
-using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Blueprints;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Repositories;
-using Reeve.Infrastructure.Cluster.ReplicaStatus;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelChanges;
@@ -35,13 +33,8 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         BlueprintRepositorySyncOwnedUnit.Key,
         WidgetRepositorySyncOwnedUnit.Key,
         TriggerHostOwnedUnit.Key,
-        BabyMonitorEvaluatorOwnedUnit.Key,
         OAuthTokenRefreshOwnedUnit.Key,
         MatterBridgeLinkOwnedUnit.Key,
-        AlertMaintenanceJob.Key,
-        AlertDeliveryJob.Key,
-        ClusterWorkloadAlertJob.Key,
-        ReplicaStatusAlertJob.Key,
         ConfigFlowReconciliationJob.Key,
         CommandCleanupJob.Key,
         DeviceModelRetentionJob.Key,

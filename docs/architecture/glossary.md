@@ -404,7 +404,7 @@ sign-in. "Dismiss for now" hides one from this user's bubble only; "dismiss fore
 
 **Replica status report** — what a replica says about itself when it is asked: its faulted plugin instances and plugin health,
 secret health, refused managed configuration, declared snapshots and faulted pool clients, with its build and start time. `IFleetReports` asks
-every active replica of the backend cluster and waits at most 4 seconds; nothing is stored. The owner of the `replica-status-alert` kind turns the reports into alerts and
+every active replica of the backend cluster and waits at most 4 seconds; nothing is stored. The [health pass](../reference/alerts.md#the-health-pass) turns the reports into alerts and
 clears them only on positive evidence that a condition is gone. **Status registry** — the cluster library's per-member status
 sections on PostgreSQL, read through `IClusterStatus` and at `/api/admin/cluster/status`. **Silent replica** — an active
 replica that did not answer in time; the Cluster tab says "Did not answer", and no alert clears meanwhile.
@@ -460,7 +460,7 @@ allowed to use it. Created and edited under `babymonitor.manage`, where the depl
 period passes without activity; acknowledging it stops the ringing but does not end it.
 
 **Baby monitor problem notification** — the one quiet notification a phone shows while it cannot vouch for the
-monitor (server lost, evaluator stale, camera fault, the dead-man switch firing). It follows silent mode and Do Not
+monitor (server lost, evaluation stale, camera fault, the dead-man switch firing). It follows silent mode and Do Not
 Disturb. A problem that lasts five minutes also rings once. A problem that comes back to the same room within ten
 minutes of clearing is posted silently.
 

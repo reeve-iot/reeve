@@ -212,7 +212,8 @@ Acknowledging, snoozing, silencing and reversing need the kind's act permission 
 Error or Critical, default Error) and the notification-sink plugin instances that receive new alerts. With no sink
 nothing is sent. An open alert is sent once when it reaches the threshold, again when its severity rises and again when a
 resolved condition returns. A snoozed or silenced alert is not sent while the suppression covers its severity. A failed
-send is tried five times in all, after 30 seconds, 2, 10 and 30 minutes, then dropped. A notification can arrive twice if
+send is tried again after 30 seconds, 2, 10 and 30 minutes, then every 30 minutes, and dropped 24 hours after the alert
+was raised. A sink that is not running keeps its alerts waiting for the same 24 hours. A notification can arrive twice if
 the replica fails before recording the send.
 
 Every 30 seconds Reeve asks each active replica for its status and raises `plugin.load_fault`,
@@ -987,10 +988,8 @@ as state is turned into the same events by the host. A plugin that does not own 
 for reporting detections. Motion ends 6 seconds after the last report from any source.
 
 One motion stretch gives one "motion started" and one "motion stopped" event in the camera's history. The
-"Camera — motion" automation trigger fires once on the edge it is set to. Every started stretch gets its stopped
-event, also if the server that saw it start fails: within about 40 seconds of its end, or about 100 seconds if a
-close fails part-way, counted from when Redis answers again after an outage. While Redis is unreachable no camera
-reports motion, to automations or to the baby monitor.
+"Camera — motion" automation trigger fires once on the edge it is set to. A server that crashes during motion never
+sends the "motion stopped" of that stretch; the next stretch sends a new pair.
 
 Motion that begins while the camera pans, tilts, zooms or moves to a preset, or within 10 seconds after (an
 operator setting), does not count until it pauses for 6 seconds. Motion already visible before the move keeps
@@ -1074,7 +1073,8 @@ use it. A profile may only name a camera its manager can view themselves.
 
 This is not a medical device. It detects a configured sound or sustained motion, not breathing, and this is
 stated wherever a profile or session is set up. Sound detection depends on the camera's own event source. A
-camera whose detector has silently stopped looks like a quiet room, and the profile form says so.
+room whose detector has stopped is shown as not listened to; a detector on a silent microphone looks like a quiet
+room.
 
 ### Alarms
 
@@ -1094,10 +1094,10 @@ minutes while it is active and unacknowledged.
   an episode.
 - If one member's phone stops monitoring, the others are not told. A member who loses access to the camera is told
   once that their session stopped.
-- While a session runs, the server also watches the camera. A camera that is unavailable, or gives no picture,
-  for 60 seconds shows a camera fault with a quiet notification on every phone with a session, until it has been
+- While a session runs, the server also watches the camera. A camera that is unavailable, gives no picture or has nobody
+  listening for the profile's sounds for 60 seconds shows a camera fault with a quiet notification on every phone with a session, until it has been
   healthy for 30 seconds. A camera that only negotiates WebRTC is judged by availability alone.
-- A camera whose plugin is disabled or removed shows nothing and sends no notice. A camera retired by a
+- A camera whose plugin is disabled or removed is shown as offline, like any other fault. A camera retired by a
   device-type change stops the sessions like a deleted camera, and the profile needs a new camera.
 
 ### On the Android app

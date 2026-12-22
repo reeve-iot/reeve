@@ -260,7 +260,7 @@ public sealed class SystemStatusController(
         var settings = await AlertDeliverySettings.ReadAsync(db, cancellationToken);
         var sinkCount = (await AlertDeliverySinks.ExistingAsync(db, settings.SinkInstanceIds, cancellationToken)).Count;
         var lastFailure = await db.AlertDeliveryOutbox.AsNoTracking()
-            .Where(row => row.State == "Failed" && row.CompletedAtUtc != null)
+            .Where(row => row.AlertId != null && row.State == "Failed" && row.CompletedAtUtc != null)
             .MaxAsync(row => row.CompletedAtUtc, cancellationToken);
         return new SystemStatusBox("delivery", "Ok", SystemStatusDecisions.DeliveryFact(sinkCount, settings.MinSeverity.ToString(), lastFailure));
     }

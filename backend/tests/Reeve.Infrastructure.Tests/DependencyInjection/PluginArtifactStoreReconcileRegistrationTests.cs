@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
-using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.DependencyInjection;
@@ -60,14 +59,13 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
     }
 
     [Fact]
-    public void The_trigger_host_baby_monitor_and_oauth_refresh_are_unit_kinds_the_library_runs()
+    public void The_trigger_host_and_oauth_refresh_are_unit_kinds_the_library_runs()
     {
         var services = Registered();
 
         foreach (var (kind, unit) in new[]
         {
             (TriggerHostOwnedUnit.Key, typeof(TriggerHostOwnedUnit)),
-            (BabyMonitorEvaluatorOwnedUnit.Key, typeof(BabyMonitorEvaluatorOwnedUnit)),
             (OAuthTokenRefreshOwnedUnit.Key, typeof(OAuthTokenRefreshOwnedUnit)),
         })
         {
@@ -78,7 +76,6 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
         }
 
         services.Should().Contain(descriptor => descriptor.ServiceType == typeof(ReeveUnit<TriggerHostOwnedUnit>));
-        services.Should().Contain(descriptor => descriptor.ServiceType == typeof(ReeveUnit<BabyMonitorEvaluatorOwnedUnit>));
     }
 
     [Fact]

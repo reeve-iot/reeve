@@ -349,8 +349,8 @@ capability.
 
 A token stands in for its owner when it has no scope, or every permission over all devices. The owner's own
 data, which no permission governs (their location reports and history under `/api/locations/me/*`, their push
-targets under `/api/users/me/push-devices`, their preferences under `/api/users/me/preferences`, and
-their tab layout (`GET` and `PUT /api/dashboards/tabs`, `DELETE /api/dashboards/tabs/pin/{id}`)), is
+targets under `/api/users/me/push-devices`, their preferences under `/api/users/me/preferences`,
+the notifications sent to them under `/api/notifications`, and their tab layout (`GET` and `PUT /api/dashboards/tabs`, `DELETE /api/dashboards/tabs/pin/{id}`)), is
 reachable only by such a token; a narrower one gets 403 there. The dashboard routes that a permission governs
 keep that permission as their gate: listing personal dashboards and pinning take `dashboards.view`, editing them
 `dashboards.edit`. The live device channel (`/hubs/devices`)
