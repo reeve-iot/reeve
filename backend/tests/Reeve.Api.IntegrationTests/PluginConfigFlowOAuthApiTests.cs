@@ -49,7 +49,7 @@ public sealed class PluginConfigFlowOAuthApiTests : IAsyncLifetime
             {
                 services.RemoveAll<IPluginOAuthEgress>();
                 services.AddSingleton<IPluginOAuthEgress>(new ForwardingPluginOAuthEgress(() => new MockProviderForwardingHandler(providerBaseUrl)));
-                services.AddHttpClient(Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner.RefreshClientName)
+                services.AddHttpClient(Reeve.Infrastructure.Plugins.OAuth.PluginOAuthRefresh.ClientName)
                     .ConfigurePrimaryHttpMessageHandler(() => new MockProviderForwardingHandler(providerBaseUrl));
 
                 services.RemoveAll<PluginRegistry>();

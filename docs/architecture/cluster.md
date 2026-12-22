@@ -256,8 +256,7 @@ placement pass after it serves. The kinds a replica holds are in its `reeve` sta
 list is advisory, because a kind can show on two replicas for a moment while it moves.
 
 Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
-triggers only), the OAuth token
-refresh, the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
+triggers only), the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
 workload presence, orphan and observation sweeps and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
@@ -320,19 +319,27 @@ admits on a non-positive window and on any backend failure, and refuses while th
 A single node behaves the same: it claims each keyed fire in Redis, takes a PostgreSQL slot for each `Parallel` or `Queued`
 run, and drops a fire queued while it is not serving. The host's claim is the only de-duplication.
 
-### A tenure is checked before an effect outside the cluster
+### A plugin's sign-in is refreshed on demand by one grain
 
-The OAuth token refresh shows the pattern and its one exception. The `oauth-token-refresh` unit calls `EnsureOwner()`
-immediately before each refresh request. From the send on, the request, the read of the answer and the save of the rotated
-token run to the end even if the stop begins meanwhile, because the identity provider consumes the old refresh token at the
-send. A pause longer than the member lease between the check and the send can still send one stale request.
+`IPluginOAuthGrain`, one activation per plugin instance, refreshes the instance's OAuth tokens. Nothing scans for tokens that
+run out: a plugin that asks for its token gets the stored one while more than `Plugins:OAuth:RefreshAheadSeconds` are left,
+and otherwise the replica that serves the call asks the grain and reads the row again. The grain runs one refresh at a
+time, so replicas that ask together spend the refresh token once.
 
-The client secret an instance's plugin set lives in the instance, in its pool. For a pooled instance the unit's owner reads
-the refresh context with `plugin.oauth.refresh-context.read`, a call on the instance's grain, before the `EnsureOwner()`
-check, with the call deadline (`PoolDeadlines.Call`), and continues as it does for a context it holds. Anything but an
-answer that carries a context ends that pass for that instance with the warning "No OAuth refresh context known", never in
-a refresh failure, so the count that flags an instance for re-authorisation does not move: the instance is not running,
-the pool is not reachable, the call ended unconfirmed, or the instance holds no context.
+The client secret an instance's plugin set lives in the instance, in its pool. The grain reads the refresh context with
+`plugin.oauth.refresh-context.read` (5 s limit) and then asks the provider (10 s limit). A stop of the process before the
+request ends the refresh. Once the request is sent, the request, the read of the answer and the save run to their end,
+because the provider consumes the old refresh token at the send. Every save is one conditional update on the encrypted
+tokens the grain read, so a sign-in a person completed meanwhile always wins.
+
+Only the provider's `invalid_grant`, or a stored sign-in that cannot be decrypted, flags the instance for a new sign-in. The
+grain's answer names the outcome and never holds a token:
+
+| Outcome | What the plugin gets |
+|---|---|
+| Fresh | The token |
+| The provider is unreachable (transport error, timeout, 429, 5xx), refused with any other error, or the instance is not running | The stored token while it is valid, then an error that names the case |
+| Sign-in required | An error that asks for a new sign-in in the plugin's settings |
 
 ## The hint bus
 

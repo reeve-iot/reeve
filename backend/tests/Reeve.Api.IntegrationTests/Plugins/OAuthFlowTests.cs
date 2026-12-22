@@ -3,9 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Web;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Contracts;
@@ -52,8 +50,10 @@ public sealed class OAuthFlowTests : IAsyncLifetime
             {
                 services.RemoveAll<IPluginOAuthEgress>();
                 services.AddSingleton<IPluginOAuthEgress>(new ForwardingPluginOAuthEgress(() => new MockProviderForwardingHandler(providerBaseUrl)));
-                services.AddHttpClient(Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner.RefreshClientName)
+                services.AddHttpClient(PluginOAuthRefresh.ClientName)
                     .ConfigurePrimaryHttpMessageHandler(() => new MockProviderForwardingHandler(providerBaseUrl));
+                services.RemoveAll<IRemoteOAuthRefreshContexts>();
+                services.AddSingleton<IRemoteOAuthRefreshContexts>(new RunningInstanceContexts());
 
                 services.RemoveAll<PluginRegistry>();
                 services.AddSingleton<PluginRegistry>(sp =>
@@ -212,6 +212,27 @@ public sealed class OAuthFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_provider_that_sends_neither_an_expiry_nor_a_refresh_token_issues_a_token_that_does_not_run_out()
+    {
+        var adminId = await factory.CreateUserAsync("oauth-f9-admin", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
+        TestAuthHandler.UserId = adminId;
+        var startResp = await client.PostAsJsonAsync("/api/plugins/config-flow/start", new ConfigFlowStartRequest(MockPluginTypeId));
+        var body = await startResp.Content.ReadFromJsonAsync<ConfigFlowStartResponse>();
+        var qs = HttpUtility.ParseQueryString(new Uri(body!.Step.OAuthAuthorizationUrl!).Query);
+        var code = await GetCodeFromMockProviderAsync(qs["state"]!, qs["code_challenge"]!);
+        mockProvider!.NextTokenResponseOverride = (HttpStatusCode.OK, "{\"access_token\":\"lasting-token\",\"token_type\":\"Bearer\"}");
+
+        var callbackResp = await client.GetAsync(
+            $"/api/plugins/oauth/callback?code={Uri.EscapeDataString(code)}&state={Uri.EscapeDataString(qs["state"]!)}");
+
+        callbackResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var scope = derivedFactory.Services.CreateScope();
+        var pending = await scope.ServiceProvider.GetRequiredService<OAuthStepHandler>()
+            .ConsumePendingTokensAsync(body.FlowId, body.Step.Id, CancellationToken.None);
+        pending!.ExpiresAtUtc.Should().BeAfter(DateTimeOffset.UtcNow.AddYears(50));
+    }
+
+    [Fact]
     public async Task Callback_with_wrong_flowId_returns_400()
     {
         var adminId = await factory.CreateUserAsync("oauth-f8-admin", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
@@ -238,72 +259,60 @@ public sealed class OAuthFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RefreshService_refreshes_token_expiring_in_4_minutes()
+    public async Task A_token_about_to_expire_is_refreshed_by_the_host_and_the_plugin_gets_the_new_one()
     {
-        var instanceId = Guid.NewGuid();
-        var expiresAt = DateTimeOffset.UtcNow.AddMinutes(4);
-        var originalExpiresAt = expiresAt;
-
-        using (var scope = derivedFactory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var dp = scope.ServiceProvider
-                .GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()
-                .CreateProtector(PluginOAuthClientTokenStore.DataProtectorPurpose);
-
-            var pluginInstance = new PluginInstance(instanceId, MockPluginTypeId, "Mock OAuth Instance", true, DateTimeOffset.UtcNow);
-            db.PluginInstances.Add(pluginInstance);
-
-            var tokenRecord = new OAuthClientTokenRecord(
-                instanceId,
-                dp.Protect("old-access-token"),
-                dp.Protect("refresh-token-for-service"),
-                expiresAt,
-                "read write",
-                DateTimeOffset.UtcNow);
-            db.OAuthClientTokens.Add(tokenRecord);
-            await db.SaveChangesAsync();
-
-            using (PluginOAuthRefreshContexts.EnterOwnerScope(instanceId))
-            {
-                OAuthRefreshContextRegistry.Register(instanceId, new OAuthRefreshContext(
-                    TokenEndpoint: "https://mock-oauth-provider/token",
-                    ClientId: MockClientId,
-                    ClientSecret: MockClientSecret));
-            }
-        }
-
+        var expiresAt = HostNow().AddMinutes(4);
+        var instanceId = await SignedInInstanceAsync(expiresAt);
         mockProvider!.NextTokenResponseOverride = (
-            System.Net.HttpStatusCode.OK,
+            HttpStatusCode.OK,
             "{\"access_token\":\"refreshed-access-token\",\"expires_in\":3600,\"token_type\":\"Bearer\"}");
 
-        {
-            using var scope = derivedFactory.Services.CreateScope();
-            var refreshRunner = new Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner(
-                scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
-                scope.ServiceProvider.GetRequiredService<IHttpClientFactory>(),
-                Microsoft.Extensions.Options.Options.Create(new PluginOAuthOptions
-                {
-                    RefreshAheadSeconds = 300,
-                    MaxTransientRefreshFailures = 3,
-                    MinSecondsBetweenRefreshAttempts = 0,
-                }),
-                scope.ServiceProvider.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>(),
-                scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.OAuth.OAuthReauthAlert>(),
-                scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.OAuth.IRemoteOAuthRefreshContexts>(),
-                scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner>>());
-            await refreshRunner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
-        }
+        var freshness = await EnsureFreshAsync(instanceId);
+        var tokens = await new ScopedOAuthClientTokenAccess(derivedFactory.Services.GetRequiredService<IServiceScopeFactory>(), MockPluginTypeId)
+            .GetAsync(instanceId, CancellationToken.None);
 
+        freshness.Should().Be(new OAuthFreshness.Fresh());
+        tokens!.AccessToken.Should().Be("refreshed-access-token");
+        tokens.RefreshToken.Should().Be("refresh-token-for-service", "the provider sent no new refresh token");
+        tokens.ExpiresAt.Should().BeAfter(expiresAt);
+    }
+
+    [Fact]
+    public async Task A_provider_that_no_longer_accepts_the_sign_in_leaves_the_instance_flagged_with_its_alert_open()
+    {
+        var instanceId = await SignedInInstanceAsync(HostNow().AddMinutes(-1));
+        mockProvider!.NextTokenResponseOverride = (HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}");
+
+        var freshness = await EnsureFreshAsync(instanceId);
+
+        freshness.Should().Be(new OAuthFreshness.SignInRequired());
+        using var scope = derivedFactory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.PluginInstances.Single(instance => instance.Id == instanceId).RequiresReauth.Should().BeTrue();
+        db.AlertRows.Single(alert => alert.PluginInstanceId == instanceId).Active.Should().BeTrue();
+    }
+
+    private DateTimeOffset HostNow() => derivedFactory.Services.GetRequiredService<TimeProvider>().GetUtcNow();
+
+    private async Task<Guid> SignedInInstanceAsync(DateTimeOffset expiresAt)
+    {
+        var instanceId = Guid.NewGuid();
         using (var scope = derivedFactory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var record = await db.OAuthClientTokens.AsNoTracking()
-                .FirstOrDefaultAsync(t => t.PluginInstanceId == instanceId);
-            record.Should().NotBeNull();
-            record!.ExpiresAt.Should().BeAfter(originalExpiresAt,
-                because: "the refresh service must advance the ExpiresAt after a successful refresh");
+            db.PluginInstances.Add(new PluginInstance(instanceId, MockPluginTypeId, "Mock OAuth Instance", true, DateTimeOffset.UtcNow));
+            await db.SaveChangesAsync();
         }
+
+        await derivedFactory.Services.GetRequiredService<IPluginOAuthClientTokenStore>().SaveAsync(
+            instanceId, new OAuthClientTokenSet("old-access-token", "refresh-token-for-service", expiresAt, "read write"), CancellationToken.None);
+        return instanceId;
+    }
+
+    private async Task<OAuthFreshness> EnsureFreshAsync(Guid instanceId)
+    {
+        await using var scope = derivedFactory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<PluginOAuthRefresh>().EnsureFreshAsync(instanceId, force: false, CancellationToken.None);
     }
 
     private async Task<string> GetCodeFromMockProviderAsync(string state, string codeChallenge)
@@ -375,6 +384,12 @@ public sealed class OAuthFlowTests : IAsyncLifetime
             }
             return Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error("OAuth context not available."));
         }
+    }
+
+    private sealed class RunningInstanceContexts : IRemoteOAuthRefreshContexts
+    {
+        public Task<OAuthRefreshContext?> ReadAsync(Guid pluginInstanceId, CancellationToken cancellationToken) =>
+            Task.FromResult<OAuthRefreshContext?>(new OAuthRefreshContext("https://mock-oauth-provider/token", MockClientId, MockClientSecret));
     }
 
     private sealed class MockProviderForwardingHandler(string mockBaseUrl) : HttpClientHandler
