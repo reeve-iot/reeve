@@ -52,8 +52,6 @@ import {
   cameraSoundDetectedConfigSchema,
 } from './cameraTriggerConfig'
 import { TRIGGER_TYPE_IDS_WITH_FORMS } from './triggerFormRegistry'
-import { SchemaTriggerForm } from './SchemaTriggerForm'
-import { initialSchemaTriggerConfigurationJson } from './schemaTriggerConfig'
 import { STATE_CHANGE_FIELD_MESSAGES, stateChangeConfigError } from './stateChangeTriggerConfig'
 import { type AutomationResponse, triggerMatchModeSchema } from '../../contracts/automationContracts'
 import type {
@@ -248,22 +246,7 @@ function TriggerItem({
     name: `triggers.${index}.configurationJson`
   })
 
-  const triggerId = useWatch({
-    control,
-    name: `triggers.${index}.triggerId`
-  })
-
-  const [loadedTriggerTypeId] = useState(triggerTypeId)
-  const hasHandWrittenForm = TRIGGER_TYPE_IDS_WITH_FORMS.has(triggerTypeId ?? '')
-  const schemaFields = triggerTypeId && !hasHandWrittenForm
-    ? triggerTypes.find((t) => t.triggerTypeId === triggerTypeId)?.configurationSchema ?? []
-    : []
-
-  const initialConfigurationJsonFor = (nextTriggerTypeId: string) => {
-    if (TRIGGER_TYPE_IDS_WITH_FORMS.has(nextTriggerTypeId)) return '{}'
-    const fields = triggerTypes.find((t) => t.triggerTypeId === nextTriggerTypeId)?.configurationSchema ?? []
-    return initialSchemaTriggerConfigurationJson(fields)
-  }
+  const isUnknownType = !!triggerTypeId && !TRIGGER_TYPE_IDS_WITH_FORMS.has(triggerTypeId)
 
   const { isSubmitted, submitCount } = useFormState({ control })
   const validateAfterSubmit = { shouldValidate: isSubmitted }
@@ -285,10 +268,10 @@ function TriggerItem({
             <Select
               {...register(`triggers.${index}.triggerTypeId`)}
               label="Trigger type"
-              value={triggerTypeId || ''}
+              value={isUnknownType ? '' : triggerTypeId || ''}
               onChange={(e) => {
                 setValue(`triggers.${index}.triggerTypeId`, e.target.value)
-                setValue(`triggers.${index}.configurationJson`, initialConfigurationJsonFor(e.target.value))
+                setValue(`triggers.${index}.configurationJson`, '{}')
               }}
             >
               {triggerTypes.map((t) => (
@@ -384,27 +367,16 @@ function TriggerItem({
           />
         )}
 
-        {schemaFields.length > 0 && (
-          <SchemaTriggerForm
-            key={triggerTypeId}
-            fields={schemaFields}
-            configurationJson={configurationJson || '{}'}
-            onChange={(json) => setValue(`triggers.${index}.configurationJson`, json)}
-            disabled={isPending}
-            isEditingExisting={Boolean(triggerId) && triggerTypeId === loadedTriggerTypeId}
-          />
-        )}
-
         {bottomError ? (
           <Typography variant="caption" color="errorText">
             {bottomError}
           </Typography>
         ) : null}
 
-        {triggerTypeId && !hasHandWrittenForm && schemaFields.length === 0 && (
-          <Typography variant="caption" color="textSecondary">
-            This trigger type has no settings to configure.
-          </Typography>
+        {isUnknownType && (
+          <Alert severity="warning">
+            This trigger type does not exist any more. Remove it or choose another one.
+          </Alert>
         )}
       </Stack>
     </Paper>
@@ -477,7 +449,10 @@ export function AutomationForm({
   })
 
   const workflows = workflowsQuery.data ?? []
-  const triggerTypes = useMemo(() => sortTriggerTypes(triggerTypesQuery.data ?? []), [triggerTypesQuery.data])
+  const triggerTypes = useMemo(
+    () => sortTriggerTypes((triggerTypesQuery.data ?? []).filter((t) => TRIGGER_TYPE_IDS_WITH_FORMS.has(t.triggerTypeId))),
+    [triggerTypesQuery.data],
+  )
   const decimalGuard = useDecimalGuard()
   const folders = foldersQuery.data ?? []
 

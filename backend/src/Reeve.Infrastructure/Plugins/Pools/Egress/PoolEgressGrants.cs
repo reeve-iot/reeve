@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
@@ -141,7 +140,6 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
 {
     private const int PasswordBytesLength = 32;
 
-    [SingleNodeState("The credentials of the pooled bindings this process supervises, keyed by binding. Another replica serves its own bindings, and a restarted process starts with none because every start of an instance and every open of a scope makes new ones.")]
     private readonly ConcurrentDictionary<PooledBinding, PoolEgressGrant> grants = new();
 
     internal int Count => grants.Count;

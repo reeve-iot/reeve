@@ -64,6 +64,7 @@ internal static partial class NativePluginBootReader
                 ledger.RecordNoFactory(entry.PluginTypeId, entry.Version);
             }
 
+            IgnoredTriggerTypes.Warn(logger, entry);
             if (DeclaresParts(entry))
             {
                 owners.Add(new PooledPartsOwner(
@@ -98,7 +99,7 @@ internal static partial class NativePluginBootReader
         IReadOnlyDictionary<string, string?> Versions, IReadOnlyDictionary<string, Guid> Installations);
 
     private static bool DeclaresParts(NativePluginEntry entry) =>
-        entry.Declared.Parts.Blocks.Count + entry.Declared.Parts.Triggers.Count + entry.Declared.Parts.AlertSubscribers.Count > 0;
+        entry.Declared.Parts.Blocks.Count + entry.Declared.Parts.AlertSubscribers.Count > 0;
 
     private static string ReservedProblem(string pluginTypeId) =>
         $"The plugin type '{pluginTypeId}' is reserved and is not registered. Rename the plugin type and reinstall it.";
