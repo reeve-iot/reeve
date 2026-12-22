@@ -15,7 +15,7 @@ internal sealed partial class AdapterSessionExchange(
     TimeProvider time,
     ILogger<AdapterSessionExchange> logger) : IHostedService,
     IReplicaRequestHandler<AskAdapterSessions, AdapterSessionList>,
-    IReplicaRequestHandler<SendAdapterCommand, AdapterCommandAnswer>
+    IReplicaRequestHandler<SendAdapterCommand, WorkloadCommandAwaitOutcome>
 {
     internal static readonly TimeSpan PublishInterval = TimeSpan.FromSeconds(30);
 
@@ -46,8 +46,8 @@ internal sealed partial class AdapterSessionExchange(
 
     public Task<AdapterSessionList> HandleAsync(AskAdapterSessions request, CancellationToken ct) => Task.FromResult(registry.ListLocal());
 
-    public async Task<AdapterCommandAnswer> HandleAsync(SendAdapterCommand request, CancellationToken ct) =>
-        AdapterCommandAnswer.From(await registry.SendHereAsync(request.WorkloadId, request.ToCommand(), request.AwaitResponseFor, ct).ConfigureAwait(false));
+    public Task<WorkloadCommandAwaitOutcome> HandleAsync(SendAdapterCommand request, CancellationToken ct) =>
+        registry.SendHereAsync(request.WorkloadId, request.Command, request.AwaitResponseFor, ct).AsTask();
 
     private Task OnListAsync(AdapterSessionList list, CancellationToken cancellationToken) =>
         registry.Others.Accept(list) ? registry.CloseSupersededAsync(list, cancellationToken) : Task.CompletedTask;

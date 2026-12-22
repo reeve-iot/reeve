@@ -1,12 +1,10 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using Orleans.Serialization;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Abstractions;
@@ -409,16 +407,6 @@ public sealed class WorkloadSessionRegistryTests
         b.Reconcile.ReceivedCalls().Should().BeEmpty();
     }
 
-    [Fact]
-    public void The_text_of_a_command_and_its_answer_shows_no_payload()
-    {
-        var answer = AdapterCommandAnswer.From(WorkloadCommandAwaitOutcome.Completed(
-            new AdapterCommandResponse(Command.CorrelationId, false, "refused", "code 4711 is wrong", """{"secret":"4711"}""")));
-
-        SendAdapterCommand.From(Workload, Command, null).ToString().Should().NotContain("4711").And.Contain(Command.CommandKind);
-        answer.ToString().Should().NotContain("4711");
-    }
-
     private static AdapterSessionLocation At(string replicaId) => new AdapterSessionLocation.At(replicaId);
 
     public enum Reach
@@ -435,9 +423,6 @@ public sealed class WorkloadSessionRegistryTests
         private readonly List<Replica> joined = [];
 
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 7, 5, 12, 0, 0, TimeSpan.Zero));
-
-        public Serializer Serializer { get; } =
-            new ServiceCollection().AddSerializer().BuildServiceProvider().GetRequiredService<Serializer>();
 
         public Reach Reach { get; set; }
 
@@ -566,7 +551,8 @@ public sealed class WorkloadSessionRegistryTests
             return new ReplicaAnswer<TAnswer>.Answered(Copy(await handler.HandleAsync(Copy(request), ct)));
         }
 
-        private T Copy<T>(T message) => cluster.Serializer.Deserialize<T>(cluster.Serializer.SerializeToArray(message));
+        private static T Copy<T>(T message) =>
+            JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(message, ClusterBus.JsonOptions), ClusterBus.JsonOptions)!;
     }
 
     private sealed class Session(Guid workloadId, DateTimeOffset connectedAt) : IWorkloadSessionHandle

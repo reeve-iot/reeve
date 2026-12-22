@@ -7,7 +7,6 @@ using Microsoft.Extensions.Hosting;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Outage;
 using NSubstitute;
 using Xunit;

@@ -258,8 +258,6 @@ public sealed class PresenceSessionSeamsTests
         services.WithFixedBackendSilos();
         services.RemoveAll<StackExchange.Redis.IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<StackExchange.Redis.IConnectionMultiplexer>());
-        services.RemoveAll<IBackendReplicas>();
-        services.AddSingleton<IBackendReplicas>(new FakeBackendReplicas());
         services.RemoveAll<Reeve.Workloads.Abstractions.IWorkloadClock>();
         var clock = Substitute.For<Reeve.Workloads.Abstractions.IWorkloadClock>();
         clock.UtcNow.Returns(Applied);
@@ -268,10 +266,10 @@ public sealed class PresenceSessionSeamsTests
         await using var provider = services.BuildServiceProvider();
         var registry = provider.GetRequiredService<IWorkloadSessionRegistry>();
         provider.GetRequiredService<IWorkloadSessionTerminator>().Should().BeSameAs(registry);
-        var exchange = provider.GetRequiredService<AdapterSessionExchange>();
-        provider.GetRequiredService<IReplicaRequestHandler<AskAdapterSessions, AdapterSessionList>>().Should().BeSameAs(exchange);
-        provider.GetRequiredService<IReplicaRequestHandler<SendAdapterCommand, AdapterCommandAnswer>>().Should().BeSameAs(exchange);
-        await registry.RegisterAsync(new CompositionHandle(Instance, Guid.NewGuid()));
+        var session = await registry.RegisterAsync(new CompositionHandle(Instance, Guid.NewGuid()));
+        var asked = await provider.GetRequiredService<IReplicaRequests>().AskAsync<AskAdapterSessions, AdapterSessionList>(
+            provider.GetRequiredService<IBackendReplicas>().Self.ReplicaId, new AskAdapterSessions(), TimeSpan.FromSeconds(30), CancellationToken.None);
+        asked.Should().BeOfType<ReplicaAnswer<AdapterSessionList>.Answered>().Which.Value.Sessions.Should().Equal(session);
 
         var liveness = provider.GetRequiredService<IWorkloadExternalLiveness>();
         (await liveness.IsLiveAsync(Instance)).Should().BeTrue();

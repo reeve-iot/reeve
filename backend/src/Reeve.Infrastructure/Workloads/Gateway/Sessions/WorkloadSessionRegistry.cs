@@ -151,7 +151,7 @@ internal sealed partial class WorkloadSessionRegistry(
         lock (gate)
         {
             return new AdapterSessionList(
-                self.ReplicaId, self.StartedAt, ++version, [.. local.Values.Select(handle => AdapterSessionEntry.From(handle.Info))], openedSessionId);
+                self.ReplicaId, self.StartedAt, ++version, [.. local.Values.Select(handle => handle.Info)], openedSessionId);
         }
     }
 
@@ -185,7 +185,7 @@ internal sealed partial class WorkloadSessionRegistry(
             AdapterSessionLocation.Here =>
                 await SendHereAsync(instanceId, command, awaitResponseFor, cancellationToken).ConfigureAwait(false),
             AdapterSessionLocation.At holder =>
-                await SendThroughAsync(holder.ReplicaId, SendAdapterCommand.From(instanceId, command, awaitResponseFor), cancellationToken).ConfigureAwait(false),
+                await SendThroughAsync(holder.ReplicaId, new SendAdapterCommand(instanceId, command, awaitResponseFor), cancellationToken).ConfigureAwait(false),
             _ => WorkloadCommandAwaitOutcome.NoSession,
         };
     }
@@ -196,10 +196,10 @@ internal sealed partial class WorkloadSessionRegistry(
         var timeout = (command.AwaitResponseFor ?? options.Value.CommandTimeout) + AnswerMargin;
         try
         {
-            return await requests.AskAsync<SendAdapterCommand, AdapterCommandAnswer>(replicaId, command, timeout, cancellationToken).ConfigureAwait(false) switch
+            return await requests.AskAsync<SendAdapterCommand, WorkloadCommandAwaitOutcome>(replicaId, command, timeout, cancellationToken).ConfigureAwait(false) switch
             {
-                ReplicaAnswer<AdapterCommandAnswer>.Answered answer => answer.Value.ToOutcome(),
-                ReplicaAnswer<AdapterCommandAnswer>.Gone => WorkloadCommandAwaitOutcome.NoSession,
+                ReplicaAnswer<WorkloadCommandAwaitOutcome>.Answered answer => answer.Value,
+                ReplicaAnswer<WorkloadCommandAwaitOutcome>.Gone => WorkloadCommandAwaitOutcome.NoSession,
                 _ => WorkloadCommandAwaitOutcome.Timeout,
             };
         }

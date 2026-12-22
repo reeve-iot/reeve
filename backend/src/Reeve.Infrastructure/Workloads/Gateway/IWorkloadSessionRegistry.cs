@@ -1,4 +1,3 @@
-using Orleans;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
@@ -25,7 +24,6 @@ public enum WorkloadCommandDispatch
     SendFailed
 }
 
-[GenerateSerializer, Alias("reeve.adapters.WorkloadCommandAwaitStatus")]
 public enum WorkloadCommandAwaitStatus
 {
     Completed = 0,

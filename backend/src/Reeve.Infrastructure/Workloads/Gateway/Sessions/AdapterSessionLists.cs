@@ -39,7 +39,7 @@ internal sealed class AdapterSessionLists(IBackendReplicas replicas)
             lock (gate)
             {
                 return [.. lists.Values.Where(IsFromActiveReplica).SelectMany(list =>
-                    list.Sessions.Select(session => new HeldAdapterSession(list.ReplicaId, session.ToSession())))];
+                    list.Sessions.Select(session => new HeldAdapterSession(list.ReplicaId, session)))];
             }
         }
     }

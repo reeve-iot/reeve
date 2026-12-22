@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway;
@@ -26,8 +26,8 @@ public static partial class ServiceCollectionExtensions
 
         services.AddSingleton<AdapterSessionExchange>();
         services.AddHostedService(sp => sp.GetRequiredService<AdapterSessionExchange>());
-        services.AddSingleton<IReplicaRequestHandler<AskAdapterSessions, AdapterSessionList>>(sp => sp.GetRequiredService<AdapterSessionExchange>());
-        services.AddSingleton<IReplicaRequestHandler<SendAdapterCommand, AdapterCommandAnswer>>(sp => sp.GetRequiredService<AdapterSessionExchange>());
+        services.AddReplicaRequestHandler<AdapterSessionExchange, AskAdapterSessions, AdapterSessionList>();
+        services.AddReplicaRequestHandler<AdapterSessionExchange, SendAdapterCommand, WorkloadCommandAwaitOutcome>();
 
         services.AddSingleton<IWorkloadSessionSink>(sp =>
             new MatterBridgeSessionSink(
