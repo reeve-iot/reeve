@@ -108,5 +108,7 @@ public sealed class WaitTemplateBlockFactory(TimeProvider time) : IWorkflowBlock
 
     public bool CanSuspend => true;
 
+    public string? WaitBoundFrom => "TimeoutSeconds";
+
     public IWorkflowBlockPlugin Create() => new WaitTemplateBlock(time);
 }

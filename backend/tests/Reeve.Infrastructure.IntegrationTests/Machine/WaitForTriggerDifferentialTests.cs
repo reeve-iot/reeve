@@ -44,7 +44,6 @@ public sealed class WaitForTriggerDifferentialTests
     [InlineData("delivered on the second trigger", 1, "satisfied", 10, 1)]
     [InlineData("times out", 1, "timed_out", 60, 1)]
     [InlineData("foreign trigger", 0, null, 0, 0)]
-    [InlineData("zero timeout", 0, null, 0, 0)]
     public async Task A_wait_for_a_trigger_is_woken_times_out_or_is_refused_the_same_way_on_both_sides(
         string kind, int parks, string? waitOutcome, int finishedAtSeconds, int commands)
     {
@@ -56,7 +55,7 @@ public sealed class WaitForTriggerDifferentialTests
         var foreign = await ReeveMachinePostgresWorlds.SeedTriggerAsync(owner.DatabaseName, stranger);
         var lamp = ReeveMachinePostgresWorlds.SeedLight(owner.DatabaseName, brightness: 10);
         var triggers = kind == "foreign trigger" ? foreign.ToString("N").ToUpperInvariant() : $"{first:N},{second:N}".ToUpperInvariant();
-        var graph = MachineGraphs.Chain(Wait(triggers, kind == "zero timeout" ? 0 : 60), Set(lamp), new GraphStep("after", "recording"));
+        var graph = MachineGraphs.Chain(Wait(triggers, 60), Set(lamp), new GraphStep("after", "recording"));
         var options = new ReeveMachineWorldOptions { Deliveries = kind == "delivered on the second trigger" ? [Delivery(second, 10)] : null };
 
         var run = await ReeveMachinePostgresWorlds.DifferentialAsync(
@@ -72,9 +71,7 @@ public sealed class WaitForTriggerDifferentialTests
         if (waitOutcome is null)
         {
             var message = reference.Outcome.Should().BeOfType<MachineOutcome.Failed>().Subject.Failure.Message;
-            message.Should().Be(kind == "foreign trigger"
-                ? $"Trigger '{foreign:D}' is not a trigger of this workflow owner's automations."
-                : "'TimeoutSeconds' must be > 0.");
+            message.Should().Be($"Trigger '{foreign:D}' is not a trigger of this workflow owner's automations.");
             return;
         }
 

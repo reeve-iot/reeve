@@ -11,6 +11,8 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
+using Reeve.Application.BabyMonitor;
+using Reeve.Application.Bootstrap;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
@@ -50,6 +52,8 @@ public sealed class WorkflowHostSeamRegistrationTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton<IHostApplicationLifetime>(new StubLifetime());
+        services.AddSingleton<IRecoveryReplicaIdentity>(new RecoveryReplicaIdentity("seam"));
+        services.AddSingleton(Substitute.For<IBabyMonitorMessageSender>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();

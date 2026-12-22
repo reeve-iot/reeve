@@ -436,8 +436,9 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
 
         await StopDuringLeafAsync(only, hold);
 
-        world.Logs.Entries.Should().NotContain(entry =>
-            (entry.Event.Name == "LogHandBackLost" || entry.Event.Name == "LogSendFailed") && entry.Message.Contains(id.ToString()));
+        world.Logs.Entries
+            .Where(entry => entry.Event.Name is "LogHandBackLost" or "LogCallFailed" or "LogCallsLost" && entry.Message.Contains(id.ToString()))
+            .Should().BeEmpty();
     }
 
     private async Task StopDuringLeafAsync(ClusterSilo silo, LeafHold hold)

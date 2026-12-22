@@ -305,7 +305,8 @@ one application scope from one park to the next.
 **Schedule.** A running run holds the reminder `backstop`, due every retry interval (one minute), which brings it back when
 its silo is lost. A run parked on a sleep or a recheck keeps `backstop` and wakes by a timer of the activation. A run
 parked on a trigger holds no `backstop` while nothing is queued for it, and its timeout, if it has one, is the reminder
-`wake`. It does not keep its activation alive, and a delivery that finds none activates one.
+`wake`. It does not keep its activation alive, and a delivery that finds none activates one. A `WaitForDuration` ends no
+earlier than its duration on the workflow clock, and possibly later.
 
 **Place.** Only a replica that is eligible ([fencing](#fencing)) starts a leaf, and only a leaf whose block is registered
 and, for a pooled block, whose pool serves the plugin type. A replica that was fenced finishes the leaf it is running and
@@ -316,10 +317,11 @@ interval. A block that stays unavailable for `Workflow:Engine:RefusedReplayGiveU
 **Stop.** A silo that stops gives a running leaf 20 s and then cancels it. The activation sends what was queued for it,
 deliveries and a cancel, to the next activation (the hand-back), which starts on another silo. A run whose silo is lost
 instead is brought back by `backstop`, and a leaf that was running runs again only if its block is idempotent; what was
-queued on that silo is lost with it. The hand-back needs another active silo and an activation that succeeds there. On an
-installation with one replica, or when that activation fails, a cancel or a delivery still queued at the stop is lost with
-a warning, although its caller was told that it was taken: cancel the run again. An activation that loses its run to
-another writer hands back the same way; a delivery that was lost twice this way is dropped with a warning.
+queued on that silo is lost with it. The hand-back needs another active silo and an activation that succeeds there. It
+waits in [the run's lane](#waking-a-parked-run), so one whose activation fails is repeated. On an installation with one
+replica, or when the replica stops before the next activation took it, a cancel or a delivery still queued at the stop is
+lost with a warning, although its caller was told that it was taken: cancel the run again. An activation that loses its
+run to another writer hands back the same way; a delivery that was lost twice this way is dropped with a warning.
 
 **Sweep.** A silo that starts calls `Run` for every running and parked run, so that a run whose reminder is gone, such as
 after the cluster store was emptied, is driven too. The backend silo runs this sweep and `WorkflowBootSweep`.
@@ -345,8 +347,9 @@ with the run's id; a called workflow that is denied ends its caller too.
 meets such a block fails and leaves the run as it is. A running run, and a run parked on a sleep or a recheck, is tried
 again once per retry interval by `backstop`. A run parked on a trigger has only the `wake` reminder, which first fires
 at the timeout and then once per retry interval, so before that only a delivery or a call tries again, and without a
-timeout nothing else does. A delivery or a cancel that caused the failed activation is not kept: the run grain's caller
-gets the error, which the workflow grain only logs for a cancel it forwarded. Once the block has been missing for
+timeout nothing else does. The run grain keeps nothing of a delivery or a cancel that caused the failed activation: its
+caller gets the error. [The run's lane](#waking-a-parked-run) repeats a delivery of the waker and what an activation hands
+back; a cancel the workflow grain forwarded is only logged. Once the block has been missing for
 `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` the next activation ends the run `machine_block_not_registered`. Each
 replica counts that time for each version from the first failed activation, and starts again when the set of registered
 blocks changes. It counts separately for a block that goes missing after the run was activated, so a run can wait up to
@@ -357,6 +360,27 @@ that leaves the run running, until a commit parks or finishes it or the activati
 a run, it is counted in `reeve_workflow_executions_total` and `reeve_workflow_execution_duration_seconds`
 ([instruments](../operations/observability.md#instruments)) at most once: a crash right after that commit loses the
 count.
+
+### Waking a parked run
+
+`WorkflowRunWaker` wakes the machine runs that are parked on a trigger or a device property. Nothing calls it yet: the
+runs of the installation are woken by the workflow library's engine.
+
+It finds the runs in the wait index of the run store (`IMachineRunStore.FindWaitersAsync`). The index keys are the ones
+the blocks name, with no prefix: a trigger id, and for a property wait the device id and `{deviceId}/{propertyKey}`. Every
+delivery carries the wait sequence of the waiter the index returned, and the kernel drops one whose sequence or key is not
+the run's, so a repeated or late delivery does nothing and one fire never passes two waits.
+
+A fire asks its gate and builds its payload only when a run waits for the trigger. The lookup is complete before the
+fire is answered, so a run the same fire starts afterwards is not woken by it. A device report makes one lookup over the
+keys of the values it holds, and wakes only the runs whose workflow owner may view the device at that moment.
+
+The waker does not wait for a delivery to be taken. `WorkflowRunCalls` keeps one ordered lane for each run, which the run
+grain also uses for what it hands back. The first call of an empty lane is sent at once. A call that fails, for example
+because the activation meets a block that is not registered yet, is sent again after the retry interval (one minute), and
+the calls behind it wait; other runs are not held up. A delivery that finds 256 calls waiting replaces the oldest delivery
+that still waits, with a warning, so the newest value of a property is not the one that is lost. The lanes live in memory:
+a replica that stops loses the calls that were not confirmed as taken, with a warning that counts them.
 
 ### A stopping replica leaves the others' grains alone
 

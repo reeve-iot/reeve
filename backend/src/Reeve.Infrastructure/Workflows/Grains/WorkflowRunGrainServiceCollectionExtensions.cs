@@ -40,6 +40,9 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
         services.AddSingleton<IWorkflowRunKernels>(provider => provider.GetRequiredService<WorkflowRunKernels>());
         services.AddBackendSiloService<IWorkflowRunKernels>();
         services.AddBackendSiloService<IMachineRunStore>();
+        services.AddOptions<WorkflowRunGrainOptions>();
+        services.AddSingleton<WorkflowRunCalls>();
+        services.AddBackendSiloService<WorkflowRunCalls>();
         services.AddBackendSiloExtension(silo => silo.AddWorkflowRunGrain());
         return services;
     }
