@@ -60,13 +60,17 @@ public sealed class GrainWaitersTests
     }
 
     [Fact]
-    public async Task A_failure_reaches_the_waiter()
+    public async Task A_failure_reaches_everybody_who_waits_for_that_key_only()
     {
-        var waiting = Wait(1);
+        var first = Wait(1);
+        var second = Wait(1);
+        var other = Wait(2);
 
         waiters.Fail(1, new InvalidOperationException("unread"));
 
-        await waiting.Awaiting(task => task).Should().ThrowAsync<InvalidOperationException>().WithMessage("unread");
+        await first.Awaiting(task => task).Should().ThrowAsync<InvalidOperationException>().WithMessage("unread");
+        await second.Awaiting(task => task).Should().ThrowAsync<InvalidOperationException>();
+        other.IsCompleted.Should().BeFalse();
     }
 
     private Task<string> Wait(int key) => waiters.WaitAsync(key, () => Task.CompletedTask, CancellationToken.None);

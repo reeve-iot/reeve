@@ -14,7 +14,8 @@ internal sealed partial class WorkflowRunGrain
         if (run is null)
         {
             DeactivateOnIdle();
-            return await ReadSettlingAsync() ?? WorkflowRunSettling.Moved;
+            return await ReadSettlingAsync()
+                ?? (stop.Stopping ? throw new WorkflowWaitSiloStoppingException() : WorkflowRunSettling.Moved);
         }
 
         using var stopping = stop.Began.Register(() => _ = OnGrainAsync(() =>
@@ -69,12 +70,11 @@ internal sealed partial class WorkflowRunGrain
 
     private void AnswerIfStopping()
     {
-        if (!stop.Stopping || ticking || (scheduled && !delayed) || waiters.IsEmpty)
+        if (stop.Stopping && !ticking && (!scheduled || delayed))
         {
-            return;
+            FailForStop();
         }
-
-        waiters.Answer(ExecutionId, WorkflowRunSettling.Moved);
-        Move();
     }
+
+    private void FailForStop() => waiters.Fail(ExecutionId, new WorkflowWaitSiloStoppingException());
 }

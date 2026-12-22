@@ -285,12 +285,14 @@ for the execute endpoint. No start site uses it yet. A grain says only that a ru
   answers not started, and one that is cancelled answers cancelled.
 - A run that sleeps is waited through. A run that parks until something happens, on a trigger or on a recheck, answers
   parked, and goes on without the caller.
-- A silo that stops answers its callers to ask again and moves the grain to another silo, once no step of the run is
-  running or due. The stop does not wait for the run. The stopping silo can still end the caller's next ask, which the
-  caller then gets as a failed call.
+- A silo that begins to stop fails the waiting calls of a run that is not running a step (asleep, held or waiting to try
+  again) and of a queued or restart-pending run. A step that is running keeps the grace of a stop, and a run that ends
+  within it answers its outcome. A step that is cut off fails the call as well.
 - When a waiting call fails, the row is read once. A finished run answers its outcome. Otherwise the caller gets
   `child_outcome_lost` (504 over HTTP): the run may still be going, so look it up in the history of the workflow and do
   not assume it did nothing. Nothing asks again.
+  A retry policy of the script block does not repeat the block after it, but a retry policy of the workflow repeats the
+  run and so starts the workflow again: leave that one off where the workflow must not run twice.
 - One waiting call lasts at most 24 hours. A run that neither ends nor parks in that time is answered as lost.
 
 A caller of the execute endpoint that goes away cancels its run. A script that goes away does not cancel the run it

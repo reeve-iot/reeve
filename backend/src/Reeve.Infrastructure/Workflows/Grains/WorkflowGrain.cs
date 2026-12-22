@@ -14,7 +14,6 @@ namespace Reeve.Infrastructure.Workflows.Grains;
 internal sealed partial class WorkflowGrain(
     IMachineRunStore store,
     WorkflowRunStop stop,
-    ISiloStatusOracle silos,
     WorkflowAdmissionRecorder recorder,
     IApplicationClock clock,
     IOptions<WorkflowGrainOptions> options,

@@ -74,13 +74,7 @@ internal sealed partial class WorkflowCalls(
         WorkflowStartAnswer answer;
         try
         {
-            var workflow = cluster.Grains.GetGrain<IWorkflowGrain>(workflowId);
-            do
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                answer = await workflow.Placed(executionId, cancellationToken);
-            }
-            while (answer is WorkflowStartAnswer.Queued or WorkflowStartAnswer.RestartPending);
+            answer = await cluster.Grains.GetGrain<IWorkflowGrain>(workflowId).Placed(executionId, cancellationToken);
         }
         catch (Exception fault) when (!cancellationToken.IsCancellationRequested)
         {

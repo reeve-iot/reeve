@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Orleans;
+using Orleans.Runtime.Placement;
 using Orleans.Runtime;
 using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Core.Hosting;
@@ -370,16 +371,13 @@ internal sealed partial class WorkflowRunGrain(
                 await moving;
                 break;
             case MachineRunStep.Stopped stopped:
-                var stopping = CloseAsync(Closure.Resend);
                 if (stop.Stopping)
                 {
-                    Move();
-                }
-                else
-                {
-                    DeactivateOnIdle();
+                    FailForStop();
                 }
 
+                var stopping = CloseAsync(Closure.Resend);
+                DeactivateOnIdle();
                 HandOver(stopped.Undelivered, stopped.CancelPending, afterLost: false);
                 await stopping;
                 break;
@@ -400,17 +398,26 @@ internal sealed partial class WorkflowRunGrain(
 
     private void Move()
     {
-        if (GrainMoves.Target(silos) is not { } target)
+        var others = OtherSilos();
+        if (others.Length == 0)
         {
             DeactivateOnIdle();
             return;
         }
 
-        using (GrainMoves.Toward(target))
+        RequestContext.Set(IPlacementDirector.PlacementHintKey, others[Random.Shared.Next(others.Length)]);
+        try
         {
             MigrateOnIdle();
         }
+        finally
+        {
+            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
+        }
     }
+
+    private SiloAddress[] OtherSilos() =>
+        [.. silos.GetApproximateSiloStatuses(onlyActive: true).Keys.Where(silo => !silo.Equals(silos.SiloAddress))];
 
     private void HandOver(IReadOnlyList<MachineRunDelivery> undelivered, bool cancelPending, bool afterLost)
     {
@@ -421,7 +428,7 @@ internal sealed partial class WorkflowRunGrain(
             LogDeliveryDropped(logger, ExecutionId, dropped.Key, dropped.WaitSequence);
         }
 
-        if (stop.Stopping && GrainMoves.Target(silos) is null)
+        if (stop.Stopping && OtherSilos().Length == 0)
         {
             ReportLost(plan.HandBack);
             return;

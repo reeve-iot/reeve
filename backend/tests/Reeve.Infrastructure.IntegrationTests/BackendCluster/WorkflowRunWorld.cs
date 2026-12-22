@@ -79,6 +79,32 @@ internal sealed class OffsetClock : TimeProvider
         base.GetTimestamp() + (long)(TimeSpan.FromTicks(Interlocked.Read(ref monotonicTicks)).TotalSeconds * TimestampFrequency);
 }
 
+internal sealed class WaitArrivals : IIncomingGrainCallFilter
+{
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> arrived = new();
+
+    public Task OfAsync(Guid executionId) => Of(executionId).Task.WaitAsync(WorkflowRunWorld.Generous);
+
+    public async Task Invoke(IIncomingGrainCallContext context)
+    {
+        var invoked = context.Invoke();
+        switch (context.InterfaceMethod.Name)
+        {
+            case nameof(IWorkflowRunGrain.Settled):
+                Of(context.TargetId.GetGuidKey()).TrySetResult();
+                break;
+            case nameof(IWorkflowGrain.Placed):
+                Of((Guid)context.Request.GetArgument(0)!).TrySetResult();
+                break;
+        }
+
+        await invoked;
+    }
+
+    private TaskCompletionSource Of(Guid executionId) =>
+        arrived.GetOrAdd(executionId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+}
+
 internal sealed class WorkflowRunWorld : IAsyncDisposable
 {
     public const string SleepBlockTypeId = "WaitForDuration";
@@ -122,6 +148,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     public Exception? ProgramFault { get; set; }
 
     public ConcurrentBag<WorkflowRunStop> Stops { get; } = [];
+
+    public WaitArrivals Arrivals { get; } = new();
 
     private ConcurrentDictionary<Guid, int> Loads { get; } = new();
 
@@ -560,6 +588,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                 options.LeafStopGrace = settings.LeafStopGrace;
             });
             silo.Services.AddSingleton(Places);
+            silo.AddIncomingGrainCallFilter(Arrivals);
             silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(provider =>
             {
                 Stops.Add(provider.GetRequiredService<WorkflowRunStop>());

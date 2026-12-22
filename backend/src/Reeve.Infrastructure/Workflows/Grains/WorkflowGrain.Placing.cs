@@ -48,25 +48,14 @@ internal sealed partial class WorkflowGrain
 
     private void AnswerIfStopping()
     {
-        if (!stop.Stopping || placements.IsEmpty)
+        if (!stop.Stopping)
         {
             return;
         }
 
         foreach (var executionId in placements.Keys)
         {
-            placements.Answer(executionId, new WorkflowStartAnswer.Queued());
-        }
-
-        if (GrainMoves.Target(silos) is not { } target)
-        {
-            DeactivateOnIdle();
-            return;
-        }
-
-        using (GrainMoves.Toward(target))
-        {
-            MigrateOnIdle();
+            placements.Fail(executionId, new WorkflowWaitSiloStoppingException());
         }
     }
 }

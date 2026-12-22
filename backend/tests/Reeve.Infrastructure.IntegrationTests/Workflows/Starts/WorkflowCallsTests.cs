@@ -202,48 +202,79 @@ public sealed class WorkflowCallsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_silo_that_stops_while_the_run_sleeps_on_it_stops_and_the_caller_still_gets_the_outcome()
+    public async Task A_silo_that_stops_while_the_run_sleeps_on_it_answers_the_caller_as_lost_and_the_run_still_finishes()
     {
         await StartWorldAsync(OneWait);
         world.Waits.Until("w", world.Clock, TimeSpan.FromHours(1));
         var call = CallOnOtherSiloAsync();
         var id = await OnlyRunAsync();
         await world.ParkedAsync(id);
+        await world.Arrivals.OfAsync(id);
 
         await world.Cluster.StopAsync(world.Cluster.Silos[1]).WaitAsync(WorkflowRunWorld.Generous);
-        world.Clock.Advance(TimeSpan.FromHours(2));
 
-        (await call.WaitAsync(WorkflowRunWorld.Generous)).Should().BeOfType<WorkflowCallResult.Completed>();
+        await LostAsync(call, id);
+        (await FinishedWithTimePassingAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
     }
 
     [Fact]
-    public async Task A_silo_that_stops_during_a_leaf_hands_the_run_over_and_the_caller_still_gets_the_outcome()
+    public async Task A_silo_that_stops_during_a_leaf_that_cancels_answers_the_caller_as_lost_and_the_run_finishes_elsewhere()
     {
         await StartWorldAsync(OneProbe);
         var hold = world.Board.HoldFirst("a", honorsCancellation: true);
         var call = CallOnOtherSiloAsync();
         var victim = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
+        var id = await OnlyRunAsync();
+        await world.Arrivals.OfAsync(id);
 
         await world.Cluster.StopAsync(victim).WaitAsync(WorkflowRunWorld.Generous);
 
-        (await call.WaitAsync(WorkflowRunWorld.Generous)).Should().BeOfType<WorkflowCallResult.Completed>();
+        await LostAsync(call, id);
+        (await FinishedWithTimePassingAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        world.Board.Executions[^1].Silo.Should().NotBe(victim.Name);
     }
 
     [Fact]
-    public async Task A_silo_that_stops_while_a_run_is_queued_on_it_still_answers_that_runs_caller()
+    public async Task A_step_that_ends_within_the_grace_of_a_stopping_silo_answers_the_caller_with_its_outcome()
     {
-        await StartWorldAsync(OneProbe);
+        await StartWorldAsync(OneProbe, leafStopGrace: WorkflowRunWorld.Generous);
+        var hold = world.Board.HoldFirst("a", honorsCancellation: false);
+        var call = CallOnOtherSiloAsync();
+        var victim = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
+        await world.Arrivals.OfAsync(await OnlyRunAsync());
+        var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var signal = victim.Services.GetRequiredService<WorkflowRunStop>().Began.Register(() => began.TrySetResult());
+        var stop = world.Cluster.StopAsync(victim);
+        await began.Task.WaitAsync(WorkflowRunWorld.Generous);
+
+        hold.Release();
+
+        (await call.WaitAsync(WorkflowRunWorld.Generous)).Should().BeOfType<WorkflowCallResult.Completed>();
+        await stop.WaitAsync(WorkflowRunWorld.Generous);
+    }
+
+    [Fact]
+    public async Task A_silo_that_stops_while_a_run_is_queued_on_it_answers_that_runs_caller_as_lost_and_both_runs_finish()
+    {
+        await StartWorldAsync(OneProbe, leafStopGrace: WorkflowRunWorld.Generous);
         await world.ConfigureWorkflowAsync(world.WorkflowId, WorkflowMode.Queued, maxConcurrentRuns: 1);
-        var hold = world.Board.HoldFirst("a", honorsCancellation: true);
+        var hold = world.Board.HoldFirst("a", honorsCancellation: false);
         var first = CallOnOtherSiloAsync();
         var victim = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
+        var running = await OnlyRunAsync();
+        await world.Arrivals.OfAsync(running);
         var second = CallOnOtherSiloAsync();
-        await RunInStateAsync(MachineRunState.Queued);
+        var queued = await RunInStateAsync(MachineRunState.Queued);
+        await world.Arrivals.OfAsync(queued);
 
-        await world.Cluster.StopAsync(victim).WaitAsync(WorkflowRunWorld.Generous);
+        var stop = world.Cluster.StopAsync(victim);
 
+        await LostAsync(second, queued);
+        hold.Release();
         (await first.WaitAsync(WorkflowRunWorld.Generous)).Should().BeOfType<WorkflowCallResult.Completed>();
-        (await second.WaitAsync(WorkflowRunWorld.Generous)).Should().BeOfType<WorkflowCallResult.Completed>();
+        await stop.WaitAsync(WorkflowRunWorld.Generous);
+        (await FinishedWithTimePassingAsync(running)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        (await FinishedWithTimePassingAsync(queued)).Outcome.Should().Be(MachineRunOutcome.Completed);
     }
 
     [Theory]
@@ -313,11 +344,30 @@ public sealed class WorkflowCallsTests : IAsyncDisposable
         (await script.WaitAsync(WorkflowRunWorld.Generous)).Should().BeOfType<ScriptStartAnswer.Returned>();
     }
 
-    private async Task StartWorldAsync((string, string)[] nodes, (string, string)[]? callee = null)
+    private async Task LostAsync(Task<WorkflowCallResult> call, Guid executionId)
     {
+        var lost = (await call.Awaiting(waiting => waiting.WaitAsync(WorkflowRunWorld.Generous))
+            .Should().ThrowAsync<WorkflowOutcomeLostException>()).Which;
+        lost.WorkflowId.Should().Be(world.WorkflowId);
+        lost.ExecutionId.Should().Be(executionId);
+    }
+
+    private Task<MachineRunRow> FinishedWithTimePassingAsync(Guid id) =>
+        world.UntilAsync(
+            id,
+            row =>
+            {
+                world.Clock.Advance(TimeSpan.FromMinutes(10));
+                return row.State == MachineRunState.Finished;
+            },
+            "the run did not finish");
+
+    private async Task StartWorldAsync(
+        (string, string)[] nodes, (string, string)[]? callee = null, TimeSpan? leafStopGrace = null)
+    {
+        var settings = new WorkflowRunWorldSettings { StoredPrograms = true, RealWorkflowGrain = true, Callee = callee };
         world = await WorkflowRunWorld.StartAsync(
-            2, nodes,
-            new WorkflowRunWorldSettings { StoredPrograms = true, RealWorkflowGrain = true, Callee = callee });
+            2, nodes, settings with { LeafStopGrace = leafStopGrace ?? settings.LeafStopGrace });
         world.Permissions.Shared = true;
     }
 
