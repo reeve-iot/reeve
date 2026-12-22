@@ -66,7 +66,7 @@ public sealed class WorkflowRunScopeTests
                 return (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>();
             });
 
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("probe-block");
         factory.DisplayName.Returns("Probe");
         factory.Create().Returns(plugin);

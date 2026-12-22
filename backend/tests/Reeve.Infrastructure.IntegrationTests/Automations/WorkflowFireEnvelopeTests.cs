@@ -82,7 +82,7 @@ public sealed class WorkflowFireEnvelopeTests
                 Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?>());
 
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("notify-block");
         factory.DisplayName.Returns("Notify");
         factory.Create().Returns(plugin);

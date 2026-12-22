@@ -241,7 +241,7 @@ public sealed class FireDedupScopeTests : IAsyncDisposable
             return scope;
         });
 
-        var counting = Substitute.For<IWorkflowBlockFactory>();
+        var counting = SubstituteBlockFactory.Create();
         counting.BlockTypeId.Returns("counting-block");
         counting.DisplayName.Returns("Counting");
         counting.Description.Returns("Counting");

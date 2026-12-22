@@ -68,7 +68,7 @@ public sealed class WorkflowRunStateTerminalizationTests
                 Arg.Any<WorkflowBlockContext>(), Arg.Any<CancellationToken>())
             .Returns(_ => onBlock());
 
-        var factory = Substitute.For<IWorkflowBlockFactory>();
+        var factory = SubstituteBlockFactory.Create();
         factory.BlockTypeId.Returns("probe-block");
         factory.DisplayName.Returns("Probe");
         factory.Create().Returns(plugin);

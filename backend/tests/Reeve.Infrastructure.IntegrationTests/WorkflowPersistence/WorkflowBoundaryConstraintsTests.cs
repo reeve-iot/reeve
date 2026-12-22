@@ -41,11 +41,13 @@ public sealed class WorkflowBoundaryConstraintsTests
           AND ref.relname IN (
             'workflows', 'workflow_versions', 'workflow_execution_logs', 'workflow_execution_log_entries',
             'execution_node_log', 'workflow_executions_state', 'workflow_suspensions',
-            'workflow_debug_sessions', 'workflow_debug_snapshots', 'workflow_suspension_dependency_keys')
+            'workflow_debug_sessions', 'workflow_debug_snapshots', 'workflow_suspension_dependency_keys',
+            'machine_runs', 'machine_run_budgets', 'machine_run_waits', 'machine_run_pins')
           AND rel.relname NOT IN (
             'workflows', 'workflow_versions', 'workflow_execution_logs', 'workflow_execution_log_entries',
             'execution_node_log', 'workflow_executions_state', 'workflow_suspensions',
-            'workflow_debug_sessions', 'workflow_debug_snapshots', 'workflow_suspension_dependency_keys')
+            'workflow_debug_sessions', 'workflow_debug_snapshots', 'workflow_suspension_dependency_keys',
+            'machine_runs', 'machine_run_budgets', 'machine_run_waits', 'machine_run_pins')
         ORDER BY 1;
         """;
 
