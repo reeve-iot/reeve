@@ -993,7 +993,7 @@ Inside a plugin-roll turn, the reload guard asks `IPluginRollFenceCheck` before 
 
 ### Redis is mandatory on every deployment
 
-Every host that serves requests needs a reachable Redis, whatever the replica count. Sessions, sign-in challenges, rate-limit counters, cluster coordination and the realtime backplane live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
+Every host that serves requests needs a reachable Redis, whatever the replica count. Sessions, sign-in challenges, rate-limit counters, and cluster coordination live there. `Redis:ConnectionString` has no production default. The process refuses to start when it is blank or when Redis does not answer a PING within `Redis:StartupWaitSeconds` (default 90). The minimum Redis version is 8.4, checked at start-up. No code path treats Redis as optional or keeps a per-process copy of Redis-backed state.
 
 `--migrate-only` composes the host without Redis. Nothing it resolves may read the Redis options.
 
@@ -1038,7 +1038,7 @@ Nothing in a deployment may depend on which replica a client reaches.
 
 #### Transport identity is per replica, and nothing may depend on affinity
 
-Every hub client opens its WebSocket without a negotiate call, so any replica can take the connection and the Redis backplane carries messages to the one that holds it. Nothing requires session affinity at the load balancer. Route messages by deserialised type, not per channel. Every broker client id is replica-unique, because the broker disconnects the older of two connections sharing one. Anything that depends on a retained snapshot stays broadcast, and a correlated request/response stream is never sharded.
+Every hub client opens its WebSocket without a negotiate call, so any replica can take the connection and the cluster bus carries messages to the one that holds it. Nothing requires session affinity at the load balancer. Route messages by deserialised type, not per channel. Every broker client id is replica-unique, because the broker disconnects the older of two connections sharing one. Anything that depends on a retained snapshot stays broadcast, and a correlated request/response stream is never sharded.
 
 #### Proxies resend only a 503 and read for at least `ProxyReadTimeout`
 
@@ -1110,7 +1110,7 @@ pool lasts more than 10 minutes and backends of both builds serve, the older rec
 everywhere, which faults its instances as "pool unreachable" and opens the gate of a moved type.
 
 A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed
-slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. An
+slot key excludes nothing, and a renamed hub type splits the live updates. Nothing compares the names automatically. An
 owned-unit kind whose work no build needs any more is the exception: it is removed without a step, because the placer
 places a kind only on replicas that register it. Replicas of the earlier release keep it among themselves until the roll
 ends, and its row in `reeve_cluster.owned` stays behind. The host roll harness (see [end-to-end

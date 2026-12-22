@@ -20,7 +20,7 @@ The shared rules are in [constraints](constraints.md#concurrency-and-multi-repli
    PostgreSQL: members and leases, owned units, held slots, change log,
                status sections, command rows, boot state, roll turns,
                backend cluster membership and reminders (schema cluster)
-   Redis:      hint bus, member-ask transport, window claims, SignalR backplane,
+   Redis:      hint bus, member-ask transport, window claims,
                sessions and sign-in flow stores, rate-limit counters
 ```
 
@@ -348,6 +348,7 @@ effort, and each channel has a database-authoritative backstop.
 | Device ingest view changed | The view's absolute time to live |
 | Gateway presence events | The shared presence store |
 | Session frame nudge (`reauth`) | The next sweep |
+| Live update of a hub (`hub_relay`) | The client's refetch after a reconnect, and the next push |
 | Device-history sweep requested, observation appended | The owner's or reader's own timer |
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
@@ -758,8 +759,8 @@ connection is one request any replica can take. The server offers the WebSocket 
 WebSocket upgrades gets no realtime, and nothing falls back to long polling or server-sent events.
 
 - Every connection joins its user's group (`user_{userId}`). Each push goes to the groups of the users who may see the
-  device, read from the `access` state at broadcast time. The Redis backplane carries it to whichever replica holds the
-  socket.
+  device, read from the `access` state at broadcast time. `RelayHubLifetimeManager` sends it to the local connections and then
+  once over the bus, and every other replica hands it to its own connections.
 - A replica that is not serving sends nothing, rather than push from a state that may miss a revocation.
 - Alert pushes carry only the id and go to the view-permission group (or to the users who may see the subject). Fleet
   safe-mode state goes only to `home.manage` holders.

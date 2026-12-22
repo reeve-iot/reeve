@@ -33,10 +33,8 @@ cookie, never a bearer token: the browser sends it with the WebSocket upgrade, s
 factory.
 
 Execution events carry node data in `Inputs` (`NodeStarted`, `NodeCompleted`, `NodeFailed`) and `Outputs`
-(`NodeCompleted`). Events are sent only while a client watches the workflow: the hub adds a watcher after its workflow
-ownership check and removes it on leave or disconnect. Watchers are tracked across replicas, so a client that joins on
-one replica receives events from the others. A lost join hint is corrected within one lease refresh, and a failed
-replica's leases expire after two minutes.
+(`NodeCompleted`). They always go to the workflow's group, whether or not anyone is in it. The hub adds a connection to
+the group after its workflow ownership check, and a client receives the events of a run on any replica.
 
 The hub masks secret-looking keys in structured values and applies `Workflow:MaxPayloadValueBytes` per value. JSON
 carried inside a string is text, and failure `Error` text is capped but not masked. Debug `Paused` and
@@ -74,7 +72,7 @@ back (`true`); the phone mutes a connection it keeps while suspended.
 
 Every connection joins its user's group (`user_{userId}`) on connect, and every device notifier delivers through
 those groups, never to a connection id: a per-connection send reaches only the connections on the replica that
-raised the event, while a group send crosses replicas through the backplane.
+raised the event, while a group send is relayed to the other replicas.
 
 The notifier asks for the device's viewers in the `access` state of the generation it reads: a request or hub
 invocation reads its pin, and background ingest pins for that one push. The audience is built with the state, not
@@ -127,7 +125,11 @@ See [operations: observability](../operations/observability.md) for the full ins
 
 ## Delivery mechanics
 
-- The per-user group is the cross-replica delivery path: it travels over the Redis backplane, and automation notifications reach the user's backgrounded phones through it.
+- **One relay between replicas.** A send to a group, a user or everyone goes to the connections of the sending replica
+  and then once over the cluster bus. Every other replica hands it to its own connections, with the same JSON. With one
+  replica nothing leaves the process. Groups are local to each replica, so joining one needs no message.
+- **A lost relay is not sent again.** A client that reconnects reads everything again, and a missed push is corrected by
+  the next one or the next refetch. Automation notifications reach the user's backgrounded phones the same way.
 - **State ingest does not wait for its pushes.** The pushes a plugin instance raises for its devices are queued once
   the write commits and sent in commit order by one task per instance. A failed send is skipped and logged. The queue
   is bounded by bytes (`DeviceIngest:SinkQueueByteBudget`, at most 10 000 pushes, and the process-wide

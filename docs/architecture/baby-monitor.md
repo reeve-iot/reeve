@@ -16,7 +16,7 @@ the camera side (motion gate, media paths) is in [camera-media.md](camera-media.
 | Sound ingest | every replica, on the local device-event feed | appends a claimed detection to each matching profile's stream |
 | Evaluator | one replica, the owner of the `baby-monitor` cluster unit kind | the 1-second tick: a pure episode machine plus the camera-health machine, committed per profile |
 | Picture probe | a second loop inside the evaluator's owned unit | snapshot or negotiation checks of each camera with a live session |
-| Delivery | the evaluator, over SignalR (`babyMonitor` on `DeviceUpdatesHub`, backplaned by Redis) | messages to a per-user group, after a confirmed commit |
+| Delivery | the evaluator, over SignalR (`babyMonitor` on `DeviceUpdatesHub`, relayed between replicas over the bus) | messages to a per-user group, after a confirmed commit |
 | Phone runtime | the Android companion (`Reeve.Mobile.Core/BabyMonitor/`, Android pieces behind ports) | ringing, notifications, the per-profile episode memory, readiness |
 
 The monitor depends on Redis: while Redis does not answer, sessions, claims and episode state are unreachable,

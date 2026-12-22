@@ -430,17 +430,6 @@ public sealed class RecoveryApiTests : IDisposable
         count.Should().Be(1, "bootstrap.boot_state must contain exactly one singleton row");
     }
 
-    [Fact]
-    public void The_default_host_gets_the_Redis_watcher_registry_and_its_refresher()
-    {
-        var registry = factory.Services.GetRequiredService<Reeve.Api.Services.IWorkflowWatcherRegistry>();
-        var refreshers = factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<Reeve.Api.Services.WorkflowWatcherLeaseService>();
-
-        registry.Should().BeOfType<Reeve.Api.Services.RedisWorkflowWatcherRegistry>();
-        refreshers.Should().ContainSingle("a Redis registry without a refresher lets every watch expire after two minutes");
-    }
-
     private sealed class PeerInjectingClusterStatus(Reeve.Cluster.IClusterStatus inner, string peerId) : Reeve.Cluster.IClusterStatus
     {
         public async Task<Reeve.Cluster.ClusterStatusRead> ReadAsync(CancellationToken cancellationToken = default)

@@ -12,7 +12,8 @@ internal static class RealtimeRegistration
 {
     public static void AddReeveRealtime(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSignalR().AddReeveRedisBackplane();
+        services.AddSignalR();
+        services.AddSingleton(typeof(HubLifetimeManager<>), typeof(RelayHubLifetimeManager<>));
         services.AddHostedService<Reeve.Api.Workloads.WorkloadReauthSweepService>();
         services.AddSingleton<Reeve.Api.Flows.FlowSubmitRouter>();
         services.AddHostedService<Reeve.Api.Flows.FlowSubmitRelayHandlers>();
@@ -45,7 +46,6 @@ internal static class RealtimeRegistration
         services.AddSingleton<Reeve.Api.Realtime.SignalRBabyMonitorMessageSender>();
         services.AddSingleton<Reeve.Application.BabyMonitor.IBabyMonitorMessageSender>(sp => sp.GetRequiredService<Reeve.Api.Realtime.SignalRBabyMonitorMessageSender>());
         services.AddSingleton<IWorkflowExecutionNotifier, Reeve.Api.Services.WorkflowExecutionNotifier>();
-        services.AddWorkflowWatcherServices();
         services.AddSingleton<Reeve.Application.Automations.IWorkflowDebugNotifier, Reeve.Api.Services.WorkflowDebugNotifier>();
     }
 

@@ -17,7 +17,6 @@ public static class ClusterChannels
     public const string WorkflowDebugBreakpoints = "workflow_debug_breakpoints";
 
     public const string WorkflowDebugCommandAcks = "workflow_debug_command_acks";
-    public const string WorkflowWatchersChanged = "workflow_watchers_changed";
 
     public const string ObjectStorageMigrationTriggered = "object_storage_migration_triggered";
 
@@ -43,6 +42,8 @@ public static class ClusterChannels
 
     public const string HubCredentialRevoked = "hub_credential_revoked";
 
+    public const string HubRelay = "hub_relay";
+
     public const string DeviceIngestViewChanged = "device_ingest_view_changed";
 
     public const string DeviceHistorySweepRequested = "device_history_sweep_requested";
@@ -61,7 +62,6 @@ public static class ClusterChannels
         WorkflowDebugCommands,
         WorkflowDebugBreakpoints,
         WorkflowDebugCommandAcks,
-        WorkflowWatchersChanged,
         ObjectStorageMigrationTriggered,
         MatterBridgeInboundFrame,
         MatterBridgeLiveState,
@@ -74,6 +74,7 @@ public static class ClusterChannels
         ModuleSwapAck,
         ObservationAppended,
         HubCredentialRevoked,
+        HubRelay,
         DeviceIngestViewChanged,
         DeviceHistorySweepRequested,
         MatterBridgeButtonPress,
