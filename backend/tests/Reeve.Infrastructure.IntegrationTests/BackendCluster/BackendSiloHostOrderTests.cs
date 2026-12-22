@@ -52,6 +52,20 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
         (await cluster.ActiveSiloNamesAsync()).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_second_stop_returns_only_when_the_silo_has_left_the_cluster()
+    {
+        using var host = ProductionHost();
+        await host.StartAsync();
+        var silo = host.Services.GetServices<IHostedService>().OfType<BackendSiloHost>().Single();
+
+        var first = silo.StoppedAsync(CancellationToken.None);
+        await silo.StoppedAsync(CancellationToken.None);
+
+        (await cluster.ActiveSiloNamesAsync()).Should().BeEmpty();
+        await first;
+    }
+
     private IHost ProductionHost(Action<IServiceCollection>? configure = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
