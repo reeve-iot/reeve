@@ -172,7 +172,7 @@ public sealed class SpecVerificationTests
         raised.Should().ContainSingle();
     }
 
-    private InstanceSpecRequest Request(PluginTypeDescriptor? described) => new(instanceId, TypeId, 5, Sha, described, null);
+    private InstanceSpecRequest Request(PluginTypeDescriptor? described) => new(instanceId, TypeId, Sha, described, null);
 
     private static PooledTypeSource Source() => new(TypeId, "1.2.0", "/plugins/verified/Verified.dll", Sha, PooledFactories.MinimalDeclaration);
 

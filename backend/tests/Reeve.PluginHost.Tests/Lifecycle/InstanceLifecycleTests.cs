@@ -41,20 +41,6 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
-    public async Task A_running_instance_names_the_backend_replica_that_issued_its_current_binding_as_its_home()
-    {
-        var lifecycle = Lifecycle();
-        await lifecycle.StartAsync(V1);
-        specs.Home = "backend-b";
-
-        var reloaded = await lifecycle.ReloadAsync(V1);
-        var confirmed = await lifecycle.StartAsync(V1);
-
-        reloaded.Should().BeOfType<InstanceState.Running>().Which.HomeReplicaId.Should().Be("backend-b");
-        confirmed.Should().BeOfType<InstanceState.Running>().Which.HomeReplicaId.Should().Be("backend-b");
-    }
-
-    [Fact]
     public async Task A_start_of_a_running_instance_answers_running_without_creating_it_again()
     {
         var lifecycle = Lifecycle();
@@ -98,7 +84,6 @@ public sealed class InstanceLifecycleTests
         runtime.Log.Should().Equal("create", "start", "capture", "dispose", "create", "start", "restore");
         runtime.Restored.Should().Equal(Drained);
         specs.Pulls.Should().Be(2);
-        specs.Releases.Should().Be(1);
         drain.Kept.Should().BeEmpty();
     }
 
@@ -193,7 +178,7 @@ public sealed class InstanceLifecycleTests
     }
 
     [Fact]
-    public async Task A_start_that_fails_after_the_create_disposes_the_instance_and_releases_the_binding()
+    public async Task A_start_that_fails_after_the_create_disposes_the_instance()
     {
         runtime.FailOn("start");
 
@@ -201,7 +186,6 @@ public sealed class InstanceLifecycleTests
 
         state.Should().BeOfType<InstanceState.Failed>();
         runtime.Log.Should().Equal("create", "start", "dispose");
-        specs.Releases.Should().Be(1);
     }
 
     [Fact]
@@ -254,7 +238,6 @@ public sealed class InstanceLifecycleTests
 
         state.Should().BeOfType<InstanceState.Failed>().Which.Fault.Code.Should().Be(InstanceFaults.LifecycleTimeout);
         runtime.Log.Should().Equal("create", "dispose");
-        specs.Releases.Should().Be(1);
     }
 
     [Fact]
@@ -265,7 +248,6 @@ public sealed class InstanceLifecycleTests
         var state = await Lifecycle().StartAsync(V1);
 
         state.Should().BeOfType<InstanceState.Failed>();
-        specs.Releases.Should().Be(1);
     }
 
     [Fact]
@@ -431,7 +413,6 @@ public sealed class InstanceLifecycleTests
 
         runtime.Log.Should().Equal("create", "start", "create", "start");
         specs.Pulls.Should().Be(2);
-        specs.Releases.Should().Be(1);
         second.Should().BeOfType<InstanceState.Running>().Which.Incarnation.Should().NotBe(first.Incarnation);
         lifecycle.IsRunning.Should().BeTrue();
     }
@@ -476,13 +457,8 @@ public sealed class InstanceLifecycleTests
     private sealed class FakeSpecs : IInstanceSpecs
     {
         private int pulls;
-        private int releases;
-
-        public string Home { get; set; } = "backend-a";
 
         public int Pulls => Volatile.Read(ref pulls);
-
-        public int Releases => Volatile.Read(ref releases);
 
         public Fault? Refusal { get; set; }
 
@@ -501,15 +477,8 @@ public sealed class InstanceLifecycleTests
                     instanceId,
                     Guid.NewGuid(),
                     new Dictionary<string, string>(),
-                    new ScopeGrant(build.PluginTypeId, "Plugin.dll", build.AssemblySha256, "replica", [], false, [], 2, [], null, 100, null)),
-                Home);
+                    new ScopeGrant(build.PluginTypeId, "Plugin.dll", build.AssemblySha256, "replica", [], false, [], 2, [], null, 100, null)));
             return Task.FromResult(result);
-        }
-
-        public Task ReleaseAsync(Guid instanceId, Guid bindingId, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref releases);
-            return Task.CompletedTask;
         }
     }
 

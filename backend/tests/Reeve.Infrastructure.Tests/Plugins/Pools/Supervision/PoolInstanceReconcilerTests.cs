@@ -60,7 +60,7 @@ public sealed class PoolInstanceReconcilerTests
 
     private PoolObserved Shows(string poolId, InstanceState? state, long sequence)
     {
-        var observed = new PoolObserved(0, "build", state is null ? [] : [new ObservedInstance(instance, 0, state)], ObservationStamps.At(sequence));
+        var observed = new PoolObserved("build", state is null ? [] : [new ObservedInstance(instance, 0, state)], ObservationStamps.At(sequence));
         supervisors.ObservedBy[poolId] = observed;
         proxies.Apply(poolId, observed);
         return observed;
@@ -95,9 +95,9 @@ public sealed class PoolInstanceReconcilerTests
     public async Task A_settle_read_observes_only_the_pools_that_list_an_instance_starting_or_stopping_and_applies_no_set()
     {
         roster.Add("pool-b");
-        proxies.Apply(PoolId, new PoolObserved(0, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
-        proxies.Apply("pool-b", new PoolObserved(0, "build", [new ObservedInstance(Guid.NewGuid(), 0, new InstanceState.Stopped())], ObservationStamps.Fixed));
-        var settled = new PoolObserved(0, "build", [new ObservedInstance(instance, 0, Failed(InstanceFaults.StartFailed))], ObservationStamps.Fixed);
+        proxies.Apply(PoolId, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.Fixed));
+        proxies.Apply("pool-b", new PoolObserved("build", [new ObservedInstance(Guid.NewGuid(), 0, new InstanceState.Stopped())], ObservationStamps.Fixed));
+        var settled = new PoolObserved("build", [new ObservedInstance(instance, 0, Failed(InstanceFaults.StartFailed))], ObservationStamps.Fixed);
         supervisors.ObservedBy[PoolId] = settled;
         var reconciler = Reconciler();
 
@@ -122,7 +122,7 @@ public sealed class PoolInstanceReconcilerTests
     public async Task An_instance_held_back_until_it_has_left_its_old_pool_asks_for_a_pass_once_the_old_pool_is_free_of_it()
     {
         roster.Add("pool-b");
-        applies.Answers["pool-b"] = new PoolApplied.Observed(new PoolObserved(0, "build", [], ObservationStamps.Fixed), [], [], [instance]);
+        applies.Answers["pool-b"] = new PoolApplied.Observed(new PoolObserved("build", [], ObservationStamps.Fixed), [], [], [instance]);
         Shows(PoolId, new InstanceState.Stopping(), 1);
         var reconciler = Reconciler();
         await reconciler.PassAsync(CancellationToken.None);
@@ -402,7 +402,7 @@ public sealed class PoolInstanceReconcilerTests
 
             return Failing.Contains(poolId)
                 ? throw new InvalidOperationException("The database is away.")
-                : Answers.GetValueOrDefault(poolId) ?? new PoolApplied.Observed(new PoolObserved(0, "build", [], ObservationStamps.Fixed), [], [], []);
+                : Answers.GetValueOrDefault(poolId) ?? new PoolApplied.Observed(new PoolObserved("build", [], ObservationStamps.Fixed), [], [], []);
         }
     }
 

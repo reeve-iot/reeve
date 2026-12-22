@@ -65,5 +65,5 @@ internal sealed class UnusedInstanceCalls : IInstanceCalls
 internal sealed class LocalOnlyObservations : IPoolObservations
 {
     public Task<PoolObserved> ObserveAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(new PoolObserved(1, "build-1", [], new ObservationStamp(Guid.Empty, 1, 1)));
+        Task.FromResult(new PoolObserved("build-1", [], new ObservationStamp(Guid.Empty, 1, 1)));
 }

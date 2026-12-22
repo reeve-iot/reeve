@@ -17,7 +17,6 @@ internal sealed class PoolSupervisorGrain(
     private TypeReleaseFanOut release = null!;
     private CancellationTokenSource? sweeping;
     private Task sweepRun = Task.CompletedTask;
-    private long receivedGeneration;
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
@@ -48,20 +47,15 @@ internal sealed class PoolSupervisorGrain(
         }
     }
 
-    public async Task<PoolObserved> Ensure(DesiredInstances desired)
-    {
-        var observed = await core.EnsureAsync(desired).ConfigureAwait(true);
-        receivedGeneration = desired.Generation;
-        return observed with { Generation = receivedGeneration };
-    }
+    public Task<PoolObserved> Ensure(DesiredInstances desired) => core.EnsureAsync(desired);
 
     public Task ReleaseType(string pluginTypeId) => release.EnsureAsync(pluginTypeId, CancellationToken.None);
 
-    public Task<PoolObserved> Observe() => Task.FromResult(core.Observed() with { Generation = receivedGeneration });
+    public Task<PoolObserved> Observe() => Task.FromResult(core.Observed());
 
     public Task<CallResult> Describe(TypeDescribe request) => runtime.DescribeTypeAsync(request, CancellationToken.None);
 
-    public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation, long generation) => core.OperateAsync(instanceId, operation);
+    public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation) => core.OperateAsync(instanceId, operation);
 
     private sealed class PersistedSupervisor(IPersistentState<SupervisorState> state) : ISupervisorStore
     {

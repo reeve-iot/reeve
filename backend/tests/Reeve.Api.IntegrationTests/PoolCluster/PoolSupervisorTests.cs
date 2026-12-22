@@ -38,8 +38,8 @@ public sealed class PoolSupervisorTests : IClassFixture<PoolClusterHost>
 
     private static InstanceBuild Build(long version) => new("fixture.plugin", "sha", null, version);
 
-    private static DesiredInstances Set(long generation, params Guid[] instances) =>
-        new(generation, [.. instances.Select(id => new DesiredInstance(id, Build(generation)))]);
+    private static DesiredInstances Set(long version, params Guid[] instances) =>
+        new([.. instances.Select(id => new DesiredInstance(id, Build(version)))]);
 
     [Fact]
     public async Task A_describe_whose_files_are_to_come_from_a_replica_that_is_not_registered_with_the_pool_fails_instead_of_falling_back_to_another_replica()
@@ -70,7 +70,7 @@ public sealed class PoolSupervisorTests : IClassFixture<PoolClusterHost>
         var unknown = Guid.NewGuid();
 
         await supervisor.Ensure(Set(3, unknown)).WaitAsync(HangGuard);
-        var answer = await supervisor.Operate(unknown, new InstanceOperation.Start(), 3).WaitAsync(HangGuard);
+        var answer = await supervisor.Operate(unknown, new InstanceOperation.Start()).WaitAsync(HangGuard);
         var observed = await supervisor.Ensure(Set(3, unknown)).WaitAsync(HangGuard);
 
         answer.Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().BeOneOf(InstanceFaults.NotStartable, InstanceFaults.SpecUnavailable);

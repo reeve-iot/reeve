@@ -4,7 +4,7 @@ public static class SupervisorTimings
 {
     public const int StepSeconds = 30;
     public const int CaptureSeconds = 5;
-    public const int StepsInWorstReload = 9;
+    public const int StepsInWorstReload = 7;
     public const int MarginSeconds = 30;
     public const int WorstReloadSeconds = CaptureSeconds + (StepsInWorstReload * StepSeconds);
 

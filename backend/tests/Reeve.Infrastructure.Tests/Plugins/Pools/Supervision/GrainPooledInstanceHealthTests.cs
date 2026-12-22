@@ -216,7 +216,7 @@ public sealed class GrainPooledInstanceHealthTests
     private GrainPooledInstance Proxy() => (GrainPooledInstance)proxies.Find(instance)!.Plugin;
 
     private PoolObserved Observed(InstanceHealthStatus status, string? message, DateTimeOffset checkedAt) =>
-        new(1, "build", [new ObservedInstance(instance, 7, Running(status, message, checkedAt))], ObservationStamps.Fixed);
+        new("build", [new ObservedInstance(instance, 7, Running(status, message, checkedAt))], ObservationStamps.Fixed);
 
     private static InstanceState.Running Running(InstanceHealthStatus status, string? message, DateTimeOffset checkedAt) =>
         new(

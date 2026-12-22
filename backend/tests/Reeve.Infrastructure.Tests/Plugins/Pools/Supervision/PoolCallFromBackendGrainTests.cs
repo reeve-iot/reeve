@@ -81,7 +81,7 @@ internal sealed class PoolCallingGrain(IPoolClients clients) : Grain, IPoolCalli
         var before = TaskScheduler.Current;
         var connected = (PoolClientResult.Connected)clients.For(this.GetPrimaryKeyString());
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var observed = await new ClusterPoolSupervisors().EnsureAsync(new ConnectedPool(this.GetPrimaryKeyString(), connected.Client), new DesiredInstances(1, []), limit.Token);
+        var observed = await new ClusterPoolSupervisors().EnsureAsync(new ConnectedPool(this.GetPrimaryKeyString(), connected.Client), new DesiredInstances([]), limit.Token);
         running = false;
         return new PoolCallAnswer(ReferenceEquals(before, TaskScheduler.Current) && observed.Instances.Count == 0, overlapped);
     }

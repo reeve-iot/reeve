@@ -50,17 +50,16 @@ public sealed class HostInstanceSpecsTests
     }
 
     [Fact]
-    public async Task A_spec_is_asked_for_by_the_instance_and_the_release_of_its_binding_sends_nothing()
+    public async Task A_spec_is_asked_for_by_the_instance()
     {
         var instanceId = Guid.NewGuid();
         var grant = TestIdentity.GrantOf([]);
         var create = new CreateInstanceRequest(instanceId, Guid.NewGuid(), new Dictionary<string, string>(), grant);
         var caller = new ScriptedPoolCaller();
-        caller.Script(HostInstanceTargets.Spec, _ => new InstanceSpecResponse(create, "replica-a"));
+        caller.Script(HostInstanceTargets.Spec, _ => new InstanceSpecResponse(create));
         var specs = new HostInstanceSpecs(caller);
 
         var result = await specs.PullAsync(instanceId, new InstanceBuild("fixture.plugin", "sha", null, 1), new TypeDescription.Described(null), CancellationToken.None);
-        await specs.ReleaseAsync(instanceId, create.BindingId, CancellationToken.None);
 
         result.Should().BeOfType<InstanceSpecResult.Spec>().Which.Create.Should().BeSameAs(create);
         caller.Calls.Should().ContainSingle().Which.Options.Route.Should().Be(new PoolRoute.Instance(instanceId));

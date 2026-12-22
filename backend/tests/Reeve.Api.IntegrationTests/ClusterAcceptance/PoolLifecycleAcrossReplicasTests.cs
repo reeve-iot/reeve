@@ -43,7 +43,7 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
             foreach (var replica in rig.Replicas)
             {
                 var connected = replica.GetRequiredService<IPoolClientRoster>().Connected().Single(candidate => candidate.PoolId == pool.Id);
-                await connected.Client.GetGrain<IHostRegistryGrain>(pool.Id).Replicas().WaitAsync(PoolHostBounds.Rest);
+                await connected.Client.GetGrain<IHostRegistryGrain>(pool.Id).Live().WaitAsync(PoolHostBounds.Rest);
             }
         });
     }
@@ -183,7 +183,7 @@ public sealed class PoolLifecycleAcrossReplicasTests(ClusterAcceptanceFactory fa
     private static async Task<Guid> StoreSupervisorStateAsync(PoolHostArrangement rig, PoolHostArrangement.HostedPool pool)
     {
         var connected = rig.B.Services.GetRequiredService<IPoolClientRoster>().Connected().Single(candidate => candidate.PoolId == pool.Id);
-        var observed = await connected.Client.GetGrain<IPoolSupervisorGrain>(pool.Id).Ensure(new DesiredInstances(0, [])).WaitAsync(PoolHostBounds.Rest);
+        var observed = await connected.Client.GetGrain<IPoolSupervisorGrain>(pool.Id).Ensure(new DesiredInstances([])).WaitAsync(PoolHostBounds.Rest);
         await Waits.UntilAsync(async () => await rig.StorageRowsAsync(pool) > 0, "the supervisor of the pool stores its set", PoolHostBounds.Registered);
         return observed.Stamp.Lineage;
     }

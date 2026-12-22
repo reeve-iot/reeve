@@ -103,6 +103,7 @@ public sealed class StoredSupervisorStateTests : IDisposable
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero));
     private readonly RecordingLoggerFactory logs = new();
     private readonly RunningControl control = new();
+    private readonly LastWriteStore store = new();
     private readonly IHost silo = Silo();
 
     private IGrainStorageSerializer Serializer => silo.Services.GetRequiredService<IGrainStorageSerializer>();
@@ -117,7 +118,7 @@ public sealed class StoredSupervisorStateTests : IDisposable
         await core.ResumeAsync(Serializer.Deserialize<SupervisorState>(BinaryData.FromString(OfAnOlderBuild))!);
         await control.WhenStartedAsync(Wanted, Refused);
         await SettledAsync(core, Wanted, Refused);
-        (await Guarded.For(core.OperateAsync(Held, new InstanceOperation.Stop()), "the stop of the held instance")).Should().BeOfType<OperatorAnswer.Accepted>();
+        await Guarded.For(store.WhenWrittenWithoutAsync(Held), "the end of the held instance");
         var observed = core.Observed();
 
         observed.Stamp.Lineage.Should().Be(Guid.Parse("00000009-0000-0000-0000-000000000000"));
@@ -164,7 +165,7 @@ public sealed class StoredSupervisorStateTests : IDisposable
     private SupervisorState Stored(InstanceEntry entry) =>
         Serializer.Deserialize<SupervisorState>(Serializer.Serialize(SupervisorSnapshots.Of(Guid.NewGuid(), 1, new Dictionary<Guid, InstanceEntry> { [Wanted] = entry })))!;
 
-    private SupervisorCore Core() => new(control, new DroppingStore(), clock, "build-1", logs.CreateLogger("supervisor"));
+    private SupervisorCore Core() => new(control, store, clock, "build-1", logs.CreateLogger("supervisor"));
 
     private static async Task SettledAsync(SupervisorCore core, params Guid[] ids)
     {
@@ -181,9 +182,37 @@ public sealed class StoredSupervisorStateTests : IDisposable
         return builder.Build();
     }
 
-    private sealed class DroppingStore : ISupervisorStore
+    private sealed class LastWriteStore : ISupervisorStore
     {
-        public Task WriteAsync(SupervisorState state) => Task.CompletedTask;
+        private readonly ConcurrentDictionary<Guid, TaskCompletionSource> gone = new();
+        private volatile SupervisorState? last;
+
+        public Task WhenWrittenWithoutAsync(Guid instanceId)
+        {
+            var signal = gone.GetOrAdd(instanceId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            Announce();
+            return signal.Task;
+        }
+
+        public Task WriteAsync(SupervisorState state)
+        {
+            last = state;
+            Announce();
+            return Task.CompletedTask;
+        }
+
+        private void Announce()
+        {
+            if (last is not { } state)
+            {
+                return;
+            }
+
+            foreach (var (_, signal) in gone.Where(pair => state.Instances.All(instance => instance.InstanceId != pair.Key)))
+            {
+                signal.TrySetResult();
+            }
+        }
     }
 
     private sealed class RunningControl : IInstanceControl

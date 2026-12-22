@@ -24,7 +24,7 @@ public sealed class SupervisorCoreTests
     private static InstanceBuild Build(long version) => new("fixture.plugin", "sha", null, version);
 
     private static DesiredInstances Set(params (Guid Id, long Version)[] instances) =>
-        new(0, [.. instances.Select(instance => new DesiredInstance(instance.Id, Build(instance.Version)))]);
+        new([.. instances.Select(instance => new DesiredInstance(instance.Id, Build(instance.Version)))]);
 
     private static Task<OperatorAnswer> Operate(SupervisorCore core, Guid id, InstanceOperation operation) =>
         core.OperateAsync(id, operation);
@@ -37,6 +37,9 @@ public sealed class SupervisorCoreTests
             await Operate(core, id, new InstanceOperation.Start());
         }
     }
+
+    private Task Forgotten(Guid id) =>
+        store.WhenWritten(state => state.Instances.All(instance => instance.InstanceId != id));
 
     public SupervisorCoreTests() => Order.Clear();
 
@@ -209,11 +212,11 @@ public sealed class SupervisorCoreTests
         (await Operate(core, id, new InstanceOperation.Start())).Should().BeOfType<OperatorAnswer.Accepted>();
         store.Hold();
 
-        var stop = Operate(core, id, new InstanceOperation.Stop());
+        var reload = Operate(core, id, new InstanceOperation.Reload());
         await store.Entered;
         core.Close();
         store.Let();
-        var answer = await stop.WaitAsync(Guard);
+        var answer = await reload.WaitAsync(Guard);
 
         answer.Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().Be(OperatorCodes.Unconfirmed);
         control.Log.Should().Equal($"start:{id}");
@@ -234,7 +237,7 @@ public sealed class SupervisorCoreTests
         await control.Calls(2);
 
         control.Log.Should().Equal($"start:{id}", $"stop:{id}");
-        (await Operate(core, id, new InstanceOperation.Stop())).Should().BeOfType<OperatorAnswer.Accepted>();
+        await Forgotten(id);
         core.Observed().Instances.Should().BeEmpty();
     }
 
@@ -271,7 +274,7 @@ public sealed class SupervisorCoreTests
         var ensured = await core.EnsureAsync(Set((added, 1)) with { Unready = [unready] });
         await control.Calls(5);
         await Settled(core, unready, added);
-        (await Operate(core, dropped, new InstanceOperation.Stop())).Should().BeOfType<OperatorAnswer.Accepted>();
+        await Forgotten(dropped);
 
         ensured.Instances.Single(instance => instance.InstanceId == unready).State.Should().BeOfType<InstanceState.Running>();
         var observed = core.Observed().Instances;
@@ -332,7 +335,7 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
-    public async Task An_operator_stop_does_not_hold_the_instance_against_the_next_set_that_lists_it()
+    public async Task An_instance_a_set_dropped_is_started_again_by_the_next_set_that_lists_it()
     {
         var id = Guid.NewGuid();
         var core = Core();
@@ -340,7 +343,8 @@ public sealed class SupervisorCoreTests
         await core.EnsureAsync(Set((id, 1)));
         await Settled(core, id);
 
-        (await Operate(core, id, new InstanceOperation.Stop())).Should().BeOfType<OperatorAnswer.Accepted>();
+        await core.EnsureAsync(Set());
+        await Forgotten(id);
         core.Observed().Instances.Should().BeEmpty();
         await core.EnsureAsync(Set((id, 1)));
         await Settled(core, id);
@@ -463,7 +467,7 @@ public sealed class SupervisorCoreTests
         var answer = await reload.WaitAsync(Guard);
 
         answer.Should().BeOfType<OperatorAnswer.Accepted>();
-        (await Operate(core, id, new InstanceOperation.Stop())).Should().BeOfType<OperatorAnswer.Accepted>();
+        await core.EnsureAsync(Set());
         (await Operate(core, id, new InstanceOperation.Reload())).Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().Be(OperatorCodes.NotEnabled);
         (await Operate(core, Guid.NewGuid(), new InstanceOperation.Start())).Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().Be(OperatorCodes.NotEnabled);
     }
@@ -511,7 +515,7 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
-    public async Task An_operator_stop_that_cannot_be_stored_stops_nothing()
+    public async Task An_operator_reload_that_cannot_be_stored_reloads_nothing()
     {
         var id = Guid.NewGuid();
         var core = Core();
@@ -520,7 +524,7 @@ public sealed class SupervisorCoreTests
         await Operate(core, id, new InstanceOperation.Start());
         store.FailNext = true;
 
-        var failed = () => Operate(core, id, new InstanceOperation.Stop());
+        var failed = () => Operate(core, id, new InstanceOperation.Reload());
         await failed.Should().ThrowAsync<IOException>();
 
         core.Observed().Instances.Single().State.Should().BeOfType<InstanceState.Running>();
@@ -538,7 +542,7 @@ public sealed class SupervisorCoreTests
 
         var dismissed = await core.EnsureAsync(Set());
         await control.Calls(2);
-        (await Operate(core, id, new InstanceOperation.Stop())).Should().BeOfType<OperatorAnswer.Accepted>();
+        await Forgotten(id);
 
         dismissed.Instances.Should().ContainSingle();
         control.Log.Should().Equal($"start:{id}", $"stop:{id}");

@@ -203,7 +203,7 @@ public sealed class InstanceHandOverThroughBackendTests
 
             var rig = rigOf(silo);
             var create = rig.CreateRequest(request.InstanceId, probe, ("drain", "state"));
-            var spec = new InstanceSpecResponse(create with { Grant = rig.Files.Prepared(create.Grant) }, PoolRig.ReplicaId);
+            var spec = new InstanceSpecResponse(create with { Grant = rig.Files.Prepared(create.Grant) });
             return Task.FromResult<CallResult>(new CallResult.Ok(JsonSerializer.SerializeToUtf8Bytes(spec, PoolPluginJson.Default.InstanceSpecResponse)));
         }
     }

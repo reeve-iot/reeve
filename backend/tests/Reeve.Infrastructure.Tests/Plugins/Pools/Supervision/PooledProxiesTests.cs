@@ -195,12 +195,12 @@ public sealed class PooledProxiesTests
     [Fact]
     public void An_observation_older_than_the_last_applied_of_its_pool_changes_nothing_and_a_later_epoch_starts_a_new_sequence()
     {
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.At(5)));
+        proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.At(5)));
 
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.At(4)));
+        proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.At(4)));
         proxies.Settling(ConnectedPools.Of(Pool)).Should().BeEmpty();
 
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.InEpoch(2, 1)));
+        proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.InEpoch(2, 1)));
         proxies.Settling(ConnectedPools.Of(Pool)).Select(pool => pool.PoolId).Should().Equal(Pool);
     }
 
@@ -230,11 +230,11 @@ public sealed class PooledProxiesTests
     [Fact]
     public void An_instance_a_later_observation_no_longer_lists_running_stops_being_a_feed_target_and_an_older_observation_changes_nothing()
     {
-        proxies.Apply(Pool, new PoolObserved(1, "build", [Running(7, InstanceHealthStatus.Healthy, null)], ObservationStamps.At(5)));
+        proxies.Apply(Pool, new PoolObserved("build", [Running(7, InstanceHealthStatus.Healthy, null)], ObservationStamps.At(5)));
 
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.At(4)));
+        proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.At(4)));
         var older = proxies.FeedTargets.Count;
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.At(6)));
+        proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Stopped())], ObservationStamps.At(6)));
 
         older.Should().Be(1);
         proxies.FeedTargets.Should().BeEmpty();
@@ -252,7 +252,7 @@ public sealed class PooledProxiesTests
         proxies.FeedTargets.Select(target => target.InstanceId).Should().Equal(other);
     }
 
-    private PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances, ObservationStamps.Fixed);
+    private PoolObserved Observed(params ObservedInstance[] instances) => new("build", instances, ObservationStamps.Fixed);
 
     private ObservedInstance Running(long incarnation, InstanceHealthStatus status, string? message, DateTimeOffset? checkedAt = null) =>
         new(instance, incarnation, RunningState(Type, incarnation, status, message, checkedAt));

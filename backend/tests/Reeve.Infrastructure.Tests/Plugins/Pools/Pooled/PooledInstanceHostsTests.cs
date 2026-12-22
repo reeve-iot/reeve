@@ -336,7 +336,6 @@ public sealed class PooledInstanceHostsTests
 
         (await start.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(InstanceFaults.SpecUnavailable);
 
-        bindings.FindInstance(instance, observers.For("pool-a").ReplicaId).Should().BeNull();
         await assembly.Built.Should().ContainSingle().Subject.Disposed.WaitAsync(Guard);
     }
 

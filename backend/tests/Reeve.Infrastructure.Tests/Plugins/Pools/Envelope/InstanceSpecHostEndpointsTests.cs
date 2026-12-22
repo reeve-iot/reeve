@@ -26,18 +26,17 @@ public sealed class InstanceSpecHostEndpointsTests
             new ScopeGrant("fixture.plugin", "Plugin.dll", "sha", "replica-a", ["devices.read"], false, [], 2, [], null, 100, null));
 
     [Fact]
-    public async Task A_spec_call_is_answered_with_the_assembled_spec_and_the_home_of_the_binding_it_names()
+    public async Task A_spec_call_is_answered_with_the_assembled_spec()
     {
         var instanceId = Guid.NewGuid();
-        source.Response = new InstanceSpecResponse(Create(instanceId), "replica-a");
+        source.Response = new InstanceSpecResponse(Create(instanceId));
         using var observer = Observer();
 
-        var result = await observer.HostCall(new HostCall(null, HostInstanceTargets.Spec, Write(new InstanceSpecRequest(instanceId, "fixture.plugin", 4, "ab12", null, null), PoolPluginJson.Default.InstanceSpecRequest), null, null));
+        var result = await observer.HostCall(new HostCall(null, HostInstanceTargets.Spec, Write(new InstanceSpecRequest(instanceId, "fixture.plugin", "ab12", null, null), PoolPluginJson.Default.InstanceSpecRequest), null, null));
 
         var answer = JsonSerializer.Deserialize(result.Should().BeOfType<CallResult.Ok>().Subject.Payload.Span, PoolPluginJson.Default.InstanceSpecResponse)!;
-        answer.HomeReplicaId.Should().Be("replica-a");
         answer.Create.Config.Should().ContainKey("host");
-        source.Assembled.Should().ContainSingle().Which.Should().Be((new InstanceSpecRequest(instanceId, "fixture.plugin", 4, "ab12", null, null), replica));
+        source.Assembled.Should().ContainSingle().Which.Should().Be((new InstanceSpecRequest(instanceId, "fixture.plugin", "ab12", null, null), replica));
     }
 
     [Fact]
@@ -46,33 +45,17 @@ public sealed class InstanceSpecHostEndpointsTests
         source.Refusal = new PoolCallException(InstanceFaults.NotStartable, "The instance is disabled.");
         using var observer = Observer();
 
-        var result = await observer.HostCall(new HostCall(null, HostInstanceTargets.Spec, Write(new InstanceSpecRequest(Guid.NewGuid(), "fixture.plugin", 1, "ab12", null, null), PoolPluginJson.Default.InstanceSpecRequest), null, null));
+        var result = await observer.HostCall(new HostCall(null, HostInstanceTargets.Spec, Write(new InstanceSpecRequest(Guid.NewGuid(), "fixture.plugin", "ab12", null, null), PoolPluginJson.Default.InstanceSpecRequest), null, null));
 
         var fault = result.Should().BeOfType<CallResult.Failed>().Subject.Fault;
         fault.Code.Should().Be(InstanceFaults.NotStartable);
         fault.Message.Should().Be("The instance is disabled.");
     }
 
-    [Fact]
-    public async Task A_release_call_is_answered_and_changes_nothing()
-    {
-        var request = new InstanceReleaseRequest(Guid.NewGuid(), Guid.NewGuid());
-        using var observer = Observer();
-
-        var result = await observer.HostCall(new HostCall(request.BindingId, HostInstanceTargets.Release, Write(request, PoolPluginJson.Default.InstanceReleaseRequest), null, null));
-
-        result.Should().BeOfType<CallResult.Ok>();
-        source.Assembled.Should().BeEmpty();
-    }
-
     private static byte[] Write<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info) => JsonSerializer.SerializeToUtf8Bytes(value, info);
 
     private sealed class RecordingSource : IInstanceSpecSource
     {
-        public Task<IReadOnlyList<Guid>> ReleaseAllAsync(PoolReplicaId observer) => Task.FromResult<IReadOnlyList<Guid>>([]);
-
-        public bool Holds(Guid instanceId, PoolReplicaId observer) => false;
-
         public InstanceSpecResponse? Response { get; set; }
 
         public PoolCallException? Refusal { get; set; }

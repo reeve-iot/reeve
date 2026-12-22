@@ -5,7 +5,6 @@ namespace Reeve.PluginHost.Supervision;
 
 internal enum OperatorGoal
 {
-    Stopped,
     Started,
     Reloaded,
 }
@@ -43,7 +42,6 @@ internal static class InstanceMachine
 
     public static OperatorAnswer.Refused? Refusal(Guid instanceId, InstanceEntry? entry, InstanceOperation operation) => operation switch
     {
-        InstanceOperation.Stop => null,
         InstanceOperation.Start => entry is { Want: not Want.Unwanted } ? null : NotEnabled(instanceId, "starting it"),
         InstanceOperation.Reload => entry switch
         {
@@ -58,7 +56,6 @@ internal static class InstanceMachine
 
     public static InstanceEvent EventOf(InstanceOperation operation) => operation switch
     {
-        InstanceOperation.Stop => new InstanceEvent.Dismiss(),
         InstanceOperation.Start => new InstanceEvent.OperatorStart(),
         InstanceOperation.Reload => new InstanceEvent.OperatorReload(),
         _ => throw new InvalidOperationException($"The instance operation {operation.GetType().Name} is not a known case."),
@@ -66,7 +63,6 @@ internal static class InstanceMachine
 
     public static OperatorGoal GoalOf(InstanceOperation operation) => operation switch
     {
-        InstanceOperation.Stop => OperatorGoal.Stopped,
         InstanceOperation.Start => OperatorGoal.Started,
         InstanceOperation.Reload => OperatorGoal.Reloaded,
         _ => throw new InvalidOperationException($"The instance operation {operation.GetType().Name} is not a known case."),
@@ -75,8 +71,6 @@ internal static class InstanceMachine
     public static Verdict Judge(Guid instanceId, OperatorGoal goal, InstanceEntry? entry) => (goal, entry?.Phase) switch
     {
         (_, InstancePhase.Starting or InstancePhase.Reloading or InstancePhase.Stopping or InstancePhase.Confirming) => new Verdict.Pending(),
-        (OperatorGoal.Stopped, InstancePhase.Unknown unknown) => Answer(Refused(unknown.Fault)),
-        (OperatorGoal.Stopped, _) => Answer(new OperatorAnswer.Accepted()),
         (_, InstancePhase.Running) => Answer(new OperatorAnswer.Accepted()),
         (_, InstancePhase.BackingOff backingOff) => Answer(Refused(backingOff.Fault)),
         (_, InstancePhase.Refused refused) => Answer(Refused(refused.Fault)),

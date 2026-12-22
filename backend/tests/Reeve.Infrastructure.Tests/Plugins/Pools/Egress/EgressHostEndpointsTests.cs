@@ -429,6 +429,7 @@ public sealed class EgressHostEndpointsTests
         private readonly LoopbackPair pair = new();
         private readonly PoolReplicaId replicaId = PoolReplicaId.New();
         private readonly PooledBindings instances = new();
+        private readonly List<PooledBinding> bound = [];
 
         private EndpointRig(string? listedRoots, ITlsRejectionSink? sink)
         {
@@ -485,12 +486,13 @@ public sealed class EgressHostEndpointsTests
         private PooledBinding Bind(PooledBinding binding)
         {
             instances.Bind(binding);
+            bound.Add(binding);
             return binding;
         }
 
         private Task<TResponse> CallAsync<TRequest, TResponse>(
             string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, JsonTypeInfo<TResponse> responseInfo) =>
-            pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(instances, replicaId, request, requestInfo), CancellationToken.None).WaitAsync(HangGuard);
+            pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(bound, replicaId, request, requestInfo), CancellationToken.None).WaitAsync(HangGuard);
     }
 
     private sealed class RecordingTlsSink : ITlsRejectionSink

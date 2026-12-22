@@ -46,7 +46,7 @@ internal static class PoolDesiredSets
         }
 
         var instances = await InstancesAsync(runnable, inputs, builds, cancellationToken).ConfigureAwait(false);
-        return new PoolDesired(new DesiredInstances(0, instances) { Unready = [.. unready.Select(instance => instance.InstanceId)] }, refused, unready);
+        return new PoolDesired(new DesiredInstances(instances) { Unready = [.. unready.Select(instance => instance.InstanceId)] }, refused, unready);
     }
 
     public static string GrantFingerprintOf(PluginGrantTypeState state)

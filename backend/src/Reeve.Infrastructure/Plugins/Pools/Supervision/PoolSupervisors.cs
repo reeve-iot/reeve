@@ -22,5 +22,5 @@ internal sealed class ClusterPoolSupervisors : IPoolSupervisors
         pool.Client.GetGrain<IPoolSupervisorGrain>(pool.PoolId).Observe().WaitAsync(cancellationToken);
 
     public Task<OperatorAnswer> OperateAsync(ConnectedPool pool, Guid instanceId, InstanceOperation operation, CancellationToken cancellationToken) =>
-        pool.Client.GetGrain<IPoolSupervisorGrain>(pool.PoolId).Operate(instanceId, operation, 0).WaitAsync(cancellationToken);
+        pool.Client.GetGrain<IPoolSupervisorGrain>(pool.PoolId).Operate(instanceId, operation).WaitAsync(cancellationToken);
 }

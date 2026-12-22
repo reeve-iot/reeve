@@ -116,7 +116,6 @@ internal sealed partial class SupervisorCore(IInstanceControl control, ISupervis
         lock (gate)
         {
             return new PoolObserved(
-                0,
                 poolBuild,
                 [.. entries.OrderBy(pair => pair.Key).Select(pair => new ObservedInstance(pair.Key, InstanceMachine.IncarnationOf(pair.Value), InstanceMachine.Observe(pair.Value)))],
                 new ObservationStamp(lineage, epoch, sequence));

@@ -139,9 +139,8 @@ internal sealed class InstanceMoveSilos : IAsyncDisposable
             }
 
             var create = rig.CreateRequest(request.InstanceId, Probe, ("drain", "state"));
-            return new InstanceSpecResponse(create with { Grant = rig.Files.Prepared(create.Grant) }, PoolRig.ReplicaId);
+            return new InstanceSpecResponse(create with { Grant = rig.Files.Prepared(create.Grant) });
         });
-        rig.Pair.A.Handle(HostInstanceTargets.Release, PoolPluginJson.Default.InstanceReleaseRequest, PoolProtocolJson.Default.PoolEmpty, (_, _, _) => Task.FromResult(new PoolEmpty()));
     }
 
     private TaskCompletionSource? HoldOf(string silo)

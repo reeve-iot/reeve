@@ -77,7 +77,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     {
         PoolOf(pool);
         proxies.Apply(pool, new PoolObserved(
-            1, "build",
+            "build",
             [.. running.Select(id => new ObservedInstance(id, 1, new InstanceState.Running([], new InstanceBuild(pluginTypeId, "sha", "digest", 1), ReadOnlyMemory<byte>.Empty, new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1)))],
             new ObservationStamp(Guid.Empty, 1, entries.Count)));
     }
@@ -151,7 +151,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
     {
         Foreign();
         PoolOf(Pool);
-        proxies.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], new ObservationStamp(Guid.Empty, 1, 1)));
+        proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], new ObservationStamp(Guid.Empty, 1, 1)));
 
         await stateFeed.PublishAsync(State(), CancellationToken.None);
         await PublishTypedAsync();
@@ -220,7 +220,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
         ((ScriptedScopes)scopes).Grant("other.plugin", PluginDeviceTypeScope.FromNames(["Climate"]));
         ((ScriptedScopes)scopes).Grant(Type, PluginDeviceTypeScope.FromNames(["Lock"]));
         PoolOf(Pool);
-        proxies.Apply(Pool, new PoolObserved(1, "build",
+        proxies.Apply(Pool, new PoolObserved("build",
             [
                 new ObservedInstance(instance, 1, Running(Type)),
                 new ObservedInstance(other, 1, Running("other.plugin")),

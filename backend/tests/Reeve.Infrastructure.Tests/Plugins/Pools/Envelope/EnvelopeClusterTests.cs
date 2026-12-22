@@ -531,7 +531,7 @@ public sealed class EnvelopeClusterTests : IAsyncLifetime
     {
         var replica = await BackendAsync("replica-a");
         var registry = replica.Client.GetGrain<IHostRegistryGrain>(EnvelopeCluster.PoolId);
-        (await registry.Home("replica-a").WaitAsync(Guard)).Should().NotBeNull();
+        (await registry.Live().WaitAsync(Guard)).Replicas.Should().ContainSingle(live => live.ReplicaId == "replica-a");
         await cluster.KillClientAsync(replica.Client);
 
         var call = () => cluster.Host.CallAsync("host.probe", new InstanceRef(Guid.NewGuid()), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(PoolDeadlines.Call, Route: new PoolRoute.Replica("replica-a")), CancellationToken.None).WaitAsync(Guard);

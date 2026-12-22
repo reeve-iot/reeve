@@ -32,7 +32,7 @@ public sealed class PooledInstanceSpecsTests
         var bindings = new PooledBindings();
         var hosts = new PooledInstanceHosts(facts, assembly, bindings, replica, new FakeTimeProvider(), NullLogger<PooledInstanceHosts>.Instance);
         specs = new PooledInstanceSpecs(
-            () => throw new InvalidOperationException("The spec was refused later than it had to be."), hosts, assembly, bindings, () => observers, replica, Substitute.For<IPooledTypeJudge>(), NullLogger<PooledInstanceSpecs>.Instance);
+            () => throw new InvalidOperationException("The spec was refused later than it had to be."), hosts, assembly, () => observers, Substitute.For<IPooledTypeJudge>(), NullLogger<PooledInstanceSpecs>.Instance);
         facts.Publish(Facts());
     }
 
@@ -41,7 +41,7 @@ public sealed class PooledInstanceSpecsTests
     private PoolReplicaId Pool(string poolId) => observers.For(poolId).ReplicaId;
 
     private Task<InstanceSpecResponse> AssembleAsync(PoolReplicaId observer) =>
-        specs.AssembleAsync(new InstanceSpecRequest(instanceId, TypeId, 5, "sha", null, null), observer, CancellationToken.None);
+        specs.AssembleAsync(new InstanceSpecRequest(instanceId, TypeId, "sha", null, null), observer, CancellationToken.None);
 
     private async Task<string> RefusalOf(PoolReplicaId observer)
     {

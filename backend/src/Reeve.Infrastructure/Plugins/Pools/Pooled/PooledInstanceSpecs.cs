@@ -13,10 +13,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal interface IInstanceSpecSource
 {
     Task<InstanceSpecResponse> AssembleAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<Guid>> ReleaseAllAsync(PoolReplicaId observer);
-
-    bool Holds(Guid instanceId, PoolReplicaId observer);
 }
 
 internal static class InstanceSpecAdmission
@@ -75,9 +71,7 @@ internal sealed partial class PooledInstanceSpecs(
     Func<PluginInstanceManager> managerOf,
     PooledInstanceHosts hosts,
     IPooledInstanceAssembly assembly,
-    PooledBindings bindings,
     Func<PoolHostObservers> observersOf,
-    IReplicaIdentity replica,
     IPooledTypeJudge judge,
     ILogger<PooledInstanceSpecs> logger) : IInstanceSpecSource
 {
@@ -110,14 +104,6 @@ internal sealed partial class PooledInstanceSpecs(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The spec of plugin instance {InstanceId} ({PluginTypeId}) could not be assembled for its pool.")]
     private static partial void LogSpecFailed(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);
 
-    public Task<IReadOnlyList<Guid>> ReleaseAllAsync(PoolReplicaId observer)
-    {
-        bindings.UnbindViewers(observer);
-        return Task.FromResult<IReadOnlyList<Guid>>([]);
-    }
-
-    public bool Holds(Guid instanceId, PoolReplicaId observer) => bindings.FindInstance(instanceId, observer) is not null;
-
     private async Task<InstanceSpecResponse> AssembleCoreAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)
     {
         var instanceId = request.InstanceId;
@@ -138,6 +124,6 @@ internal sealed partial class PooledInstanceSpecs(
             factory,
             assembled => factory.AssembleSpecAsync(instanceId, assembled.Config, assembled.Services, askingPoolId, observer, source.AssemblySha256, cancellationToken),
             cancellationToken).ConfigureAwait(false);
-        return new InstanceSpecResponse(create, replica.ReplicaId);
+        return new InstanceSpecResponse(create);
     }
 }

@@ -44,7 +44,7 @@ public sealed class PooledFeedForwarderCompositionTests
         var device = Guid.NewGuid();
         provider.GetRequiredService<PluginDeviceOwnershipIndex>().Upsert("0xdev", new OwnedDevice(Guid.NewGuid(), device, "Lock"));
         provider.GetRequiredService<PooledProxies>().Apply("pool-a", new PoolObserved(
-            1, "build",
+            "build",
             [new ObservedInstance(instance, 1, new InstanceState.Running(
                 [], new InstanceBuild("fixture.plugin", "sha", "digest", 1), ReadOnlyMemory<byte>.Empty,
                 new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), 1))],

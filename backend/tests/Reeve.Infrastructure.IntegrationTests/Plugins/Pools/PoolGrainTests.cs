@@ -143,7 +143,7 @@ public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<Poo
     }
 
     private void Shows(string poolId, Guid instance, InstanceState state, long sequence) =>
-        first.Proxies.Apply(poolId, new PoolObserved(0, "build", [new ObservedInstance(instance, 0, state)], new ObservationStamp(Guid.Empty, 1, sequence)));
+        first.Proxies.Apply(poolId, new PoolObserved("build", [new ObservedInstance(instance, 0, state)], new ObservationStamp(Guid.Empty, 1, sequence)));
 
     private async Task<DesiredInstances> ApplyAsync(PoolReplica replica)
     {
@@ -254,7 +254,7 @@ public sealed class PoolGrainCluster : IAsyncLifetime
             await Task.Yield();
             cluster.sent.Enqueue(new SentSet(replica, pool.PoolId, desired));
             cluster.running.AddOrUpdate(pool.PoolId, 0, (_, count) => count - 1);
-            return new PoolObserved(0, "build", [], new ObservationStamp(Guid.Empty, 1, 0));
+            return new PoolObserved("build", [], new ObservationStamp(Guid.Empty, 1, 0));
         }
 
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken) =>

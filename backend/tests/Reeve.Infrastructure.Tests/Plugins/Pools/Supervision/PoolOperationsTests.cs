@@ -49,7 +49,7 @@ public sealed class PoolOperationsTests
         return new PoolOperations(config, () => roster, () => supervisors, applies, proxies, () => sink, silos, Options.Create(new ClusterOptions { ActionTimeBudget = ActionBudget }), clock);
     }
 
-    private static PoolObserved Shows(params ObservedInstance[] instances) => new(0, "b", instances, ObservationStamps.Fixed);
+    private static PoolObserved Shows(params ObservedInstance[] instances) => new("b", instances, ObservationStamps.Fixed);
 
     private void AppliedShows(params ObservedInstance[] instances) =>
         applies.ApplyAsync(PoolId, Arg.Any<CancellationToken>()).Returns(new PoolApplied.Observed(Shows(instances), [], [], []));

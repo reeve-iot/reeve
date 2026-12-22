@@ -402,12 +402,12 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     [Fact]
     public async Task An_observation_older_than_the_last_applied_of_its_pool_counts_no_restart_and_asks_for_no_resync()
     {
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(5)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.At(5)));
         await resyncs.NextAsync();
         var started = manager.GetHealthSnapshot(instance).RestartCount;
 
-        applier.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.At(4)));
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(6)));
+        applier.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.At(4)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.At(6)));
 
         records.Get(instance)!.Status.Should().Be(InstanceStatus.Running);
         manager.GetHealthSnapshot(instance).RestartCount.Should().Be(started);
@@ -417,10 +417,10 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     [Fact]
     public void An_observation_of_a_later_epoch_is_applied_whatever_its_sequence_and_a_late_one_of_the_earlier_epoch_changes_nothing()
     {
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.InEpoch(1, 5)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.InEpoch(1, 5)));
 
-        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("reactivated supervisor")], ObservationStamps.InEpoch(2, 1)));
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.InEpoch(1, 9)));
+        applier.Apply(Pool, new PoolObserved("build", [Failed("reactivated supervisor")], ObservationStamps.InEpoch(2, 1)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.InEpoch(1, 9)));
 
         manager.FaultedPlugins[instance].ErrorMessage.Should().Be("reactivated supervisor");
     }
@@ -428,9 +428,9 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     [Fact]
     public void An_observation_of_a_new_lineage_is_applied_whatever_its_epoch_and_sequence()
     {
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.InEpoch(7, 5)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.InEpoch(7, 5)));
 
-        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("emptied supervisor state")], new ObservationStamp(Guid.NewGuid(), 1, 1)));
+        applier.Apply(Pool, new PoolObserved("build", [Failed("emptied supervisor state")], new ObservationStamp(Guid.NewGuid(), 1, 1)));
 
         manager.FaultedPlugins[instance].ErrorMessage.Should().Be("emptied supervisor state");
     }
@@ -450,13 +450,13 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     [Fact]
     public void A_pool_no_longer_known_forgets_its_last_stamp_so_that_its_next_observation_is_applied_whatever_its_sequence()
     {
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(5)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.At(5)));
         applier.Retain(new HashSet<string>(StringComparer.Ordinal) { Pool });
-        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("kept pool")], ObservationStamps.At(4)));
+        applier.Apply(Pool, new PoolObserved("build", [Failed("kept pool")], ObservationStamps.At(4)));
         manager.FaultedPlugins.Should().NotContainKey(instance);
 
         applier.Retain(new HashSet<string>(StringComparer.Ordinal));
-        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("forgotten pool")], ObservationStamps.At(4)));
+        applier.Apply(Pool, new PoolObserved("build", [Failed("forgotten pool")], ObservationStamps.At(4)));
 
         manager.FaultedPlugins[instance].ErrorMessage.Should().Be("forgotten pool");
     }
@@ -496,5 +496,5 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
             new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
             incarnation));
 
-    private static PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances, ObservationStamps.Fixed);
+    private static PoolObserved Observed(params ObservedInstance[] instances) => new("build", instances, ObservationStamps.Fixed);
 }

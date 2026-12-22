@@ -92,7 +92,7 @@ public sealed class PoolReconnectTests
     }
 
     private PoolObserved Running(InstanceHealthStatus status = InstanceHealthStatus.Healthy, string? message = null, DateTimeOffset? checkedAt = null) =>
-        new(5, "build", [new ObservedInstance(instance, 7, new InstanceState.Running(
+        new("build", [new ObservedInstance(instance, 7, new InstanceState.Running(
             [],
             new InstanceBuild(Type, "sha", "digest", 1),
             JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),

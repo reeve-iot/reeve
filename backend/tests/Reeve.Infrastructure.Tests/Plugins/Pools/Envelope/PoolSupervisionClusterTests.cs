@@ -52,11 +52,24 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
 
     private static InstanceBuild Build(long version) => new("fixture.plugin", "sha", null, version);
 
-    private static DesiredInstances Set(long generation, params (Guid Id, long Version)[] instances) =>
-        new(generation, [.. instances.Select(instance => new DesiredInstance(instance.Id, Build(instance.Version)))]);
+    private static DesiredInstances Set(params (Guid Id, long Version)[] instances) =>
+        new([.. instances.Select(instance => new DesiredInstance(instance.Id, Build(instance.Version)))]);
 
     private async Task<OperatorAnswer> Op(Guid id, InstanceOperation operation) =>
-        await supervisor.Operate(id, operation, 0).WaitAsync(Guard);
+        await supervisor.Operate(id, operation).WaitAsync(Guard);
+
+    private Task Gone(Guid id)
+    {
+        return Observed().WaitAsync(Guard);
+
+        async Task Observed()
+        {
+            while ((await supervisor.Observe()).Instances.Any(instance => instance.InstanceId == id))
+            {
+                await Task.Yield();
+            }
+        }
+    }
 
     private Task<OperatorAnswer> Settled(Guid id) => Op(id, new InstanceOperation.Start());
 
@@ -79,15 +92,15 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     public async Task An_instance_the_pool_lost_with_its_silo_is_started_again_by_the_next_ensure_of_a_new_silo_on_the_same_storage()
     {
         var id = Guid.NewGuid();
-        await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard);
         (await Settled(id)).Should().BeOfType<OperatorAnswer.Accepted>();
-        StateOf(await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard), id).Should().BeOfType<InstanceState.Running>();
+        StateOf(await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard), id).Should().BeOfType<InstanceState.Running>();
         var survivor = new ScriptedInstanceRuntime();
 
         await cluster.RestartSiloAsync(new PoolLifecycle(survivor, new ScriptedInstanceSpecs(), "build-1"));
-        var observed = await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        var observed = await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard);
         (await Settled(id)).Should().BeOfType<OperatorAnswer.Accepted>();
-        var again = await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        var again = await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard);
 
         survivor.Steps(id).Should().Contain("create").And.Contain("start");
         StateOf(again, id).Should().BeOfType<InstanceState.Running>();
@@ -99,15 +112,14 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     {
         var id = Guid.NewGuid();
         runtime.Hold("create");
-        var ensured = await supervisor.Ensure(Set(3, (id, 1))).WaitAsync(Guard);
+        var ensured = await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard);
 
         var observed = await supervisor.Observe().WaitAsync(Guard);
         var again = await supervisor.Observe().WaitAsync(Guard);
 
-        observed.Generation.Should().Be(3);
         StateOf(observed, id).Should().BeOfType<InstanceState.Starting>();
         again.Should().BeEquivalentTo(observed);
-        ensured.Generation.Should().Be(observed.Generation);
+        ensured.Should().BeEquivalentTo(observed);
         runtime.Let("create");
     }
 
@@ -117,11 +129,11 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         var id = Guid.NewGuid();
         runtime.Hold("create");
 
-        var first = await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        var first = await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard);
         StateOf(first, id).Should().BeOfType<InstanceState.Starting>();
         runtime.Let("create");
         (await Settled(id)).Should().BeOfType<OperatorAnswer.Accepted>();
-        var observed = await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        var observed = await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard);
 
         var running = StateOf(observed, id).Should().BeOfType<InstanceState.Running>().Subject;
         running.LoadedBuild.Should().Be(Build(1));
@@ -137,11 +149,11 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     public async Task The_same_set_starts_nothing_twice()
     {
         var id = Guid.NewGuid();
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await Settled(id);
 
-        await supervisor.Ensure(Set(1, (id, 1)));
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
 
         runtime.Count("create").Should().Be(1);
     }
@@ -153,14 +165,14 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         runtime.Fail("create", new InvalidOperationException("The device is gone."));
         var interval = SupervisorTimings.EnsureInterval;
 
-        await FailedAttemptAsync(1, () => supervisor.Ensure(Set(1, (id, 1))));
-        await FailedAttemptAsync(2, () => supervisor.Ensure(Set(1, (id, 1))));
-        var early = await supervisor.Ensure(Set(1, (id, 1)));
+        await FailedAttemptAsync(1, () => supervisor.Ensure(Set((id, 1))));
+        await FailedAttemptAsync(2, () => supervisor.Ensure(Set((id, 1))));
+        var early = await supervisor.Ensure(Set((id, 1)));
         clock.Advance(interval - TimeSpan.FromSeconds(1));
-        var almost = await supervisor.Ensure(Set(1, (id, 1)));
+        var almost = await supervisor.Ensure(Set((id, 1)));
         runtime.Heal("create");
         clock.Advance(TimeSpan.FromSeconds(1));
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         var third = await Settled(id);
 
         StateOf(early, id).Should().BeOfType<InstanceState.Failed>();
@@ -174,11 +186,11 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     {
         var id = Guid.NewGuid();
         runtime.Fail("create", new InvalidOperationException("The device is gone."));
-        await FailedAttemptAsync(1, () => supervisor.Ensure(Set(1, (id, 1))));
-        await FailedAttemptAsync(2, () => supervisor.Ensure(Set(1, (id, 1))));
+        await FailedAttemptAsync(1, () => supervisor.Ensure(Set((id, 1))));
+        await FailedAttemptAsync(2, () => supervisor.Ensure(Set((id, 1))));
         runtime.Heal("create");
 
-        var observed = await supervisor.Ensure(Set(2, (id, 2)));
+        var observed = await supervisor.Ensure(Set((id, 2)));
         var answer = await Settled(id);
 
         StateOf(observed, id).Should().BeOfType<InstanceState.Starting>();
@@ -192,13 +204,13 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         var id = Guid.NewGuid();
         specs.Refusal = new Fault(InstanceFaults.NotStartable, "The instance is disabled.", new Dictionary<string, string>());
         specs.Hold();
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await specs.WhenPulled.WaitAsync(Guard);
         specs.Let();
         await cluster.Storage.WhenWritten("supervisor", bytes => Text(bytes).Contains(InstanceFaults.NotStartable, StringComparison.Ordinal)).WaitAsync(Guard);
-        var early = await supervisor.Ensure(Set(2, (id, 1)));
+        var early = await supervisor.Ensure(Set((id, 1)));
         clock.Advance(TimeSpan.FromMinutes(5));
-        var retried = await supervisor.Ensure(Set(2, (id, 1)));
+        var retried = await supervisor.Ensure(Set((id, 1)));
 
         StateOf(retried, id).Should().BeOfType<InstanceState.Starting>();
         StateOf(early, id).Should().BeOfType<InstanceState.Failed>();
@@ -210,16 +222,15 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     {
         var id = Guid.NewGuid();
         runtime.Captured = Drained;
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await Settled(id);
 
-        await supervisor.Ensure(Set(2, (id, 2)));
+        await supervisor.Ensure(Set((id, 2)));
         await Settled(id);
 
         runtime.Steps(id).Should().Equal("create", "start", "capture", "dispose", "create", "start", $"restore:{Convert.ToHexString(Drained)}");
         cluster.Storage.StoredFor("drain").Should().BeNull();
         specs.Pulls.Should().Be(2);
-        specs.Releases.Should().Be(1);
     }
 
     [Fact]
@@ -227,13 +238,13 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     {
         var id = Guid.NewGuid();
         runtime.Captured = Drained;
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await Settled(id);
 
-        await supervisor.Ensure(Set(2));
-        await Op(id, new InstanceOperation.Stop());
+        await supervisor.Ensure(Set());
+        await Gone(id);
         var kept = cluster.Storage.StoredFor("drain");
-        await supervisor.Ensure(Set(3, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await Settled(id);
 
         Holds(kept!, Encoding.UTF8.GetBytes(Convert.ToBase64String(Drained))).Should().BeTrue();
@@ -247,12 +258,12 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         var id = Guid.NewGuid();
         runtime.Captured = Drained;
         var secret = Encoding.UTF8.GetBytes(ScriptedInstanceSpecs.Secret);
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await Settled(id);
-        await supervisor.Ensure(Set(2, (id, 2)));
+        await supervisor.Ensure(Set((id, 2)));
         await Settled(id);
         runtime.Fail("create", new InvalidOperationException("The device is gone."));
-        await supervisor.Ensure(Set(3, (id, 3)));
+        await supervisor.Ensure(Set((id, 3)));
         (await Settled(id)).Should().BeOfType<OperatorAnswer.Refused>();
 
         var stored = cluster.Storage.Stored;
@@ -267,7 +278,7 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     public async Task A_restarted_supervisor_resumes_from_its_persisted_state_and_a_running_instance_is_not_started_twice()
     {
         var id = Guid.NewGuid();
-        await supervisor.Ensure(Set(4, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await Settled(id);
 
         await client.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero).WaitAsync(Guard);
@@ -284,15 +295,15 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     {
         var id = Guid.NewGuid();
         runtime.Fail("create", new InvalidOperationException("The device is gone."));
-        await FailedAttemptAsync(1, () => supervisor.Ensure(Set(1, (id, 1))));
-        await FailedAttemptAsync(2, () => supervisor.Ensure(Set(1, (id, 1))));
+        await FailedAttemptAsync(1, () => supervisor.Ensure(Set((id, 1))));
+        await FailedAttemptAsync(2, () => supervisor.Ensure(Set((id, 1))));
         
         await client.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero).WaitAsync(Guard);
         var resumed = await supervisor.Observe().WaitAsync(Guard);
-        var early = await supervisor.Ensure(Set(1, (id, 1)));
+        var early = await supervisor.Ensure(Set((id, 1)));
         runtime.Heal("create");
         clock.Advance(SupervisorTimings.EnsureInterval);
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         var answer = await Settled(id);
 
         StateOf(resumed, id).Should().BeOfType<InstanceState.Failed>();
@@ -306,21 +317,18 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     {
         var id = Guid.NewGuid();
         var stranger = Guid.NewGuid();
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await Settled(id);
 
         var reload = await Op(id, new InstanceOperation.Reload());
-        var stopStranger = await Op(stranger, new InstanceOperation.Stop());
         var startStranger = await Op(stranger, new InstanceOperation.Start());
         var reloadStranger = await Op(stranger, new InstanceOperation.Reload());
-        var stop = await Op(id, new InstanceOperation.Stop());
+        await supervisor.Ensure(Set());
         var reloadStopped = await Op(id, new InstanceOperation.Reload());
 
         reload.Should().BeOfType<OperatorAnswer.Accepted>();
-        stopStranger.Should().BeOfType<OperatorAnswer.Accepted>();
         startStranger.Should().BeOfType<OperatorAnswer.Refused>().Which.Code.Should().Be(OperatorCodes.NotEnabled);
         reloadStranger.Should().BeOfType<OperatorAnswer.Refused>().Which.Message.Should().Contain("Enable it before attempting reload");
-        stop.Should().BeOfType<OperatorAnswer.Accepted>();
         reloadStopped.Should().BeOfType<OperatorAnswer.Refused>().Which.Message.Should().Contain("Enable it before attempting reload");
         runtime.Count("create").Should().Be(2);
     }
@@ -330,19 +338,18 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     {
         var id = Guid.NewGuid();
         runtime.Hold("create");
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await runtime.Reached("create", 1).WaitAsync(Guard);
 
         clock.Advance(SupervisorTimings.StepBudget);
         await cluster.Storage.WhenWritten("supervisor", bytes => Text(bytes).Contains("\"Phase\":3", StringComparison.Ordinal)).WaitAsync(Guard);
-        var failed = await supervisor.Ensure(Set(1, (id, 1)));
-        await supervisor.Ensure(Set(2));
-        var stopped = await Op(id, new InstanceOperation.Stop());
+        var failed = await supervisor.Ensure(Set((id, 1)));
+        await supervisor.Ensure(Set());
+        await Gone(id);
         runtime.Let("create");
 
         StateOf(failed, id).Should().BeOfType<InstanceState.Stopping>();
-        stopped.Should().BeOfType<OperatorAnswer.Accepted>();
-        (await supervisor.Ensure(Set(2))).Instances.Should().BeEmpty();
+        (await supervisor.Ensure(Set())).Instances.Should().BeEmpty();
         runtime.Steps(id).Should().Equal("create", "dispose");
     }
 
@@ -350,11 +357,11 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     public async Task A_sweep_restores_an_instance_whose_activation_was_lost()
     {
         var id = Guid.NewGuid();
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await Settled(id);
         await client.GetGrain<IPluginInstanceGrain>(id).Stop().WaitAsync(Guard);
 
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await runtime.Reached("create", 2).WaitAsync(Guard);
         var answer = await Settled(id);
 
@@ -364,35 +371,16 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_operator_stop_does_not_hold_the_instance_against_the_next_set_that_lists_it()
-    {
-        var id = Guid.NewGuid();
-        await supervisor.Ensure(Set(6, (id, 1)));
-        await Settled(id);
-
-        var stop = await Op(id, new InstanceOperation.Stop());
-        var stopped = await supervisor.Observe().WaitAsync(Guard);
-        var listed = await supervisor.Ensure(Set(6, (id, 1)));
-        var running = await Settled(id);
-
-        stop.Should().BeOfType<OperatorAnswer.Accepted>();
-        stopped.Instances.Should().BeEmpty();
-        StateOf(listed, id).Should().BeOfType<InstanceState.Starting>();
-        running.Should().BeOfType<OperatorAnswer.Accepted>();
-        runtime.Count("create").Should().Be(2);
-    }
-
-    [Fact]
     public async Task An_unready_instance_runs_on_untouched_while_a_neighbour_that_is_no_longer_listed_is_stopped()
     {
         var unready = Guid.NewGuid();
         var dropped = Guid.NewGuid();
-        await supervisor.Ensure(Set(1, (unready, 1), (dropped, 1)));
+        await supervisor.Ensure(Set((unready, 1), (dropped, 1)));
         await Settled(unready);
         await Settled(dropped);
 
-        await supervisor.Ensure(Set(2) with { Unready = [unready] });
-        (await Op(dropped, new InstanceOperation.Stop())).Should().BeOfType<OperatorAnswer.Accepted>();
+        await supervisor.Ensure(Set() with { Unready = [unready] });
+        await Gone(dropped);
         await Settled(unready);
         var observed = await supervisor.Observe().WaitAsync(Guard);
 
@@ -402,33 +390,21 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Every_answer_repeats_the_number_of_the_last_set_the_backend_sent()
-    {
-        var first = await supervisor.Ensure(Set(5)).WaitAsync(Guard);
-        var observed = await supervisor.Observe().WaitAsync(Guard);
-        var lower = await supervisor.Ensure(Set(4)).WaitAsync(Guard);
-
-        first.Generation.Should().Be(5);
-        observed.Generation.Should().Be(5);
-        lower.Generation.Should().Be(4);
-    }
-
-    [Fact]
     public async Task A_healthy_instance_keeps_its_incarnation_through_sweeps_and_a_reload_gives_it_a_new_one()
     {
         var id = Guid.NewGuid();
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await Settled(id);
         var first = IncarnationOf(await supervisor.Observe(), id);
         runtime.HealthMessage = "refreshed";
 
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await Settled(id);
-        await supervisor.Ensure(Set(1, (id, 1)));
+        await supervisor.Ensure(Set((id, 1)));
         await runtime.ReachedHealth(2).WaitAsync(Guard);
         await Settled(id);
         var swept = await supervisor.Observe();
-        await supervisor.Ensure(Set(2, (id, 2)));
+        await supervisor.Ensure(Set((id, 2)));
         await runtime.Reached("create", 2).WaitAsync(Guard);
         await Settled(id);
         var reloaded = IncarnationOf(await supervisor.Observe(), id);
@@ -446,7 +422,7 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     public async Task A_replica_s_proxy_reads_the_health_the_instance_has_now_while_the_supervisor_still_holds_the_health_of_its_start()
     {
         var id = Guid.NewGuid();
-        await supervisor.Ensure(Set(1, (id, 1))).WaitAsync(Guard);
+        await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard);
         (await Settled(id)).Should().BeOfType<OperatorAnswer.Accepted>();
         var proxies = ProxiesOverTheCluster();
         proxies.Apply(EnvelopeCluster.PoolId, await supervisor.Observe().WaitAsync(Guard));

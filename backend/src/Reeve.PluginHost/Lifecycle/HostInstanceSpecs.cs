@@ -22,12 +22,12 @@ internal sealed class HostInstanceSpecs(IPoolCaller host) : IInstanceSpecs
         {
             var response = await host.CallAsync(
                 HostInstanceTargets.Spec,
-                new InstanceSpecRequest(instanceId, build.PluginTypeId, 0, build.AssemblySha256, described, refused),
+                new InstanceSpecRequest(instanceId, build.PluginTypeId, build.AssemblySha256, described, refused),
                 PoolPluginJson.Default.InstanceSpecRequest,
                 PoolPluginJson.Default.InstanceSpecResponse,
                 new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Urgent, Route: new PoolRoute.Instance(instanceId)),
                 cancellationToken).ConfigureAwait(false);
-            return new InstanceSpecResult.Spec(response.Create, response.HomeReplicaId);
+            return new InstanceSpecResult.Spec(response.Create);
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.RequestTooLarge)
         {
@@ -41,6 +41,4 @@ internal sealed class HostInstanceSpecs(IPoolCaller host) : IInstanceSpecs
             return new InstanceSpecResult.Refused(new Fault(exception.Code, exception.Message, exception.Data));
         }
     }
-
-    public Task ReleaseAsync(Guid instanceId, Guid bindingId, CancellationToken cancellationToken) => Task.CompletedTask;
 }

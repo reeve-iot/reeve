@@ -14,10 +14,5 @@ internal sealed class InstanceSpecHostEndpoints(IInstanceSpecSource specs) : IPo
             json.InstanceSpecRequest,
             json.InstanceSpecResponse,
             (request, _, cancellationToken) => specs.AssembleAsync(request, replicaId, cancellationToken));
-        handlers.Handle(
-            HostInstanceTargets.Release,
-            json.InstanceReleaseRequest,
-            PoolProtocolJson.Default.PoolEmpty,
-            (_, _, _) => Task.FromResult(new PoolEmpty()));
     }
 }

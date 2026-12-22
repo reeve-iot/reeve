@@ -77,7 +77,7 @@ public sealed class PoolDegradedAlertPassTests
         db.PluginInstances.Add(new PluginInstance(starting, "fixture.plugin", "Garage door", true, T0));
         db.PluginInstances.Add(new PluginInstance(Guid.NewGuid(), "fixture.plugin", "Kitchen light", true, T0));
         await db.SaveChangesAsync();
-        proxies.Apply(Pool, new PoolObserved(0, "build", [new ObservedInstance(starting, 0, new InstanceState.Starting())], new ObservationStamp(Guid.Empty, 1, 0)));
+        proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(starting, 0, new InstanceState.Starting())], new ObservationStamp(Guid.Empty, 1, 0)));
         var reconciler = Reconciler(db);
 
         Membership(active: 0);

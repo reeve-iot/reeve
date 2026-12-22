@@ -157,7 +157,6 @@ public sealed class InstanceMachineTests
 
     private static readonly IReadOnlyList<(InstanceEntry? Entry, InstanceOperation Operation, string? Code)> RefusalRows =
     [
-        (null, new InstanceOperation.Stop(), null),
         (null, new InstanceOperation.Start(), OperatorCodes.NotEnabled),
         (Entry(Want.Unwanted, V1, Running(V1)), new InstanceOperation.Start(), OperatorCodes.NotEnabled),
         (Entry(Want.Wanted, V1, Absent()), new InstanceOperation.Start(), null),
@@ -197,15 +196,10 @@ public sealed class InstanceMachineTests
 
     private static readonly IReadOnlyList<(OperatorGoal Goal, InstanceEntry? Entry, string Expected)> JudgementRows =
     [
-        (OperatorGoal.Stopped, Entry(Want.Unwanted, V1, Stopping()), "pending"),
-        (OperatorGoal.Stopped, Entry(Want.Unwanted, V1, Absent()), nameof(OperatorAnswer.Accepted)),
-        (OperatorGoal.Stopped, null, nameof(OperatorAnswer.Accepted)),
-        (OperatorGoal.Stopped, Entry(Want.Unwanted, V1, Unknown(Transient)), InstanceFaults.StartFailed),
         (OperatorGoal.Started, Entry(Want.Wanted, V1, Starting()), "pending"),
         (OperatorGoal.Reloaded, Entry(Want.Wanted, V1, Confirming(V1)), "pending"),
         (OperatorGoal.Started, Entry(Want.Wanted, V1, Confirming(V1)), "pending"),
         (OperatorGoal.Reloaded, Entry(Want.Wanted, V1, Confirming(V1, 1, true)), "pending"),
-        (OperatorGoal.Stopped, Entry(Want.Unwanted, V1, Confirming(V1)), "pending"),
         (OperatorGoal.Started, Entry(Want.Wanted, V1, Reloading()), "pending"),
         (OperatorGoal.Started, Entry(Want.Wanted, V1, Running(V1)), nameof(OperatorAnswer.Accepted)),
         (OperatorGoal.Started, Entry(Want.Wanted, V1, BackingOff(1, T0, V1)), InstanceFaults.StartFailed),
