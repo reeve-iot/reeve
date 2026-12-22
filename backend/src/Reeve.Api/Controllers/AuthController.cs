@@ -7,14 +7,12 @@ using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Api.Http;
-using Reeve.Cluster.AspNetCore;
 
 namespace Reeve.Api.Controllers;
 
 /// <summary>Provides authentication and session management functionality.</summary>
 [ApiController]
 [Route("api/auth")]
-[AllowWhenFenced]
 [NoResponseCompression]
 public sealed partial class AuthController(
     IAuthService authService,

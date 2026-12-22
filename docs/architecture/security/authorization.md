@@ -347,8 +347,8 @@ capability.
 
 A token stands in for its owner when it has no scope, or every permission over all devices. The owner's own
 data, which no permission governs (their location reports and history under `/api/locations/me/*`, their push
-targets under `/api/users/me/push-devices`, their preferences under `/api/users/me/preferences`, and
-their tab layout (`GET` and `PUT /api/dashboards/tabs`, `DELETE /api/dashboards/tabs/pin/{id}`)), is
+targets under `/api/users/me/push-devices`, their preferences under `/api/users/me/preferences`,
+the notifications sent to them under `/api/notifications`, and their tab layout (`GET` and `PUT /api/dashboards/tabs`, `DELETE /api/dashboards/tabs/pin/{id}`)), is
 reachable only by such a token; a narrower one gets 403 there. The dashboard routes that a permission governs
 keep that permission as their gate: listing personal dashboards and pinning take `dashboards.view`, editing them
 `dashboards.edit`. The live device channel (`/hubs/devices`)
@@ -438,7 +438,7 @@ The set of endpoints reachable without authentication is closed and deliberate: 
 options and password sign-in, passkey login start and finish, the second-factor login step, the anonymous
 reset-link redeem, webhook triggers, the plugin OAuth callback, the public widget runtime, and
 provider-authenticated assistant endpoints. Each carries its own compensating control. `/health/details`
-answers anonymously with statuses only; the safe-mode reason, the unresolved secret reference count and check
+answers anonymously with statuses only; the unresolved secret reference count and check
 descriptions need `home.manage`. The anonymous identity-provider list returns only id and display name.
 
 Minimal-API endpoints and real-time hubs are not covered by the automated controller route check.

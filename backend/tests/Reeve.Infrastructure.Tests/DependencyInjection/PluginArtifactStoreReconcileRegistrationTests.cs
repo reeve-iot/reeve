@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
-using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.DependencyInjection;
@@ -41,7 +40,6 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        services.AddSingleton(Substitute.For<Reeve.Application.Bootstrap.ISafeModeState>());
         return services;
     }
 
@@ -61,14 +59,13 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
     }
 
     [Fact]
-    public void The_trigger_host_baby_monitor_and_oauth_refresh_are_unit_kinds_the_library_runs()
+    public void The_trigger_host_and_oauth_refresh_are_unit_kinds_the_library_runs()
     {
         var services = Registered();
 
         foreach (var (kind, unit) in new[]
         {
             (TriggerHostOwnedUnit.Key, typeof(TriggerHostOwnedUnit)),
-            (BabyMonitorEvaluatorOwnedUnit.Key, typeof(BabyMonitorEvaluatorOwnedUnit)),
             (OAuthTokenRefreshOwnedUnit.Key, typeof(OAuthTokenRefreshOwnedUnit)),
         })
         {
@@ -79,7 +76,6 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
         }
 
         services.Should().Contain(descriptor => descriptor.ServiceType == typeof(ReeveUnit<TriggerHostOwnedUnit>));
-        services.Should().Contain(descriptor => descriptor.ServiceType == typeof(ReeveUnit<BabyMonitorEvaluatorOwnedUnit>));
     }
 
     [Fact]
@@ -101,7 +97,6 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
         var services = Registered();
         services.AddClusterServices(services.BuildServiceProvider().GetRequiredService<IConfiguration>());
         services.AddSingleton(Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Plugins.Cluster.PluginTypeState>>());
-        services.AddSingleton(Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>());
         services.WithoutNativeBootLoad();
         Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolClusterServiceCollectionExtensions.AddPoolClusterStore(services);
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });

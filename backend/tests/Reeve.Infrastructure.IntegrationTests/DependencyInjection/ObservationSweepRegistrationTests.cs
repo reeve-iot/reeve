@@ -120,7 +120,6 @@ public sealed class ObservationSweepRegistrationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
-        services.AddSingleton<Reeve.Application.Bootstrap.ISafeModeState>(new NotSafeMode());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
@@ -155,15 +154,6 @@ public sealed class ObservationSweepRegistrationTests
 
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
-    }
-
-    private sealed class NotSafeMode : Reeve.Application.Bootstrap.ISafeModeState
-    {
-        public bool IsActive => false;
-
-        public string? Reason => null;
-
-        public bool IsAutoEngaged => false;
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { systemStatusBoxSchema, systemStatusResponseSchema } from './systemStatusContracts'
-import { systemStatusReplicaSchema } from './generated/ops'
 import { workloadGatewaySessionSchema, workloadVolumeStatusSchema } from './generated/workloads'
 
 const alert = {
@@ -44,10 +43,8 @@ describe('systemStatusSchema', () => {
       sdkVersion: '1.4.0',
       incomplete: [],
       boxes: [
-        { id: 'cluster', state: 'Ok', fact: '1 of 1 replica running', detail: { replicas: [{
-          replicaId: 'reeve-host-a', bootState: 'Running', consecutiveFailures: 0, lastFailureUtc: null,
-          lastFailureReason: null, buildVersion: '1.0.0', safeMode: false, safeModeReason: null,
-          reportedAtUtc: '2026-10-09T10:00:00Z', expectedToReport: true,
+        { id: 'cluster', state: 'Ok', fact: 'Running', detail: { replicas: [{
+          replicaId: 'reeve-host-a', build: '1.0.0', address: '10.0.0.10', startedAtUtc: '2026-10-09T10:00:00Z', isCurrent: true, answered: true,
         }] } },
         { id: 'plugins', state: 'Attention', fact: '1 faulted', detail: {
           faults: [{ replicaId: 'reeve-host-a', instanceId: '33333333-3333-4333-8333-333333333333', pluginTypeId: 'example.plugin', message: 'Plugin fault' }],
@@ -107,12 +104,4 @@ describe('systemStatusSchema', () => {
     })).toThrow()
   })
 
-  it('reads a replica from a pod that omits expectedToReport', () => {
-    const replica = systemStatusReplicaSchema.parse({
-      replicaId: 'reeve-host-a', bootState: 'Running', consecutiveFailures: 0, lastFailureUtc: null,
-      lastFailureReason: null, buildVersion: '1.0.0', safeMode: false, safeModeReason: null, reportedAtUtc: null,
-    })
-
-    expect(replica.expectedToReport).toBeUndefined()
-  })
 })

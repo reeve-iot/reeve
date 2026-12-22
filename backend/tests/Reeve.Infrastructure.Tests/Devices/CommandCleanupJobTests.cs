@@ -39,7 +39,7 @@ public sealed class CommandCleanupJobTests
     public async Task While_owned_the_cleanup_runs_at_the_start_and_every_minute_and_stops_with_the_tenure()
     {
         var job = new CommandCleanupJob(ScopeFactory(), time, NullLogger<CommandCleanupJob>.Instance);
-        var host = new JobUnit<CommandCleanupJob>(job, new HeldUnitKinds(), time, NullLogger<JobUnit<CommandCleanupJob>>.Instance);
+        var host = new JobUnit<CommandCleanupJob>(job, time, NullLogger<JobUnit<CommandCleanupJob>>.Instance);
         var context = new TestOwnedContext(CommandCleanupJob.Key);
         using var stop = new CancellationTokenSource();
 

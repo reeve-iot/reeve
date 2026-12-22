@@ -74,11 +74,11 @@ describe('System status Overview', () => {
     expect(screen.getByTestId('system-sdk-version')).toHaveTextContent('SDK 1.4.0')
   })
 
-  it('counts the replicas the cluster should have next to the version, leaving out replicas that are only history', async () => {
+  it('counts the replicas next to the version', async () => {
     serveAlerts({})
     serveStatus(statusResponse({
       boxes: [wireBox('cluster', 'Ok', '2 replicas running', {
-        replicas: [wireReplica({ replicaId: 'reeve-0' }), wireReplica({ replicaId: 'reeve-1' }), wireReplica({ replicaId: 'reeve-2', expectedToReport: false })],
+        replicas: [wireReplica({ replicaId: 'reeve-0' }), wireReplica({ replicaId: 'reeve-1' })],
       })],
     }))
 
@@ -97,10 +97,10 @@ describe('System status Overview', () => {
   })
 
   it('colours the line by the worst severity and lists the alerts that need attention', async () => {
-    const critical = wireAlert({ severity: 'Critical', message: 'Replica reeve-1 is in safe mode.' })
+    const critical = wireAlert({ severity: 'Critical', message: 'Provider vault-a is unhealthy.' })
     const warning = wireAlert({ severity: 'Warning', message: 'Two detached volumes await a decision.' })
     serveAlerts({ attention: [critical, warning] })
-    serveStatus(statusResponse({ statusLine: '2 items need attention: 1 critical, 1 warning', boxes: [wireBox('cluster', 'Attention', '1 of 3 replicas in safe mode')] }))
+    serveStatus(statusResponse({ statusLine: '2 items need attention: 1 critical, 1 warning', boxes: [wireBox('cluster', 'Attention', '2 of 3 replicas answer')] }))
 
     await open()
 
@@ -109,7 +109,7 @@ describe('System status Overview', () => {
     expect(line).toHaveTextContent('1 critical, 1 warning')
     expect(line).toHaveAttribute('data-tone', 'error')
     const list = await screen.findByTestId(`alert-item-${critical.id}`)
-    expect(list).toHaveTextContent('Replica reeve-1 is in safe mode.')
+    expect(list).toHaveTextContent('Provider vault-a is unhealthy.')
     expect(screen.getByTestId(`alert-item-${warning.id}`)).toHaveTextContent('Two detached volumes await a decision.')
   })
 
@@ -117,7 +117,7 @@ describe('System status Overview', () => {
     serveAlerts({})
     serveStatus(statusResponse({
       statusLine: '2 items need attention: 1 critical, 1 warning',
-      boxes: [wireBox('version', 'Attention', 'Replicas are running different Reeve versions'), wireBox('cluster', 'Attention', '1 of 3 replicas in safe mode'), wireBox('plugins', 'Ok', '14 instances healthy')],
+      boxes: [wireBox('version', 'Attention', 'Replicas are running different Reeve versions'), wireBox('cluster', 'Attention', '2 of 3 replicas answer'), wireBox('plugins', 'Ok', '14 instances healthy')],
     }))
 
     await open()
@@ -162,8 +162,8 @@ describe('System status Overview', () => {
     serveStatus(statusResponse({
       boxes: [
         wireBox('plugins', 'Ok', '14 instances healthy'),
-        wireBox('cluster', 'Attention', '1 of 2 replicas in safe mode', {
-          replicas: [wireReplica({ replicaId: 'reeve-0' }), wireReplica({ replicaId: 'reeve-1', safeMode: true, safeModeReason: 'plugin load failed twice' })],
+        wireBox('cluster', 'Attention', '1 of 2 replicas answer', {
+          replicas: [wireReplica({ replicaId: 'reeve-0' }), wireReplica({ replicaId: 'reeve-1', answered: false })],
         }),
         wireBox('workloads', 'Ok', '6 workloads healthy'),
       ],
@@ -174,8 +174,7 @@ describe('System status Overview', () => {
     await screen.findByTestId('box-cluster')
     const order = within(screen.getByRole('main')).getAllByTestId(/^box-/).map((node) => node.getAttribute('data-testid'))
     expect(order).toEqual(['box-cluster', 'box-plugins', 'box-workloads'])
-    expect(await screen.findByText('plugin load failed twice')).toBeVisible()
-    expect(screen.getByText('Safe mode')).toBeInTheDocument()
+    expect(await screen.findByText('Did not answer')).toBeVisible()
   })
 
   it('opens a healthy box that has detail only on click', async () => {

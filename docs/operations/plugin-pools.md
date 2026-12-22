@@ -259,8 +259,8 @@ token was revoked ends with exit code 5 once, whichever call found out, and logs
 ### What the backend does with a pool's gateways
 
 Every serving replica of the backend holds one Orleans client per pool, built from the pool rows, never from a count
-you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A replica that does not serve, is
-fenced or is in safe mode holds none. The client reads the pool's gateways from the pool's membership rows, connects
+you set ([the pool clients](../architecture/plugins.md#the-backends-pool-clients)). A replica that does not serve or is
+fenced holds none. The client reads the pool's gateways from the pool's membership rows, connects
 with the backend's certificate and accepts only a silo whose certificate carries the pool row's current token. A
 rotated token rebuilds the client at once, and a pool whose silo is started with the new token is reachable again
 without a restart of the backend. The backend's certificate is valid for a year and a client is rebuilt with a new one
@@ -314,7 +314,7 @@ An update is needed only when the built-in manifest of `plugin-pool` changes bet
 pools together, as one cohort of the type `plugin-pool`: the workloads keep one installed version for the type, so one
 pool is never updated apart from the others.
 
-- **On its own.** The cluster unit `plugin-pool-follower` runs on one replica, not in safe mode, at its start and every
+- **On its own.** The cluster unit `plugin-pool-follower` runs on one replica, at its start and every
   minute ([placed unit kinds](running-multiple-replicas.md#placed-unit-kinds)). When the pools lag the manifest and no
   update of them runs, and every pool is started, its consent is in order and it has a requirements fingerprint, and the
   new version widens no pool's consent and needs no privileged install, it starts the update as the system
@@ -467,7 +467,7 @@ pool is told the proxy's address by the backend, so the backend needs the sectio
   a type whose reload is refused for the missing section leaves the instance on its previous version, and the install
   reports no restart remedy and no badge.
 - A multi-replica host takes the section like any other. Each backend advertises its own address, and a pool is told the
-  address of a replica's listener it can reach. In safe mode the listener is not started.
+  address of a replica's listener it can reach.
 - The port is published on no host interface. In the Compose stack the services of the stack's default network, and
   with `docker-compose.docker-workloads.yml` every workload on `reeve-workloads`, can reach the port, so only the
   per-binding password admits a dial. In the chart the proxy listens on every address of the backend pod, which is
@@ -686,7 +686,8 @@ raise an alert ([a pool's required process count](#a-pools-required-process-coun
 
 An instance stays on the replica it runs on until that replica stops or dies, or until the instance itself is stopped
 and started, for example by disabling and enabling it. A reload keeps it where it is. A replica that joins a running
-pool therefore takes over no running instance by itself, and an uneven spread over the replicas stays.
+pool therefore takes over no running instance by itself, and an uneven spread over the replicas stays until you
+[spread the plugins](#spreading-the-plugins-over-the-replicas).
 
 ### Rolling update
 
@@ -704,6 +705,28 @@ depends on the new count:
 
 A rolling update to a new image runs pods of two builds in one pool for its duration. The backend serves both, and a
 call between two builds may fail ([updating the pools](#updating-the-pools)).
+
+### Spreading the plugins over the replicas
+
+The replicas of a pool can end up with uneven shares. A replica that joins while the others keep running takes over
+nothing: a container added to a pool of the Manual provider, or a pod that comes back after a crash. After a
+[rolling update](#rolling-update), which a change of the replica count on Kubernetes is too, each instance has moved to a
+replica picked by hash rather than by load, and the replica replaced last can end up with few or none. Spread plugins
+evenly, on the card of a pool with more than one active replica
+(`POST api/plugins/pools/{id}/spread`), moves running instances until the counts of the active replicas differ by at
+most one, with as few moves as that takes. Each moved plugin restarts once, with its drain state restored, and its
+devices do not answer for a moment. The answer, `{ "moved": 2 }`, counts the instances whose move began and does not
+wait for them to arrive: the supervisor shows each as starting until it runs on its new replica. 0 means that no move
+began, because the pool was already even or because a replica did not accept one, which the pool's log names. Nothing
+moves on its own, and the host registry, the supervisor and type scopes stay where they are. The request needs
+`integrations.manage` and writes the audit entry `plugin.pool.spread`.
+
+It is refused with 409, and nothing moves, when fewer than two replicas are active (`pool_spread_too_few_replicas`: raise
+the replica count or wait for the replicas), when the active replicas run different builds (`pool_spread_mixed_builds`:
+wait until the update ends), while the plugins of an earlier spread have not started yet (`pool_spread_under_way`: try
+again once they run) and when the pool is not connected (`pool_not_connected`). `pool_spread_unanswered` means that the
+pool, or every replica asked to move a plugin, did not answer in time, so whether anything moved is not known; the audit entry says so, and you can spread again once the
+pool is healthy. A plugin that is starting while you click is not counted.
 
 ### When fewer replicas run than configured
 

@@ -14,10 +14,9 @@ public sealed class JobUnitTests
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 
     private readonly CountingTime time = new();
-    private readonly HeldUnitKinds held = new();
     private readonly RecordingJob job = new();
 
-    private JobUnit<RecordingJob> Host() => new(job, held, time, NullLogger<JobUnit<RecordingJob>>.Instance);
+    private JobUnit<RecordingJob> Host() => new(job, time, NullLogger<JobUnit<RecordingJob>>.Instance);
 
     private static Task UntilAsync(Func<bool> condition) =>
         CountingTime.UntilAsync(condition, "the condition was expected to hold within 30 seconds");
@@ -147,7 +146,7 @@ public sealed class JobUnitTests
     }
 
     [Fact]
-    public async Task A_job_that_finishes_is_not_run_again_and_the_kind_stays_held()
+    public async Task A_job_that_finishes_is_not_run_again_while_the_tenure_lasts()
     {
         job.FinishAfterFirstRun = true;
         using var stop = new CancellationTokenSource();
@@ -159,7 +158,6 @@ public sealed class JobUnitTests
 
         job.Runs.Should().Be(1);
         run.IsCompleted.Should().BeFalse("a finished job leaves the key owned until it is lost");
-        held.Snapshot().Should().Equal(Kind);
 
         await stop.CancelAsync();
         await run.WaitAsync(Limit);
@@ -201,7 +199,6 @@ public sealed class JobUnitTests
         }
 
         job.Exits.Should().Be(2);
-        held.Snapshot().Should().BeEmpty();
     }
 
 

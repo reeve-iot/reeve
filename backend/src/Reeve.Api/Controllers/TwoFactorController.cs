@@ -9,7 +9,6 @@ using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Api.Http;
-using Reeve.Cluster.AspNetCore;
 
 namespace Reeve.Api.Controllers;
 
@@ -280,7 +279,6 @@ public sealed class TwoFactorController(
     /// <summary>Verifies the TOTP or backup code against a login challenge token; on success issues
     /// the same session cookie as direct login. Rate limited per token (5 attempts, then invalidated).</summary>
     [HttpPost("auth/2fa/verify")]
-    [AllowWhenFenced]
     [AllowAnonymous]
     [EnableRateLimiting("2fa-verify")]
     [ProducesResponseType<LoginClientResponse>(StatusCodes.Status200OK)]
@@ -362,7 +360,6 @@ public sealed class TwoFactorController(
     /// <summary>Redeems an admin-issued one-time TOTP reset token (single-use, 30 min expiry), clearing
     /// the enrollment so the user can log in without a code. The token itself is the credential — no auth required.</summary>
     [HttpPost("auth/2fa/reset/{token}")]
-    [AllowWhenFenced]
     [AllowAnonymous]
     [EnableRateLimiting("2fa-enroll-verify")]
     [ProducesResponseType<TotpResetRedeemResponse>(StatusCodes.Status200OK)]

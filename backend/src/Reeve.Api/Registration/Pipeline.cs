@@ -23,8 +23,6 @@ internal static class Pipeline
             app.UseCors("AllowConfiguredOrigins");
         }
 
-        app.UseMiddleware<SafeModeFenceMiddleware>();
-
         if (app.Environment.IsDevelopment())
         {
             app.UseSwagger();
@@ -60,8 +58,7 @@ internal static class Pipeline
 
         app.MapGet("/version", (Reeve.Application.Versioning.IAppVersionProvider appVersion) =>
                 Results.Ok(new { version = appVersion.InformationalVersion }))
-            .AllowAnonymous()
-            .AllowWhenFenced();
+            .AllowAnonymous();
     }
 
     public static void MapReeveEndpoints(this WebApplication app, bool prometheusEnabled)
@@ -146,7 +143,6 @@ internal static class Pipeline
             return;
         }
 
-        metricsEndpoint.AllowWhenFenced();
         var metricsBearerToken = app.Configuration["Metrics:BearerToken"];
 
         if (!string.IsNullOrWhiteSpace(metricsBearerToken))

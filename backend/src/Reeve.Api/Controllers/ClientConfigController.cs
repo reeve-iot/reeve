@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 using Reeve.Api.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Contracts;
-using Reeve.Cluster.AspNetCore;
 
 namespace Reeve.Api.Controllers;
 
@@ -11,7 +10,6 @@ namespace Reeve.Api.Controllers;
 /// every visitor's browser receives anyway, and nothing at all for a feature that is switched off.</summary>
 [ApiController]
 [Route("api/client-config")]
-[AllowWhenFenced]
 [AllowAnonymous]
 public sealed class ClientConfigController(ErrorReportingOptions errorReporting, IAppVersionProvider appVersion)
     : ControllerBase

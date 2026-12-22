@@ -7,6 +7,7 @@ using Reeve.Api.Http;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Cluster;
+using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.RateLimiting;
 
@@ -30,6 +31,7 @@ internal static class ApiRegistration
         });
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUserAccessor, HttpContextCurrentUserAccessor>();
+        services.AddReplicaRequestHandler<Reeve.Api.Diagnostics.ReplicaLogsHandler, Reeve.Application.ReplicaStatus.ReadReplicaLogs, Reeve.Contracts.SystemReplicaLogsResponse>();
         services.AddReeveRateLimits(configuration);
         services.AddEndpointsApiExplorer();
         services.AddReeveSwagger();

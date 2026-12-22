@@ -120,6 +120,8 @@ public sealed class BabyMonitorCameraIndexTests
 
     private sealed class CountingProfileSource(BabyMonitorHousehold household) : IBabyMonitorProfileSource
     {
+        public Task<BabyMonitorProfileSnapshot?> LoadAsync(Guid profileId, CancellationToken ct) => throw new NotSupportedException();
+
         public BabyMonitorHousehold Household { get; set; } = household;
         public Exception? Failure { get; set; }
         public int Calls { get; private set; }

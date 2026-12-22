@@ -1,15 +1,11 @@
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using Reeve.Application.Bootstrap;
 
 namespace Reeve.Infrastructure.BackendCluster;
 
-internal sealed partial class BackendSiloHost(
+internal sealed class BackendSiloHost(
     BackendSiloLauncher launcher,
     BackendClusterGate gate,
-    BackendReplicas replicas,
-    ISafeModeState safeMode,
-    ILogger<BackendSiloHost> logger) : IHostedLifecycleService, IAsyncDisposable
+    BackendReplicas replicas) : IHostedLifecycleService, IAsyncDisposable
 {
     private readonly CancellationTokenSource stopping = new();
     private BackendSilo? silo;
@@ -17,12 +13,6 @@ internal sealed partial class BackendSiloHost(
 
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
-        if (safeMode.IsActive)
-        {
-            LogSafeMode(logger);
-            return;
-        }
-
         silo = await launcher.LaunchAsync(cancellationToken).ConfigureAwait(false);
         following = replicas.FollowAsync(silo.Address, silo.Membership, stopping.Token);
         gate.Open(silo.Grains);
@@ -55,7 +45,4 @@ internal sealed partial class BackendSiloHost(
         await running.DisposeAsync().ConfigureAwait(false);
         await following.ConfigureAwait(false);
     }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "This replica runs in safe mode and starts no silo of the backend cluster.")]
-    private static partial void LogSafeMode(ILogger logger);
 }

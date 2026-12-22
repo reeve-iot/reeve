@@ -139,7 +139,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<ISecretRefreshHost, ScopedSecretRefreshHost>();
         services.AddSingleton<SecretReferenceRefreshService>();
         services.AddSingleton<ISecretReferenceRefreshService>(sp => sp.GetRequiredService<SecretReferenceRefreshService>());
-        services.AddReeveJob<SecretReferenceRefreshService>(SecretReferenceRefreshService.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        services.AddReeveJob<SecretReferenceRefreshService>(SecretReferenceRefreshService.Key);
         services.AddHostedService<VaultAuthenticationMaintenanceService>();
         services.AddHostedService<SecretReferenceStartupDiagnosticsService>();
     }

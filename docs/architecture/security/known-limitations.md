@@ -102,7 +102,6 @@ Further consequences an operator should know:
   log](network-egress.md#what-the-log-holds)). Established relays and dials in progress are unaffected. The listener has
   no limit on authentication attempts, since a password is 32 random bytes.
 - The listener is open to whoever can reach its port. Who can reach the port is the operator's network setting.
-- The listener is not started in safe mode, so no listener is open for a pool that cannot use it.
 - Nothing bounds the total number of relays across bindings: each binding has at most 256, and every relay holds two
   sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
 - The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create
@@ -527,8 +526,8 @@ These are not security boundaries, but an operator reading the figures they affe
   is lost for good, and the only trace is a log line.
 - **The active-suspension count can undercount.** An ending suspension is counted only when its caller reports
   it.
-- **A recovery restart's outcome can be ambiguous.** "No running replica has that id" cannot be told apart from
-  a reply lost just after the target restarted.
+- **A replica restart's outcome can be ambiguous.** `503 REPLICA_NO_ANSWER` is also the answer when the replica took the
+  request and went down before its reply arrived.
 - **A camera confidence floor the host cannot use is dropped.** The object-detection trigger then admits every
   detection, and only a log line says so.
 - **A camera motion stretch is announced once per hour.** A stretch longer than the one-hour edge claim is
@@ -616,8 +615,10 @@ What comes with several replicas:
 - **Statics are per process.** The static fields of a plugin type, and whatever else it keeps for the whole process,
   exist once on each replica, and instances of the type can run on different ones. A plugin that needs exactly one
   process of its code gets a pool of its own with a replica count of 1.
-- **Instances are not evened out.** An instance stays on its replica until that replica stops or the instance is stopped
-  and started ([where an instance runs](../../operations/plugin-pools.md#where-an-instance-runs)).
+- **Instances are not evened out by themselves.** An instance stays on its replica until that replica stops, the instance
+  is stopped and started, or someone
+  [spreads the plugins](../../operations/plugin-pools.md#spreading-the-plugins-over-the-replicas)
+  ([where an instance runs](../../operations/plugin-pools.md#where-an-instance-runs)).
 - **A running flow or block step fails once when its replica stops.** A step is not moved. A flow step asks the user to
   submit it again, and a workflow block fails with `plugin-pool-lost`, which the workflow's retry rule covers.
 - **A hand-over can be lost.** A leaving replica waits at most 13 s of its 18 s for the moves. An instance whose move is

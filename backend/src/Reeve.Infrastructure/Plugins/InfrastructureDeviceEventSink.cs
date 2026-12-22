@@ -16,6 +16,7 @@ using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Application.Onboarding;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
@@ -302,6 +303,13 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             var view = await _ingestViewCache.GetAsync(logicalDeviceId, cancellationToken);
             await scope.ServiceProvider.GetRequiredService<ICameraMotionGate>()
                 .OnHeartbeatAsync(logicalDeviceId, view?.DeviceType, observedAtUtc, cancellationToken);
+            return;
+        }
+
+        if (@event.EventType == BabyMonitorSoundIngest.ListeningEventType)
+        {
+            await scope.ServiceProvider.GetRequiredService<IBabyMonitorListeningIngest>()
+                .OnListeningAsync(logicalDeviceId, @event.Payload.SoundClass, cancellationToken);
             return;
         }
 

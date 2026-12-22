@@ -81,7 +81,6 @@ public sealed class PluginPoolWorld : IAsyncLifetime
         services.AddSingleton<IHostApplicationLifetime, StubLifetime>();
         var environment = new StubEnvironment();
         services.AddSingleton<IHostEnvironment>(environment);
-        services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("pool-test"));
         services.AddInfrastructure(configuration, environment);
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();

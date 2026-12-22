@@ -6,7 +6,6 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using NSubstitute;
 using Reeve.Api.ClusterHost;
@@ -24,7 +23,6 @@ using Reeve.Infrastructure.Cluster.Slots;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.HealthChecks;
-using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Workflows.Reconciling;
 using StackExchange.Redis;
@@ -35,35 +33,32 @@ public sealed class ClusterHostRegistrationTests
 {
     private const string Database = "Host=db.invalid;Port=5432;Database=reeve;Username=reeve;Password=unused";
 
-    private static ServiceProvider Compose(bool migrateOnly, params (string Key, string? Value)[] settings)
+    private static ServiceProvider Compose(params (string Key, string? Value)[] settings)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))
             .Build();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly);
+        services.AddReeveClusterHost(configuration);
         return services.BuildServiceProvider();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_host_with_only_a_replica_id_and_a_database_passes_the_librarys_validation(bool migrateOnly)
+    [Fact]
+    public void A_host_with_only_a_replica_id_and_a_database_passes_the_librarys_validation()
     {
         using var provider = Compose(
-            migrateOnly, ("REPLICA_ID", "reeve-migrate"), ("ConnectionStrings:PrimaryDatabase", Database));
+            ("REPLICA_ID", "reeve-0"), ("ConnectionStrings:PrimaryDatabase", Database));
 
         var options = provider.GetRequiredService<IOptions<ClusterOptions>>().Value;
 
-        options.ReplicaId.Should().Be("reeve-migrate");
+        options.ReplicaId.Should().Be("reeve-0");
     }
 
     [Fact]
     public void The_library_connects_with_the_pool_bounds_Reeve_puts_on_its_own_data_sources()
     {
         using var provider = Compose(
-            migrateOnly: false,
             ("REPLICA_ID", "r"),
             ("ConnectionStrings:PrimaryDatabase", Database),
             ("Database:Pool:MaxSize", "7"));
@@ -80,7 +75,6 @@ public sealed class ClusterHostRegistrationTests
     public void The_workflow_replica_id_serves_when_the_environment_one_is_unset()
     {
         using var provider = Compose(
-            migrateOnly: true,
             ("Workflow:Engine:ReplicaId", "from-workflow"),
             ("ConnectionStrings:PrimaryDatabase", Database));
 
@@ -88,36 +82,7 @@ public sealed class ClusterHostRegistrationTests
     }
 
     [Fact]
-    public void The_safe_mode_capability_is_advertised_before_the_library_joins()
-    {
-        var configuration = new ConfigurationBuilder().Build();
-        var services = new ServiceCollection();
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
-
-        var started = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType?.Name).ToList();
-
-        started.Should().Contain("MembershipDriver");
-        started.IndexOf(nameof(SafeModeCapabilityAdvertiser)).Should().BeInRange(0, started.IndexOf("MembershipDriver") - 1,
-            "hosted services start in registration order, and the join carries the set the advertiser has made by then");
-    }
-
-    [Fact]
-    public void The_redis_startup_wait_runs_while_the_watchdog_is_paused()
-    {
-        var services = new ServiceCollection();
-        services.AddReeveClusterHost(new ConfigurationBuilder().Build(), new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
-
-        var started = services.Where(d => d.ServiceType == typeof(IHostedService))
-            .Select(d => d.ImplementationType ?? d.ImplementationInstance?.GetType() ?? d.ImplementationFactory?.Method.ReturnType)
-            .ToList();
-
-        started.Should().ContainInOrder(
-            [typeof(PauseStartupWatchdog), typeof(RedisStartupValidator), typeof(ResumeStartupWatchdog)],
-            "lifecycle services start in registration order, and waiting for Redis must not spend the start-up budget");
-    }
-
-    [Fact]
-    public void A_concurrent_start_set_in_configuration_cannot_break_the_watchdog_pause()
+    public void A_concurrent_start_set_in_configuration_cannot_break_the_start_order()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -135,14 +100,14 @@ public sealed class ClusterHostRegistrationTests
         using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IOptions<HostOptions>>().Value.ServicesStartConcurrently.Should().BeFalse(
-            "the pause brackets the Redis wait and the join only while StartingAsync runs one service at a time");
+            "the Redis check comes before the join only while StartingAsync runs one service at a time");
     }
 
     [Fact]
     public async Task The_host_composition_resolves_the_mutex_provider()
     {
         await using var provider = Compose(
-            migrateOnly: false, ("REPLICA_ID", "r"), ("ConnectionStrings:PrimaryDatabase", Database));
+            ("REPLICA_ID", "r"), ("ConnectionStrings:PrimaryDatabase", Database));
 
         provider.GetRequiredService<IClusterMutexProvider>().Should().BeOfType<ClusterMutexProvider>();
     }
@@ -151,7 +116,7 @@ public sealed class ClusterHostRegistrationTests
     public async Task A_mutex_timing_the_deadline_cannot_hold_is_refused_when_first_read()
     {
         await using var provider = Compose(
-            migrateOnly: false, ("REPLICA_ID", "r"), ("ConnectionStrings:PrimaryDatabase", Database), ("ClusterMutex:RenewInterval", "00:00:20"));
+            ("REPLICA_ID", "r"), ("ConnectionStrings:PrimaryDatabase", Database), ("ClusterMutex:RenewInterval", "00:00:20"));
 
         var read = () => provider.GetRequiredService<IOptions<ClusterMutexOptions>>().Value;
 
@@ -159,48 +124,10 @@ public sealed class ClusterHostRegistrationTests
     }
 
     [Fact]
-    public async Task A_status_report_interval_a_section_would_outlive_is_refused_when_first_read()
-    {
-        await using var provider = Compose(
-            migrateOnly: false, ("REPLICA_ID", "r"), ("ConnectionStrings:PrimaryDatabase", Database), ("Cluster:StatusReportInterval", "00:00:30"));
-
-        var read = () => provider.GetRequiredService<IOptions<Reeve.Cluster.ClusterOptions>>().Value;
-
-        read.Should().Throw<OptionsValidationException>().WithMessage("*StatusReportInterval*");
-    }
-
-    [Fact]
-    public void A_migration_only_run_has_no_redis_claims()
-    {
-        using var provider = Compose(
-            migrateOnly: true, ("REPLICA_ID", "reeve-migrate"), ("ConnectionStrings:PrimaryDatabase", Database));
-
-        provider.GetService<IRedisClaims>().Should().BeNull("a migration-only run has no Redis");
-    }
-
-    [Fact]
-    public void A_migration_only_run_reads_every_database_backed_feature_without_the_cluster()
-    {
-        using var provider = Compose(
-            migrateOnly: true, ("REPLICA_ID", "reeve-migrate"), ("ConnectionStrings:PrimaryDatabase", Database));
-
-        var managed = new[]
-        {
-            provider.GetRequiredService<IFeatureConfig<IndexesConfig>>().IsManaged,
-            provider.GetRequiredService<IFeatureConfig<EgressAllowlistSnapshot>>().IsManaged,
-            provider.GetRequiredService<IFeatureConfig<ObjectStorageConfig>>().IsManaged,
-            provider.GetRequiredService<IFeatureConfig<HomeConfig>>().IsManaged,
-            provider.GetRequiredService<IFeatureConfig<OidcConfig>>().IsManaged,
-        };
-
-        managed.Should().NotBeEmpty().And.OnlyContain(isManaged => !isManaged);
-    }
-
-    [Fact]
     public void The_migration_runner_comes_from_the_same_options()
     {
         using var provider = Compose(
-            migrateOnly: true, ("REPLICA_ID", "reeve-migrate"), ("ConnectionStrings:PrimaryDatabase", Database));
+            ("REPLICA_ID", "reeve-0"), ("ConnectionStrings:PrimaryDatabase", Database));
 
         provider.GetRequiredService<IClusterMigrationRunner>().Should().NotBeNull();
     }
@@ -208,7 +135,7 @@ public sealed class ClusterHostRegistrationTests
     [Fact]
     public void The_options_refuse_a_missing_replica_id_when_first_read()
     {
-        using var provider = Compose(migrateOnly: false, ("ConnectionStrings:PrimaryDatabase", Database));
+        using var provider = Compose(("ConnectionStrings:PrimaryDatabase", Database));
 
         var read = () => provider.GetRequiredService<IOptions<ClusterOptions>>().Value;
 
@@ -218,7 +145,7 @@ public sealed class ClusterHostRegistrationTests
     [Fact]
     public async Task The_migration_runner_refuses_a_missing_replica_id_before_it_connects()
     {
-        using var provider = Compose(migrateOnly: true, ("ConnectionStrings:PrimaryDatabase", Database));
+        using var provider = Compose(("ConnectionStrings:PrimaryDatabase", Database));
 
         var migrate = () => provider.GetRequiredService<IClusterMigrationRunner>().MigrateAsync();
 
@@ -252,7 +179,7 @@ public sealed class ClusterHostRegistrationTests
         services.AddLogging();
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        services.AddReeveClusterHost(configuration);
         await using var provider = services.BuildServiceProvider();
 
         IClusterSlots? slots = null;
@@ -304,8 +231,7 @@ public sealed class ClusterHostRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
-        services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        services.AddReeveClusterHost(configuration);
         var singletons = services
             .Where(d => d.Lifetime == ServiceLifetime.Singleton && !d.ServiceType.ContainsGenericParameters)
             .Select(d => d.ServiceType).Distinct().ToArray();
@@ -350,8 +276,7 @@ public sealed class ClusterHostRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
-        services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
-        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        services.AddReeveClusterHost(configuration);
         await using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IOptions<ClusterRedisOptions>>().Value.AskMaxPayloadBytes

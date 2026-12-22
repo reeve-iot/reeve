@@ -155,11 +155,11 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Cluster.RedisWorkloadSessionRegistry>());
 
         services.AddReeveUnit<Reeve.Infrastructure.Workloads.Gateway.Cluster.WorkloadPresenceSweepOwnedUnit>(
-            Reeve.Infrastructure.Workloads.Gateway.Cluster.WorkloadPresenceSweepOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
+            Reeve.Infrastructure.Workloads.Gateway.Cluster.WorkloadPresenceSweepOwnedUnit.Key);
 
         services.AddSingleton<Reeve.Infrastructure.Workloads.Gateway.Observation.ObservationSweeper>();
         services.AddReeveUnit<Reeve.Infrastructure.Workloads.Gateway.Observation.ObservationSweepOwnedUnit>(
-            Reeve.Infrastructure.Workloads.Gateway.Observation.ObservationSweepOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
+            Reeve.Infrastructure.Workloads.Gateway.Observation.ObservationSweepOwnedUnit.Key);
 
         services.AddHostedService<Reeve.Infrastructure.Workloads.Gateway.Cluster.WorkloadSessionClusterListener>();
 

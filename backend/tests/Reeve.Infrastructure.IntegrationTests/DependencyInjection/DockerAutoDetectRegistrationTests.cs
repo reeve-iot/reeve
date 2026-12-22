@@ -38,22 +38,12 @@ public sealed class DockerAutoDetectRegistrationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
-        services.AddSingleton<Reeve.Application.Bootstrap.ISafeModeState>(new NotSafeMode());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
         services.AddClusterServices(configuration);
         return services.BuildServiceProvider();
-    }
-
-    private sealed class NotSafeMode : Reeve.Application.Bootstrap.ISafeModeState
-    {
-        public bool IsActive => false;
-
-        public string? Reason => null;
-
-        public bool IsAutoEngaged => false;
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

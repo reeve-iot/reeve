@@ -30,10 +30,10 @@ public sealed class InstalledAssemblyPathsPinnedVersionTests
         var paths = new InstalledAssemblyPaths(
             Options.Create(new PluginsOptions()), scopeFactory, HostRuntimeVersion.Current, logger);
 
-        var (pin, readFailed) = paths.ReadPinnedInstalledVersion(TypeId);
+        var (installation, readFailed) = paths.ReadInstallation(TypeId);
 
         readFailed.Should().BeTrue();
-        pin.Should().BeNull("a resolution hiccup must never block a start/reload — fail safe to null");
+        installation.Should().BeNull("a resolution hiccup must never block a start/reload — fail safe to null");
         logger.ReceivedCalls()
             .Any(c => c.GetMethodInfo().Name == nameof(ILogger.Log)
                 && c.GetArguments()[0] is LogLevel.Warning)

@@ -5,7 +5,6 @@ using Reeve.Application.Authentication;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Api.Http;
-using Reeve.Cluster.AspNetCore;
 
 namespace Reeve.Api.Controllers;
 
@@ -270,7 +269,6 @@ public sealed class WebAuthnController(
     }
 
     [HttpPost("auth/2fa/webauthn/begin-assertion")]
-    [AllowWhenFenced]
     [AllowAnonymous]
     [EnableRateLimiting("2fa-webauthn-verify")]
     [ProducesResponseType<WebAuthnBeginAssertionResponse>(StatusCodes.Status200OK)]
@@ -308,7 +306,6 @@ public sealed class WebAuthnController(
     }
 
     [HttpPost("auth/2fa/webauthn/verify-assertion")]
-    [AllowWhenFenced]
     [AllowAnonymous]
     [EnableRateLimiting("2fa-webauthn-verify")]
     [ProducesResponseType<LoginClientResponse>(StatusCodes.Status200OK)]

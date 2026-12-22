@@ -5,9 +5,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Domain.Alerts;
 using IssueSeverity = Reeve.Domain.Entities.IssueSeverity;
 using Reeve.Domain.Permissions;
-using NSubstitute;
 using Reeve.Application.Alerts;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Plugins;
@@ -72,8 +70,8 @@ public sealed class SystemStatusDecisionsTests
     private static readonly IReadOnlyDictionary<string, AlertKindSeverities> NoOpenAlerts =
         new Dictionary<string, AlertKindSeverities>(StringComparer.Ordinal);
 
-    private const string SafeMode = "cluster.safe_mode";
-    private const string StartRefused = "cluster.start_refused";
+    private const string ConfigurationInvalid = "configuration.invalid";
+    private const string ConfigurationPending = "configuration.pending";
 
     private static IReadOnlyList<IssueSeverity> OwnFacts(IReadOnlyList<SystemStatusBox> built, IReadOnlyDictionary<string, int>? counts,
         IReadOnlyDictionary<string, AlertKindSeverities>? severities)
@@ -190,8 +188,8 @@ public sealed class SystemStatusDecisionsTests
         lists.Unhealthy.Should().BeEmpty();
     }
 
-    private static SystemStatusBox SafeModeCluster() =>
-        new("cluster", SystemStatusDecisions.ClusterState(safeModeReplicas: 1, failingBoots: 0, attentionAlerts: 0, recentRefusals: 0), "1 replica in safe mode");
+    private static SystemStatusBox ClusterWithASilentReplica() =>
+        new("cluster", "Attention", "1 of 2 replicas answer");
 
     [Theory]
     [MemberData(nameof(EveryBox))]
@@ -217,33 +215,33 @@ public sealed class SystemStatusDecisionsTests
     [Fact]
     public void An_acknowledged_alert_whose_condition_persists_leaves_its_box_counted_at_the_alerts_severity()
     {
-        var severities = new Dictionary<string, AlertKindSeverities> { [SafeMode] = new(IssueSeverity.Critical, null) };
+        var severities = new Dictionary<string, AlertKindSeverities> { [ConfigurationInvalid] = new(IssueSeverity.Critical, null) };
 
-        SystemStatusDecisions.StatusLine(NoAlerts, OwnFacts([SafeModeCluster()], NoHostedAlerts, severities))
+        SystemStatusDecisions.StatusLine(NoAlerts, OwnFacts([ClusterWithASilentReplica()], NoHostedAlerts, severities))
             .Should().Be("1 item needs attention: 1 critical");
     }
 
     [Fact]
     public void A_critical_fact_counts_as_critical_beside_a_lesser_alert_under_the_same_box()
     {
-        var counts = new Dictionary<string, int> { [StartRefused] = 1 };
+        var counts = new Dictionary<string, int> { [ConfigurationPending] = 1 };
         var severities = new Dictionary<string, AlertKindSeverities>
         {
-            [SafeMode] = new(IssueSeverity.Critical, null),
-            [StartRefused] = new(IssueSeverity.Warning, IssueSeverity.Warning),
+            [ConfigurationInvalid] = new(IssueSeverity.Critical, null),
+            [ConfigurationPending] = new(IssueSeverity.Warning, IssueSeverity.Warning),
         };
 
-        SystemStatusDecisions.StatusLine(new AlertAttentionTally(0, 0, 1), OwnFacts([SafeModeCluster()], counts, severities))
+        SystemStatusDecisions.StatusLine(new AlertAttentionTally(0, 0, 1), OwnFacts([ClusterWithASilentReplica()], counts, severities))
             .Should().Be("2 items need attention: 1 critical, 1 warning");
     }
 
     [Fact]
     public void A_box_whose_alert_already_counts_its_severity_is_not_counted_twice()
     {
-        var counts = new Dictionary<string, int> { [SafeMode] = 1 };
-        var severities = new Dictionary<string, AlertKindSeverities> { [SafeMode] = new(IssueSeverity.Critical, IssueSeverity.Critical) };
+        var counts = new Dictionary<string, int> { [ConfigurationInvalid] = 1 };
+        var severities = new Dictionary<string, AlertKindSeverities> { [ConfigurationInvalid] = new(IssueSeverity.Critical, IssueSeverity.Critical) };
 
-        SystemStatusDecisions.StatusLine(new AlertAttentionTally(1, 0, 0), OwnFacts([SafeModeCluster()], counts, severities))
+        SystemStatusDecisions.StatusLine(new AlertAttentionTally(1, 0, 0), OwnFacts([ClusterWithASilentReplica()], counts, severities))
             .Should().Be("1 item needs attention: 1 critical");
     }
 
@@ -270,7 +268,7 @@ public sealed class SystemStatusDecisionsTests
     [Fact]
     public void Unread_severities_count_a_box_with_no_needing_alert_at_warning_and_keep_the_tally()
     {
-        SystemStatusDecisions.StatusLine(new AlertAttentionTally(0, 1, 0), OwnFacts([SafeModeCluster()], NoHostedAlerts, null))
+        SystemStatusDecisions.StatusLine(new AlertAttentionTally(0, 1, 0), OwnFacts([ClusterWithASilentReplica()], NoHostedAlerts, null))
             .Should().Be("2 items need attention: 1 error, 1 warning");
     }
 
@@ -290,7 +288,7 @@ public sealed class SystemStatusDecisionsTests
     public void The_severities_are_read_only_for_a_box_on_its_own_facts_that_hosts_alert_kinds()
     {
         SystemStatusBox[] version = [new("version", "Attention", "split")];
-        SystemStatusBox[] cluster = [SafeModeCluster()];
+        SystemStatusBox[] cluster = [ClusterWithASilentReplica()];
 
         SystemStatusDecisions.NeedsSeverities(version, SystemStatusDecisions.OwnFactBoxes(version, SystemStatusDecisions.AlertListBoxes)).Should().BeFalse();
         SystemStatusDecisions.NeedsSeverities(cluster, SystemStatusDecisions.OwnFactBoxes(cluster, SystemStatusDecisions.AlertListBoxes)).Should().BeTrue();
@@ -373,30 +371,6 @@ public sealed class SystemStatusDecisionsTests
         visible.Should().NotContain("gateway");
     }
 
-    [Fact]
-    public void Recovery_identity_drives_self_checks()
-    {
-        var identity = new RecoveryReplicaIdentity("host");
-
-        ReplicaIds.IsSelf("host", identity).Should().BeTrue();
-        ReplicaIds.IsSelf("host-process-guid", identity).Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData(0, 0, "Ok")]
-    [InlineData(1, 0, "Attention")]
-    [InlineData(0, 1, "Attention")]
-    public void Cluster_box_state_includes_safe_mode_and_failing_boots(int safeMode, int failed, string expected) =>
-        SystemStatusDecisions.ClusterState(safeMode, failed, attentionAlerts: 0, recentRefusals: 0).Should().Be(expected);
-
-    [Fact]
-    public void A_recent_refusal_sets_cluster_box_to_attention() =>
-        SystemStatusDecisions.ClusterState(safeModeReplicas: 0, failingBoots: 0, attentionAlerts: 0, recentRefusals: 1).Should().Be("Attention");
-
-    [Fact]
-    public void Open_cluster_error_alert_sets_cluster_box_to_attention() =>
-        SystemStatusDecisions.ClusterState(safeModeReplicas: 0, failingBoots: 0, attentionAlerts: 1, recentRefusals: 0).Should().Be("Attention");
-
     [Theory]
     [InlineData(true, 0, "Ok")]
     [InlineData(true, 1, "Attention")]
@@ -440,40 +414,31 @@ public sealed class SystemStatusDecisionsTests
     public void Key_ring_box_reports_older_wrapping_keys_as_information(int oldKeys, string expected) =>
         SystemStatusDecisions.KeyRingState(oldKeys).Should().Be(expected);
 
-    [Theory]
-    [InlineData(false, false, "Ok")]
-    [InlineData(false, true, "Attention")]
-    [InlineData(true, true, "Unavailable")]
-    public void Version_box_state_distinguishes_split_and_unreadable_consensus(bool readFault, bool split, string expected) =>
-        SystemStatusDecisions.VersionState(readFault, split).Should().Be(expected);
+    private static Fleet Running(params string[] builds) =>
+        new([.. builds.Select((build, index) => new FleetReplica($"reeve-{index}", build, "10.0.0.7", DateTimeOffset.UnixEpoch, index == 0, null))]);
 
     [Fact]
-    public void Version_split_fact_names_versions_and_counts_but_no_replica()
+    public void A_single_replica_reads_running()
     {
-        var split = new HostBuildSplit(
-            "The live replicas run different host builds: this one runs 7.3.1, reeve-backend-1 on 7.3.1+22126.",
-            Builds: [new HostBuildGroup("7.3.1", 1), new HostBuildGroup("7.3.1+22126", 1)]);
-
-        var fact = SystemStatusDecisions.VersionFact(split, "7.3.1+22126");
-
-        fact.Should().Contain("7.3.1 on 1 replica").And.Contain("7.3.1+22126 on 1 replica").And.Contain("runs 7.3.1+22126");
-        fact.Should().NotContain("reeve-backend");
+        SystemStatusDecisions.ClusterFact(Running("1.6.0")).Should().Be("Running");
     }
 
     [Fact]
-    public void Version_split_fact_lists_the_larger_group_first_and_names_an_unrecorded_build()
+    public void One_build_is_named_for_every_replica()
     {
-        var split = new HostBuildSplit("technical", Builds: [new HostBuildGroup(null, 1), new HostBuildGroup("7.4.0", 2)]);
+        var fleet = Running("1.6.0", "1.6.0");
 
-        SystemStatusDecisions.VersionFact(split, "7.4.0").Should().Contain("(7.4.0 on 2 replicas, an unrecorded version on 1 replica)");
+        SystemStatusDecisions.VersionState(fleet).Should().Be("Ok");
+        SystemStatusDecisions.VersionFact(fleet).Should().Be("1.6.0 on every replica");
     }
 
     [Fact]
-    public void Version_read_fault_fact_is_the_description()
+    public void Different_builds_need_attention_and_are_counted_with_the_most_common_first()
     {
-        var fault = new HostBuildSplit("The host builds could not be read.", IsReadFault: true);
+        var fleet = Running("1.6.0", "1.7.0", "1.7.0");
 
-        SystemStatusDecisions.VersionFact(fault, "7.3.1").Should().Be("The host builds could not be read.");
+        SystemStatusDecisions.VersionState(fleet).Should().Be("Attention");
+        SystemStatusDecisions.VersionFact(fleet).Should().Be("1.7.0 on 2, 1.6.0 on 1");
     }
 
     [Theory]

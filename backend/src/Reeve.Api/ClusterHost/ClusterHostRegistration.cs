@@ -16,7 +16,6 @@ using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Cluster.HostWindow;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Cluster.Slots;
 using Reeve.Infrastructure.Cluster.Units;
@@ -38,24 +37,18 @@ namespace Reeve.Api.ClusterHost;
 internal static class ClusterHostRegistration
 {
     public static IServiceCollection AddReeveClusterHost(
-        this IServiceCollection services, IConfiguration configuration, StartupWatchdog watchdog, bool migrateOnly, bool joinsCluster = true)
+        this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton<IHostedService>(new PauseStartupWatchdog(watchdog));
-
         services.AddSingleton<IHostedService, RedisStartupValidator>(
             sp => ActivatorUtilities.CreateInstance<RedisStartupValidator>(sp, TimeProvider.System));
 
-        services.AddSingleton<IHostedService, SafeModeCapabilityAdvertiser>();
         services.AddReeveCluster(
             new ClusterPorts([], typeof(ReeveFenceSink)),
             options => Configure(options, configuration));
         DecorateSlots(services);
 
-        services.TryAddSingleton(sp => HostWindowIdentity.Read(
-            sp.GetRequiredService<Reeve.Application.Versioning.IAppVersionProvider>().InformationalVersion, typeof(Program).Assembly, joinsCluster));
-        services.AddSingleton<IHostWindowCheck, HostWindowCheck>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ClusterOptions>,
-            Reeve.Infrastructure.Cluster.ReplicaStatus.ReeveStatusTimingValidator>());
+            Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCallBudgetValidator>());
         services.AddSingleton<ClusterConnections>();
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>());
         services.AddClusterMutex(configuration);
@@ -70,18 +63,14 @@ internal static class ClusterHostRegistration
 
         services.AddHostedService<ReplicaReadmissionHostedService>();
 
-        if (!migrateOnly)
+        services.AddClusterAskAuthentication(configuration);
+        services.AddReeveClusterRedis(options =>
         {
-            services.AddClusterAskAuthentication(configuration);
-            services.AddReeveClusterRedis(options =>
-            {
-                ReadAskAuthentication(configuration).ApplyTo(options);
-                options.AskMaxPayloadBytes = Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay.MaxPayload;
-            });
-            services.AddReeveClusterRedisClaims(OnRedisUnavailable.Grant);
-        }
+            ReadAskAuthentication(configuration).ApplyTo(options);
+            options.AskMaxPayloadBytes = Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay.MaxPayload;
+        });
+        services.AddReeveClusterRedisClaims(OnRedisUnavailable.Grant);
 
-        services.AddSingleton<IHostedService>(new ResumeStartupWatchdog(watchdog));
         return services;
     }
 

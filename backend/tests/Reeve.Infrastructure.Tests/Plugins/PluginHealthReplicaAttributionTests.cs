@@ -18,7 +18,6 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Xunit;
 using Reeve.Workloads.Testing;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway;
@@ -35,7 +34,7 @@ public sealed class PluginHealthReplicaAttributionTests
     private readonly IWorkloadInstanceRepository workloads = Substitute.For<IWorkloadInstanceRepository>();
     private readonly IAdapterSessionPresence sessions = Substitute.For<IAdapterSessionPresence>();
     private readonly IWorkloadPresenceStore presence = Substitute.For<IWorkloadPresenceStore>();
-    private readonly Dictionary<string, ReplicaStatusReport> published = new(StringComparer.Ordinal);
+    private readonly FixedFleetReports fleet = new();
 
     [Fact]
     public async Task Two_replicas_return_the_same_status_and_message_and_each_its_own_live_report_beside_it()
@@ -106,8 +105,8 @@ public sealed class PluginHealthReplicaAttributionTests
     }
 
     private void Publish(string replicaId, Guid instanceId, string message) =>
-        published[replicaId] = new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
-            PluginHealth: [new PluginInstanceHealthStatus(instanceId, nameof(PluginHealthStatus.Healthy), message)]);
+        fleet.Set(new ReplicaStatusReport(replicaId, "8.2.3", Now, true, [], [], true, [], null, null, Now,
+            PluginHealth: [new PluginInstanceHealthStatus(instanceId, nameof(PluginHealthStatus.Healthy), message)]));
 
     private static ReeveDbContext CreateDbContext(string name) =>
         new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(name).Options);
@@ -130,11 +129,7 @@ public sealed class PluginHealthReplicaAttributionTests
             .Returns(new PluginRuntimeHealthSnapshot(health.Status, health.Message, null, 0, null, null, null));
 
         IReplicaIdentity identity = new ReplicaIdentity(replicaId);
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => ReplicaRoster.Compose(replicaId, [],
-            published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
-            new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
-        var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, roster, workloads, sessions, presence, TimeProvider.System,
+        var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, fleet, workloads, sessions, presence, TimeProvider.System,
             new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), () => new Reeve.Tests.Shared.NoPoolClients()), new Reeve.Infrastructure.Plugins.Pools.PoolFailures(), NullLogger<PluginHealthView>.Instance);
 
         var clock = Substitute.For<ISystemClock>();

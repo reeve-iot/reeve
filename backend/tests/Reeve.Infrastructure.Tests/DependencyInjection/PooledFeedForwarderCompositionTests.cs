@@ -119,7 +119,6 @@ public sealed class PooledFeedForwarderCompositionTests
         services.RemoveAll<ObservationRedisConnection>();
         services.AddSingleton(new ObservationRedisConnection(Substitute.For<IConnectionMultiplexer>()));
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
         configure(services);
         return services.BuildServiceProvider();
     }
