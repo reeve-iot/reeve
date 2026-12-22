@@ -411,28 +411,54 @@ describe('useDeviceRealtimeSync — reconnect invalidation', () => {
     }
   })
 
-  it('announces a reconnect and a restart after a drop on window, but not the first connection', async () => {
+  it('announces a reconnect and a restart, but not the first connection', async () => {
     const { api: axiosApi } = await import('../../lib/http')
     vi.spyOn(axiosApi, 'get').mockResolvedValue({ data: {} })
-    const announced = vi.fn()
-    window.addEventListener('reeve:realtime-reconnected', announced)
     vi.useFakeTimers()
+    let reconnects = 0
+    const count = () => { reconnects += 1 }
+    window.addEventListener('reeve:realtime-reconnected', count)
     try {
       const { unmount } = renderHook(() => useDeviceRealtimeSync())
       await act(async () => { await flushAsync() })
+      expect(reconnects).toBe(0)
+
       const conn = getLastConn()
-      expect(announced).not.toHaveBeenCalled()
-
       act(() => { conn.onreconnected.mock.calls[0][0]() })
-      expect(announced).toHaveBeenCalledTimes(1)
+      expect(reconnects).toBe(1)
 
-      act(() => { conn.onclose.mock.calls[0][0]() })
-      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
-      expect(announced).toHaveBeenCalledTimes(2)
+      await act(async () => {
+        conn.onclose.mock.calls[0][0](new Error('dropped'))
+        window.dispatchEvent(new Event('online'))
+        await flushAsync()
+      })
+      expect(conn.start).toHaveBeenCalledTimes(2)
+      expect(reconnects).toBe(2)
+      unmount()
+    } finally {
+      window.removeEventListener('reeve:realtime-reconnected', count)
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads again after a reconnect whatever failed on screen during the outage', async () => {
+    const readRooms = vi.fn().mockRejectedValueOnce(new Error('Bad Gateway')).mockResolvedValue(['Kitchen'])
+    const observer = new QueryObserver(queryClient, { queryKey: ['rooms-on-screen'], queryFn: readRooms, retry: false })
+    vi.useFakeTimers()
+    try {
+      const release = observer.subscribe(() => {})
+      const { unmount } = renderHook(() => useDeviceRealtimeSync())
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(observer.getCurrentResult().isError).toBe(true)
+
+      act(() => { getLastConn().onreconnected.mock.calls[0][0]() })
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_001) })
+
+      expect(observer.getCurrentResult().data).toEqual(['Kitchen'])
+      release()
       unmount()
     } finally {
       vi.useRealTimers()
-      window.removeEventListener('reeve:realtime-reconnected', announced)
     }
   })
 

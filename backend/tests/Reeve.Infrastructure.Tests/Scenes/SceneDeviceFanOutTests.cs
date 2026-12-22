@@ -70,70 +70,37 @@ public sealed class SceneDeviceFanOutTests : IDisposable
     }
 
     [Fact]
-    public async Task a_throwing_branch_cancels_running_siblings_and_surfaces_unwrapped()
+    public async Task a_throwing_branch_stops_neither_running_siblings_nor_items_waiting_for_a_slot_and_surfaces_unwrapped()
     {
         var bothIn = NewGate();
         var inside = 0;
-        var cancelled = new ConcurrentBag<string>();
-
-        async Task<int> Sibling(string name, CancellationToken ct)
-        {
-            if (Interlocked.Increment(ref inside) == 2)
-            {
-                bothIn.TrySetResult();
-            }
-
-            try
-            {
-                await Task.Delay(Timeout.Infinite, ct);
-            }
-            catch (OperationCanceledException)
-            {
-                cancelled.Add(name);
-                throw;
-            }
-
-            return 0;
-        }
+        var thrown = NewGate();
+        var finished = new ConcurrentBag<string>();
 
         var act = () => SceneDeviceFanOut.RunAsync(
-            new[] { "a", "b", "c" }, 8,
+            new[] { "a", "b", "c", "d" }, 2,
             async (item, ct) =>
             {
-                if (item != "a")
+                if (Interlocked.Increment(ref inside) == 2)
                 {
-                    return await Sibling(item, ct);
+                    bothIn.TrySetResult();
                 }
 
                 await bothIn.Task.WaitAsync(ct);
-                throw new InvalidOperationException("boom");
+                if (item == "a")
+                {
+                    thrown.SetResult();
+                    throw new InvalidOperationException("boom");
+                }
+
+                await thrown.Task.WaitAsync(ct);
+                finished.Add(item);
+                return item;
             },
             guard.Token);
 
         (await act.Should().ThrowExactlyAsync<InvalidOperationException>()).WithMessage("boom");
-        cancelled.Should().BeEquivalentTo(["b", "c"]);
-    }
-
-    [Fact]
-    public async Task items_waiting_for_a_slot_never_start_after_a_throw()
-    {
-        var aMayThrow = NewGate();
-        var started = new ConcurrentBag<string>();
-
-        var run = SceneDeviceFanOut.RunAsync<string, int>(
-            new[] { "a", "b", "c" }, 1,
-            async (item, ct) =>
-            {
-                started.Add(item);
-                await aMayThrow.Task.WaitAsync(ct);
-                throw new InvalidOperationException("boom");
-            },
-            guard.Token);
-
-        aMayThrow.SetResult();
-
-        await run.Awaiting(r => r).Should().ThrowExactlyAsync<InvalidOperationException>();
-        started.Should().BeEquivalentTo(["a"]);
+        finished.Should().BeEquivalentTo(["b", "c", "d"]);
     }
 
     [Fact]
@@ -215,75 +182,34 @@ public sealed class SceneDeviceFanOutTests : IDisposable
     }
 
     [Fact]
-    public async Task the_call_ends_only_after_every_sibling_has_unwound()
+    public async Task the_call_ends_only_after_every_sibling_has_finished()
     {
-        var bothIn = NewGate();
-        var inside = 0;
-        var bSawCancel = NewGate();
-        var cSawCancel = NewGate();
-        var cGate = NewGate();
+        var siblingIn = NewGate();
+        var siblingMayEnd = NewGate();
+        var thrown = NewGate();
 
         var run = SceneDeviceFanOut.RunAsync(
-            new[] { "a", "b", "c" }, 8,
-            async (item, ct) =>
-            {
-                if (item == "a")
-                {
-                    await bothIn.Task.WaitAsync(ct);
-                    throw new InvalidOperationException("boom");
-                }
-
-                if (Interlocked.Increment(ref inside) == 2)
-                {
-                    bothIn.TrySetResult();
-                }
-
-                if (item == "b")
-                {
-                    ct.Register(() => bSawCancel.TrySetResult());
-                    await Task.Delay(Timeout.Infinite, ct);
-                }
-                else
-                {
-                    ct.Register(() => cSawCancel.TrySetResult());
-                    await cGate.Task;
-                }
-
-                return item;
-            },
-            guard.Token);
-
-        await Task.WhenAll(bSawCancel.Task, cSawCancel.Task).WaitAsync(guard.Token);
-
-        run.IsCompleted.Should().BeFalse();
-
-        cGate.SetResult();
-
-        await run.Awaiting(r => r).Should().ThrowExactlyAsync<InvalidOperationException>();
-    }
-
-    [Fact]
-    public async Task the_original_exception_wins_when_a_sibling_unwinds_inline_during_the_abort()
-    {
-        var bRegistered = NewGate();
-
-        var act = () => Task.Run(() => SceneDeviceFanOut.RunAsync(
             new[] { "a", "b" }, 8,
             async (item, ct) =>
             {
                 if (item == "a")
                 {
-                    await bRegistered.Task.WaitAsync(ct);
+                    await siblingIn.Task.WaitAsync(ct);
+                    thrown.SetResult();
                     throw new InvalidOperationException("boom");
                 }
 
-                var inline = new TaskCompletionSource<int>();
-                ct.Register(() => inline.TrySetCanceled(ct));
-                bRegistered.TrySetResult();
-                return await inline.Task;
+                siblingIn.SetResult();
+                await siblingMayEnd.Task.WaitAsync(ct);
+                return item;
             },
-            guard.Token));
+            guard.Token);
 
-        (await act.Should().ThrowExactlyAsync<InvalidOperationException>()).WithMessage("boom");
+        await thrown.Task.WaitAsync(guard.Token);
+        run.IsCompleted.Should().BeFalse();
+
+        siblingMayEnd.SetResult();
+
+        await run.Awaiting(r => r).Should().ThrowExactlyAsync<InvalidOperationException>();
     }
 }

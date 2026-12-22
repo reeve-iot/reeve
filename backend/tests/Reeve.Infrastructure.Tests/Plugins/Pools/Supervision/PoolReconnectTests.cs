@@ -104,7 +104,7 @@ public sealed class PoolReconnectTests
         new(5, "build", [new ObservedInstance(instance, 7, new InstanceState.Running(
             [],
             new InstanceBuild(Type, "sha", "digest", 1),
-            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
+            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(status, message, checkedAt ?? DateTimeOffset.UnixEpoch),
             7))], ObservationStamps.Fixed);
 
