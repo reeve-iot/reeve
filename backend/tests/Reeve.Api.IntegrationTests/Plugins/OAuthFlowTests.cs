@@ -212,6 +212,27 @@ public sealed class OAuthFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_provider_that_sends_neither_an_expiry_nor_a_refresh_token_issues_a_token_that_does_not_run_out()
+    {
+        var adminId = await factory.CreateUserAsync("oauth-f9-admin", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
+        TestAuthHandler.UserId = adminId;
+        var startResp = await client.PostAsJsonAsync("/api/plugins/config-flow/start", new ConfigFlowStartRequest(MockPluginTypeId));
+        var body = await startResp.Content.ReadFromJsonAsync<ConfigFlowStartResponse>();
+        var qs = HttpUtility.ParseQueryString(new Uri(body!.Step.OAuthAuthorizationUrl!).Query);
+        var code = await GetCodeFromMockProviderAsync(qs["state"]!, qs["code_challenge"]!);
+        mockProvider!.NextTokenResponseOverride = (HttpStatusCode.OK, "{\"access_token\":\"lasting-token\",\"token_type\":\"Bearer\"}");
+
+        var callbackResp = await client.GetAsync(
+            $"/api/plugins/oauth/callback?code={Uri.EscapeDataString(code)}&state={Uri.EscapeDataString(qs["state"]!)}");
+
+        callbackResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var scope = derivedFactory.Services.CreateScope();
+        var pending = await scope.ServiceProvider.GetRequiredService<OAuthStepHandler>()
+            .ConsumePendingTokensAsync(body.FlowId, body.Step.Id, CancellationToken.None);
+        pending!.ExpiresAtUtc.Should().BeAfter(DateTimeOffset.UtcNow.AddYears(50));
+    }
+
+    [Fact]
     public async Task Callback_with_wrong_flowId_returns_400()
     {
         var adminId = await factory.CreateUserAsync("oauth-f8-admin", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
