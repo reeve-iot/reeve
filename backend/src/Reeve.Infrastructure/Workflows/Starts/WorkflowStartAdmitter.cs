@@ -53,7 +53,7 @@ internal sealed class WorkflowStartAdmitter(
     }
 
     private MachineRunStart StartOf(WorkflowStartCommand command, Workflow workflow) => new(
-        Guid.NewGuid(),
+        command.DebugSessionId ?? Guid.NewGuid(),
         workflow.CreatedByUserId,
         command.Arguments,
         command.Fire?.TriggerId,

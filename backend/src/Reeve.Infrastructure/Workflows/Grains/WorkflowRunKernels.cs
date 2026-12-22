@@ -32,6 +32,12 @@ internal interface IWorkflowRunKernel : IAsyncDisposable
     MachineRunSignal Deliver(MachineRunDelivery delivery);
 
     MachineRunSignal Cancel();
+
+    MachineRunSignal BeginDebug(IReadOnlyList<string> breakpointNodeIds, WorkflowRunDebugger debugger);
+
+    MachineRunSignal SetBreakpoints(IReadOnlyList<string> breakpointNodeIds);
+
+    (MachineDebugCommandResult Result, MachineRunSignal Signal) Command(MachineDebugCommand command);
 }
 
 internal sealed class WorkflowRunKernels : IWorkflowRunKernels
@@ -47,6 +53,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
     private readonly TimeSpan giveUp;
     private readonly WorkflowRunEligibility eligibility;
     private readonly int imageWarningBytes;
+    private readonly MachineDebugOptions debugging;
 
     public WorkflowRunKernels(
         IMachineRunStore store,
@@ -59,7 +66,8 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         IMachineProgramSource programs,
         WorkflowRunScripting scripting,
         IWorkflowRunMetrics metrics,
-        IWorkflowExecutionNotifier notifier)
+        IWorkflowExecutionNotifier notifier,
+        IOptions<DebugOptions> debugOptions)
     {
         this.notifier = notifier;
         this.store = store;
@@ -73,6 +81,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         giveUp = TimeSpan.FromSeconds(options.Value.Engine.RefusedReplayGiveUpAfterSeconds);
         imageWarningBytes = options.Value.Engine.RunImageWarningBytes;
         this.runner = runner;
+        debugging = new MachineDebugOptions { OrphanTimeout = TimeSpan.FromSeconds(debugOptions.Value.OrphanedSessionTimeoutSeconds) };
     }
 
     public bool HostEligible => eligibility.HostEligible;
@@ -89,12 +98,13 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
             new MachineRunKernelServices(
                 store, runner, leaves, schedule, eligibility, programs, observer,
                 new MachineKernelOptions { RetryInterval = retryInterval, BlockUnavailableGiveUp = giveUp }));
-        return new WorkflowRunKernel(kernel, observer, leaves, execution);
+        return new WorkflowRunKernel(kernel, observer, leaves, execution, debugging);
     }
 }
 
 internal sealed class WorkflowRunKernel(
-    MachineRunKernel kernel, WorkflowRunObserver observer, WorkflowRunLeafHost leaves, WorkflowRunExecutionCount execution) : IWorkflowRunKernel
+    MachineRunKernel kernel, WorkflowRunObserver observer, WorkflowRunLeafHost leaves, WorkflowRunExecutionCount execution,
+    MachineDebugOptions debugging) : IWorkflowRunKernel
 {
     public Guid? WorkflowId => observer.WorkflowId;
 
@@ -107,6 +117,16 @@ internal sealed class WorkflowRunKernel(
     public MachineRunSignal Deliver(MachineRunDelivery delivery) => kernel.Deliver(delivery);
 
     public MachineRunSignal Cancel() => kernel.Cancel();
+
+    public MachineRunSignal BeginDebug(IReadOnlyList<string> breakpointNodeIds, WorkflowRunDebugger debugger)
+    {
+        observer.Debugger = debugger;
+        return kernel.BeginDebug(breakpointNodeIds, debugging);
+    }
+
+    public MachineRunSignal SetBreakpoints(IReadOnlyList<string> breakpointNodeIds) => kernel.SetBreakpoints(breakpointNodeIds);
+
+    public (MachineDebugCommandResult Result, MachineRunSignal Signal) Command(MachineDebugCommand command) => kernel.Command(command);
 
     public ValueTask DisposeAsync()
     {
