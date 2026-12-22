@@ -29,7 +29,7 @@ public sealed class NativePluginCatalogueTests
     }
 
     [Fact]
-    public void A_row_is_an_entry_with_its_stored_build_its_declaration_and_its_permissions()
+    public void A_row_is_an_entry_with_its_stored_build_and_declaration_and_grants_nothing_once_the_row_is_gone()
     {
         var manifest = StoredPlugins.Manifest(TypeId);
         manifest["permissions"] = new System.Text.Json.Nodes.JsonArray("devices.read");
@@ -40,7 +40,7 @@ public sealed class NativePluginCatalogueTests
         entry.PluginTypeId.Should().Be(TypeId);
         entry.Version.Should().Be("1.0.0");
         entry.Declared.Factory!.DisplayName.Should().Be(StoredPlugins.DisplayName);
-        entry.RequestedFallback.Codes.Should().Equal("devices.read");
+        entry.RequestedFallback.Codes.Should().BeEmpty();
         var build = entry.Build.Should().BeOfType<PluginBuildRef.Artifact>().Subject;
         build.ArtifactSha256.Should().Be(StoredPlugins.Digest);
         build.RepositoryId.Should().Be(row.RepositoryId);
