@@ -15,8 +15,8 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Migrations;
 
 [DbContext(typeof(ReeveDbContext))]
-[Migration("20261222153845_AddPluginCacheEntries")]
-partial class _20261222153845_AddPluginCacheEntries
+[Migration("20261222160400_AddPluginCacheEntries")]
+partial class _20261222160400_AddPluginCacheEntries
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -5904,9 +5904,11 @@ partial class _20261222153845_AddPluginCacheEntries
 
                 b.HasKey("InstanceId", "Key");
 
-                b.HasIndex("ExpiresAtUtc");
-
                 b.ToTable("plugin_cache_entries", "integration");
+
+                b.HasAnnotation("Npgsql:StorageParameter:fillfactor", 70);
+
+                NpgsqlEntityTypeBuilderExtensions.IsUnlogged(b, true);
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.Persistence.PluginUninstallTombstone", b =>

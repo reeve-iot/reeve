@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222153845_AddPluginCacheEntries";
+    public override string LastMigrationId => "20261222160400_AddPluginCacheEntries";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5906,9 +5906,11 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("InstanceId", "Key");
 
-                b.HasIndex("ExpiresAtUtc");
-
                 b.ToTable("plugin_cache_entries", "integration");
+
+                b.HasAnnotation("Npgsql:StorageParameter:fillfactor", 70);
+
+                NpgsqlEntityTypeBuilderExtensions.IsUnlogged(b, true);
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.Persistence.PluginUninstallTombstone", b =>

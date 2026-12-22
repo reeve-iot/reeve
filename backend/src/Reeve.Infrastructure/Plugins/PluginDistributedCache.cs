@@ -5,11 +5,9 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed class PluginDistributedCache(IServiceScopeFactory scopes, Guid instanceId) : IPluginDistributedCache
+internal sealed class PluginDistributedCache(IServiceScopeFactory scopes, PluginCacheExpiry expiry, Guid instanceId) : IPluginDistributedCache
 {
     internal static readonly TimeSpan MaxTtl = TimeSpan.FromDays(30);
-
-    internal const int ExpiredRowsRemovedPerWrite = 100;
 
     public Task<string?> GetAsync(string key, CancellationToken ct) => QueryAsync(db => db.PluginCacheEntries.AsNoTracking()
         .Where(entry => entry.InstanceId == instanceId && entry.Key == key && entry.ExpiresAtUtc > DateTimeOffset.UtcNow)
@@ -36,21 +34,16 @@ internal sealed class PluginDistributedCache(IServiceScopeFactory scopes, Guid i
     internal static TimeSpan EffectiveTtl(TimeSpan? ttl) => ttl is { } t && t > TimeSpan.Zero && t < MaxTtl ? t : MaxTtl;
 
     private Task<bool> WriteAsync(string key, string value, TimeSpan? ttl, bool replacesLiveValue, CancellationToken ct) =>
-        QueryAsync(async db => await db.Database.ExecuteSqlAsync($"""
-            WITH expired AS (
-                DELETE FROM integration.plugin_cache_entries
-                WHERE (instance_id, key) IN (
-                    SELECT instance_id, key FROM integration.plugin_cache_entries
-                    WHERE expires_at_utc <= now() AND (instance_id, key) <> ({instanceId}, {key})
-                    ORDER BY expires_at_utc
-                    LIMIT {ExpiredRowsRemovedPerWrite}
-                    FOR UPDATE SKIP LOCKED)
-            )
-            INSERT INTO integration.plugin_cache_entries AS entry (instance_id, key, value, expires_at_utc)
-            VALUES ({instanceId}, {key}, {value}, now() + {EffectiveTtl(ttl)})
-            ON CONFLICT (instance_id, key) DO UPDATE SET value = excluded.value, expires_at_utc = excluded.expires_at_utc
-            WHERE {replacesLiveValue} OR entry.expires_at_utc <= now()
-            """, ct).ConfigureAwait(false) == 1);
+        QueryAsync(async db =>
+        {
+            await expiry.RemoveWhenDueAsync(db, ct).ConfigureAwait(false);
+            return await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO integration.plugin_cache_entries AS entry (instance_id, key, value, expires_at_utc)
+                VALUES ({instanceId}, {key}, {value}, now() + {EffectiveTtl(ttl)})
+                ON CONFLICT (instance_id, key) DO UPDATE SET value = excluded.value, expires_at_utc = excluded.expires_at_utc
+                WHERE {replacesLiveValue} OR entry.expires_at_utc <= now()
+                """, ct).ConfigureAwait(false) == 1;
+        });
 
     private async Task<T> QueryAsync<T>(Func<ReeveDbContext, Task<T>> query)
     {

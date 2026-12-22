@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 
@@ -13,6 +14,8 @@ public sealed class PluginDistributedCacheTests : IAsyncDisposable
     private static readonly Guid Other = Guid.NewGuid();
 
     private readonly ReeveDbContext db = TestDbContextFactory.Create(nameof(PluginDistributedCacheTests));
+    private readonly FakeTimeProvider time = new();
+    private readonly PluginCacheExpiry expiry;
     private readonly ServiceProvider services;
     private readonly PluginDistributedCache cache;
 
@@ -21,6 +24,7 @@ public sealed class PluginDistributedCacheTests : IAsyncDisposable
         services = new ServiceCollection()
             .AddDbContext<ReeveDbContext>(options => options.UseNpgsql(db.Database.GetConnectionString()))
             .BuildServiceProvider();
+        expiry = new PluginCacheExpiry(time);
         cache = CacheOf(Instance);
     }
 
@@ -31,7 +35,7 @@ public sealed class PluginDistributedCacheTests : IAsyncDisposable
     }
 
     private PluginDistributedCache CacheOf(Guid instanceId) =>
-        new(services.GetRequiredService<IServiceScopeFactory>(), instanceId);
+        new(services.GetRequiredService<IServiceScopeFactory>(), expiry, instanceId);
 
     private Task<int> ExpireAsync(string key) => db.PluginCacheEntries
         .Where(entry => entry.Key == key)
@@ -157,10 +161,8 @@ public sealed class PluginDistributedCacheTests : IAsyncDisposable
         (await cache.GetAsync("shared", CancellationToken.None)).Should().Be("mine");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_write_removes_the_expired_entries_of_every_instance(bool trySet)
+    [Fact]
+    public async Task A_write_removes_the_expired_entries_of_every_instance_once_a_minute()
     {
         await CacheOf(Other).SetAsync("expired-elsewhere", "v", null, CancellationToken.None);
         await cache.SetAsync("expired-here", "v", null, CancellationToken.None);
@@ -168,15 +170,35 @@ public sealed class PluginDistributedCacheTests : IAsyncDisposable
         await ExpireAsync("expired-elsewhere");
         await ExpireAsync("expired-here");
 
-        if (trySet)
-        {
-            await cache.TrySetAsync("new", "v", null, CancellationToken.None);
-        }
-        else
-        {
-            await cache.SetAsync("new", "v", null, CancellationToken.None);
-        }
+        await cache.SetAsync("within-the-minute", "v", null, CancellationToken.None);
+        (await StoredKeysAsync()).Should().Equal("expired-elsewhere", "expired-here", "live", "within-the-minute");
 
-        (await StoredKeysAsync()).Should().Equal("live", "new");
+        time.Advance(PluginCacheExpiry.Interval);
+        await cache.TrySetAsync("after-the-minute", "v", null, CancellationToken.None);
+        (await StoredKeysAsync()).Should().Equal("after-the-minute", "live", "within-the-minute");
+    }
+
+    [Fact]
+    public async Task A_backlog_larger_than_one_batch_is_removed_by_the_writes_that_follow()
+    {
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO integration.plugin_cache_entries (instance_id, key, value, expires_at_utc)
+            SELECT {Instance}, 'expired-' || n, 'v', now() FROM generate_series(1, {PluginCacheExpiry.BatchSize + 1}) n
+            """);
+
+        await cache.SetAsync("first", "v", null, CancellationToken.None);
+        await cache.SetAsync("second", "v", null, CancellationToken.None);
+
+        (await StoredKeysAsync()).Should().Equal("first", "second");
+    }
+
+    [Fact]
+    public async Task The_table_is_unlogged()
+    {
+        var persistence = await db.Database.SqlQuery<char>($"""
+            SELECT relpersistence AS "Value" FROM pg_class WHERE oid = 'integration.plugin_cache_entries'::regclass
+            """).ToListAsync();
+
+        persistence.Should().Equal('u');
     }
 }

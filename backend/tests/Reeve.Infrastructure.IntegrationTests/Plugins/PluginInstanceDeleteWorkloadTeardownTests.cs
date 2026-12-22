@@ -66,8 +66,8 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             lifecycle: db => new TerminatingLifecycle(db));
         var scopes = ScopeFactoryForTests.Handing(dbContext);
         var other = Guid.NewGuid();
-        await new PluginDistributedCache(scopes, instanceId).SetAsync("token", "v", null, CancellationToken.None);
-        await new PluginDistributedCache(scopes, other).SetAsync("token", "v", null, CancellationToken.None);
+        await new PluginDistributedCache(scopes, new PluginCacheExpiry(TimeProvider.System), instanceId).SetAsync("token", "v", null, CancellationToken.None);
+        await new PluginDistributedCache(scopes, new PluginCacheExpiry(TimeProvider.System), other).SetAsync("token", "v", null, CancellationToken.None);
 
         await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 

@@ -48,7 +48,7 @@ Upgrading:
 - **A failed start exits with code 75** and gives its reason in the last `[start]` line of the log. Code 76 is gone; 78
   stays for a refused managed configuration. `/health/ready` stays 200 while PostgreSQL or Redis is down, and
   `Hosting:ShutdownTimeoutSeconds` defaults to 45.
-- **A backend that stops is killed after 60 s instead of 214 s** in the chart and the Compose files, and has 45 s to stop.
+- **A backend has 45 s to stop instead of about 200 s.** Compose then kills it at 55 s, Kubernetes at 60 s.
   A longer request, such as a very large upload, is cut off. Raise `backend.shutdown.timeoutSeconds` and
   `gracePeriodSeconds` together when your plugins need longer; the chart checks only that the pod outlives the stop.
 - **The chart runs the backend as one Deployment that migrates the database itself.** An upgrade stops every backend pod
@@ -59,6 +59,9 @@ Upgrading:
   ([steps](docs/operations/upgrading.md#the-chart-runs-the-backend-as-one-deployment)).
 - **The cache of plugins moves from Redis to PostgreSQL.** Plugins start with an empty cache once. The values are stored
   unencrypted and are part of a database backup. A key longer than about 2,500 bytes is refused.
+- **The cache of plugins is empty after a database crash, a power cut or a failover.** Redis kept it on disk. A plugin
+  fetches or computes its values again, and an action guarded by a marker in the cache, such as "already sent", may
+  happen twice.
 - **The viewer limit of a camera counts per replica.** Three replicas admit three times as many viewers.
 - **Each replica remembers the last telemetry value itself.** After a restart the first reading of every series is stored
   even when it repeats the last one, so a utility meter that sums deltas can count one twice. The settings

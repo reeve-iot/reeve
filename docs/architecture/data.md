@@ -17,6 +17,10 @@ backend is the same database.
 - **A database backup is a complete backup while object storage stays on the database; losing Redis costs a
   restart and no data.** Anything that must survive a Redis flush lives in a table. With a filesystem or S3
   object-storage provider active, its directory or bucket belongs to the backup too.
+- **The cache of plugins is the one table that may lose its rows.** `integration.plugin_cache_entries` is unlogged, so it
+  is empty after a database crash or a failover to the standby. It is not on the standby either and is read from the
+  primary only. A write removes expired entries at most once a minute per replica, and more often only while a full batch
+  shows that more of them are left.
 - PostgreSQL 18 is the minimum. The schema relies on features of that release, such as the builtin
   `pg_c_utf8` collation behind case-insensitive room names and `old.*` in an upsert's `RETURNING`.
 - Redis 8.4 is the minimum, and the backend refuses to start against an older server. The

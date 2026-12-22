@@ -1379,13 +1379,12 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
         modelBuilder.Entity<PluginCacheEntry>(builder =>
         {
-            builder.ToTable("plugin_cache_entries", IntegrationSchema);
+            builder.ToTable("plugin_cache_entries", IntegrationSchema).IsUnlogged().HasStorageParameter("fillfactor", 70);
             builder.HasKey(entity => new { entity.InstanceId, entity.Key });
             builder.Property(entity => entity.InstanceId).HasColumnName("instance_id");
             builder.Property(entity => entity.Key).HasColumnName("key").HasColumnType("text");
             builder.Property(entity => entity.Value).HasColumnName("value").HasColumnType("text").IsRequired();
             builder.Property(entity => entity.ExpiresAtUtc).HasColumnName("expires_at_utc").HasColumnType("timestamp with time zone");
-            builder.HasIndex(entity => entity.ExpiresAtUtc);
         });
 
         modelBuilder.Entity<OAuthClientTokenRecord>(builder =>

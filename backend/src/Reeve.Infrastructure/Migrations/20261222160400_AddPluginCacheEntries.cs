@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Reeve.Infrastructure.Migrations;
 
 /// <inheritdoc />
-public partial class _20261222153845_AddPluginCacheEntries : Migration
+public partial class _20261222160400_AddPluginCacheEntries : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -24,13 +24,9 @@ public partial class _20261222153845_AddPluginCacheEntries : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_plugin_cache_entries", x => new { x.instance_id, x.key });
-            });
-
-        migrationBuilder.CreateIndex(
-            name: "IX_plugin_cache_entries_expires_at_utc",
-            schema: "integration",
-            table: "plugin_cache_entries",
-            column: "expires_at_utc");
+            })
+            .Annotation("Npgsql:StorageParameter:fillfactor", 70)
+            .Annotation("Npgsql:UnloggedTable", true);
     }
 
     /// <inheritdoc />
