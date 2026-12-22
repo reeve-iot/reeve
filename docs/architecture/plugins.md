@@ -3214,15 +3214,24 @@ the instance not running included, skips the instance for that pass without coun
 A binding whose host services hold `IHttpEgress`, which is to say whose grant holds `http.outbound`, has the vended
 client in the pool. `plugin.create` for an instance and `plugin.scope.open` for a type scope name `http.egress` among
 the facades, and `tls.trust` when the host services hold `IHostTlsTrust`, and carry the binding's proxy settings: the
-proxy's host and port, the user name (the binding's subject id: the instance id or the scope's subject id), the
+proxy's host and port for a scope, and none for an instance, the user name (the binding's subject id: the instance id or
+the scope's subject id), the
 password, the connect timeout and the cap of the client's response buffer. The backend opens the credentials before it
 binds, so no host call and no plugin code runs before they exist, and every way a start or an open ends without a
 running instance or scope (a failed create or start, a failed or cancelled open, a cancelled start, a lost replica)
 refuses them. Disposing the instance, closing the scope, replacing a binding and losing the pool do the same through the
-cleanup of the binding, which closes the grant when the binding is unbound. A restart of an instance draws a new
-password, and so does every open of a scope.
+cleanup of the binding, which closes the grant when the binding is unbound. Every open of a scope draws a new random
+password, which only the replica that opened the scope knows.
 
-The proxy address a binding is sent is the advertised host and the listen port of the proxy's one listener, which the
+The password of an instance is its pool id protected with ASP.NET data protection for that instance
+(`PoolInstanceCredentials`), so every replica can check it and it stays the same over a restart of the instance. A
+replica that gets a connection of an instance unprotects the password, and then serves the instance under the same check
+as a host call: it is enabled, its type is not uninstalled and is assigned to the pool the password names. Any failure is
+answered and logged as a wrong password. The pool chooses the proxy of an instance for each request
+(`PoolEgressProxyAddress`): the one of the live replica the instance's calls go to. While no replica is live, the request
+fails with an `HttpRequestException` and is not sent.
+
+The proxy address a scope is sent, and the one a replica registers with each pool, is the advertised host and the listen port of the proxy's one listener, which the
 backend binds only when the section `Plugins:Pools:EgressProxy` is set
 ([configuration](../operations/configuration.md#the-pool-processes)); `PoolEgressAccess.Open` makes the settings. A
 binding whose host services hold no egress gate is sent no proxy settings. A binding that holds a gate, on a host
