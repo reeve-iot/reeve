@@ -771,7 +771,7 @@ missing.
 
 What to do: open [the pool's page](#the-page-of-one-pool). Its replica list shows a replica that is not responding or
 gone, with when it was last seen; a replica that never joined the pool is not listed. Its Deployment part shows the state
-of the pool's workload with the reason and the message the workload provider reported. Where those do not name the cause
+of the pool's workload with its reason and message. Where those do not name the cause
 (for example an eviction, an image that does not pull or a node without room), read the pod or process on the host. A pool that is rolling out to a new build is short of a replica for a moment
 only. If fewer replicas are meant, lower the count on the Pools tab, and the alert clears at the next pass.
 
