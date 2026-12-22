@@ -1,17 +1,14 @@
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Applications;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.External;
@@ -46,7 +43,7 @@ internal static class PoolServiceRig
             Tokens,
             workloads ?? Substitute.For<IWorkloadInstanceRepository>(),
             workloadOperations, Substitute.For<IActiveWorkloadIntentProvider>(), () => clients ?? Reeve.Tests.Shared.NoPoolClients.Instance,
-            new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(Microsoft.Extensions.Options.Options.Create(new Reeve.Cluster.ClusterOptions()), TimeProvider.System),
+            new Reeve.Tests.Shared.RecordingPoolClusterErasure(), new Reeve.Infrastructure.Plugins.Pools.PoolDeleteLimit(TimeProvider.System),
             Substitute.For<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(), TimeProvider.System, new Reeve.Infrastructure.Plugins.Pools.PoolMembershipReadings(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.Supervision.IPoolSupervisors>(), new Reeve.Infrastructure.Plugins.Pools.Supervision.PoolEnsureSignal(), Reeve.Tests.Shared.NoPoolClients.RuntimeReader(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>.Instance);
     }
 
