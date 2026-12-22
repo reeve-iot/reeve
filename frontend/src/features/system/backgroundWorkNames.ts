@@ -1,0 +1,23 @@
+const NAMES: Record<string, string> = {
+  'audit-retention': 'Delete old audit entries',
+  'blocked-egress-retention': 'Delete old blocked requests',
+  'blueprint-validation': 'Check the installed blueprints',
+  catalogue: 'Sync the repositories',
+  'command-clean-up': 'Close and delete old device commands',
+  'device-follow-ups': 'Follow up on changed devices',
+  'device-history-orphans': 'Delete the history of removed devices',
+  'device-model-retention': 'Delete retired devices',
+  'discovery-clean-up': 'Delete old discovered devices',
+  'discovery-scan': 'Scan the network for devices',
+  'idle-sign-ins': 'Keep unused plugin sign-ins alive',
+  'media-paths': 'Remove unused camera streams',
+  'onboarding-sessions': 'Close expired device setups',
+  'secret-references': 'Check the secrets for changes',
+  'storage-class-seed': 'Set the storage class of workloads',
+  'storage-switch': 'Switch the file store',
+  'workload-orphans': 'Remove workloads without a plugin',
+}
+
+export function backgroundWorkName(step: string) {
+  return NAMES[step] ?? step
+}

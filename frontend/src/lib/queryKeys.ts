@@ -4,6 +4,7 @@ export const queryKeys = {
   alertDelivery: ['alert-delivery'] as const,
   alertsBubble: ['alerts', 'bubble'] as const,
   systemStatus: ['system', 'status'] as const,
+  systemBackgroundWork: ['system', 'background-work'] as const,
   systemReplicaLogs: (replicaId: string) => ['system', 'replica-logs', replicaId] as const,
   modelFindingsForObject: (objectType: string, objectId: string) => ['model-findings', 'object', objectType, objectId] as const,
   modelFindingsForDevice: (deviceId: string) => ['model-findings', 'device', deviceId] as const,

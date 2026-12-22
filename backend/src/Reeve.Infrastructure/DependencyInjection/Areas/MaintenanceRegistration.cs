@@ -2,7 +2,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Auditing;
+using Reeve.Infrastructure.BackendCluster.Singletons;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Maintenance.Registration;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -11,7 +13,10 @@ namespace Reeve.Infrastructure.DependencyInjection;
 
 public static partial class ServiceCollectionExtensions
 {
-    private static void RegisterMaintenanceSteps(IServiceCollection services, IConfiguration configuration) =>
+    private static void RegisterMaintenanceSteps(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddScoped<MaintenanceStepAlert>();
+        services.AddHomeSingleton<IMaintenanceGrain>();
         services
             .AddDeviceSteps(configuration)
             .AddHousekeepingSteps(configuration)
@@ -19,6 +24,7 @@ public static partial class ServiceCollectionExtensions
             .AddSecretSteps(configuration)
             .AddDiscoverySteps(configuration)
             .AddStorageSteps(configuration);
+    }
 
     private static void RegisterRetentionOptions(IServiceCollection services, IConfiguration configuration)
     {

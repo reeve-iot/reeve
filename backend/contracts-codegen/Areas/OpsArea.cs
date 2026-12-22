@@ -20,7 +20,8 @@ internal sealed class OpsArea : ContractArea
             .Response<SystemCertificatesDetail>()
             .Response<SystemGatewayDetail>()
             .Response<SystemKeyRingDto>()
-            .Response<SystemReplicaLogsResponse>();
+            .Response<SystemReplicaLogsResponse>()
+            .Response<SystemBackgroundWorkResponse>();
         area.Member<SystemWorkloadState>(nameof(SystemWorkloadState.StateMessage)).Optional(MayBeAbsent)
             .Member<SystemStatusReplica>(nameof(SystemStatusReplica.ExpectedToReport)).Optional(MayBeAbsent)
             .Member<SystemStatusReplica>(nameof(SystemStatusReplica.LastSeenLiveUtc)).Optional(MayBeAbsent)
