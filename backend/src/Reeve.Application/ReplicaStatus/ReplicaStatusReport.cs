@@ -95,4 +95,5 @@ public sealed record ReplicaStatusReport(
     IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationErrors = null,
     IReadOnlyList<DeclaredSnapshotStatus>? DeclaredSnapshots = null,
     IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationAwaitingRestart = null,
-    IReadOnlyList<PoolClientFaultStatus>? PoolClientFaults = null);
+    IReadOnlyList<PoolClientFaultStatus>? PoolClientFaults = null,
+    string? MediaPlaneIngestAddress = null);

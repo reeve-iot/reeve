@@ -236,11 +236,11 @@ public sealed class GrainPoolCallerTests
     }
 
     [Fact]
-    public async Task A_call_in_flight_when_the_client_of_its_pool_loses_the_connection_is_a_session_that_ended_with_or_without_a_deadline()
+    public async Task A_scope_call_in_flight_when_the_client_of_its_pool_loses_the_connection_is_a_session_that_ended_with_or_without_a_deadline()
     {
         using var lost = new CancellationTokenSource();
         var rig = new Rig { Script = async (_, token) => { await Task.Delay(Timeout.InfiniteTimeSpan, token); return new CallResult.Unreachable(); }, Lost = lost.Token };
-        var binding = rig.Bind(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid());
+        var binding = rig.Bind(PooledBindingKind.Type, "fixture.plugin", Guid.NewGuid());
         var unbounded = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
         var bounded = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(45), Route: new PoolRoute.Binding(binding.BindingId)), CancellationToken.None);
 
@@ -252,6 +252,22 @@ public sealed class GrainPoolCallerTests
         bounded.IsCompleted.Should().BeFalse();
         rig.Clock.Advance(TimeSpan.FromSeconds(46));
         (await ((Func<Task>)(() => bounded)).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
+    public async Task An_instance_call_in_flight_when_the_client_of_its_pool_loses_the_connection_is_a_timeout_whose_effect_is_not_known()
+    {
+        using var lost = new CancellationTokenSource();
+        var rig = new Rig { Script = async (_, token) => { await Task.Delay(Timeout.InfiniteTimeSpan, token); return new CallResult.Unreachable(); }, Lost = lost.Token };
+        var call = rig.Caller().CallAsync("t", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(45), Route: new PoolRoute.Instance(Guid.NewGuid())), CancellationToken.None);
+
+        await lost.CancelAsync();
+        rig.Clock.Advance(TimeSpan.FromSeconds(46));
+
+        var raised = (await ((Func<Task>)(() => call)).Should().ThrowAsync<PoolCallException>()).Which;
+        raised.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        raised.Message.Should().Contain("not known");
+        new PoolFailures().Map(raised, PoolId).Should().BeOfType<TimeoutException>();
     }
 
     [Fact]
