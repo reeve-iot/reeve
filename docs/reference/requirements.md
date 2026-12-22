@@ -661,7 +661,7 @@ deadline, and a submit before that continues it.
 A flow submit runs on the process that started the flow. If that process is gone, the replica that receives the
 next submit takes the flow over. A submit to an owner that does not release within 5 s answers 503
 `FLOW_OWNER_BUSY`. A flow whose plugin type is installed but still loading answers 503 and changes nothing. The
-web application and the Android app retry these answers for 249 s.
+web application and the Android app retry these answers for 285 s.
 
 ### A hub's Thread network
 

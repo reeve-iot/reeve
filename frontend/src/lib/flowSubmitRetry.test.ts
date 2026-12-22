@@ -53,7 +53,7 @@ describe('submitWhileFlowUnavailable', () => {
       submitWhileFlowUnavailable(submit, async (ms) => void (clock += ms), () => clock),
     ).rejects.toMatchObject({ errorCode: FLOW_OWNER_BUSY_ERROR_CODE })
 
-    const stopAndLeaseExpiryMs = 214_000 + 30_000
+    const stopAndLeaseExpiryMs = 250_000 + 30_000
     expect(clock).toBeGreaterThan(stopAndLeaseExpiryMs)
     expect(clock).toBeLessThan(10 * 60_000)
     expect(calls).toBeGreaterThan(1)

@@ -197,8 +197,8 @@ backend:
   extraVolumeMounts: []
 
   shutdown:
-    timeoutSeconds: 199
-    gracePeriodSeconds: 214
+    timeoutSeconds: 235
+    gracePeriodSeconds: 250
     preStopSleepSeconds: 5
 
   # The port of the proxy the plugin pools reach the network through. Reeve deploys the pools from Settings > Plugins >

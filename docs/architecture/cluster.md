@@ -119,7 +119,8 @@ A silo that fails to start, or ends later because the cluster declared it dead, 
 new one after a backoff (`ReconnectBackoff` of the adapter protocol package: 500 ms doubling to 30 s with full jitter, started afresh after a silo
 that ran). Orleans' fatal-error handler is replaced: where it would end the whole process, this one logs a Warning and
 signals the end of the silo, so the replica keeps serving. A stop is bounded at 30 s (`BackendSilo.StopBudget`), and that time is part of what the one
-`Hosting:ShutdownTimeoutSeconds` budget (199 s with the chart, 204 s with Compose) spends, with the other hosted services' stops.
+`Hosting:ShutdownTimeoutSeconds` budget (235 s with the chart, 240 s with Compose) spends, with the other hosted services' stops.
+The silo stops first, then the member-request drain runs, then the library's drain.
 
 ### The gate
 
@@ -657,7 +658,7 @@ is never forwarded again, and when the owner is gone the receiver adopts the flo
 - Relay handlers stay registered until the process exits, so requests already taken finish while stopping.
 - Flow finish payloads can contain secrets, so the result is populated only on the action branch.
 
-The web application and the companion retry a busy owner for 249 s, which covers the longest stop and the lease of a
+The web application and the companion retry a busy owner for 285 s, which covers the longest stop and the lease of a
 replica killed before it wrote `draining`.
 
 ### Flows of a pooled type run on any replica
@@ -849,14 +850,15 @@ Migrations run before the host starts and are outside both bounds.
 as not counted and the process exits 75. A Postgres outage longer than the wait is therefore a restart loop that never
 reaches safe mode, and a failure before the boot-state table exists on a first install is not counted either.
 
-**Shutdown order.** Hosted services stop in reverse registration order. The member-ask dispatcher stops first and keeps a
+**Shutdown order.** Hosted services stop in reverse registration order. The backend cluster's silo stops first, within 30 s
+(`BackendSilo.StopBudget`). The member-ask dispatcher stops next and keeps a
 quarter of the shutdown timeout to finish the requests it took. Then the library's drain starts. It waits out the requests
 running at its start (up to `ProxyReadTimeout`) and ends by writing `draining`, so requests a replica took finish before
 peers can adopt its work.
 
-The chart sizes `Hosting:ShutdownTimeoutSeconds` (199 s, after a 5 s preStop sleep) and the termination grace period
-(214 s) for both drains: the library's `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s) plus 5/16 of the
-timeout. Compose sets 204 s and 214 s. A values file that sets
+The chart sizes `Hosting:ShutdownTimeoutSeconds` (235 s, after a 5 s preStop sleep) and the termination grace period
+(250 s) for the three in turn: the silo's 30 s, 5/16 of the timeout for the member-request drain, and the library's
+`StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s). Compose sets 240 s and 250 s. A values file that sets
 the shutdown below that does not render. A request that stays open without a bound ends on host stop
 ([constraint](constraints.md#a-request-that-stays-open-ends-when-the-host-stops)).
 
@@ -877,7 +879,7 @@ Changing them is a full-stop release
 | `ApplyStallLimit`, `AckTimeout` (derived) | 30 s, 51 s | Fence after a stall (45 s with `ReconcileTimeout`); the longest a write waits |
 | `Cluster:ActionTimeBudget` | 55 s | The longest a writing handler is declared to take |
 | `Cluster:ProxyReadTimeout` | 120 s | The shortest read timeout of any proxy in front of a replica |
-| `Hosting:ShutdownTimeoutSeconds`, grace period | 199 s, 214 s (chart); 204 s, 214 s (Compose) | Both drains: 194 s in all with the chart's value, 195 s with Compose's |
+| `Hosting:ShutdownTimeoutSeconds`, grace period | 235 s, 250 s (chart); 240 s, 250 s (Compose) | The silo's stop (30 s) and both drains: 235 s in all with the chart's value, 236 s with Compose's |
 
 `ProxyReadTimeout` must exceed `ReadIndexTimeout` plus `ActionTimeBudget` plus `AckTimeout`, which the library checks at
 start. A 60 s proxy read timeout would leave a 13 s `ActionTimeBudget`, too short for a plugin install with an inline

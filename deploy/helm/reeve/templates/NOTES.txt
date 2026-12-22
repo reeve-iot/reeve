@@ -51,7 +51,7 @@
 Next upgrade: the backend is a StatefulSet and cluster.fullStopUpgrade is on, so a new chart or image replaces no pod.
 For a full-stop release, scale it to 0 and wait until every backend pod is gone before upgrading, then scale back to replicaCount ({{ .Values.replicaCount }}).
   kubectl scale statefulset/{{ include "reeve.fullname" . }}-backend --replicas=0 --namespace {{ .Release.Namespace }}
-  kubectl wait --for=delete pod --selector=app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=backend --timeout=240s --namespace {{ .Release.Namespace }}
+  kubectl wait --for=delete pod --selector=app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=backend --timeout=270s --namespace {{ .Release.Namespace }}
   kubectl scale statefulset/{{ include "reeve.fullname" . }}-backend --replicas={{ .Values.replicaCount }} --namespace {{ .Release.Namespace }}
 {{- else }}
 

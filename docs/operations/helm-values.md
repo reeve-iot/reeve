@@ -283,8 +283,8 @@ of the two leaves the lower in force. Set the timeout with `backend.extraEnv`.
 
 | Value | Default | Meaning |
 |---|---|---|
-| `timeoutSeconds` | `199` | Reaches the backend as `Hosting__ShutdownTimeoutSeconds` (it accepts 5 to 600). One budget for the whole stop |
-| `gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15 to 3600). The kubelet kills what is left when it runs out |
+| `timeoutSeconds` | `235` | Reaches the backend as `Hosting__ShutdownTimeoutSeconds` (it accepts 5 to 600). One budget for the whole stop |
+| `gracePeriodSeconds` | `250` | The pod's `terminationGracePeriodSeconds` (15 to 3600). The kubelet kills what is left when it runs out |
 | `preStopSleepSeconds` | `5` | A native `preStop` sleep before anything else (0 to 60; 0 renders no `preStop`) |
 
 The timeout is one budget, not one per service. The host stops its hosted services one after another under it, so what
@@ -305,10 +305,10 @@ The render fails unless:
 
 - The three values are whole numbers inside their ranges.
 - The grace period less the `preStop` sleep exceeds the timeout by at least 10 s.
-- The grace period exceeds, and the timeout reaches, the cluster library's drain. That drain starts after the
-  member-request drain (5/16 of `timeoutSeconds`, rounded up) and takes `cluster.stopBudgetSeconds` +
-  `cluster.proxyReadTimeoutSeconds` + 2 x `cluster.renewTimeoutSeconds`. With the defaults that is 63 s + 131 s, 194 s
-  in all.
+- The grace period exceeds, and the timeout reaches, the sum of three stops that run one after another: the silo of
+  the backend cluster (up to 30 s), the member-request drain (5/16 of `timeoutSeconds`, rounded up) and the cluster
+  library's drain, `cluster.stopBudgetSeconds` + `cluster.proxyReadTimeoutSeconds` + 2 x
+  `cluster.renewTimeoutSeconds`. With the defaults that is 30 s + 74 s + 131 s, 235 s in all.
 
 A pod that finishes stopping exits at once, so a longer grace period costs a rollout nothing. `backend.extraEnv`
 renders after these values and wins: a `Hosting__ShutdownTimeoutSeconds` set there is not checked against the grace
@@ -349,7 +349,7 @@ then scales back ([Upgrading](upgrading.md#the-full-stop)):
 
 ```bash
 kubectl scale statefulset/<fullname>-backend --replicas=0
-kubectl wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=backend --timeout=240s
+kubectl wait --for=delete pod -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=backend --timeout=270s
 # upgrade the chart or sync, then restore the replica count
 kubectl scale statefulset/<fullname>-backend --replicas=<replicaCount>
 ```

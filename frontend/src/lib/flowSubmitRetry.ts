@@ -7,7 +7,7 @@ export const PLUGIN_TYPE_NOT_LOADED_ERROR_CODE = 'PLUGIN_TYPE_NOT_LOADED'
 const RETRIED_ERROR_CODES: ReadonlySet<string> = new Set([FLOW_OWNER_BUSY_ERROR_CODE, PLUGIN_TYPE_NOT_LOADED_ERROR_CODE])
 
 const RETRY_DELAY_MS = 1000
-const RETRY_FOR_MS = 249_000
+const RETRY_FOR_MS = 285_000
 
 export async function submitWhileFlowUnavailable<T>(
   submit: () => Promise<T>,
