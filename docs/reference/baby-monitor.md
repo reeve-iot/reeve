@@ -237,7 +237,7 @@ While a profile has a live session, the evaluator watches its camera and lists a
 
 | Reason | Meaning |
 |---|---|
-| `camera-offline` | The camera has no active source, or the active source is offline |
+| `camera-offline` | The camera has no active source, the active source is offline, or its plugin is disabled or removed |
 | `no-picture` | The camera is online but its picture cannot be fetched |
 | `motion-stuck` | Motion has been true for 10 minutes |
 
@@ -254,9 +254,8 @@ a live session. The check requests a snapshot, or, for a camera that has none, a
 negotiated. A camera whose plugin is not running counts as failing only after `BabyMonitor:PictureProbeWarmupSeconds`
 (default 180) following start-up or the plugin being enabled again.
 
-An operator who disables or removes a camera's plugin has not broken the camera. Nothing is listed or sent in that
-case, and the monitor is blind until the plugin is back. Workload pauses, restarts and plugin updates keep the
-instance enabled and count as faults.
+A camera whose plugin is disabled or removed counts as offline, because the monitor is blind until the plugin is back.
+Workload pauses, restarts and plugin updates count as faults in the same way.
 
 ## Delivery
 
@@ -363,8 +362,8 @@ The metric `reeve_window_claim_errors_total` counts Redis errors while claiming 
 
 ## Limitations
 
-- While a camera's plugin is disabled the monitor is blind: no sounds, no motion and no picture check, and nothing on
-  the phone says why.
+- While a camera's plugin is disabled the monitor is blind: no sounds, no motion and no picture check. The phone shows
+  the camera as offline and does not say that the plugin is disabled.
 - A camera that only supports a WebRTC stream is judged by its availability alone and never raises `no-picture`.
 - A plugin call for the picture check that never returns keeps that camera's picture check failing until the backend
   restarts. The effect is a quiet `no-picture` status.
