@@ -1056,7 +1056,7 @@ describe('the save answer', () => {
 
     const refusal = await screen.findByTestId('workflow-save-refusal')
     expect(refusal).toHaveTextContent(detail)
-    expect(refusal.textContent?.includes('Version 1 was stored as a draft and is not published.')).toBe(stored)
+    expect(refusal.textContent?.includes('A copy of version 1 was stored as a draft and is not published.')).toBe(stored)
     expect(queryClient.getQueryState(queryKeys.workflow(WORKFLOW_ID))?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(queryKeys.workflowVersions(WORKFLOW_ID))?.isInvalidated).toBe(true)
   })

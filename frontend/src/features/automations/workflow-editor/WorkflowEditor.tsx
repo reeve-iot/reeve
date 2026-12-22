@@ -733,7 +733,7 @@ class RollbackStoredAsDraft extends Error {
 function refusalOf(error: unknown): WorkflowSaveRefusal {
   if (!(error instanceof RollbackStoredAsDraft)) return readWorkflowSaveRefusal(error)
   const refusal = readWorkflowSaveRefusal(error.refused)
-  return { ...refusal, detail: `${refusal.detail} Version ${error.versionNumber} was stored as a draft and is not published.` }
+  return { ...refusal, detail: `${refusal.detail} A copy of version ${error.versionNumber} was stored as a draft and is not published.` }
 }
 
 interface SubmitEffects {
