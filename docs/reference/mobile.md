@@ -119,8 +119,8 @@ Each room has one state, and the headline, the Stop controls and the still fetch
 | Idle | No live session | green | row shows Start | fetched |
 | Starting | Phase Starting | info | row Stop | no |
 | Watching | Phase Active, camera and picture healthy | green | row Stop | no |
-| Alarm | Phase Alarming, or an alarm awaiting this phone's OK | red | row Stop | no |
-| CameraLost | Connection lost for camera health, or Active with the camera offline or no picture | red | row Stop | no |
+| Alarm | Phase Alarming (an episode or test ring), or an alarm awaiting this phone's OK | red | row Stop | no |
+| CameraLost | Connection lost for a camera fault (offline, no picture, not heard, or another), or Active with the camera offline or no picture | red | row Stop | no |
 | Offline | Connection lost for server, sign-in or watcher loss | red | row Stop | no |
 | FailedToLoad | The room list did not load (page level) | amber | none of its own | none |
 
@@ -135,7 +135,7 @@ The card shows the worst room state together with the server, watching and readi
 
 | Channel | Use |
 | --- | --- |
-| `reeve.babymonitor.alert.v{n}` | The alarm. High importance, no sound of its own (the player is the sound), Do Not Disturb bypass. |
+| `reeve.babymonitor.alert.v{n}` | The alarm and the ring for broken monitoring. High importance, no sound of its own (the player is the sound), Do Not Disturb bypass. |
 | `reeve.babymonitor.status` | The one problem notification. Default importance, so it follows silent mode and Do Not Disturb and never peeks. |
 | `reeve.babymonitor.notice` | Notices. Default importance. |
 
@@ -143,7 +143,7 @@ Do Not Disturb bypass sticks only to a channel created with notification-policy 
 
 Notification ids are 6101 to 6104 for a profile's alarm, 6200 to 6249 for notices (skipping ids still showing) and 6300 for the problem notification. Automation notifications skip 6100 to 6399.
 
-The alarm is a looping `USAGE_ALARM` player with alarm vibration, capped at 60 seconds per ring. Where `canUseFullScreenIntent()` allows it, a native full-screen activity (not the MAUI activity) shows over the lock screen. Otherwise a heads-up notification shows, and the sound plays either way.
+The alarm is a looping `USAGE_ALARM` player with alarm vibration, capped at 60 seconds per ring. The ring for monitoring that has been broken for 5 minutes uses the same player, channel and screen with the chime, capped at 20 seconds. **Ring when monitoring is broken for 5 minutes** in the alarm settings turns it off. It is on by default and applies to a running session at once. Where `canUseFullScreenIntent()` allows it, a native full-screen activity (not the MAUI activity) shows over the lock screen. Otherwise a heads-up notification shows, and the sound plays either way.
 
 **Alarm level.** At each start the player reads the alarm stream's index, maximum, lowest step and decibel curve (`getStreamVolumeDb` on the built-in speaker, API 28 and later) and sets its own volume to the gain computed for the configured level. Android 8.x has no curve and uses a fixed one that is linear in decibels. The app never calls `setStreamVolume`, so a kill mid-ring leaves no system state behind. The level is relative to the alarm stream, so the system alarm volume is a ceiling, and the readiness volume light says when the stream is below the level. Its fix raises the stream one step with the system volume panel showing.
 
@@ -405,7 +405,7 @@ The Thread fulfiller (kind and capability `thread.active-operational-dataset`) r
 | A paired device later refuses to join more | Most devices accept about five administrators. The limit and its eviction behaviour are vendor-specific | Remove an administrator. |
 | The app refuses to talk to a locally hosted server | Cleartext is blocked, or the server's certificate comes from a CA the phone does not trust | Put HTTPS in front of the server. For a private CA, install its root on the phone as a CA certificate. A self-signed certificate installs only when it is marked as a CA. See [Certificates](#certificates). |
 | On a fresh install, the map asks for the home's location and nobody shows as at home | The home has no location yet, so the distance to home is not computed and sun triggers wait | Set the home location during setup or under Home settings. |
-| The baby monitor shows "Sign in to Reeve again" during the night | A request answered 401. That is not a sign-out: the sessions keep running and the problem notification is quiet | Sign in as the same user and the sessions carry on. Only Settings, Sign out ends them. |
+| The baby monitor shows "Sign in to Reeve again" during the night | A request answered 401. That is not a sign-out: the sessions keep running and the problem notification is quiet. After 5 minutes the phone rings once | Sign in as the same user and the sessions carry on. Only Settings, Sign out ends them. |
 | "Baby monitor stopped watching — Reeve was closed" | The process was killed (low memory, swiped away, an OEM task killer). The dead-man switch fired and ended the sessions | Open Reeve and start again. Monitoring never resumes in a process with no window. Grant the battery exemption from the readiness screen. |
 | The baby monitor alarm is quieter than its level | The system alarm volume is below the phone's alarm level. The player can only lower the stream, never raise it. Readiness shows the volume light amber with the percentage reached | Raise the system alarm volume (the readiness fix does one step), or lower the level. |
 | The baby monitor cannot report a stopped app | Exact alarms are not allowed (API 31 and 32), so the dead-man switch is not armed | Allow "Alarms & reminders". Readiness shows it red. |
