@@ -93,7 +93,8 @@
     <Compile Include="..\Shared\IngestViewCaching.cs" Link="Shared\IngestViewCaching.cs" />
     <Compile Include="..\Shared\GateAnnouncementFakes.cs" Link="Shared\GateAnnouncementFakes.cs" />
     <Compile Include="..\Shared\NoAlertSubscriberGrants.cs" Link="Shared\NoAlertSubscriberGrants.cs" />
-    <Compile Include="..\Shared\PluginInstanceManagerExitTestCore.cs" Link="Shared\PluginInstanceManagerExitTestCore.cs" />
+    <Compile Include="..\Shared\TestPluginInstanceManagers.cs" Link="Shared\TestPluginInstanceManagers.cs" />
+    <Compile Include="..\Shared\DirectPluginFlows.cs" Link="Shared\DirectPluginFlows.cs" />
     <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
     <Compile Include="..\Shared\Pools\FixedPoolAssignments.cs" Link="Shared\Pools\FixedPoolAssignments.cs" />
     <Compile Include="..\Shared\Pools\FixedPoolClientFaults.cs" Link="Shared\Pools\FixedPoolClientFaults.cs" />

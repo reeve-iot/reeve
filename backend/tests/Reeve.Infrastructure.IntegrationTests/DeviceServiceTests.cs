@@ -25,36 +25,7 @@ namespace Reeve.Infrastructure.IntegrationTests;
 [Collection("InfrastructureIntegration")]
 public sealed class DeviceServiceTests
 {
-    private static (InfrastructureDeviceStateFeed Feed, PluginInstanceManager Manager) CreatePluginInfra()
-    {
-        var feed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
-        var typedFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
-        var registry = new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new DiscoveryMatcherIndex([]));
-        var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        var redis = Substitute.For<IConnectionMultiplexer>();
-        var httpClientFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
-        var dataProtectionProvider = Substitute.For<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>();
-        var auditSink = Substitute.For<Reeve.PluginAbstractions.IPluginAuditSink>();
-        var manager = new PluginInstanceManager(
-            registry,
-            Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-            feed,
-            typedFeed,
-            new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-            new FakeDeviceView().Index,
-            scopeFactory,
-            NullLoggerFactory.Instance,
-            Substitute.For<IPluginHostServicesFactory>(),
-            Substitute.For<IPluginSystemUserResolver>(),
-            Substitute.For<ISystemClock>(),
-            NullLogger<PluginInstanceManager>.Instance,
-            TestDomainMetrics.Create(),
-            instanceRows: new TablePluginInstanceRowStore(scopeFactory),
-            TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),
-            poolHostRule: FixedPooledCopyRule.Never(), assemblyPaths: new InstalledAssemblyPaths(Microsoft.Extensions.Options.Options.Create(new PluginsOptions()), scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance), remotePlugins: Reeve.Tests.Shared.NoRemotePlugins.Lookup);
-
-        return (feed, manager);
-    }
+    private static PluginInstanceManager CreatePluginInfra() => TestPluginInstanceManagers.Build();
 
     [Fact]
     public async Task GetDeviceHistoryAsync_filters_telemetry_by_metric_name()
@@ -62,7 +33,7 @@ public sealed class DeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(GetDeviceHistoryAsync_filters_telemetry_by_metric_name));
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var notifier = new FakeDeviceRealtimeNotifier();
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var auditWriter = Substitute.For<IAuditWriter>();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
@@ -105,7 +76,7 @@ public sealed class DeviceServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(The_sdk_facade_answers_reads_as_records_and_hides_a_device_from_a_caller_who_may_not_view_it));
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
         var service = new DeviceService(dbContext, clock, manager, new FakeDeviceRealtimeNotifier(), TestDomainMetrics.Create(), Substitute.For<IAuditWriter>(), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
@@ -149,7 +120,7 @@ public sealed class DeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(GetDeviceHistoryAsync_matches_a_camel_case_metric_name));
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var notifier = new FakeDeviceRealtimeNotifier();
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var auditWriter = Substitute.For<IAuditWriter>();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
@@ -191,7 +162,7 @@ public sealed class DeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(GetDeviceHistoryAsync_still_tolerates_a_mixed_case_request_for_a_lowercase_metric));
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var notifier = new FakeDeviceRealtimeNotifier();
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var auditWriter = Substitute.For<IAuditWriter>();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
@@ -394,7 +365,7 @@ public sealed class DeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(GetTypedDeviceAsync_maps_capability_friendly_name_when_set));
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var notifier = new FakeDeviceRealtimeNotifier();
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var auditWriter = Substitute.For<IAuditWriter>();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
@@ -431,7 +402,7 @@ public sealed class DeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(Typed_summary_and_detail_include_basic_tile_preferences_when_set));
         var clock = new TestClock(new DateTimeOffset(2026, 10, 23, 12, 0, 0, TimeSpan.Zero));
         var notifier = new FakeDeviceRealtimeNotifier();
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var auditWriter = Substitute.For<IAuditWriter>();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
@@ -460,7 +431,7 @@ public sealed class DeviceServiceTests
     {
         using var dbContext = TestDbContextFactory.Create(nameof(Typed_summary_carries_the_newest_press_of_a_scene_controller_and_nothing_for_other_devices));
         var clock = new TestClock(new DateTimeOffset(2026, 10, 23, 12, 0, 0, TimeSpan.Zero));
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
         var service = new DeviceService(dbContext, clock, manager, new FakeDeviceRealtimeNotifier(), TestDomainMetrics.Create(), Substitute.For<IAuditWriter>(),
@@ -494,7 +465,7 @@ public sealed class DeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(GetTypedDeviceAsync_projects_switch_channel_state_onto_canonical_surface));
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var notifier = new FakeDeviceRealtimeNotifier();
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var auditWriter = Substitute.For<IAuditWriter>();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
@@ -535,7 +506,7 @@ public sealed class DeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(GetTypedDeviceAsync_applies_channel_label_override_to_descriptor));
         var clock = new TestClock(new DateTimeOffset(2026, 7, 22, 12, 0, 0, TimeSpan.Zero));
         var notifier = new FakeDeviceRealtimeNotifier();
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var auditWriter = Substitute.For<IAuditWriter>();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
@@ -557,7 +528,7 @@ public sealed class DeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(GetTypedDevicesAsync_applies_channel_label_override_to_descriptor));
         var clock = new TestClock(new DateTimeOffset(2026, 7, 22, 12, 0, 0, TimeSpan.Zero));
         var notifier = new FakeDeviceRealtimeNotifier();
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var auditWriter = Substitute.For<IAuditWriter>();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
@@ -580,7 +551,7 @@ public sealed class DeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(GetTypedDevicesBulkAsync_applies_channel_label_override_to_descriptor));
         var clock = new TestClock(new DateTimeOffset(2026, 7, 22, 12, 0, 0, TimeSpan.Zero));
         var notifier = new FakeDeviceRealtimeNotifier();
-        var (_, manager) = CreatePluginInfra();
+        var manager = CreatePluginInfra();
         var auditWriter = Substitute.For<IAuditWriter>();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();

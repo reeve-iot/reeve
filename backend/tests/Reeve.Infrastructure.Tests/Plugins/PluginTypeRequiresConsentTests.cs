@@ -161,7 +161,6 @@ public sealed class PluginTypeRequiresConsentTests
                 new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
-            Substitute.For<IPluginAssemblyChangeStore>(),
             Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
                 db,

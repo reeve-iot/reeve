@@ -47,11 +47,11 @@ public sealed class PluginInstallActivatorEnsureLocalTests
             CancellationToken.None);
 
         await rePull.DidNotReceiveWithAnyArgs().EnsureArtifactPresentAsync(default, default!, default);
-        await instanceManager.DidNotReceiveWithAnyArgs().ReloadPluginInstanceWithResultAsync(default, default);
+        await instanceManager.DidNotReceiveWithAnyArgs().StartInstanceWithResultAsync(default, default);
     }
 
     [Fact]
-    public async Task EnsureLocalAndActivate_reloads_every_running_instance()
+    public async Task EnsureLocalAndActivate_starts_every_enabled_instance()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "reeve-hotinstall-native-" + Guid.NewGuid().ToString("N"));
         var repoId = Guid.NewGuid();
@@ -67,10 +67,10 @@ public sealed class PluginInstallActivatorEnsureLocalTests
         var running1 = Guid.NewGuid();
         var running2 = Guid.NewGuid();
         var instanceManager = Substitute.For<IPluginInstanceManager>();
-        instanceManager.GetRunningInstanceIds("com.example.native")
-            .Returns(new[] { running1, running2 });
+        var enabled = new FakeEnabledPluginInstanceIds();
+        enabled.Enable("com.example.native", running1, running2);
 
-        var installer = Build(rePull, instanceManager);
+        var installer = Build(rePull, instanceManager, enabled: enabled);
 
         try
         {
@@ -79,8 +79,8 @@ public sealed class PluginInstallActivatorEnsureLocalTests
                 CancellationToken.None);
 
             await rePull.Received(1).EnsureArtifactPresentAsync(repoId, version, Arg.Any<CancellationToken>());
-            await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(running1, Arg.Any<CancellationToken>());
-            await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(running2, Arg.Any<CancellationToken>());
+            await instanceManager.Received(1).StartInstanceWithResultAsync(running1, Arg.Any<CancellationToken>());
+            await instanceManager.Received(1).StartInstanceWithResultAsync(running2, Arg.Any<CancellationToken>());
         }
         finally
         {
@@ -89,7 +89,7 @@ public sealed class PluginInstallActivatorEnsureLocalTests
     }
 
     [Fact]
-    public async Task EnsureLocalAndActivate_reloads_the_other_instances_when_one_reload_throws()
+    public async Task EnsureLocalAndActivate_starts_the_other_instances_when_one_start_fails()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "reeve-hotinstall-native-fault-" + Guid.NewGuid().ToString("N"));
         var repoId = Guid.NewGuid();
@@ -106,12 +106,12 @@ public sealed class PluginInstallActivatorEnsureLocalTests
         var faulting = Guid.NewGuid();
         var running3 = Guid.NewGuid();
         var instanceManager = Substitute.For<IPluginInstanceManager>();
-        instanceManager.GetRunningInstanceIds("com.example.native")
-            .Returns(new[] { running1, faulting, running3 });
-        instanceManager.ReloadPluginInstanceWithResultAsync(faulting, Arg.Any<CancellationToken>())
+        var enabled = new FakeEnabledPluginInstanceIds();
+        enabled.Enable("com.example.native", running1, faulting, running3);
+        instanceManager.StartInstanceWithResultAsync(faulting, Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("preflight rejected this instance", null));
 
-        var installer = Build(rePull, instanceManager);
+        var installer = Build(rePull, instanceManager, enabled: enabled);
 
         try
         {
@@ -120,9 +120,9 @@ public sealed class PluginInstallActivatorEnsureLocalTests
                 CancellationToken.None);
 
             await act.Should().NotThrowAsync();
-            await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(running1, Arg.Any<CancellationToken>());
-            await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(faulting, Arg.Any<CancellationToken>());
-            await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(running3, Arg.Any<CancellationToken>());
+            await instanceManager.Received(1).StartInstanceWithResultAsync(running1, Arg.Any<CancellationToken>());
+            await instanceManager.Received(1).StartInstanceWithResultAsync(faulting, Arg.Any<CancellationToken>());
+            await instanceManager.Received(1).StartInstanceWithResultAsync(running3, Arg.Any<CancellationToken>());
         }
         finally
         {
@@ -145,7 +145,6 @@ public sealed class PluginInstallActivatorEnsureLocalTests
             .Returns(Task.FromResult(dir));
 
         var instanceManager = Substitute.For<IPluginInstanceManager>();
-        instanceManager.GetRunningInstanceIds("com.example.native").Returns(Array.Empty<Guid>());
 
         var installer = Build(rePull, instanceManager);
 
@@ -156,7 +155,6 @@ public sealed class PluginInstallActivatorEnsureLocalTests
                 CancellationToken.None);
 
             await act.Should().NotThrowAsync();
-            await instanceManager.DidNotReceiveWithAnyArgs().ReloadPluginInstanceWithResultAsync(default, default);
             await instanceManager.DidNotReceiveWithAnyArgs().StartInstanceWithResultAsync(default, default);
         }
         finally
@@ -166,7 +164,7 @@ public sealed class PluginInstallActivatorEnsureLocalTests
     }
 
     [Fact]
-    public async Task EnsureLocalAndActivate_starts_every_enabled_instance_not_running_here()
+    public async Task EnsureLocalAndActivate_starts_every_enabled_instance_of_the_type_and_none_of_another()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "reeve-hotinstall-native-start-" + Guid.NewGuid().ToString("N"));
         var repoId = Guid.NewGuid();
@@ -188,7 +186,6 @@ public sealed class PluginInstallActivatorEnsureLocalTests
         enabled.Enable("com.example.other", otherType);
 
         var instanceManager = Substitute.For<IPluginInstanceManager>();
-        instanceManager.GetRunningInstanceIds("com.example.native").Returns([running]);
         instanceManager.StartInstanceWithResultAsync(faulting, Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("start rejected this instance", null));
 
@@ -200,8 +197,7 @@ public sealed class PluginInstallActivatorEnsureLocalTests
                 new PluginInstallEvent(repoId.ToString("D"), "com.example.native", version, "replica-B"),
                 CancellationToken.None);
 
-            await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>());
-            await instanceManager.DidNotReceive().StartInstanceWithResultAsync(running, Arg.Any<CancellationToken>());
+            await instanceManager.Received(1).StartInstanceWithResultAsync(running, Arg.Any<CancellationToken>());
             await instanceManager.Received(1).StartInstanceWithResultAsync(faulting, Arg.Any<CancellationToken>());
             await instanceManager.Received(1).StartInstanceWithResultAsync(notRunning, Arg.Any<CancellationToken>());
             await instanceManager.DidNotReceive().StartInstanceWithResultAsync(otherType, Arg.Any<CancellationToken>());
@@ -213,7 +209,7 @@ public sealed class PluginInstallActivatorEnsureLocalTests
     }
 
     [Fact]
-    public async Task EnsureLocalAndActivate_registers_the_type_on_a_peer_with_no_running_instances()
+    public async Task EnsureLocalAndActivate_registers_the_type_on_a_peer_with_no_enabled_instances()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "reeve-hotinstall-native-register-" + Guid.NewGuid().ToString("N"));
         var repoId = Guid.NewGuid();
@@ -227,7 +223,6 @@ public sealed class PluginInstallActivatorEnsureLocalTests
             .Returns(Task.FromResult(dir));
 
         var instanceManager = Substitute.For<IPluginInstanceManager>();
-        instanceManager.GetRunningInstanceIds("com.example.native").Returns(Array.Empty<Guid>());
 
         var nativeTypeRegistrar = Substitute.For<INativePluginTypeRegistrar>();
         nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<RegistryCommit>(), Arg.Any<CancellationToken>())
@@ -242,7 +237,7 @@ public sealed class PluginInstallActivatorEnsureLocalTests
                 CancellationToken.None);
 
             _ = nativeTypeRegistrar.Received(1).RegisterFromDirectoryAsync(dir, version, Arg.Any<RegistryCommit>(), Arg.Any<CancellationToken>());
-            await instanceManager.DidNotReceiveWithAnyArgs().ReloadPluginInstanceWithResultAsync(default, default);
+            await instanceManager.DidNotReceiveWithAnyArgs().StartInstanceWithResultAsync(default, default);
         }
         finally
         {
@@ -251,7 +246,7 @@ public sealed class PluginInstallActivatorEnsureLocalTests
     }
 
     [Fact]
-    public async Task EnsureLocalAndActivate_still_reloads_instances_when_type_registration_declines()
+    public async Task EnsureLocalAndActivate_still_starts_instances_when_type_registration_declines()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "reeve-hotinstall-native-decline-" + Guid.NewGuid().ToString("N"));
         var repoId = Guid.NewGuid();
@@ -266,13 +261,14 @@ public sealed class PluginInstallActivatorEnsureLocalTests
 
         var running = Guid.NewGuid();
         var instanceManager = Substitute.For<IPluginInstanceManager>();
-        instanceManager.GetRunningInstanceIds("com.example.native").Returns([running]);
+        var enabled = new FakeEnabledPluginInstanceIds();
+        enabled.Enable("com.example.native", running);
 
         var nativeTypeRegistrar = Substitute.For<INativePluginTypeRegistrar>();
         nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<RegistryCommit>(), Arg.Any<CancellationToken>())
             .Returns(new NativeRegisterOutcome(false, "com.example.native", "entry_dll_missing"));
 
-        var installer = Build(rePull, instanceManager, nativeTypeRegistrar);
+        var installer = Build(rePull, instanceManager, nativeTypeRegistrar, enabled);
 
         try
         {
@@ -280,7 +276,7 @@ public sealed class PluginInstallActivatorEnsureLocalTests
                 new PluginInstallEvent(repoId.ToString("D"), "com.example.native", version, "replica-B"),
                 CancellationToken.None);
 
-            await instanceManager.Received(1).ReloadPluginInstanceWithResultAsync(running, Arg.Any<CancellationToken>());
+            await instanceManager.Received(1).StartInstanceWithResultAsync(running, Arg.Any<CancellationToken>());
         }
         finally
         {

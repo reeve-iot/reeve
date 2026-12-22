@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions.Cameras;
+using Reeve.Tests.Shared;
 
 using SourceHealth = Reeve.Domain.Entities.SourceHealth;
 
@@ -51,7 +52,7 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
         await AcceptanceSupport.AdministratorAsync(factory, name);
         await using var workload = await FakeCameraWorkload.StartAsync();
         using var onA = factory.CreateClient();
-        var manager = factory.Services.GetRequiredService<PluginInstanceManager>();
+        var added = factory.Services.GetRequiredService<AddedRemotePlugins>();
         var skipping = factory.Hosts.ToList();
         Guid? instanceId = null;
         FencedReplica? b = null;
@@ -65,7 +66,7 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
 
             instanceId = await factory.CreatePluginInstanceAsync(CameraType, "Fake Camera");
             var cameraId = await factory.CreateLogicalDeviceAsync("Camera", "Front Door", null, instanceId.Value, "camera-1");
-            await factory.RegisterTestPluginAsync(
+            await factory.AddTestPluginAsync(
                 factory.Services,
                 instanceId.Value,
                 new FakeCameraPlugin { Origin = new CameraMediaOrigin(workload.BaseUri, "/api/frame.jpeg", "/api/stream.mp4") },
@@ -104,7 +105,7 @@ public sealed class FailedStartOutageTests(ClusterAcceptanceFactory factory) : I
             {
                 if (instanceId is { } id)
                 {
-                    manager.UnregisterTestPlugin(id);
+                    added.Remove(id);
                     await DisableAsync(id);
                 }
 

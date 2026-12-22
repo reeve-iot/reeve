@@ -54,16 +54,14 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
     }
 
     [Fact]
-    public async Task with_Redis_cut_the_status_page_lists_every_replica_with_its_safe_mode_and_plugin_faults()
+    public async Task with_Redis_cut_the_status_page_lists_every_replica_with_its_plugin_faults()
     {
         await PrepareAsync("status-redis");
         var (b, c) = await factory.PeersAsync();
-        FencedReplica? safe = null;
         Guid? instance = null;
         Exception? failure = null;
         try
         {
-            safe = await StartSafeModePeerAsync("st-safe");
             var absent = await factory.CreatePluginInstanceAsync($"acc-absent-{Guid.NewGuid():N}", "Absent plugin");
             instance = absent;
             await factory.PublishPluginInstancesAsync();
@@ -72,25 +70,18 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
 
             var cutAt = DateTimeOffset.UtcNow;
             await factory.CutRedisAsync();
-            var everyone = faulting.Append(safe.ReplicaId).ToArray();
             var shown = await PageWhenAsync(
-                page => everyone.All(id => ReportOf(page, id) > cutAt),
+                page => faulting.All(id => ReportOf(page, id) > cutAt),
                 "every replica's report written after the cut reaches A", ReportStaleAfter);
 
             var listed = ReplicasOf(shown);
-            foreach (var id in everyone)
+            foreach (var id in faulting)
             {
                 listed[id].GetProperty("expectedToReport").GetBoolean().Should().BeTrue($"{id} is live, so its silence would count");
             }
 
-            listed[safe.ReplicaId].GetProperty("safeMode").GetBoolean().Should().BeTrue("the peer booted past its threshold");
-            foreach (var id in faulting)
-            {
-                listed[id].GetProperty("safeMode").GetBoolean().Should().BeFalse($"{id} booted normally");
-            }
-
-            FaultsOf(shown, absent).Should().BeEquivalentTo(faulting, "a safe-mode host starts no plugins and records no fault");
-            IncompleteOf(shown).Intersect(everyone).Should().BeEmpty("every replica of the history has a fresh report");
+            FaultsOf(shown, absent).Should().BeEquivalentTo(faulting, "every host lacks the plugin");
+            IncompleteOf(shown).Intersect(faulting).Should().BeEmpty("every replica of the history has a fresh report");
         }
         catch (Exception exception)
         {
@@ -99,17 +90,10 @@ public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factor
         }
         finally
         {
-            try
+            await factory.RestoreFleetAsync(failure);
+            if (instance is { } retired)
             {
-                await factory.RestoreFleetAsync(failure);
-                if (instance is { } retired)
-                {
-                    await RetireAsync(retired, failure);
-                }
-            }
-            finally
-            {
-                await StopAllAsync(failure, safe);
+                await RetireAsync(retired, failure);
             }
         }
     }

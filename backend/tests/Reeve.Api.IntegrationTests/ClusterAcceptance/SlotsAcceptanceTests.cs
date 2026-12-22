@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions.Cameras;
+using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Execution;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -145,10 +146,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
         await StartFleetAsync("slots-fenced");
         var (b, _) = await factory.PeersAsync();
         var instance = await factory.CreatePluginInstanceAsync("virtual-devices", "Dispatch target");
-        await factory.PublishPluginInstancesAsync();
-        await Waits.UntilAsync(
-            () => factory.Hosts.All(host => host.GetRequiredService<IPluginInstanceManager>().IsInstanceRunning(instance)),
-            "every host runs the dispatch target");
+        await factory.RunPluginInstanceAsync(instance, factory.Hosts);
 
         var slack = Cluster.RenewTimeout;
         var beat = HeldWorkflow.HeartbeatOf(factory.Services);
@@ -607,7 +605,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
             foreach (var host in hosts)
             {
                 var plugin = new FakeCameraPlugin { Origin = new CameraMediaOrigin(workload.BaseUri, "/api/frame.jpeg", "/api/stream.mp4") };
-                await factory.RegisterTestPluginAsync(host, instanceId.Value, plugin, FakeCameraType);
+                await factory.AddTestPluginAsync(host, instanceId.Value, plugin, FakeCameraType);
             }
 
             camera = new CameraFleet(
@@ -643,7 +641,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
                 {
                     if (instanceId is { } id)
                     {
-                        host.GetRequiredService<PluginInstanceManager>().UnregisterTestPlugin(id);
+                        host.GetRequiredService<AddedRemotePlugins>().Remove(id);
                     }
 
                     host.GetRequiredService<PluginRegistry>().ClearInstanceless(FakeCameraType);

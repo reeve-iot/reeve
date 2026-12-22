@@ -394,7 +394,6 @@ public sealed class PluginArtifactRetentionPostgresTests
             new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
             Substitute.For<IPluginInstanceManager>(),
-            Substitute.For<IPluginAssemblyChangeStore>(),
             auditWriter ?? Substitute.For<IAuditWriter>(),
             Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
                 db, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance),

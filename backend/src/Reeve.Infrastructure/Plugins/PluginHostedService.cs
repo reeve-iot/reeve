@@ -16,17 +16,10 @@ internal sealed partial class PluginHostedService(
     IPluginInstanceRowStore instanceRows,
     PluginStartupState startupState,
     IReplicaPhase replicaPhase,
-    TimeProvider timeProvider,
     ILogger<PluginHostedService> logger) : IHostedService
 {
-    private static readonly TimeSpan StartWait = PluginInstanceManager.LifecycleCallBudget;
-
-    internal const int DefaultStartParallelism = 4;
-
-    internal int StartParallelism { get; init; } = DefaultStartParallelism;
-
     private readonly CancellationTokenSource _stopping = new();
-    private Task _bootStart = Task.CompletedTask;
+    private Task _bootCheck = Task.CompletedTask;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -51,7 +44,7 @@ internal sealed partial class PluginHostedService(
                 factory, serviceScopeFactory, logger, cancellationToken).ConfigureAwait(false);
         }
 
-        _bootStart = Task.Run(() => StartInstancesOnceServingAsync(_stopping.Token), CancellationToken.None);
+        _bootCheck = Task.Run(() => CheckInstancesOnceServingAsync(_stopping.Token), CancellationToken.None);
     }
 
     private async Task RestoreArtifactsAsync(CancellationToken stopping)
@@ -72,14 +65,14 @@ internal sealed partial class PluginHostedService(
         }
     }
 
-    private async Task StartInstancesOnceServingAsync(CancellationToken stopping)
+    private async Task CheckInstancesOnceServingAsync(CancellationToken stopping)
     {
         try
         {
             await RestoreArtifactsAsync(stopping).ConfigureAwait(false);
 
             if (replicaPhase.Current != ReplicaPhase.Serving)
-                logger.LogInformation("Plugin instances start once this replica serves; none has started yet.");
+                logger.LogInformation("The enabled plugin instances are checked once this replica serves.");
 
             var seen = replicaPhase.Current;
             while (seen != ReplicaPhase.Serving)
@@ -87,98 +80,49 @@ internal sealed partial class PluginHostedService(
 
             var enabledInstances = await instanceRows.LoadEnabledAsync(stopping).ConfigureAwait(false);
 
-            LogStartingEnabledPluginInstances(logger, enabledInstances.Count);
+            LogCheckingEnabledPluginInstances(logger, enabledInstances.Count);
 
-            using var slots = new SemaphoreSlim(StartParallelism);
-            await Task.WhenAll(enabledInstances.Select(instance => StartInSlotAsync(slots, instance.Id, instance.PluginTypeId, stopping)))
-                .ConfigureAwait(false);
+            foreach (var (instanceId, _) in enabledInstances.Where(instance => !pluginInstanceManager.IsSupervised(instance.Id)))
+                await RefuseAsync(instanceId, stopping).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
-            logger.LogInformation("This replica stopped before its plugin start pass finished; the instances not started yet were left.");
+            logger.LogInformation("This replica stopped before it had checked its enabled plugin instances.");
             return;
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "The plugin start pass failed before it began; the recovery sweep starts the enabled instances.");
+            logger.LogError(ex, "Checking the enabled plugin instances failed; the next change of a plugin instance checks them again.");
         }
 
         startupState.MarkSettled();
     }
 
-    private async Task StartInSlotAsync(SemaphoreSlim slots, Guid instanceId, string pluginTypeId, CancellationToken stopping)
+    private async Task RefuseAsync(Guid instanceId, CancellationToken stopping)
     {
-        await slots.WaitAsync(stopping).ConfigureAwait(false);
         try
         {
-            await StartOneAsync(instanceId, pluginTypeId, stopping).ConfigureAwait(false);
-        }
-        finally
-        {
-            slots.Release();
-        }
-    }
-
-    private async Task StartOneAsync(Guid instanceId, string pluginTypeId, CancellationToken stopping)
-    {
-        if (pluginInstanceManager.IsSupervised(instanceId))
-        {
-            return;
-        }
-
-        var start = Task.CompletedTask;
-        try
-        {
-            start = pluginInstanceManager.StartInstanceAsync(instanceId, stopping);
-            await start.WaitAsync(StartWait, timeProvider, stopping).ConfigureAwait(false);
+            await pluginInstanceManager.StartInstanceAsync(instanceId, stopping).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
             throw;
         }
-        catch (TimeoutException) when (!start.IsCompleted)
-        {
-            startupState.AddOverdueStart(new OverdueStart(instanceId, pluginTypeId, StartWait), start);
-            _ = start.ContinueWith(task =>
-            {
-                startupState.RemoveOverdueStart(instanceId);
-                _ = task.Exception;
-            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            logger.LogWarning(
-                "Plugin instance {InstanceId} is still starting after {Seconds}s; the boot pass goes on without waiting for it and the start keeps running.",
-                instanceId, StartWait.TotalSeconds);
-        }
         catch (Exception ex)
         {
-            var failure = ex is TimeoutException && start.IsCompleted ? start.Exception?.GetBaseException() : ex;
-            if (failure is not null)
-            {
-                var level = failure is Pools.Pooled.PooledPluginCallException { AwayPoolId: not null } ? LogLevel.Debug : LogLevel.Error;
-                if (logger.IsEnabled(level))
-                    logger.Log(level, failure, "Failed to start plugin instance {InstanceId} during startup. Continuing.", instanceId);
-            }
+            logger.LogError(ex, "Plugin instance {InstanceId} cannot run. Continuing.", instanceId);
         }
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         await _stopping.CancelAsync().ConfigureAwait(false);
-        try
-        {
-            await _bootStart.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning("The shutdown token ended before the plugin start pass did; stopping the plugin instances anyway.");
-        }
-
-        logger.LogInformation("Stopping all plugin instances.");
-        await pluginInstanceManager.StopAllAsync(cancellationToken);
+        await _bootCheck.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin self-heal: restored {Count} installed custom-plugin artifact(s) to local storage on boot.")]
     private static partial void LogSelfHealRestoredArtifacts(ILogger logger, int count);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Starting {Count} enabled plugin instances.")]
-    private static partial void LogStartingEnabledPluginInstances(ILogger logger, int count);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Checking {Count} enabled plugin instances.")]
+    private static partial void LogCheckingEnabledPluginInstances(ILogger logger, int count);
 }

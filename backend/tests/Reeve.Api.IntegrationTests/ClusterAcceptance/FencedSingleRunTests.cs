@@ -36,10 +36,7 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
         await factory.AssertAllServingAsync(ServingBound);
         await AcceptanceSupport.AdministratorAsync(factory, "fenced-run");
         var instance = await factory.CreatePluginInstanceAsync("virtual-devices", "Dispatch target");
-        await factory.PublishPluginInstancesAsync();
-        await Waits.UntilAsync(
-            () => factory.Hosts.All(host => host.GetRequiredService<IPluginInstanceManager>().IsInstanceRunning(instance)),
-            "every host runs the dispatch target");
+        await factory.RunPluginInstanceAsync(instance, factory.Hosts);
         var cluster = factory.Services.GetRequiredService<IOptions<ClusterOptions>>().Value;
 
         var slack = cluster.RenewTimeout;

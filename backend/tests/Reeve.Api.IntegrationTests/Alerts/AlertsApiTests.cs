@@ -108,7 +108,7 @@ public sealed class AlertsApiTests : IDisposable
         await SignInAsAdminAsync("alerts-with-egress");
         (await ListAsync()).Items.Select(alert => alert.Id).Should().Contain(egress);
 
-        await SignInAsAdminAsync("alerts-without-egress", PermissionCodes.EgressView);
+        await SignInAsAdminAsync("alerts-without-egress", PermissionCodes.EgressView, PermissionCodes.IntegrationsManage);
         var list = await ListAsync();
         list.Items.Should().BeEmpty();
         (list.Total, list.AttentionCount).Should().Be((0, 0));
@@ -122,7 +122,7 @@ public sealed class AlertsApiTests : IDisposable
         var withAccess = await SignInAsAdminAsync("alerts-device-viewer");
         (await ListAsync($"?subjectType=Device&subjectId={device}")).Items.Select(item => item.Id).Should().Equal(alert);
 
-        var hidden = await SignInAsAdminAsync("alerts-device-hidden");
+        var hidden = await SignInAsAdminAsync("alerts-device-hidden", PermissionCodes.IntegrationsManage);
         await HideDeviceAsync(hidden, device);
         var list = await ListAsync();
         list.Items.Should().BeEmpty();
@@ -183,8 +183,8 @@ public sealed class AlertsApiTests : IDisposable
     public async Task The_bubble_lists_what_started_after_the_previous_sign_in_and_a_dismissal_removes_it_for_that_user_only()
     {
         var start = factory.Clock.UtcNow;
-        var user = await SignInAsAdminAsync("bubble-user");
-        var other = await SignInAsAdminAsync("bubble-other");
+        var user = await SignInAsAdminAsync("bubble-user", PermissionCodes.IntegrationsManage);
+        var other = await SignInAsAdminAsync("bubble-other", PermissionCodes.IntegrationsManage);
         await RaiseEgressAsync("older.test");
         await SignInAsync(user, start.AddMinutes(1));
         await SignInAsync(other, start.AddMinutes(1));
@@ -212,7 +212,7 @@ public sealed class AlertsApiTests : IDisposable
     public async Task The_bubble_never_shows_or_dismisses_an_alert_the_caller_may_not_see()
     {
         var alert = await RaiseEgressAsync();
-        await SignInAsAdminAsync("bubble-without-egress", PermissionCodes.EgressView);
+        await SignInAsAdminAsync("bubble-without-egress", PermissionCodes.EgressView, PermissionCodes.IntegrationsManage);
 
         (await client.GetFromJsonAsync<AlertListResponse>("/api/alerts/bubble"))!.Items.Should().BeEmpty();
         (await client.PostAsync($"/api/alerts/{alert}/bubble-dismiss", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);

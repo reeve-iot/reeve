@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -109,8 +110,69 @@ public sealed partial class PluginRepositoriesApiTests
         await AssertRefusedAsync(differs, HttpStatusCode.Conflict, "install_pool_differs");
     }
 
-    private Task<HttpResponseMessage> InstallAsync(Guid repoId, string version, string? poolId) =>
-        client.PostAsJsonAsync(
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [UnsupportedOSPlatform("windows")]
+    public async Task An_install_or_an_update_into_a_plugin_folder_that_cannot_be_written_is_refused_naming_the_folder_and_the_setting(bool update)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "a read-only directory is how this test makes the folder unwritable, and it is POSIX modes");
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "a privileged process writes into a read-only directory");
+
+        await SeedAdministratorAsync();
+        var (repoId, version, dllBytes, _) = await SeedRepoWithReleaseAsync(useCorrectSha256: true);
+        ConfigureGitHubResponderForAssetDownload(dllBytes);
+        if (update)
+        {
+            (await InstallAsync(repoId, version, poolId: null)).StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        var folder = Directory.CreateTempSubdirectory("reeve-unwritable-plugins-").FullName;
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            using var host = factory.WithWebHostBuilder(builder => builder.UseSetting("Plugins:CustomPluginsDirectory", folder));
+            using var hostClient = host.CreateClient();
+            await factory.AwaitAppliedAsync(host.Services);
+
+            var response = await InstallAsync(repoId, version, poolId: null, over: hostClient);
+
+            response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            problem.GetProperty("errorCode").GetString().Should().Be("plugin_directory_not_writable");
+            problem.GetProperty("detail").GetString().Should()
+                .Contain($"'{folder}'")
+                .And.Contain("Plugins__CustomPluginsDirectory");
+            (await InstallationExistsAsync(fixturePluginTypeId)).Should().Be(update);
+            (await InstallFailedAuditNamesAsync("plugin_directory_not_writable")).Should().BeTrue();
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private async Task<bool> InstallationExistsAsync(string pluginTypeId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await db.PluginInstallations.AsNoTracking().AnyAsync(installation => installation.PluginTypeId == pluginTypeId);
+    }
+
+    private async Task<bool> InstallFailedAuditNamesAsync(string reason)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var failures = await db.AuditEntries.AsNoTracking()
+            .Where(entry => entry.EventType == "plugin.install.failed")
+            .Select(entry => entry.MetadataJson)
+            .ToListAsync();
+        return failures.Any(metadata => metadata is not null && metadata.Contains(reason, StringComparison.Ordinal));
+    }
+
+    private Task<HttpResponseMessage> InstallAsync(Guid repoId, string version, string? poolId, HttpClient? over = null) =>
+        (over ?? client).PostAsJsonAsync(
             $"/api/plugins/repositories/{repoId}/install",
             new InstallPluginFromRepositoryRequest(version, "Placed Instance", IsEnabled: false, AcknowledgedAnomalies: Unsigned, PoolId: poolId));
 
@@ -181,37 +243,26 @@ public sealed partial class PluginRepositoriesApiTests
         await RemovePlacementAsync(FactoryDeclaredPluginTypeId);
         await factory.AwaitAppliedAsync();
 
-        using var onlyTheAssignmentStarts = factory.WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services =>
-            {
-                foreach (var sweep in services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                    && descriptor.ImplementationType == typeof(PluginInstanceRecoveryHostedService)).ToList())
-                {
-                    services.Remove(sweep);
-                }
-            }));
-        using var slowClient = onlyTheAssignmentStarts.CreateClient();
-        await factory.AwaitAppliedAsync(onlyTheAssignmentStarts.Services);
-        await using var defaultPool = await HostedDefaultSilo.StartAsync(factory, onlyTheAssignmentStarts);
+        await using var defaultPool = await HostedDefaultSilo.StartAsync(factory, factory);
 
-        var create = await slowClient.PostAsJsonAsync(
+        var create = await client.PostAsJsonAsync(
             "/api/plugins/instances",
             new CreatePluginInstanceRequest(FactoryDeclaredPluginTypeId, "Unplaced", IsEnabled: true, new Dictionary<string, string>()));
         create.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = (await create.Content.ReadFromJsonAsync<PluginInstanceResponse>())!;
 
-        (await WaitUntilAsync(async () => (await InstanceAsync(slowClient, created.Id)).HealthStatus == "Faulted")).Should().BeTrue();
-        var faulted = await InstanceAsync(slowClient, created.Id);
+        (await WaitUntilAsync(async () => (await InstanceAsync(client, created.Id)).HealthStatus == "Faulted")).Should().BeTrue();
+        var faulted = await InstanceAsync(client, created.Id);
         faulted.HealthMessage.Should().Be(
             $"The plugin type '{FactoryDeclaredPluginTypeId}' is not assigned to a pool, so it does not run. Assign it to a pool in Settings > Plugins > Pools (plugin_type_unplaced).");
-        var pluginManager = onlyTheAssignmentStarts.Services.GetRequiredService<IPluginInstanceManager>();
-        pluginManager.GetPlugin(created.Id).Should().BeNull("the type is unplaced and this host runs no sweep that could start it");
+        var pluginManager = factory.Services.GetRequiredService<IPluginInstanceManager>();
+        pluginManager.GetPlugin(created.Id).Should().BeNull("the type is unplaced");
 
-        var assign = await slowClient.PutAsync($"/api/plugins/pools/{PoolSeeding.DefaultPoolId}/types/{FactoryDeclaredPluginTypeId}", null);
+        var assign = await client.PutAsync($"/api/plugins/pools/{PoolSeeding.DefaultPoolId}/types/{FactoryDeclaredPluginTypeId}", null);
         assign.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         (await WaitUntilAsync(() => Task.FromResult(pluginManager.GetPlugin(created.Id) is not null))).Should().BeTrue(
-            "this host runs no sweep, so only the start after the assignment can have started the instance");
+            "the assignment starts the instance");
     }
 
     [Fact]

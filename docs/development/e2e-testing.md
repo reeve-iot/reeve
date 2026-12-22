@@ -257,8 +257,10 @@ test as `refused-command-attempts`.
 One spec runs an action flow of a pooled type while the type scope of its step and the instance are on different silos.
 The type is the probe fixture (`deploy/e2e/probe-plugin`, type id `e2e.probe`), which the job builds with the fixture's
 `build.sh` and pushes to the mirror with `deploy/e2e/push-probe-plugin.sh`. Its action `probe` does not answer until its
-action `release` has run on the same instance: a scope exists only while a step runs, so the spec reads where the pool
-holds both (`GET /api/test/pools/{poolId}/placement`) while the step is held.
+action `release` has run on the same instance, and one `release` frees one step. A scope exists only while a step runs,
+so the spec holds three steps of one instance at once and reads where the pool holds their scopes and the instance
+(`GET /api/test/pools/{poolId}/placement`). When all three scopes share the instance's silo, it tries again with a new
+instance.
 
 **A change whose behaviour depends on the number of pool or backend replicas tags its specs `@replicas`**, in the test
 title (`test('... @replicas', ...)`), and the spec must also pass on compose, which runs everything. A spec that merely
@@ -370,7 +372,7 @@ one before running.
 
 | Endpoint | Effect |
 | --- | --- |
-| `POST /api/test/reset` | Truncates application and auth data except the migration ledger, clears cached sessions, disables the preserved plugin instance rows (the platform-owned one aside) so the recovery sweep restarts nothing, stops running plugin instances so no stale loop writes device metadata, waits for the outage records those stops queue, and leaves each spec to enable the instance it needs. It takes every table's exclusive lock without waiting and, when one is held, releases the rest and waits for that one alone, so it never holds a table a concurrent reader needs next. It then re-runs the initializer to restore migration-seeded rows and the bootstrap administrator, and resets the clock |
+| `POST /api/test/reset` | Truncates application and auth data except the migration ledger, clears cached sessions, disables the preserved plugin instance rows (the platform-owned one aside) so no pool starts them again, stops running plugin instances so no stale loop writes device metadata, waits for the outage records those stops queue, and leaves each spec to enable the instance it needs. It takes every table's exclusive lock without waiting and, when one is held, releases the rest and waits for that one alone, so it never holds a table a concurrent reader needs next. It then re-runs the initializer to restore migration-seeded rows and the bootstrap administrator, and resets the clock |
 | `POST /api/test/clock` | Stops the clock at an absolute instant, body `{ "nowUtc": "…" }` |
 | `POST /api/test/clock/reset` | Makes the clock follow the real time again |
 | `POST /api/test/time/advance?seconds=N` | Stops the clock at its current answer plus `N` seconds |

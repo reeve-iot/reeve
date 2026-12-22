@@ -6,9 +6,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
+using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -34,6 +36,7 @@ public sealed class TestController : ControllerBase
     private readonly ReeveDbContext _dbContext;
     private readonly ReeveDatabaseInitializer _initializer;
     private readonly IPluginInstanceManager _pluginInstanceManager;
+    private readonly ILogger<TestController> _logger;
     private readonly IConnectionMultiplexer _redis;
     private readonly IMemoryCache _cache;
     private readonly WorkloadsStoreOptions _workloadsStore;
@@ -47,6 +50,7 @@ public sealed class TestController : ControllerBase
         ReeveDbContext dbContext,
         ReeveDatabaseInitializer initializer,
         IPluginInstanceManager pluginInstanceManager,
+        ILogger<TestController> logger,
         IConnectionMultiplexer redis,
         IMemoryCache cache,
         WorkloadsStoreOptions workloadsStore,
@@ -59,6 +63,7 @@ public sealed class TestController : ControllerBase
         _dbContext = dbContext;
         _initializer = initializer;
         _pluginInstanceManager = pluginInstanceManager;
+        _logger = logger;
         _redis = redis;
         _cache = cache;
         _workloadsStore = workloadsStore;
@@ -99,8 +104,12 @@ public sealed class TestController : ControllerBase
     {
         var preserveSubstrate = !string.Equals(scope, "all", StringComparison.OrdinalIgnoreCase);
 
+        var running = await _dbContext.PluginInstances
+            .Where(instance => instance.IsEnabled && instance.PluginTypeId != SeedIds.SystemPluginTypeId)
+            .Select(instance => instance.Id)
+            .ToListAsync(cancellationToken);
         await DisablePluginInstancesAsync(cancellationToken);
-        await _pluginInstanceManager.StopAllAsync(cancellationToken);
+        await Task.WhenAll(running.Select(instanceId => StopPluginInstanceAsync(instanceId, cancellationToken)));
         await _outageDrain.WhenAppliedAsync(cancellationToken);
 
         var workloadInstances = $"'{_workloadsStore.Schema}.workload_instances'";
@@ -221,6 +230,18 @@ public sealed class TestController : ControllerBase
 
         await _dbContext.PluginPoolAssignments.ExecuteDeleteAsync(cancellationToken);
         await _dbContext.PluginPools.Where(pool => pool.Id != DefaultPoolId).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    private async Task StopPluginInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _pluginInstanceManager.StopInstanceAsync(instanceId, cancellationToken);
+        }
+        catch (Exception exception) when (exception is PluginPoolUnreachableException or PluginOperationUnconfirmedException)
+        {
+            _logger.LogWarning(exception, "The reset could not confirm the stop of plugin instance {InstanceId}.", instanceId);
+        }
     }
 
     private Task DisablePluginInstancesAsync(CancellationToken cancellationToken) =>
