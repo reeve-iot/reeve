@@ -24,7 +24,6 @@ namespace Reeve.Api.Controllers;
 [ApiController]
 [Route("api/admin/recovery")]
 [AllowWhenFenced]
-[SkipReadIndex]
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 [Authorize(Policy = PermissionCodes.HomeManage)]
 [NoResponseCompression]

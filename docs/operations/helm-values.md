@@ -815,7 +815,7 @@ With `backend.strategy: Recreate` no pod of the old build is running by then.
 
 - The liveness probe (`/health/live`) checks that the pod is alive.
 - The readiness probe (`/health/ready`) covers the primary database and the cluster library's check, which passes while
-  the replica serves (it has joined and applied what was acknowledged). The synchronous-replication check only warns and
+  the replica serves (it has joined and is not fenced). The synchronous-replication check only warns and
   never takes a pod out. A replica that is loading, fenced or running in safe mode is out of rotation, and a lone
   safe-mode replica leaves the Service without an endpoint, see
   [Troubleshooting](troubleshooting.md#a-single-replica-in-safe-mode-on-kubernetes). Redis and

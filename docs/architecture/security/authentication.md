@@ -526,9 +526,9 @@ when the session holds a refresh token and has not synced in the last five minut
 passes through Reeve's own second factor keeps the provider, refresh token and access-token expiry in the
 second-factor challenge, and the session the TOTP, backup-code or passkey door opens carries them, so it
 syncs and ends at the provider's refusal like one opened straight from the callback. Those session-local
-tests come before any database read. Each request reads the `oidc` state from its pinned generation to
+tests come before any database read. Each request reads the `SignIn` configuration group in memory to
 rule out providers that do not sync roles. A sync that proceeds reads the settings from PostgreSQL. When a
-provider is added, removed, or its issuer or metadata address changes, reconciliation drops that
+provider is added, removed, or its issuer or metadata address changes, each replica drops that
 provider's cached provider document.
 
 ### A session's refresh runs once and ends the session only on a refusal

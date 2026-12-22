@@ -167,7 +167,7 @@ instead of de-duplicating commands. See
   relay.
 - Configuration and exposure changes do not travel on the bus. Every replica reads them through `IConfigView<>`, and
   `Changed` of the view wakes the link owner's configuration pass and rebuild.
-  See [Configuration-derived state is read through a generation](../architecture/constraints.md#configuration-derived-state-is-read-through-a-generation).
+  See [Configuration is read from the state in memory](../architecture/constraints.md#configuration-is-read-from-the-state-in-memory).
 
 The owner rebuilds the exposure gate when the state of the bridge, the devices or the access rules changes, or a plugin
 grant does. A rebuild takes each state once at its start, and changes that arrive while it runs lead to one more
@@ -458,5 +458,5 @@ Structural limits:
 - [matter-vendor-clusters.md](matter-vendor-clusters.md): the vendor clusters the bridge serves.
 - [Matter controller](matter-controller.md): the other direction.
 - [integrations.md](../architecture/integrations.md): sidecars and the session plane.
-- [cluster.md](../architecture/cluster.md): owned units, generations and the cluster bus the bridge relies on.
+- [cluster.md](../architecture/cluster.md): owned units and the cluster bus the bridge relies on.
 - [camera-media.md](../architecture/camera-media.md): the camera media proxy the bridge pulls from.

@@ -155,9 +155,9 @@ midnight: it grants from the start to midnight on its own day and from midnight 
 so a Monday 22:00–06:00 window grants Monday night and Tuesday morning, not Monday morning, and a Sunday
 window continues into Monday. The admin editor accepts such windows and marks their end as the next day. A
 household time zone the host cannot resolve, or no home row, puts every time-windowed device and scene
-outside its windows; access without windows is unaffected. The access check and the reconciler log an
+outside its windows; access without windows is unaffected. The access check and the load of the `access` state log an
 error naming the zone, at most once per zone every 15 minutes on each replica; the realtime and command
-paths decide from the `access` state the reconciler built, so its log covers them.
+paths decide from the loaded `access` state, so its log covers them.
 
 One evaluator is shared by the domain check, the database-side accessible-devices filter and the point
 check, so the list, the detail read and the command path can never disagree about who may act.
@@ -253,7 +253,7 @@ history or push, as if it carried a `Hidden` override; their own presence device
 explicit override on a presence device still decides for that user. The access state applies the rule to the
 access context, the device audience, the device filter and the point check, so device lists, history, alerts and
 room subscriptions follow it as well. The access state
-rebuilds asynchronously from change capture, so until that rebuild lands a new presence device has the default
+is reloaded after the report has committed, so until that load is done a new presence device has the default
 audience: reads and the push of a second report reach every active holder of `devices.view` or `devices.control`.
 Only the push of the report that creates the device is suppressed.
 
@@ -274,10 +274,11 @@ Permission checks, device and scene lists, reads, commands, camera, analytics, u
 are decided by the `access` state, and a realtime push goes to the audience it holds for the device. The state holds
 the users with their status, role names and role permission codes, their device and scene overrides and time
 windows, the owners of presence devices, and the personal access tokens that are not revoked with their expiry
-([constraint](../constraints.md#access-data-is-read-from-the-access-state)). The state is rebuilt from
-PostgreSQL after any access change and replaces the previous one on every replica; a request or a hub
-invocation reads the state of its pinned generation, so a change acknowledged to its writer is visible on
-every serving replica from then on, and none of it is re-read from PostgreSQL per request. Two questions still go
+([constraint](../constraints.md#access-data-is-read-from-the-access-state)). The state is reloaded from
+PostgreSQL after any access change and replaces the previous one on every replica, and none of it is re-read from
+PostgreSQL per request. A right that is taken away stops working at once on the replica that saved the change and within
+moments on the others; [the limits](../cluster.md#configuration-writes) are 60 seconds after a lost message and, for a
+replica cut off from the database, as long as the cut lasts. Two questions still go
 to PostgreSQL, because they guard a write: which permissions an administrator may grant, and whether they may manage
 a given user.
 

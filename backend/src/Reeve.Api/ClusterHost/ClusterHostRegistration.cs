@@ -56,7 +56,7 @@ internal static class ClusterHostRegistration
         services.AddSingleton<IHostWindowCheck, HostWindowCheck>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ClusterOptions>,
             Reeve.Infrastructure.Cluster.ReplicaStatus.ReeveStatusTimingValidator>());
-        services.AddReeveClusterAspNetCore(options => options.WriteError = ReeveClusterErrorWriter.WriteAsync);
+        services.AddSingleton<ClusterConnections>();
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>());
         services.AddClusterMutex(configuration);
         services.AddOidcRefreshLease();

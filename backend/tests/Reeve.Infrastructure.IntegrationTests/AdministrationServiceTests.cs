@@ -26,7 +26,7 @@ namespace Reeve.Infrastructure.IntegrationTests;
 [Collection("InfrastructureIntegration")]
 public sealed class AdministrationServiceTests
 {
-    private static AdministrationService CreateService(ReeveDbContext dbContext, IAuthorizationService? authService = null, ISessionStore? sessionStore = null, IHubCredentialRevocationNotifier? revocations = null, Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp? followUps = null)
+    private static AdministrationService CreateService(ReeveDbContext dbContext, IAuthorizationService? authService = null, ISessionStore? sessionStore = null, IHubCredentialRevocationNotifier? revocations = null)
     {
         if (authService is null)
         {
@@ -37,7 +37,7 @@ public sealed class AdministrationServiceTests
         sessionStore ??= Substitute.For<ISessionStore>();
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Integrations.IntegrationSettingsStore>.Instance);
-        return new AdministrationService(dbContext, dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext), new Pbkdf2PasswordHasher(), new PasswordPolicyValidator(), authService, sessionStore, revocations ?? Substitute.For<IHubCredentialRevocationNotifier>(), clock, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore), new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, followUps ?? Substitute.For<Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp>(),
+        return new AdministrationService(dbContext, dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext), new Pbkdf2PasswordHasher(), new PasswordPolicyValidator(), authService, sessionStore, revocations ?? Substitute.For<IHubCredentialRevocationNotifier>(), clock, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore), new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             new Reeve.Infrastructure.Locations.UserPresenceDeviceRemoval(dbContext, Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
                 Substitute.For<Reeve.Application.Devices.ILogicalDeviceRealtimeNotifier>(), Substitute.For<Reeve.Infrastructure.Devices.IDeviceHistorySweepSignal>(),
                 Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>()));
@@ -1242,9 +1242,9 @@ public sealed class AdministrationServiceTests
     [Theory]
     [InlineData("Camera", 2)]
     [InlineData("Light", 0)]
-    public async Task Device_access_writes_on_a_camera_end_the_users_open_streams_once_acknowledged(string deviceType, int expectedHints)
+    public async Task Device_access_writes_on_a_camera_end_the_users_open_streams(string deviceType, int expectedHints)
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(Device_access_writes_on_a_camera_end_the_users_open_streams_once_acknowledged) + deviceType);
+        using var dbContext = TestDbContextFactory.Create(nameof(Device_access_writes_on_a_camera_end_the_users_open_streams) + deviceType);
         var now = DateTimeOffset.UtcNow;
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, now);
         var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, now);
@@ -1252,17 +1252,12 @@ public sealed class AdministrationServiceTests
         LogicalDeviceTestBuilder.AddLogicalDevice(dbContext, deviceId, $"zigbee/stream-end-{deviceType}", "Device", deviceType, null, DeviceAvailability.Online, now);
         await dbContext.SaveChangesAsync();
         var revocations = Substitute.For<IHubCredentialRevocationNotifier>();
-        var pending = new List<Func<Task>>();
-        var followUps = Substitute.For<Reeve.Application.Abstractions.IAcknowledgedWriteFollowUp>();
-        followUps.AfterAcknowledgementAsync(Arg.Do<Func<Task>>(pending.Add)).Returns(Task.CompletedTask);
-        var service = CreateService(dbContext, new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), new TestClock(now)), revocations: revocations, followUps: followUps);
+        var service = CreateService(dbContext, new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), new TestClock(now)), revocations: revocations);
 
         await service.UpdateUserDeviceAccessAsync(admin.Id, member.Id, deviceId, new UpdateUserDeviceAccessRequest("Hidden"));
         await service.SetUserDeviceTimeWindowsAsync(admin.Id, member.Id, deviceId,
             new SetDeviceAccessTimeWindowsRequest(new[] { new DeviceAccessTimeWindowRequest("Monday", "08:00", "17:00") }));
 
-        await revocations.DidNotReceive().RevokeUserAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-        foreach (var followUp in pending) await followUp();
         await revocations.Received(expectedHints).RevokeUserAsync(member.Id, Arg.Any<CancellationToken>());
         await revocations.DidNotReceive().RevokeUserAsync(admin.Id, Arg.Any<CancellationToken>());
     }

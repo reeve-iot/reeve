@@ -12,7 +12,6 @@ namespace Reeve.Api.Controllers;
 [ApiController]
 [Route("api/client-config")]
 [AllowWhenFenced]
-[SkipReadIndex]
 [AllowAnonymous]
 public sealed class ClientConfigController(ErrorReportingOptions errorReporting, IAppVersionProvider appVersion)
     : ControllerBase

@@ -135,7 +135,7 @@ the token's scope, answers 404 on both routes. A merge or a model collapse drops
 
 - Names change only through change tracking ([constraints](constraints.md#device-names-change-only-through-change-tracking)).
   One EF interceptor validates every rename the save makes and wakes the helpers a committed rename broke, so a new write
-  site cannot forget either. Cluster change capture is registered after it.
+  site cannot forget either. The interceptor that announces configuration changes is registered after it.
 - Device names have one writer. A metadata form that also carried the name would revert a rename behind a success
   response.
 - Per-capability friendly names and critical-capability keys must hold no control characters and fit their column, so a bad
@@ -559,7 +559,6 @@ transaction it was handed. A new writer of several workflow or automation rows m
 - Rewrites touch only drafts. A published version is immutable. A draft that gains a reference after locking, or one the
   model no longer reads, is skipped, logged and reported, and never fails the collapse. Rewrites are all-or-nothing per
   trigger or block and do not touch wired ports.
-- Writes that change capture cannot see append their change-log entries once, as the gate's last statement before commit.
 - A re-home commits alone. Any collapse it rides on is queued in the same transaction as a job that later runs,
   idempotently, against whichever device then owns the source. A deferred collapse that keeps failing raises
   `device.collapse_stuck` per collapse row after five attempts.
@@ -624,7 +623,7 @@ one query per request and name a replacement only if the caller can view it.
 - The vendor-shaped `core.device_capabilities` rows are derived from the canonical descriptor. Only `Enum`, `OpenEnum` and
   `TokenSet` carry allowed values. An operator-set friendly name survives. A source's report removes only the rows of keys
   no source of the device declares, so on a merged device one source's discovery keeps the other sources' rows.
-- The device reconciler state is one immutable value, so readers never lock. A change in a device's id is always
+- The device state held in memory is one immutable value, so readers never lock. A change in a device's id is always
   announced, because the Matter bridge rebuilds on every one.
 - The per-device exposure document is shared by plugin metadata writes and the Matter bridge. Each writer owns its
   top-level keys and writes one key at a time with an atomic upsert, so concurrent writers on any replica cannot drop each

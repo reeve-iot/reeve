@@ -32,7 +32,7 @@ version every plugin manifest declares, and the plugin index.
 |---|---|---|
 | reeve | platform | the backend, the clients, the Matter bridge, the deployment artefacts |
 | [reeve-sdk](https://github.com/reeve-iot/reeve-sdk) | library (NuGet, npm) | the plugin SDK: the ABI packages a plugin compiles against, the adapter and discovery protocols, the packaging contract, the `reeve-plugindev` tool, the plugin template, the test kit; one version line, which a manifest's `minSdkVersion` names |
-| [reeve-cluster](https://github.com/reeve-iot/reeve-cluster) | library (NuGet) | single-replica semantics over 1..N replicas on one PostgreSQL: membership, placed units, held slots, the change log ([cluster](cluster.md)) |
+| [reeve-cluster](https://github.com/reeve-iot/reeve-cluster) | library (NuGet) | single-replica semantics over 1..N replicas on one PostgreSQL: membership, placed units, held slots ([cluster](cluster.md)) |
 | [reeve-workloads](https://github.com/reeve-iot/reeve-workloads) | library (NuGet) | the workload engine: manifest grammar, providers, reconciler ([workloads](workloads.md)) |
 | [reeve-workflow](https://github.com/reeve-iot/reeve-workflow) | library (NuGet, npm) | the workflow engine and the graph editor ([automation](automation.md)) |
 | [reeve-pipeline](https://github.com/reeve-iot/reeve-pipeline) | library (NuGet) | ordered stages with compensation, walked from a durable journal (the plugin update pipeline) |

@@ -61,12 +61,12 @@ internal static class HealthRegistration
         app.MapHealthChecks("/health/live", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("live")
-        }).AllowWhenFenced().SkipReadIndex();
+        }).AllowWhenFenced();
         app.MapHealthChecks("/health/ready", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("ready"),
             ResponseWriter = ReadinessResponse.WriteAsync
-        }).AllowWhenFenced().SkipReadIndex();
+        }).AllowWhenFenced();
 
         app.MapHealthChecks("/health/details", new HealthCheckOptions
         {
@@ -85,6 +85,6 @@ internal static class HealthRegistration
                     secretDiagnostics.UnresolvedReferencesAsOf);
                 await context.Response.WriteAsJsonAsync(response, response.GetType());
             }
-        }).AllowWhenFenced().SkipReadIndex();
+        }).AllowWhenFenced();
     }
 }

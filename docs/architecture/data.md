@@ -473,12 +473,12 @@ Every read-after-create target stays on the primary, which is why no read-your-w
 semantics, not by HTTP verb: several replica-safe analytics endpoints are writes in shape only. The replica gets its
 own, smaller connection pool, and its health check is degraded-tagged and asserts the endpoint is in recovery.
 
-**A replica's copy of access data is derived from one state, not bounded by time.** Access checks read the `access`
-state of the cluster library, which a reconciler rebuilds in full after any access change, and a write is acknowledged
-once every serving replica has applied it or fenced, so a revoked grant is honoured as soon as the write is
-acknowledged ([rule](constraints.md#access-data-is-read-from-the-access-state)). A replica without a loaded state
-refuses an access check with `ConfigurationNotLoadedException`. The push audience of a device is part of the same
-state; see [authorization](security/authorization.md).
+**A replica's copy of access data is one state.** Access checks read the `access` state, which a replica reloads in full
+after any access change ([rule](constraints.md#access-data-is-read-from-the-access-state)). A revoked grant is honoured at
+once on the replica that saved it and within moments on the others. After a lost message that takes up to 60 seconds, and a
+replica cut off from the database keeps its last state ([limits](cluster.md#configuration-writes)). A replica without a loaded
+state refuses an access check with 503. The push audience of a device is part of the same state; see
+[authorization](security/authorization.md).
 
 ## Object storage
 
@@ -519,12 +519,12 @@ provider is state, not configuration. The kinds are:
   instance belongs to a provider name, not to a kind. Providers live in `core.object_storage_providers` (name, kind,
   settings without the secret, the secret encrypted under the runtime-settings purpose). A list
   edit reaches every replica as a change of the group `ObjectStorage`, and the singleton the gate and
-  the backends read is installed by the reconciler's deferred step (and by the boot check). The gate and the backends read
+  the backends read is installed when the group has loaded (and by the boot check). The gate and the backends read
   that singleton, the admin page and the refusals read the table under the migration mutex, and
   `IFeatureConfig<ObjectStorageConfig>` (feature key `object-storage`) serves `EnsureWritable()` and, when the feature is
   managed, the managed list.
 - Managed list. When the deployment declares `Managed:ObjectStorage` the list comes from that section alone: the
-  table is neither read nor written, the reconciler publishes nothing, and the same singleton is installed from the
+  table is neither read nor written, and the same singleton is installed from the
   section at boot and on every valid reload, so the gate and the backends read the managed list live (a changed
   credential, region or plain secret key applies on the next call). Add, edit and remove are refused with
   `feature_managed`; switching, the migration and purge stay state and work on the managed list. The list must hold the

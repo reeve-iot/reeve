@@ -76,7 +76,6 @@ public sealed class SystemStatusController(
 
     [HttpGet("status")]
     [AllowWhenFenced]
-    [SkipReadIndex]
     [ProducesResponseType<SystemStatusResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<SystemStatusResponse>> Status(CancellationToken cancellationToken)
     {
@@ -278,7 +277,6 @@ public sealed class SystemStatusController(
 
     [HttpGet("replicas/{replicaId}/logs")]
     [AllowWhenFenced]
-    [SkipReadIndex]
     [Authorize(Policy = PermissionCodes.HomeManage)]
     [ProducesResponseType<SystemReplicaLogsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

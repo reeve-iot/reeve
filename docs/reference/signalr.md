@@ -57,13 +57,11 @@ realtime at all, because the hubs offer the WebSocket transport only.
 
 In the web application every hub connection is built by `hubConnectionBuilder` in `frontend/src/lib/hubConnection.ts`.
 The Android app's `SignalRDeviceHubConnectionFactory` sets the same two options (WebSockets only, negotiation skipped).
-Every hub accepts WebSockets only, so a client cannot fall back to server-sent events or long polling. The cluster
-library tracks every hub connection, and `ReeveFenceSink` aborts them when the replica is fenced.
+Every hub accepts WebSockets only, so a client cannot fall back to server-sent events or long polling. `OpenWebSocketTracking`
+keeps the list of open WebSockets, and `ReeveFenceSink` aborts them when the replica is fenced.
 
-A hub call the cluster refuses rejects with a `HubException` carrying `replica_not_serving`, `replica_fenced`,
-`replica_behind` or `write_refused`. The web application stops that connection (`stopOnClusterRefusal`) and its
-restart loop (`createRestartLoop`) reconnects, normally to another replica. The device, admin, workflow and
-workflow-debug hubs use that loop. It starts a closed connection every 5 s plus up to 1 s of random delay, at once
+When a connection closes, the web application's restart loop (`createRestartLoop`) reconnects, normally to another
+replica. The device, admin, workflow and workflow-debug hubs use that loop. It starts a closed connection every 5 s plus up to 1 s of random delay, at once
 when the browser comes back online, and never gives up.
 
 ## Delivery
@@ -77,13 +75,12 @@ Every connection joins its user's group (`user_{userId}`) on connect, and every 
 those groups, never to a connection id: a per-connection send reaches only the connections on the replica that
 raised the event, while a group send crosses replicas through the backplane.
 
-The notifier asks for the device's viewers in the `access` state of the generation it reads: a request or hub
-invocation reads its pin, and background ingest pins for that one push. The audience is built with the state, not
-cached on its own, so an acknowledged change to a role, override or user status filters the next push on every serving
-replica. Each audience carries its viewers' group-name list, shared by every device with the same viewer set, so an
+The notifier asks for the device's viewers in the `access` state the replica holds at that moment. The audience is
+built with the state, not cached on its own, so a change to a role, override or user status filters the next push of
+every replica that has loaded it. Each audience carries its viewers' group-name list, shared by every device with the same viewer set, so an
 event goes out in **one** `Clients.Groups(list)` call and is serialized once, not once per authorized user. A device
 no override names reaches the default audience, so a device created a moment ago is delivered. One nobody may see
-sends nothing, and so does a replica that does not serve a configuration generation: the push is skipped, not queued.
+sends nothing, and so does a replica that has not loaded the `access` state: the push is skipped, not queued.
 
 ## Client rules
 

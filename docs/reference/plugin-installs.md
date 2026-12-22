@@ -442,7 +442,7 @@ reinstall of the installed version and a type with fewer than three versions del
 not a version is never deleted.
 
 Each replica owns its plugin install root and prunes only that root. Only this process writes it: an install, the
-apply of an install from the plugin_type generation and a roll turn's apply run under the type's in-process install gate, so the disk
+apply of an install made on another replica and a roll turn's apply run under the type's in-process install gate, so the disk
 pass needs no knowledge of other replicas. The uninstall's directory delete runs without the gate, after the record is
 gone, and the boot re-pull finishes before any pass can start; neither changes what a pass decides.
 
@@ -462,7 +462,7 @@ A disk pass runs once per completed update per replica, and it waits for the wri
    records named before.
 
 - The install root, after this replica has finished its own update. Each replica prunes its own root at the end
-  of its roll turn (an update with a workload walk), after its generation's apply of an install, or after an in-place
+  of its roll turn (an update with a workload walk), after its apply of an install made on another replica, or after an in-place
   install it served itself, detached from the request; an update that needs a restart counts, as its record is committed
   and the replaced version is kept. Only the directories under the record's repository whose manifest names the type are
   considered, so a type that moved to another repository leaves the old repository's directories until it is uninstalled.
@@ -505,7 +505,7 @@ back to the plugin's repository only when there is no usable object — no objec
 bytes, bytes that do not hash to the key they were asked for, a copy that does not yield the declared
 entry asset, or a record naming no digest or no usable manifest. A repository fall-back re-populates
 the object on its way out, so the next replica does not pay the same download. A peer receiving an
-install applied from the plugin_type generation takes the same path. If neither source can produce the
+install made on another replica takes the same path. If neither source can produce the
 artifact, that plugin stays absent (fail-open) until one of them can.
 
 Removing a repository does not strand what it installed. Deleting a repository removes its release rows and leaves
@@ -523,9 +523,9 @@ install time was `Verified`; otherwise the file just written is deleted and the 
 `signature_required`. That stand-in reads a recorded verdict rather than re-verifying, so a signing key
 revoked since the install is not reflected in it.
 
-Installs and uninstalls reach every replica through the plugin_type generation, described under
+Installs and uninstalls reach every replica as a change of the plugin configuration, described under
 [Cross-replica convergence](plugins.md#cross-replica-convergence). Creating, deleting, enabling or disabling an instance
-is still fanned out to peers; a peer applies the instance row it reads, not the message. A create on a replica that has not loaded an
+reaches them the same way. A create on a replica that has not loaded an
 installed type yet applies the install there first and answers 503 if the
 type is still not registered after `Plugins:TypeCatchUpTimeout`, or 404 at once when that activation
 finished without registering it. The 404 classification uses a registry mark keyed by the installed
@@ -533,7 +533,7 @@ version. Boot-seeded and hot registration-only types carry
 the version they were observed at. A mark from an older version cannot make a newly installed version
 look absent, so a replica that declined the new native registration reports the type as not runnable
 here instead. A native decline leaves the existing mark alone; a successful factory registration
-clears it. The catch-up and the generation's apply of one type take the same gate, so the second finds the type registered
+clears it. The catch-up and the apply that follows a change of one type take the same gate, so the second finds the type registered
 and does nothing. Neither activates a type that has an open update: during a rolling update a replica not yet rolled keeps
 serving the version registered there, and one with no version registered answers 503 `PLUGIN_TYPE_NOT_LOADED`, so the new
 version arrives only with the replica's own turn. Starting, resuming and submitting a config or
@@ -544,10 +544,10 @@ loaded the flow's type. These resolutions wait for the boot start pass to finish
 *Rejected* marker; a start or reload on any replica can write *Backend too old*. Roll the deployment to converge
 plugin code globally.
 
-The type catalog and the permissions panel use the serving request's pinned `plugin_type` state: an uninstalled type is
+The type catalog and the permissions panel use the plugin configuration the serving replica holds: an uninstalled type is
 hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from
-the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type the
-pinned state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. An
+the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type that
+state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. An
 uninstall unregisters the trigger types of a type, and the trigger host stops every trigger of
 them that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on
 each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each
@@ -575,7 +575,7 @@ A start or reload that fails at the installed version can leave no install marke
 [the table of an install's
 outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)).
 The instance's health reads *Faulted* with the failure's reason, and the pool's supervisor retries the
-start with back-off. A peer applying an install applied from the generation writes no *Requires
+start with back-off. A peer applying an install made elsewhere writes no *Requires
 restart* and no *Rejected* marker, and points at the instance's health on that replica with a warning when an activation
 that ran did not succeed; one that never ran only logs.
 
@@ -600,7 +600,7 @@ An uninstall tombstone is positive evidence. The operator uninstall writes a nor
 to `core.plugin_uninstall_tombstones` in the same save that removes its installation rows. Every path
 that writes an installation record clears that type's tombstone in the same save. A replica's recovery
 pass considers only a loaded registration whose manifest is under the reportable install root and
-whose type has a tombstone but no installation row. The plugin_type generation hands every such type to the sweep, and
+whose type has a tombstone but no installation row. The plugin configuration hands every such type to the sweep, and
 the sweep re-reads the tombstone under the locks before it deletes. A failed read changes nothing. If the install root
 is also the bundled root, the sweep is disabled.
 
@@ -617,6 +617,6 @@ both, remove the artifact directory by hand and restart the replica.
 
 The origin replica can crash mid-uninstall. The records and the tombstone commit before the artifact is deleted: a
 process killed between the two leaves the rows gone cluster-wide and the artifact on the origin's disk. The retry does not
-help, because there is no installation record left to remove: `DELETE` answers 404. Every replica's generation still
+help, because there is no installation record left to remove: `DELETE` answers 404. The plugin configuration of every replica still
 carries the tombstone, so each removes its own artifact and registration; the origin does so at its next boot.
 

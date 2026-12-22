@@ -789,8 +789,8 @@ unavailable, including CloudNativePG's own restart of it during an operator upgr
 - **No extra role for the application.** The library's synchronous-replication check reads only what every
   role may read; the application role needs no `pg_read_all_stats` and should not hold it.
 - **A failover is a short pause.** The library detects the promotion within about the renewal interval
-  plus its timeout, 6 s with the defaults, then fences and rejoins with a full load; the pause lasts until
-  that load ends.
+  plus its timeout, 6 s with the defaults, then fences and rejoins; the pause lasts until
+  it has rejoined.
 
 A read replica for the read context is optional (`ConnectionStrings:ReplicaDatabase`, the `-ro` Service);
 see [Database](configuration.md#database).

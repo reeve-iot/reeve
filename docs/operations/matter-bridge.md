@@ -157,8 +157,8 @@ commissioned is healthy, awaiting commissioning. The integration status on that 
 `GET api/integrations`) of an enabled bridge is `ConfiguredNotChecked`, shown as Configured (not checked),
 with no last-successful-check time, because saving the settings does not contact the bridge; a disabled
 bridge is Not configured. On a multi-replica backend, saved settings and identity
-changes apply on the replica holding the Matter link when the `matter_bridge` configuration generation
-reaches it, and at the latest at its 30-second configuration pass.
+changes apply on the replica holding the Matter link when that replica has reloaded
+them, and at the latest at its 30-second configuration pass.
 
 The page shows two panels. **Readiness checks** are what the backend evaluates, and a fail there gates
 discovery: the bridge has an identity to act as, and some backend replica holds the single-owner link.

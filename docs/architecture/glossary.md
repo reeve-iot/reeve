@@ -145,8 +145,8 @@ devices, settings and health show up in the home.
 **Plugin type** — the identity a plugin declares. Permission grants are keyed to it, and peer calls
 address it. **Plugin instance** — one configured, running copy of a type; the unit of settings, health,
 issues, views, sidecars and tokens. **Dispatch check** — the test a replica applies before handing a running plugin instance to a
-request or to background work: the pinned generation must hold an enabled row for it, at a configuration revision the running
-copy has reached. A refusal reads as "not running".
+request or to background work: the replica must be eligible for work, and the instance must run in the pool its type is
+assigned to. A refusal reads as "not running".
 
 **Manifest** — the plugin's declaration: entry assembly, requested permissions and hosts,
 compatibility range, optional signature, discovery matchers, configuration schema, and any workload
@@ -287,9 +287,9 @@ a lease refuses to start (exit code 76); a refusal is not a boot failure and nev
 
 **Full-stop release** — a release whose `RollFrom` is its own core, because its change cannot overlap an older build (a hot-table index build, a frozen name renamed, a library jump that does not roll): every build in the old fleet stops before the first new replica starts.
 
-**Hot table** — a table every replica writes continuously (the telemetry hypertables, the workflow journal, the change log); building an index on one or rewriting it locks every replica's writes, so it is a full-stop release.
+**Hot table** — a table every replica writes continuously (the telemetry hypertables, the workflow journal); building an index on one or rewriting it locks every replica's writes, so it is a full-stop release.
 
-**Frozen name** — a name two builds share by spelling (a change-log type, a unit kind, an Ask kind, a bus channel, a claim or slot key formula, a hub method); renaming it is a full-stop release.
+**Frozen name** — a name two builds share by spelling (a unit kind, an Ask kind, a bus channel, a claim or slot key formula, a hub method); renaming it is a full-stop release.
 
 **Session plane** (workload gateway) — the backend-terminated WebSocket over which a sidecar talks to
 the backend. The authority on whether a workload is present.
@@ -320,18 +320,11 @@ Bluetooth bind keys. Never auto-deleted, matched by label, single-owner.
 **Adoption** — binding pre-existing labelled resources to a new workload instance after ownership
 evidence is verified.
 
-**Change log** — the cluster library's record of configuration changes: one entry per changed aggregate type and key,
-appended in the transaction that commits the change. **Reconciler** — Reeve's code that rebuilds one aggregate type's
-state from a database snapshot and schedules the work that converges components from it. **Generation** — a replica's
-immutable set of those states, one per type; a request reads the generation it pinned at admission.
+**Configuration group** — a part of the configuration (the devices, the access data, the workflows) that a replica loads,
+holds in memory and replaces as a whole. A change reloads it on every replica, and so does a check once a minute.
 
-**Write acknowledgement** — the cluster library's confirmation that every serving replica has applied a configuration
-write. The write's request is answered after it, or with `202 write_unconfirmed` when the wait runs out.
-
-**Fenced replica** — a replica that has stopped serving because a fact about itself, its lease or its applier, says it
-cannot keep the acknowledgement's promise. It refuses requests outside a small reachable set and rejoins with a full
-load. **Skip** — an operator's decision, opened with `--cluster-skip`, to let replicas pass change-log entries of one type
-that its reconciler cannot apply.
+**Fenced replica** — a replica that has stopped its exclusive work because its lease could not be renewed, a fatal fault
+occurred or the database moved to a new timeline. It fails its readiness check and rejoins by itself.
 
 **Running replica** — one whose member row in the cluster library reads `joining` or `active` with a valid lease, or
 `fenced`. A stopped replica keeps a `draining` row and a crashed one an expired lease, and neither is running.

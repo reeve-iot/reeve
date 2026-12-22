@@ -123,7 +123,7 @@ validation is refused with the diagnostics a publish would answer. Drafts of a h
 the commit, callee first, and a refused publish leaves a draft.
 
 A workflow's folder is the `folderId` key of its host metadata (the only key accepted), a GUID in `D` form. A workflow
-with a live execution refuses deletion with 409. Each replica's `workflow` reconciler cancels the runs it held for a
+with a live execution refuses deletion with 409. After the deletion each replica cancels the runs it held for the
 deleted workflow and writes one `automation.run.cancelled_by_delete` audit entry per run.
 
 ## Automations and save-time validation
@@ -218,9 +218,9 @@ rebuilt state-change trigger's first event only seeds its last value). Run param
 match conditions and sibling sets are read from the rows when a worker takes the run up, never captured at arm time, and
 the fire-time gate refuses a run from a plugin whose type or configuration differs from the row.
 
-A sync cycle reads the enabled triggers and the device set from one generation pin
-([generations](constraints.md#configuration-derived-state-is-read-through-a-generation)). A write wakes the sync lanes
-only once the replica's generation holds it, because an earlier wake would read the old pin and arm nothing. Both lanes
+A sync cycle reads the enabled triggers and the device set from the configuration in memory
+([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)). A change wakes the sync lanes
+once the replica has loaded it, because an earlier wake would read the old state and arm nothing. Both lanes
 also sync every 30 s. A trigger plugin's `StartAsync` has 5 s: a start that has not finished is abandoned, recorded as
 failed to arm and never armed. `StopAsync` and `DisposeAsync` each have 30 s.
 
@@ -496,7 +496,7 @@ Expressions are parsed and size-checked at write time.
 - Every pass takes a per-helper PostgreSQL advisory lock before it reads the helper, its inputs and its stored value,
   because every replica runs a dispatcher and a worker. The change event is emitted after the commit, and the value is
   written only when it changed.
-- The dispatcher dispatches only when a helper in the current generation's graph depends on the device or the event
+- The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper, and never on a replica that is not serving. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.
 - Counter increments are debounced per replica (200 ms) and flushed under a per-helper cluster-wide advisory lock, so

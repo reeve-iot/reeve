@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using Reeve.Api.Controllers;
-using Reeve.Cluster.AspNetCore;
 using Reeve.Application.Devices;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Cameras;
@@ -28,7 +27,6 @@ public static partial class MatterBridgeMediaEndpoint
     {
         app.MapGet(Route, HandleAsync)
             .AllowAnonymous()
-            .AcknowledgeWrites()
             .DisableRateLimiting()
             .WithName("MatterBridgeMediaStream");
     }

@@ -66,8 +66,8 @@ A live stream (the fMP4 WebSocket, the progressive MP4, the WebRTC signalling re
 media stream) is checked once when it opens, and then registered in the replica's credential index with an
 abort, as a hub connection is ([live revocation](security/authentication.md#live-signalr-revocation)). A
 revocation hint for the viewer's session or user aborts it on whichever replica serves it; a change to the
-viewer's override or time windows on a camera publishes a user hint once the write is acknowledged (every
-serving replica has applied it), so the viewer's open streams end and a reopen is checked against the new access. When the viewer's access to the camera rests on
+viewer's override or time windows on a camera publishes a user hint once the change is saved,
+so the viewer's open streams end and a reopen is checked against the access the replica holds then. When the viewer's access to the camera rests on
 a time window, the stream is aborted when the window closes, as computed at open in the home time zone.
 Event clips and stills are bounded and are not tracked.
 

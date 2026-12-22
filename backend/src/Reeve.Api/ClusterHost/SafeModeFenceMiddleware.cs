@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Reeve.Application.Bootstrap;
 using Reeve.Cluster.AspNetCore;
 
@@ -18,7 +20,15 @@ public sealed class SafeModeFenceMiddleware(RequestDelegate next, ISafeModeState
 
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         context.Response.Headers.RetryAfter = "1";
-        return ReeveClusterErrorWriter.WriteAsync(
-            context, new ClusterHttpError(StatusCodes.Status503ServiceUnavailable, NotServing, Detail));
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status503ServiceUnavailable,
+            Title = ReasonPhrases.GetReasonPhrase(StatusCodes.Status503ServiceUnavailable),
+            Detail = Detail,
+            Instance = context.Request.Path,
+            Extensions = { ["traceId"] = context.TraceIdentifier, ["errorCode"] = NotServing },
+        };
+        return context.Response.WriteAsJsonAsync(
+            problem, options: null, contentType: "application/problem+json", cancellationToken: context.RequestAborted);
     }
 }

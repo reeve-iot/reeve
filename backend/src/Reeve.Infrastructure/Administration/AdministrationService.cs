@@ -40,7 +40,6 @@ public sealed class AdministrationService(
     ISignInMethodReader signInMethodReader,
     IFeatureConfig<HomeConfig> homeConfig,
     IDeploymentCapabilities capabilities,
-    IAcknowledgedWriteFollowUp acknowledgedWrites,
     IUserPresenceDeviceRemoval presenceDevices,
     ILogger<AdministrationService>? logger = null) : IAdministrationService
 {
@@ -735,7 +734,7 @@ public sealed class AdministrationService(
 
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.device_access.updated", UsersAuditCategory, $"Device access for user '{userId}' updated.", new { UserId = userId, LogicalDeviceId = deviceId, Mode = mode?.ToString() }));
         await dbContext.SaveChangesAsync(cancellationToken);
-        await acknowledgedWrites.AfterAcknowledgementAsync(() => EndCameraViewingAsync(userId, device.DeviceType));
+        await EndCameraViewingAsync(userId, device.DeviceType);
 
         var permissionCodes = await authorizationService.GetPermissionCodesAsync(userId, cancellationToken);
         var existingWindows = await dbContext.DeviceAccessTimeWindows
@@ -816,7 +815,7 @@ public sealed class AdministrationService(
         dbContext.DeviceAccessTimeWindows.AddRange(newWindows);
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.device_access_time_windows.updated", UsersAuditCategory, $"Time windows for user '{userId}' device '{deviceId}' updated.", new { UserId = userId, LogicalDeviceId = deviceId, Count = newWindows.Length }));
         await dbContext.SaveChangesAsync(cancellationToken);
-        await acknowledgedWrites.AfterAcknowledgementAsync(() => EndCameraViewingAsync(userId, deviceType));
+        await EndCameraViewingAsync(userId, deviceType);
 
         return newWindows
             .OrderBy(w => w.DayOfWeek)

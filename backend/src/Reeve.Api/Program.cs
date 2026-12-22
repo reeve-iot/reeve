@@ -35,7 +35,7 @@ var rollFromForTesting = rollFromIndex >= 0 ? args[rollFromIndex + 1] : null;
 const string migrateOnlyFlag = "--migrate-only";
 var joinsCluster = !args.Contains(migrateOnlyFlag) && !args.Contains(CompilationSweepCommand.Flag);
 var sweepReport = args.Contains(CompilationSweepCommand.Flag) ? CompilationSweepCommand.ClaimStandardOutput() : null;
-var clusterCommandOutput = ClusterSkipCommand.IsRequested(args) || ClusterFloorCommand.IsRequested(args)
+var clusterCommandOutput = ClusterFloorCommand.IsRequested(args)
     ? CompilationSweepCommand.ClaimStandardOutput()
     : null;
 
@@ -171,19 +171,6 @@ if (args.Contains(migrateOnlyFlag))
     }
 
     Environment.Exit(0);
-}
-
-if (ClusterSkipCommand.IsRequested(args))
-{
-    var skipScope = app.Services.CreateScope();
-    using var skipTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-    Environment.Exit(await ClusterSkipCommand.RunAsync(
-        args,
-        () => skipScope.ServiceProvider.GetRequiredService<IChangeSkip>(),
-        () => skipScope.ServiceProvider.GetRequiredService<IClusterStatus>(),
-        clusterCommandOutput!,
-        Console.Error,
-        skipTimeout.Token));
 }
 
 if (ClusterFloorCommand.IsRequested(args))

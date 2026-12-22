@@ -32,8 +32,7 @@ public sealed class AdministrationUserUpdateTests : IAsyncDisposable
         return new AdministrationService(
             _dbContext, null!, null!, _hasher, Substitute.For<IPasswordPolicyValidator>(),
             Substitute.For<IAuthorizationService>(), _sessions, _hubRevocations,
-            Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(), null!, DeploymentCapabilities.All,
-            Substitute.For<IAcknowledgedWriteFollowUp>(), Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
+            Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(), null!, DeploymentCapabilities.All, Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
     }
 
     private async Task<User> SeedUserAsync(UserStatus status = UserStatus.Active, string? passwordHash = null, bool administrator = false)

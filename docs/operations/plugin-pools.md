@@ -339,10 +339,9 @@ artifact again ([with the Manual provider](#with-the-manual-provider)). While th
 is refused with `Busy`; give it once the update ends. When an update begins between the new token and the restart,
 the pool keeps the new token but is not restarted, and the answer is `Busy` with a text that says so: give it a new
 token again once the update ends. 
-Deploying a pool, rotating its token and deleting it are configuration writes: the answer comes once every running
-backend has applied them. When that wait runs out the answer is `202 write_unconfirmed`. The change is made. How a write
-that was not confirmed behaves is described in [how configuration reaches every
-replica](running-multiple-replicas.md#how-configuration-reaches-every-replica).
+Deploying a pool, rotating its token and deleting it are configuration writes: the answer does not wait for the other
+backend replicas, which follow within moments ([how configuration reaches every
+replica](running-multiple-replicas.md#how-configuration-reaches-every-replica)).
 
 ## Exit codes
 
@@ -537,8 +536,8 @@ that release recorded.
 
 ## After a restore of the application database
 
-A pool's supervisor keeps the generation of the last desired set it took, in the cluster store and in memory. A restore
-of the application database that keeps the cluster store sets the backend's generation back below it, and the
+A pool's supervisor keeps the generation of the last desired set it took (the number of the plugin configuration the set was built from), in the cluster store and in memory. A restore
+of the application database that keeps the cluster store sets the backend's number back below it, and the
 supervisor then ignores every set the backend sends: no instance of the pool starts, stops or reloads, and the pool's
 log (not the backend's, because the supervisor runs in the pool) holds a Warning that names both generations ("A desired
 set of generation ... was ignored").

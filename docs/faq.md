@@ -46,7 +46,7 @@ scans, so the inventory converges within one scan interval.
 
 ### A request for a just-installed plugin answers 503, or the plugin shows "restart required"
 
-Cause: an install made on one replica reaches the others by broadcast and by catch-up. A replica that has not loaded the
+Cause: an install made on one replica reaches the others when they reload the plugin configuration. A replica that has not loaded the
 type yet waits up to `Plugins:TypeCatchUpTimeout` (it may have to pull the artifact) and then answers 503. A native
 plugin's alert subscribers need a restart only when one could not be built or activated (the badge's reason then ends
 with `alert subscribers after restart:` and why). What an install reads and what the badge shows after any other

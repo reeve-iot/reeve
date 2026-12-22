@@ -295,7 +295,7 @@ product. How the bridge works is in [Matter bridge](../reference/matter-bridge.m
 
 - [device-drivers.md](device-drivers.md): the driver side of an integration.
 - [workloads.md](workloads.md): how a sidecar is deployed, consented to and updated.
-- [cluster.md](cluster.md): owned units, generations and the cluster bus the bridge relies on.
+- [cluster.md](cluster.md): owned units and the cluster bus the bridge relies on.
 - [camera-media.md](camera-media.md): the camera exposure path and the media proxy.
 - [Matter bridge](../reference/matter-bridge.md) and its [operator guide](../operations/matter-bridge.md).
 - [Matter controller](../reference/matter-controller.md): the inbound direction.

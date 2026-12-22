@@ -120,7 +120,7 @@ admit code refuse. A plugin instance runs in a pool and nowhere else.
 ### A facade built from a grant is re-checked against the grant row
 
 A facade resolves the plugin type's grant when it is built. A facade that outlives that moment, such as one held
-by a running instance, is re-checked against the grant row when the `plugin_grant` generation is applied and at
+by a running instance, is re-checked against the grant row when the grants of the plugin configuration change and at
 every dispatch. A facade whose grant no longer matches is not dispatched to and is rebuilt. A capability already
 handed out through an open socket or handle cannot be recalled.
 
@@ -139,32 +139,18 @@ plugin probes for a capability and degrades, and never catches an exception to d
 ### A running plugin is dispatched to through the checked accessors
 
 Code that passes a running plugin to a request or background work gets it from the instance manager's checked
-accessors (`GetPlugin`, `GetOutputPlugin(s)` and the peer-callable, discovery and HTTP-endpoint lookups). They
-refuse unless the pinned `plugin_instance` generation admits the instance. `GetLoadedPlugin` skips the check
-and is for the observation members of the data-frame router (the consumer, the incarnation and the version) and
-the observation follow set only: it answers a copy that runs in this process and never a remote object.
-`GetLoadedOrRemotePlugin` is the lookup of management listings, views, navigation, the action list and diagnostics,
-and of the data-frame router's telemetry and data-frame ingestors and its "is the owner running" question, so that a
-backend sends an adapter's frames to the one copy; it answers the local copy, else a
-proxy. A proxy stands for an
-instance that runs in a pool: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
-`GetOutputPlugin(s)`, `GetOnboardingProviders`, `GetRunningEndpointPlugin`, `GetPluginTypeId(Async)`,
-`GetPeerCallableInstances`) hand it out only
-while this replica serves the cluster, the instance does not run here and the pool in
-the entry is the pool this replica has the type assigned to. A local copy always wins, and one that is not admitted
-answers nothing and never a remote object. `GetDiscoveryProviders`, `GetOutputPluginsOf`, `GetDeviceEventSink`,
-`GetPluginIncarnation`, `IsInstanceRunning`, `GetRunningInstanceIds`, `IsPermissionGranted`, health and the repair flow
-factory are local only. A start registers its instance only
-through `IPluginGenerationGuard.TryRegister`. This is what makes an acknowledged disable, edit or grant change
-hold on every path that reaches a plugin.
+accessors (`GetPlugin`, `GetInputPlugin`, `GetOutputPlugin(s)` and the peer-callable, discovery, onboarding and
+HTTP-endpoint lookups). An instance runs in a pool, so an accessor answers the proxy of an instance that the pool's
+supervisor reports as running. It answers nothing while this replica is not eligible for work, and nothing for an instance
+whose type is assigned to another pool than the one it runs in. `IsInstanceRunning` tells whether an instance runs.
 
 ### A component is built from the configuration it begins against
 
-An instance start or reload, a trigger arm and an alert-subscriber build read the `plugin_instance`
-row, its configuration revision and the type's `plugin_grant` state from the `PluginConfig` that
-`IPluginGenerationGuard.BeginBuild` returns, not from PostgreSQL. A request that writes one of those rows does not start,
-restart or re-arm a component itself. The convergence that follows the write does, on every replica. A component
-is published only through `TryRegister` or `TryArm` with the `PluginConfig` it began on.
+The spec of an instance start and an alert-subscriber build take the instance's row, its configuration revision and
+the grants of the type from the `PluginConfig` that `IPluginGenerationGuard.BeginBuild` returns, not from PostgreSQL. A
+request that writes one of those rows does not start, restart or re-arm a component itself. The work that follows the
+change does, on every replica. A component is published only through `TryRegister` or `TryArm` with the `PluginConfig` it
+began on, and refused when the row or the grants have changed since.
 
 ### No lock is held across a plugin's `StartAsync` or `StopAsync`
 
@@ -883,7 +869,7 @@ Persist correctness-critical state to shared infrastructure. A local cache is fi
 
 ### Access data is read from the `access` state
 
-What a user may see or do is decided from the `access` state of the generation the action reads, through `IConfigView<AccessState>`. The rules live on `AccessState` alone; `IAuthorizationService` and `DeviceAccessContextProvider` ask it, and a feature service neither repeats a rule nor keeps a copy, so a change is visible as soon as the replica applies it. A user the state does not hold has no rights; only the session's grant source asks the database for such a user. The household time zone is the one input read live, from the home feature. A replica without a loaded state refuses an access check and skips a push.
+What a user may see or do is decided from the `access` state the replica holds, through `IConfigView<AccessState>`. The rules live on `AccessState` alone; `IAuthorizationService` and `DeviceAccessContextProvider` ask it, and a feature service neither repeats a rule nor keeps a copy, so a change is visible as soon as the replica has reloaded the state. A user the state does not hold has no rights; only the session's grant source asks the database for such a user. The household time zone is the one input from another state, the home. A replica without a loaded state refuses an access check with 503 and skips a push. A replica cut off from the database decides from the last state it loaded.
 
 ### Exclusive work is placed by the cluster library
 
@@ -921,7 +907,7 @@ How each kind of holder learns of the loss:
 - The plugin grant restore, the trusted keys revalidation and the object-storage migration use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect, reconcile or revalidation repeats.
 - Idempotent units and the trigger host rely on the stop token.
 - Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
-- Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
+- Camera viewer and event-media slots renew every 10 s, and the fence aborts a camera stream at step 4.
 - The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
 - A pooled plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
@@ -937,7 +923,7 @@ A request from a peer over the member ask still reaches a fenced replica, and it
 
 ### A request that stays open ends when the host stops
 
-An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. The work such a request starts for its whole lifetime does not run in the request's cluster scope, see [Configuration-derived state is read through a generation](#configuration-derived-state-is-read-through-a-generation). A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. An action that changes the world outside the database, such as a device command or a scene, ends on neither token: once accepted it runs under its own 30 seconds through `AcceptedAction`. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
+An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. The loops such a request starts for its whole lifetime (receive, heartbeat, a push queue) start through `UnflowedStart`, so they carry nothing of the request that opened it. A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. An action that changes the world outside the database, such as a device command or a scene, ends on neither token: once accepted it runs under its own 30 seconds through `AcceptedAction`. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
 
 ### Postgres arbitrates ownership; windows are Redis claims
 
@@ -975,25 +961,19 @@ A write service saves and does nothing else. `ConfigChangeInterceptor` watches t
 
 Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveAsync`, which loads the attached helpers, so that their detachment is saved and announced beside the device.
 
-### Configuration-derived state is read through a generation
+### Configuration is read from the state in memory
 
-A request reads configuration-derived state through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, which answers the request's pinned generation. A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table, outside any generation.
+Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, and never queries the tables for it on a request path ([configuration writes](cluster.md#configuration-writes)). A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table.
 
-- `Current` answers the state and throws `ConfigurationNotLoadedException` while the replica has none. `Changed` is raised within about a second after the replica installed another state of that type, the first one included, and not when another type changed.
-- Background code reads the views directly and does nothing while `TryGet` answers null, which it does while the replica does not serve.
-- Readers that cannot skip, such as the ingest sink or the egress guard, read a singleton installed through `TryActivate`. Inside `TryActivate` only a reference swap or a dictionary write runs, and a view read there throws.
-- A view read outside every scope (workflow blocks, scripting, plugin facades) is an action of its own, so two such reads may answer different generations.
-- A component built from several state types takes each state once at the start of a build, passes the objects on, runs one build at a time and builds again after `Changed` of any input type. A deferred walk covers every key of its type, never only the changed ones.
-- Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>` or `IFeatureConfig<>`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
-- The plugin health view combines the pool assignment with the pool directory's live state, which no pin covers, so it
-  reads the assignment through `IPoolAssignments`, which answers the applied generation as the generation guard reads
-  it, and not through a view pinned to the request.
-- Work that lives for a long-lived request's lifetime is not that request. A WebSocket's receive and heartbeat loops, and the loops of an object built lazily inside the request (an ingest sink, its push queue, a repeater), start with execution-context flow suppressed, so they carry no request scope and no pin from admission.
-- `GetInputPlugin` and `GetOutputPlugin` answer the ambient scope's pin, so they do not tell whether an instance runs. Use `IsInstanceRunning`, or the start's own answer (`StartInstanceWithResultAsync`).
+- `Current` answers the state and throws `ConfigurationNotLoadedException`, answered as 503, while the replica has none. `TryGet` answers null instead. Background code uses `TryGet` and does nothing on null.
+- A state is immutable and replaced as a whole. Two reads of a view can answer different states, so an action that needs one consistent state reads it once and passes the object on. States of different groups are not in step with each other.
+- `Changed` is raised after another state was installed, the first one included, and not when a reload found equal rows. Its handlers only signal or swap a reference. Work that follows a change is a reaction registered with `AddConfigReaction`: it covers every key of the state, never only the changed ones, is safe to repeat and throws when it did not finish, so that it runs again.
+- A component built from several states takes each once at the start of a build, runs one build at a time and builds again after `Changed` of any of them.
+- A loader reads only the context it is given, so that every row of a group comes from one database snapshot.
 
-### A configuration write is answered once every serving replica has applied it
+### A configuration write waits only for the replica that took it
 
-A request that writes configuration is answered after every serving replica has applied the generation holding the write. Controllers get the acknowledgement filter from the library, and a minimal-API group that writes configuration carries `AcknowledgeWrites()`. The stated exception is a write a pooled plugin makes through a host call (`host.device-event`, `host.devices.metadata` and `host.peers.invoke`, which can reach both): it runs in the dispatch of the host call at the binding's home replica, not in the request, so no acknowledgement covers it. That holds for a call of an instance and for a call of a type scope alike, and other replicas see the write once they apply its generation: at once when the library's wake-up over Redis reaches them, otherwise at their next poll. Do not wait for a component a generation converges (an instance start, a trigger arm) inside a request or a reconciler, because a reconciler that waits for a slow component stalls the applier and fences the replica. The library refuses to start unless `ReadIndexTimeout` + `ActionTimeBudget` + `AckTimeout` < `ProxyReadTimeout`.
+A request that writes configuration is answered once its own replica has reloaded the groups it changed, or after 5 seconds. It does not wait for other replicas, nor for the work that follows the change (an instance start, a trigger arm). No code may assume that every replica has the change when the answer is sent: a replica that misses the message keeps the earlier state for up to 60 seconds. What must hold across replicas at once is decided in the database, in the transaction that depends on it. A write a pooled plugin makes through a host call is a save like any other.
 
 ### Plugin type registry writes happen on the current entry, under the type's gate
 
@@ -1044,7 +1024,7 @@ A boot fails only before `ApplicationStarted` or by the watchdog. A fault after 
 
 ### Readiness reflects hard dependencies and whether the replica serves
 
-`/health/live` answers as long as the process runs. `/health/ready` is gated on the primary database, the `safe-mode` check and the cluster library's readiness check, which is healthy while the replica serves. Readiness reports `loading.failed` or `activation.failing` when a full load or an activation keeps failing. Cache, discovery and the read replica are degraded-tagged: they appear in `/health/details` but never pull the instance out of rotation. Alert on the details endpoint, not on readiness. Code that must react to the replica serving or not reads `IReplicaPhase`, never the readiness status.
+`/health/live` answers as long as the process runs. `/health/ready` is gated on the primary database, the `safe-mode` check and the cluster library's readiness check, which is healthy while the replica serves. Readiness reports `activation.failing` when an activation keeps failing. It does not cover a configuration group that cannot be loaded, which the alert `configuration.not_loaded` reports. Cache, discovery and the read replica are degraded-tagged: they appear in `/health/details` but never pull the instance out of rotation. Alert on the details endpoint, not on readiness. Code that must react to the replica serving or not reads `IReplicaPhase`, never the readiness status.
 
 ### Transport and proxies
 
@@ -1056,7 +1036,7 @@ Every hub client opens its WebSocket without a negotiate call, so any replica ca
 
 #### Proxies resend only a 503 and read for at least `ProxyReadTimeout`
 
-A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a committed write is cut off with no `202 write_unconfirmed`. The termination grace period exceeds `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s), and `Hosting:ShutdownTimeoutSeconds` (default 204, range 5 to 600) is at least that. The chart's render guards check these, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
+A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a long request is cut off although it completes. The termination grace period exceeds `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s), and `Hosting:ShutdownTimeoutSeconds` (default 204, range 5 to 600) is at least that. The chart's render guards check these, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
 
 #### Each replica owns its plugin install root
 
@@ -1076,18 +1056,18 @@ The chart's `backend.strategy` renders the strategy of the backend Deployment: `
 
 ### A change is measured against every build in the window
 
-Every build in a window shares the database, Redis and the cluster, so a change to the schema or to a cross-replica surface (the [frozen names](#a-frozen-name-is-renamed-only-by-a-full-stop-release), change-log types, status sections and REST responses; see [the cluster](cluster.md)) is judged against all of them, not only the previous build.
+Every build in a window shares the database, Redis and the cluster, so a change to the schema or to a cross-replica surface (the [frozen names](#a-frozen-name-is-renamed-only-by-a-full-stop-release), status sections and REST responses; see [the cluster](cluster.md)) is judged against all of them, not only the previous build.
 
 | Class | Examples | Rule |
 |---|---|---|
-| Additive | a table, a nullable column, a column with a database default, an optional message or response field, a new unit kind or change-log type | ships as is |
+| Additive | a table, a nullable column, a column with a database default, an optional message or response field, a new unit kind | ships as is |
 | Gated | a unique index, check constraint or foreign key an older writer does not satisfy, a new value in a column or enum older builds read, a new Ask kind, a replacement for an existing unit kind or claim formula | reader and writer ship in release X, the writer turns on behind `RequireVersionAsync(X)` |
 | Contract step | a removal | [two releases](#a-contract-step-waits-two-releases-and-carries-a-marker) |
 | Full-stop release | an index built on or a rewrite of a [hot table](#a-hot-table-is-never-rebuilt-in-a-rolling-release), a renamed frozen name, the cluster timings in `ClusterHostRegistration`, a library bump the library's notes do not say rolls | `ReeveRollFrom` set to the release's own core |
 
 The adapter frame targets `plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame` reach a pooled instance through its grain. The three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit` are ungated Ask kinds in the same way: a build without their handler answers `NotTaken`, the sender answers 503 `FLOW_OWNER_BUSY`, and nothing ran. They carry no build, so a submit reaches a handler that knows the request's shape only because every build of a window shares the shape.
 
-A rewrite of data older builds read, and boot-time work in `ReeveDatabaseInitializer` (it runs on every new replica while older ones serve), need review. The reasons are concrete: an older replica acknowledges a change-log type it has no reconciler for and serves stale state, a reconciler that reads a dropped column stalls and fences its replica, and a key formula or channel name that differs between builds lets two builds win one event or hear none.
+A rewrite of data older builds read, and boot-time work in `ReeveDatabaseInitializer` (it runs on every new replica while older ones serve), need review. The reasons are concrete: an older replica that loads a dropped column fails to load that configuration group and keeps its last state, and a key formula or channel name that differs between builds lets two builds win one event or hear none.
 
 ### A contract step waits two releases and carries a marker
 
@@ -1103,13 +1083,12 @@ A contract step expands first: a build stops using the object (the expand, shipp
 
 ### A hot table is never rebuilt in a rolling release
 
-A release that builds an index on, or rewrites, one of these tables is a full-stop release: the telemetry hypertables (`telemetry.device_telemetry`, `device_event_logs`, `device_state_events`, `integration_events`, `media_plane_viewer_negotiations`), `telemetry.device_telemetry_hourly`, `core.user_locations`, `automations.webhook_invocations`, the workflow journal tables and `reeve_cluster.change_log`. The build locks writes from every replica. A migration never builds an index `CONCURRENTLY`, because a concurrent build waits on every open transaction, a peer's wait for the migration lock included, and neither replica migrates.
+A release that builds an index on, or rewrites, one of these tables is a full-stop release: the telemetry hypertables (`telemetry.device_telemetry`, `device_event_logs`, `device_state_events`, `integration_events`, `media_plane_viewer_negotiations`), `telemetry.device_telemetry_hourly`, `core.user_locations`, `automations.webhook_invocations` and the workflow journal tables. The build locks writes from every replica. A migration never builds an index `CONCURRENTLY`, because a concurrent build waits on every open transaction, a peer's wait for the migration lock included, and neither replica migrates.
 
 ### A frozen name is renamed only by a full-stop release
 
 These are shared between builds by name and are never renamed or reshaped outside a full-stop release:
 
-- change-log types and their key formats
 - owned-unit kinds, keyed-resource kinds and their keys, capability names and eligibility filters
 - Redis claim key formulas (`cooldown:`, `fire:`, `babymonitor-sound:`, `babymonitor-test:`) and held-slot keys
 - Ask kinds (including `device.redescribe`, `recovery.restart`, `plugin.holder-call` and the three flow kinds `configflow.submit`, `configflow.end` and `repairflow.submit`) and sealing purposes
@@ -1187,7 +1166,7 @@ The workflow scripting block runs user code with full privileges of the process 
 
 - Only GET and HEAD responses of host controller actions outside `/api/auth` are compressed. A GET whose body can hold a secret (a token, a key, a pairing code, a raw configuration document, echoed request data, log or plugin-authored text) carries `[NoResponseCompression]`, because compression leaks such a body through its length (BREACH). A reverse proxy in front of the API adds no compression.
 - Every backend response carries content-type-options, frame-options, referrer-policy, permissions-policy and a strict content-security policy, plus transport security in production. The static front end repeats them on the files it serves and adds none to a response it proxies. In the front-end nginx configuration a header directive is not inherited into a location block that declares any header of its own, so repeat every header in each such block. CORS origins are enumerated per environment, and credentials are enabled only with explicit origins.
-- API errors are RFC 7807 problem documents carrying the request path and a trace identifier. Destructive administration refuses with 409 and a machine-readable code (deleting yourself, deleting or demoting the last active administrator, deleting a role still in use). Cluster refusals (`replica_not_serving`, `replica_fenced`, `replica_behind`, `write_refused`, `write_unconfirmed`) use the same envelope with a top-level `errorCode`.
+- API errors are RFC 7807 problem documents carrying the request path and a trace identifier. Destructive administration refuses with 409 and a machine-readable code (deleting yourself, deleting or demoting the last active administrator, deleting a role still in use). The refusal of a replica in safe mode (`replica_not_serving`) uses the same envelope with a top-level `errorCode`.
 
 ### The server decides whether a privileged update needs fresh consent
 
