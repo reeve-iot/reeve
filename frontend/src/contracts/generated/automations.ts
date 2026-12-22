@@ -873,6 +873,7 @@ export const workflowBlockTypeResponseSchema = z.object({
   hasDynamicPorts: z.boolean().default(false),
   supportsDeclaredOutputs: z.boolean().default(false),
   runsWorkflowFrom: z.string().nullable().optional(),
+  waitBoundFrom: z.string().nullable().optional(),
   typeParameters: z.array(blockTypeParameterResponseSchema).optional(),
   declaredOutputsCollect: z.boolean().optional(),
 })
