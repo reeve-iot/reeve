@@ -7,6 +7,7 @@ using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginPackaging;
 using Xunit;
@@ -20,7 +21,7 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
     private readonly IPluginInstanceRowStore _rows = Substitute.For<IPluginInstanceRowStore>();
 
     public PluginInstanceManagerWarnedStartTests() =>
-        _rows.LoadForStartAsync(_instanceId, Arg.Any<Reeve.Cluster.IGeneration?>(), Arg.Any<CancellationToken>())
+        _rows.LoadForStartAsync(_instanceId, Arg.Any<PluginConfig?>(), Arg.Any<CancellationToken>())
             .Returns(new PluginInstanceRow(TypeId, true, 1));
 
     protected override IPluginInstanceRowStore CreateInstanceRowStore(IServiceScopeFactory scopeFactory) => _rows;

@@ -18,28 +18,20 @@ using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
-using StackExchange.Redis;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
 
-[Collection("RedisIntegration")]
-public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixture<PostgresContainerFixture>
+[Collection("InfrastructureIntegration")]
+public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime
 {
     private static readonly TimeSpan Promptly = TimeSpan.FromSeconds(5);
 
-    private readonly RedisContainerFixture redisFixture;
     private readonly List<IAsyncDisposable> disposables = [];
     private string dbName = null!;
     private Guid userId;
     private Guid firstWorkflowId;
     private Guid secondWorkflowId;
-
-    public TriggerRearmAcrossReplicasTests(RedisContainerFixture redisFixture, PostgresContainerFixture pgFixture)
-    {
-        this.redisFixture = redisFixture;
-        _ = pgFixture;
-    }
 
     public async ValueTask InitializeAsync()
     {
@@ -63,9 +55,9 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
     public async Task A_rebind_on_one_replica_keeps_every_arm_and_a_fire_on_any_replica_runs_the_new_workflow()
     {
         var automationId = await SeedAutomationAsync("DeviceEvent");
-        var host = await StartTriggerHostAsync("replica-host");
-        var deaf = await StartFeedLaneAsync("replica-deaf");
-        var edge = await StartEdgeAsync("replica-edge");
+        var host = await StartTriggerHostAsync();
+        var deaf = await StartFeedLaneAsync();
+        var edge = StartEdge();
         var hostArm = (await host.Factory.WaitUntilArmedAsync(1, "the host arms the trigger")).Single();
         var deafArm = (await deaf.Factory.WaitUntilArmedAsync(1, "the deaf replica arms the trigger")).Single();
 
@@ -109,9 +101,9 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
         return automation.Id;
     }
 
-    private async Task<TriggerReplica> StartTriggerHostAsync(string replicaId)
+    private async Task<TriggerReplica> StartTriggerHostAsync()
     {
-        var replica = await StartReplicaAsync(replicaId);
+        var replica = await StartReplicaAsync();
         await StartHostOnAsync(replica);
         return replica;
     }
@@ -124,9 +116,9 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
         return unit;
     }
 
-    private async Task<TriggerReplica> StartFeedLaneAsync(string replicaId)
+    private async Task<TriggerReplica> StartFeedLaneAsync()
     {
-        var replica = await StartReplicaAsync(replicaId);
+        var replica = await StartReplicaAsync();
         var stop = new CancellationTokenSource();
         var loop = Task.Run(() => replica.Runner.RunSyncLoopAsync(TriggerLoop.EveryReplica, TimeSpan.FromSeconds(30), stop.Token));
         replica.OnDispose(async () =>
@@ -139,9 +131,8 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
         return replica;
     }
 
-    private async Task<TriggerReplica> StartReplicaAsync(string replicaId)
+    private async Task<TriggerReplica> StartReplicaAsync()
     {
-        var (redis, bus) = await ConnectAsync(replicaId);
         var scopes = ScopesOverSharedDatabase();
         var reloader = TestTriggerSync.Reloader();
         var dispatcher = await TestTriggerRunDispatcher.StartedAsync();
@@ -154,43 +145,22 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
             Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving());
 
         var replica = new TriggerReplica(factory, engine, dispatcher, runner);
-        replica.OnDispose(async () =>
-        {
-            await dispatcher.StopAndDisposeAsync();
-            bus.Dispose();
-            await redis.CloseAsync();
-            redis.Dispose();
-        });
+        replica.OnDispose(() => dispatcher.StopAndDisposeAsync());
         disposables.Add(replica);
         return replica;
     }
 
-    private async Task<EdgeReplica> StartEdgeAsync(string replicaId)
+    private EdgeReplica StartEdge()
     {
-        var (redis, bus) = await ConnectAsync(replicaId);
         var db = TestDbContextFactory.Create(dbName, ensureFresh: false, ensureCreated: false);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
         var service = new AutomationService(
             db, WorkflowContextForTests.SharingStoreWith(db), clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), auditWriter: NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
-        var edge = new EdgeReplica(service, async () =>
-        {
-            await db.DisposeAsync();
-            bus.Dispose();
-            await redis.CloseAsync();
-            redis.Dispose();
-        });
+        var edge = new EdgeReplica(service, () => db.DisposeAsync().AsTask());
         disposables.Add(edge);
         return edge;
-    }
-
-    private async Task<(IConnectionMultiplexer Redis, RedisClusterBus Bus)> ConnectAsync(string replicaId)
-    {
-        var redis = await redisFixture.ConnectAsync();
-        var bus = new RedisClusterBus(
-            redis, new StubReplicaIdentity(replicaId), TestDomainMetrics.Create(), NullLogger<RedisClusterBus>.Instance);
-        return (redis, bus);
     }
 
     private IServiceScopeFactory ScopesOverSharedDatabase()

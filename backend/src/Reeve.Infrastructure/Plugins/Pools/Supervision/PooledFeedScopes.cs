@@ -1,33 +1,34 @@
-using Reeve.Cluster;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
-internal class PooledFeedScopes(IClusterGenerations generations, PluginRegistry registry)
+internal class PooledFeedScopes(IConfigView<PluginConfig> view, PluginRegistry registry)
 {
     private readonly Lock gate = new();
     private readonly Dictionary<string, PluginDeviceTypeScope?> scopes = new(StringComparer.Ordinal);
-    private IGeneration? cachedFor;
+    private PluginConfig? cachedFor;
 
     public virtual PluginDeviceTypeScope? Of(string pluginTypeId)
     {
-        var generation = generations.Current;
-        if (generation is null)
+        var config = view.TryGet();
+        if (config is null)
         {
             return null;
         }
 
         lock (gate)
         {
-            if (!ReferenceEquals(cachedFor, generation))
+            if (!ReferenceEquals(cachedFor, config))
             {
                 scopes.Clear();
-                cachedFor = generation;
+                cachedFor = config;
             }
 
             if (!scopes.TryGetValue(pluginTypeId, out var scope))
             {
-                scope = Resolve(generation, pluginTypeId);
+                scope = Resolve(config, pluginTypeId);
                 scopes[pluginTypeId] = scope;
             }
 
@@ -35,6 +36,6 @@ internal class PooledFeedScopes(IClusterGenerations generations, PluginRegistry 
         }
     }
 
-    private PluginDeviceTypeScope? Resolve(IGeneration generation, string pluginTypeId) =>
-        PooledGrants.DeviceReadScopeOf(generation, registry.FindRegistered(pluginTypeId)?.Factory, pluginTypeId);
+    private PluginDeviceTypeScope? Resolve(PluginConfig config, string pluginTypeId) =>
+        PooledGrants.DeviceReadScopeOf(config, registry.FindRegistered(pluginTypeId)?.Factory, pluginTypeId);
 }
