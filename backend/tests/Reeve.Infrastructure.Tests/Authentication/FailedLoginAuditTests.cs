@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Authentication;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
@@ -55,7 +54,6 @@ public sealed class FailedLoginAuditTests : IAsyncDisposable
             totpService: null!,
             webAuthnService: null!,
             backupCodeService: null!,
-            new SafeModeState(false, null),
             authorizationService: null!,
             new InMemoryOidcHandoffStore(clock),
             Options.Create(new BabyMonitorOptions()),

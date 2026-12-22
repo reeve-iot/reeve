@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Discovery;
@@ -70,8 +69,6 @@ public sealed class DiscoveryServiceProviderGatheringTests
             factories: new Dictionary<string, IPluginFactory>(),
             matcherIndex: new DiscoveryMatcherIndex(Array.Empty<DiscoveryMatcher>()));
 
-        var safeModeState = Substitute.For<ISafeModeState>();
-
         return new DiscoveryService(
             scopeFactory: Substitute.For<IServiceScopeFactory>(),
             providers: providers,
@@ -79,7 +76,6 @@ public sealed class DiscoveryServiceProviderGatheringTests
             pluginInstanceManager: instanceManager,
             options: Options.Create(new DiscoveryOptions()),
             metrics: new DomainMetrics(new NoOpMeterFactory()),
-            safeModeState: safeModeState,
             systemClock: Substitute.For<ISystemClock>(),
             logger: NullLogger<DiscoveryService>.Instance);
     }

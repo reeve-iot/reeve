@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Automations;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Seams;
@@ -28,7 +27,6 @@ internal static class TestWorkflowEngine
         IWorkflowExecutionNotifier executionNotifier,
         IOptions<WorkflowOptions> workflowOptions,
         IHelperResolver? helperResolver = null,
-        ISafeModeState? safeModeState = null,
         IWorkflowRunStateStore? runState = null,
         IWorkflowDebugSessions? debugSessions = null,
         IWorkflowSuspensionStore? suspensions = null,
@@ -50,7 +48,7 @@ internal static class TestWorkflowEngine
             scopeFactory, blockRegistry, loggerFactory,
             new ReeveWorkflowMetrics(domainMetrics), executionNotifier, workflowOptions,
             helperResolver,
-            safeModeState == null ? null : new ReeveWorkflowExecutionGate(safeModeState),
+            null,
             runState, debugSessions, suspensions, runLock, slotGate, isMultiReplica, fireDedup,
             restartGenerations, clusterSignal, runScopes, suspensionService, answerUnnamedClusterSeams, auditSink,
             handOverRunsOnStop, compilerBlocks, timeProvider, hostStopping);
@@ -107,7 +105,6 @@ internal static class TestWorkflowEngine
         IWorkflowExecutionNotifier executionNotifier,
         IOptions<WorkflowOptions> workflowOptions,
         IHelperResolver? helperResolver = null,
-        ISafeModeState? safeModeState = null,
         IWorkflowRunStateStore? runState = null,
         IWorkflowSuspensionStore? suspensions = null,
         IWorkflowRunScopeFactory? runScopes = null,
@@ -118,7 +115,7 @@ internal static class TestWorkflowEngine
             scopeFactory, blockRegistry, loggerFactory,
             new ReeveWorkflowMetrics(domainMetrics), executionNotifier, workflowOptions,
             helperResolver,
-            safeModeState == null ? null : new ReeveWorkflowExecutionGate(safeModeState),
+            null,
             runState, suspensions, runScopes, suspensionService, auditSink, coordinators);
 
     public static WorkflowRunResumer Resumer(
@@ -248,7 +245,7 @@ internal static class TestWorkflowEngine
             Compiler = readsWorkflows
                 ? new WorkflowCompilationService(compilerBlocks ?? blockRegistry, scopes, HostCompilationOptionsFor(helperResolver))
                 : CompilerOver(blockRegistry),
-            ExecutionGate = executionGate ?? new ReeveWorkflowExecutionGate(new SafeModeState(false, null)),
+            ExecutionGate = executionGate ?? AlwaysRunningExecutionGate.Instance,
             Metrics = metrics,
             NodeObserver = nodeObserver,
             BlockSandbox = new ReeveWorkflowBlockSandbox(loggerFactory),
