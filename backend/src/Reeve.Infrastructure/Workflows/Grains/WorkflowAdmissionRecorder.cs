@@ -209,15 +209,13 @@ internal sealed partial class WorkflowAdmissionRecorder(
                 Kind: kind,
                 ActorId: null,
                 SubjectId: workflowId,
-                Data: new
-                {
+                Data: new WorkflowAdmissionAuditData(
                     settings.Mode,
                     settings.MaxConcurrentRuns,
                     settings.MaxQueuedRuns,
-                    OverflowBehavior = settings.OverflowBehavior.ToString(),
-                    Outcome = outcome,
-                    Reason = reason,
-                }));
+                    settings.OverflowBehavior.ToString(),
+                    outcome,
+                    reason)));
         }
         catch (Exception exception)
         {
