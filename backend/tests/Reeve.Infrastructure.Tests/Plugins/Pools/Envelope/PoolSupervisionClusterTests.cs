@@ -297,7 +297,7 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         runtime.Fail("create", new InvalidOperationException("The device is gone."));
         await FailedAttemptAsync(1, () => supervisor.Ensure(Set((id, 1))));
         await FailedAttemptAsync(2, () => supervisor.Ensure(Set((id, 1))));
-        
+
         await client.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero).WaitAsync(Guard);
         var resumed = await supervisor.Observe().WaitAsync(Guard);
         var early = await supervisor.Ensure(Set((id, 1)));

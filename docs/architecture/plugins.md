@@ -1990,7 +1990,8 @@ verifies the assembly, so a type whose assembly does not match its section is li
 of the type and every instance capability above run in the pool.
 
 The contracts that cross the process boundary are proved against a real Orleans silo of the pool and a real client: the
-instance contracts in `PooledInstancesAcrossReplicasTests`, the flows in `PoolHostFlowsAcrossReplicasTests`, the camera
+instance contracts in `PooledInstancesAcrossReplicasTests`, which also kills the replica that started an instance and
+expects the instance to run on in the same incarnation, the flows in `PoolHostFlowsAcrossReplicasTests`, the camera
 contracts in `PooledCameraAcrossReplicasTests` and the adapter frames in `PooledInstanceFramesAcrossReplicasTests`.
 
 ### A pooled instance's views, diagnostics and source removal

@@ -14,7 +14,7 @@ public sealed class SupervisorCoreTests
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
-    
+
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero));
     private readonly ScriptedControl control = new();
     private static readonly OrderLog Order = new();
