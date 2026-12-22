@@ -22,7 +22,7 @@ internal sealed partial class ConfigTables
     private static readonly Watched[] Entities =
     [
         Of<PluginInstallation>(ConfigGroup.Plugins, e => e.RepositoryId, e => e.PluginTypeId, e => e.InstalledVersion, e => e.ArtifactSha256,
-            e => e.SignatureStatus),
+            e => e.ArtifactManifestJson, e => e.SignatureStatus),
         Of<PluginInstance>(ConfigGroup.Plugins, e => e.PluginTypeId, e => e.IsEnabled, e => e.ConfigRevision),
         Of<PluginGrant>(
             ConfigGroup.Plugins, e => e.RepositoryId, e => e.PluginTypeId, e => e.GrantedCodesCsv, e => e.GrantedDeviceTypesCsv,

@@ -469,7 +469,7 @@ own, smaller connection pool, and its health check is degraded-tagged and assert
 
 **A replica's copy of access data is one state.** Access checks read the `access` state, which a replica reloads in full
 after any access change ([rule](constraints.md#access-data-is-read-from-the-access-state)). A revoked grant is honoured at
-once on the replica that saved it and within moments on the others. After a lost message that takes up to 60 seconds, and a
+once on the replica that saved it and within moments on the others, once a lost message is made up for. A
 replica cut off from the database keeps its last state ([limits](cluster.md#configuration-writes)). A replica without a loaded
 state refuses an access check with 503. The push audience of a device is part of the same state; see
 [authorization](security/authorization.md).
@@ -588,7 +588,8 @@ statement.
 - The state is loaded before the first storage call, which waits for it. After that no call waits for the database to
   learn its backend.
 - A replica loads the state again when the bus message `object_storage_state_changed` arrives, when another replica
-  joins, every 60 seconds, and when a switch asks it to. A reload that fails is logged and keeps the last state.
+  joins or leaves, when it learns that it missed a message, and when a switch asks it to. A reload that fails is logged,
+  keeps the last state and is repeated every 5 seconds until one succeeds.
 - Reads and key listings go to the active backend, also while a switch is open.
 - Writes and deletes are refused with `ObjectStorageMigrationInProgressException` while a switch is open.
 - For the database backend a call inside the caller's own transaction uses that transaction, so the object commits or

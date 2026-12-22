@@ -11,9 +11,9 @@ internal sealed class PluginTypeRefresher(
     TimeProvider clock,
     ILogger<PluginTypeRefresher> logger) : BackgroundService
 {
-    internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(60);
+    internal static readonly TimeSpan[] Pauses = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(60)];
 
-    private volatile TaskCompletionSource changed = NewSignal();
+    private TaskCompletionSource changed = NewSignal();
 
     public override Task StartAsync(CancellationToken cancellationToken)
     {
@@ -29,29 +29,38 @@ internal sealed class PluginTypeRefresher(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var failures = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
+            var next = Volatile.Read(ref changed).Task;
+            var pause = Pauses[Math.Min(failures++, Pauses.Length - 1)];
+            var settled = await TryRefreshAsync(pause, stoppingToken).ConfigureAwait(false);
             try
             {
-                await changed.Task.WaitAsync(Interval, clock, stoppingToken).ConfigureAwait(false);
+                await next.WaitAsync(settled ? Timeout.InfiniteTimeSpan : pause, clock, stoppingToken).ConfigureAwait(false);
+                failures = 0;
             }
             catch (TimeoutException)
             {
             }
-
-            changed = NewSignal();
-            try
-            {
-                await types.RefreshAsync(stoppingToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
-            {
-                logger.LogWarning(exception, "The installed plugin types could not be read; this replica keeps the types it has and reads them again within {Interval}.", Interval);
-            }
         }
     }
 
-    private void OnChanged() => changed.TrySetResult();
+    private async Task<bool> TryRefreshAsync(TimeSpan pause, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await types.RefreshAsync(stoppingToken).ConfigureAwait(false);
+            return !types.Unfinished;
+        }
+        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "The installed plugin types could not be read; this replica keeps the types it has and reads them again in {Pause}.", pause);
+            return false;
+        }
+    }
+
+    private void OnChanged() => Interlocked.Exchange(ref changed, NewSignal()).TrySetResult();
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

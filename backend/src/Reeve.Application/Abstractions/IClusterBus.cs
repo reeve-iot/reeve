@@ -34,6 +34,8 @@ public static class ClusterChannels
 
     public const string ConfigurationChanged = "configuration_changed";
 
+    public const string MessagesMissed = "messages_missed";
+
     public static readonly IReadOnlyList<string> All = new[]
     {
         WorkflowRestartCancel,
@@ -50,6 +52,7 @@ public static class ClusterChannels
         DeviceIngestViewChanged,
         MatterBridgeButtonPress,
         ConfigurationChanged,
+        MessagesMissed,
     };
 }
 

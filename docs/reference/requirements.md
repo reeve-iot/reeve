@@ -636,8 +636,7 @@ selected build of an installed type that has no signing information is refused.
   older one. The rest are removed only after the update has committed. A downgrade
   never removes its target or the version it replaced.
 - Every replica offers the plugin types of the installation records and needs no file of a plugin for that. An install or
-  uninstall on one replica reaches the others with their next refresh, right after the change is applied there and within
-  60 seconds when the change message is lost. A request for a type a replica does not know reads the records first.
+  uninstall on one replica reaches the others with their next refresh, right after the change is applied there. A request for a type a replica does not know reads the records first.
 - One installation record that cannot be used does not affect the other plugin types, and its reason is shown.
 - Files on a replica's disk never make a plugin type available, except a development build. A boot that cannot read the
   installation records fails.
@@ -846,7 +845,7 @@ Several backend replicas can run behind a load balancer with no session affinity
   the repository sync and the network scan run once in the home, on one replica. The Matter bridge link runs on the
   replica the bridge is connected to. The workload reconciler, watcher and retained scan run under an elected leader.
 - A configuration write is answered once the replica that took it has reloaded the configuration, or after 5 seconds. The
-  other replicas follow within moments, at most 60 seconds later. A replica cut off from the database keeps its last
+  other replicas follow within moments, and one that missed the message as soon as it can be reached. A replica cut off from the database keeps its last
   state and stays in the load balancer.
 - An upgrade with a migration stops the whole fleet first. A build that has to migrate does not start while another
   replica runs, and a build older than the database does not start at all. It exits with code 75 and names the reason.
@@ -1307,7 +1306,7 @@ A blocked outbound call raises one `egress.denied` alert per subject (a core cli
 
 Blob-shaped state lives in named providers: the built-in database provider plus any number of local filesystem or S3-compatible providers. They are edited on the Object storage page, or declared by the deployment with `Managed:ObjectStorage`, which makes the list read-only while switching stays available. See [object storage](../operations/configuration.md#object-storage).
 
-Switching providers is a verified copy-and-flip migration that works on any number of replicas. Nothing is copied before every active replica has confirmed that it refuses writes, and a replica that does not answer fails the migration. After the flip a replica that missed the message follows within a minute, and until then it only reads the old backend. One replica runs a migration at a time. When it stops, another one copies again from the start. A migration ends by deleting target objects that the source does not hold. A failed one is not repeated by itself. An operator with `home.manage` can abort a running migration from the Object storage page. The migration is marked failed and audited, and writes resume on the current provider. Objects already copied stay on the target until the next migration to it deletes them.
+Switching providers is a verified copy-and-flip migration that works on any number of replicas. Nothing is copied before every active replica has confirmed that it refuses writes, and a replica that does not answer fails the migration. After the flip a replica that missed the message follows as soon as it can be reached, and until then it only reads the old backend. One replica runs a migration at a time. When it stops, another one copies again from the start. A migration ends by deleting target objects that the source does not hold. A failed one is not repeated by itself. An operator with `home.manage` can abort a running migration from the Object storage page. The migration is marked failed and audited, and writes resume on the current provider. Objects already copied stay on the target until the next migration to it deletes them.
 
 ### Resilience
 

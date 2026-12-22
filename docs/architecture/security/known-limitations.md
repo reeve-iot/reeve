@@ -312,8 +312,9 @@ applications on the same host or a sibling subdomain. See
 ### A replica cut off from the database keeps the last rights it loaded
 
 Rights are decided from a state each replica holds in memory ([configuration writes](../cluster.md#configuration-writes)).
-A replica that misses the message of a change honours the earlier rights for up to 60 seconds. A replica that cannot reach
-the database honours the last ones it loaded for as long as the cut lasts, and it stays in the load balancer.
+A replica that the message of a change does not reach honours the earlier rights until the sender reaches it or leaves the
+cluster. So does every replica after a change made directly in the database, until the next change of rights or its
+restart. A replica that cannot reach the database honours the last ones it loaded for as long as the cut lasts, and it stays in the load balancer.
 Mitigation: stop a replica that is cut off when a removal must take effect at once.
 
 ### Time windows do not hide history aggregates or realtime pushes

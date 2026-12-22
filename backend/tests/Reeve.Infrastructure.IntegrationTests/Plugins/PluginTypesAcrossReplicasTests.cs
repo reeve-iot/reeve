@@ -58,24 +58,6 @@ public sealed class PluginTypesAcrossReplicasTests : IAsyncLifetime
         await Spin.UntilAsync(() => Registry(Peer).IsLoaded(TypeId), because: "the change did not reach the registry of the other replica");
     }
 
-    [Fact]
-    public async Task An_installation_whose_change_message_is_lost_is_offered_on_the_other_replica_with_the_next_periodic_refresh()
-    {
-        await InstallAsync();
-        Registry(Peer).IsLoaded(TypeId).Should().BeFalse();
-
-        clock.Advance(PluginTypeRefresher.Interval - TimeSpan.FromSeconds(1));
-        Registry(Peer).IsLoaded(TypeId).Should().BeFalse();
-
-        await Spin.UntilAsync(
-            () =>
-            {
-                clock.Advance(TimeSpan.FromSeconds(1));
-                return Registry(Peer).IsLoaded(TypeId);
-            },
-            because: "the periodic refresh did not read the installation");
-    }
-
     private async Task InstallAsync()
     {
         var installation = new PluginInstallation(Guid.NewGuid(), TypeId, "1.0.0", Guid.NewGuid(), DateTimeOffset.UtcNow);

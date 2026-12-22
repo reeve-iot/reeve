@@ -277,8 +277,8 @@ windows, and the owners of presence devices
 ([constraint](../constraints.md#access-data-is-read-from-the-access-state)). The state is reloaded from
 PostgreSQL after any access change and replaces the previous one on every replica, and none of it is re-read from
 PostgreSQL per request. A right that is taken away stops working at once on the replica that saved the change and within
-moments on the others; [the limits](../cluster.md#configuration-writes) are 60 seconds after a lost message and, for a
-replica cut off from the database, as long as the cut lasts. Two questions still go
+moments on the others; [the limits](../cluster.md#configuration-writes) are a replica the message does not reach and one
+that is cut off from the database, for as long as that lasts. Two questions still go
 to PostgreSQL, because they guard a write: which permissions an administrator may grant, and whether they may manage
 a given user.
 
