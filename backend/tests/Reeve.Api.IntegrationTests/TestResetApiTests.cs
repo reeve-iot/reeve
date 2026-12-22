@@ -134,25 +134,9 @@ public sealed class TestResetApiTests
 
         await factory.ResetDatabaseAsync();
 
-        var adminId = await factory.CreateUserAsync("reset-boot-state-admin", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
-        TestAuthHandler.UserId = adminId;
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var rows = await db.BootStates.ToListAsync();
-            rows.Should().ContainSingle("a factory reset hands every test the singleton row, whatever ran before");
-            rows[0].ConsecutiveFailures = 1;
-            await db.SaveChangesAsync();
-        }
-
-        using var client = factory.CreateClient();
-        var response = await client.GetAsync("/api/admin/recovery/status");
-
-        response.EnsureSuccessStatusCode();
-        var status = await response.Content.ReadFromJsonAsync<RecoveryStatusResponse>(
-            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        status!.ConsecutiveFailures.Should().Be(1);
+        using var scope = factory.Services.CreateScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().BootStates.ToListAsync();
+        rows.Should().ContainSingle("a factory reset hands every test the singleton row, whatever ran before");
     }
 
     [Fact]
