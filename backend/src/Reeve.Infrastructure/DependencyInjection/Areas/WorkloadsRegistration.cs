@@ -42,7 +42,7 @@ public static partial class ServiceCollectionExtensions
                 .Use<Reeve.Workloads.Abstractions.Providers.IWorkloadParameterReferenceResolver,
                     Reeve.Infrastructure.Secrets.WorkloadParameterReferenceResolver>(ServiceLifetime.Singleton)
                 .Use<Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsSource>(
-                    sp => sp.GetRequiredService<Reeve.Infrastructure.Workloads.Managed.ManagedWorkloadSettingsSource>(), ServiceLifetime.Singleton)
+                    sp => sp.GetRequiredService<Reeve.Infrastructure.Workloads.HostSettings.DatabaseWorkloadSettingsSource>(), ServiceLifetime.Singleton)
 
                 .Use<Reeve.Workloads.Abstractions.IWorkloadGroupManifestSource>(
                     sp => new Reeve.Infrastructure.Applications.RoutedWorkloadGroupManifestSource(

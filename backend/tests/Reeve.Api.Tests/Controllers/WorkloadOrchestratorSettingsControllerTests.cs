@@ -303,7 +303,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
     {
         var managed = new WorkloadManagedState
         {
-            Orchestrator = new WorkloadManagedFeatureState { Feature = "workload-orchestrator", DeclaredSha = "abc" },
+            Orchestrator = new WorkloadManagedFeatureState { Feature = "workload-orchestrator" },
             SwitchPending = new WorkloadProviderSwitchPendingState { DeclaredTarget = "kubernetes", ActiveProvider = "docker" },
         };
         var reader = Substitute.For<Reeve.Infrastructure.Workloads.ManagedState.IWorkloadManagedStateReader>();
@@ -312,29 +312,6 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
         var result = await CreateController(Served(), managedState: reader).Get(CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WorkloadSettingsResponse>().Which.Managed.Should().BeSameAs(managed);
-    }
-
-    [Fact]
-    public async Task Get_answers_while_a_managed_feature_is_not_served_by_reading_the_settings_inside_the_reader_scope()
-    {
-        var open = false;
-        var scope = Substitute.For<IDisposable>();
-        scope.When(item => item.Dispose()).Do(_ => open = false);
-        var reader = Substitute.For<Reeve.Infrastructure.Workloads.ManagedState.IWorkloadManagedStateReader>();
-        reader.ServeUnservedAsDefaults().Returns(_ =>
-        {
-            open = true;
-            return scope;
-        });
-        var inner = Served();
-        var service = Substitute.For<IWorkloadOrchestratorSettingsService>();
-        service.GetAsync(Arg.Any<CancellationToken>()).Returns(call => open
-            ? inner.GetAsync(call.Arg<CancellationToken>())
-            : throw new Reeve.Infrastructure.Workloads.Managed.ManagedWorkloadSettingsNotServedException("workload-providers", "x"));
-
-        var result = await CreateController(service, managedState: reader).Get(CancellationToken.None);
-
-        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<WorkloadSettingsResponse>();
     }
 
     [Fact]

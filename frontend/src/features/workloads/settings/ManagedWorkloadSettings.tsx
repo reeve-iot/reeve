@@ -1,7 +1,6 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
-import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { Timestamp } from '../../../lib/Timestamp'
 import { managedSecretText } from './managedSecrets'
@@ -12,12 +11,6 @@ import type {
   WorkloadProviderSwitchPendingState,
   WorkloadProviderInfo,
 } from '../../../contracts/generated/workloads'
-
-const SHORT_SHA_LENGTH = 8
-
-function shortSha(sha: string): string {
-  return sha.slice(0, SHORT_SHA_LENGTH)
-}
 
 export function ManagedSecretValue({ secret, label, testId }: { secret: WorkloadManagedSecret; label: string; testId: string }) {
   return (
@@ -31,7 +24,6 @@ export function ManagedSecretValue({ secret, label, testId }: { secret: Workload
 }
 
 export function ManagedFeatureStatus({ title, state }: { title: string; state: WorkloadManagedFeatureState }) {
-  const active = state.active ?? null
   const pending = state.pending ?? null
   return (
     <Box
@@ -41,44 +33,16 @@ export function ManagedFeatureStatus({ title, state }: { title: string; state: W
       <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
         {title}
       </Typography>
-      <Stack spacing={0.75}>
-        <Typography variant="body2">
-          <Typography component="span" variant="body2" color="textSecondary">
-            Declared:{' '}
+      {pending ? (
+        <Alert severity="warning" data-testid={`managed-pending-${state.feature}`}>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            The declaration is not applied ({pending.code}) since <Timestamp value={pending.sinceUtc} />
           </Typography>
-          {state.declaredSha ? <code>{shortSha(state.declaredSha)}</code> : 'nothing declared'}
-        </Typography>
-        <Typography variant="body2">
-          <Typography component="span" variant="body2" color="textSecondary">
-            Active:{' '}
-          </Typography>
-          {active ? (
-            <>
-              version {active.version} (<code>{shortSha(active.sha)}</code>), activated <Timestamp value={active.activatedAtUtc} />
-            </>
-          ) : (
-            'running on the database settings (version 0)'
-          )}
-        </Typography>
-        {pending && (
-          <Alert severity="warning" data-testid={`managed-pending-${state.feature}`} sx={{ mt: 0.5 }}>
-            <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              Waiting to activate ({pending.code}) since <Timestamp value={pending.sinceUtc} />
-            </Typography>
-            <Typography variant="body2">{pending.reason}</Typography>
-          </Alert>
-        )}
-        {state.notServedReason && (
-          <Alert severity="error" data-testid={`managed-not-served-${state.feature}`} sx={{ mt: 0.5 }}>
-            {state.notServedReason}
-          </Alert>
-        )}
-        {state.declarationError && (
-          <Alert severity="error" data-testid={`managed-declaration-error-${state.feature}`} sx={{ mt: 0.5 }}>
-            {state.declarationError}
-          </Alert>
-        )}
-      </Stack>
+          <Typography variant="body2">{pending.reason}</Typography>
+        </Alert>
+      ) : (
+        <Typography variant="body2">The declaration is applied.</Typography>
+      )}
     </Box>
   )
 }

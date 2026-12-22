@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
-using Reeve.Infrastructure.Configuration.Snapshots;
 
 namespace Reeve.Infrastructure.Cluster.Units;
 
@@ -17,7 +16,7 @@ public static class SafeModeCapability
 public sealed class SafeModeCapabilityAdvertiser(ISafeModeState safeMode, IClusterCapabilities capabilities) : IHostedLifecycleService
 {
     public Task StartingAsync(CancellationToken cancellationToken) =>
-        capabilities.SetAsync(safeMode.IsActive ? [AppliedSnapshotCapability.Name, SafeModeCapability.Name] : [AppliedSnapshotCapability.Name], cancellationToken);
+        capabilities.SetAsync(safeMode.IsActive ? [SafeModeCapability.Name] : [], cancellationToken);
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

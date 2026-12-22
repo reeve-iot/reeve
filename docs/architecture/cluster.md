@@ -232,10 +232,8 @@ refused and it holds alert clears. This case (a pod replaced, or a StatefulSet s
 not handled. The operator deletes the row
 ([running multiple replicas](../operations/running-multiple-replicas.md)).
 
-Applied-snapshot agreement stops counting a fenced row 5 minutes after its lease ended, read on the database clock. After
-`Cluster:LeaseTtl` (30 s by default) a fenced replica's status writes are refused, so its report can only block an
-activation, never agree with one. A replica that returns under the same id gets a new epoch and installs the active
-version like any replica that joins after an activation.
+After `Cluster:LeaseTtl` (30 s by default) a fenced replica's status writes are refused. A replica that returns under the
+same id gets a new epoch.
 
 ## Exclusive work
 

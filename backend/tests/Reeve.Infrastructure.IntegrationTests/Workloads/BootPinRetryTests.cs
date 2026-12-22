@@ -81,8 +81,7 @@ public sealed class BootPinRetryTests
             .AddScoped<IDeploymentConsentStore>(sp => HostModuleStore.ConsentStore(sp.GetRequiredService<ReeveDbContext>()))
             .BuildServiceProvider();
         var step = new WorkloadHostBootStep(
-            services.GetRequiredService<IServiceScopeFactory>(), Substitute.For<Reeve.Infrastructure.Workloads.Managed.IManagedWorkloadSettings>(),
-            Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(), NullLogger<WorkloadHostBootStep>.Instance);
+            services.GetRequiredService<IServiceScopeFactory>(), NullLogger<WorkloadHostBootStep>.Instance);
 
         await step.StartAsync(CancellationToken.None);
 

@@ -436,13 +436,13 @@ public sealed class WorkloadHostSeamRegistrationTests
     }
 
     [Fact]
-    public void The_settings_seam_resolves_to_the_managed_composite_as_one_singleton()
+    public void The_settings_seam_resolves_to_the_database_source_as_one_singleton()
     {
         using var provider = BuildProvider();
         using var scope = provider.CreateScope();
 
         scope.ServiceProvider.GetRequiredService<IWorkloadOrchestratorSettingsSource>()
-            .Should().BeOfType<Reeve.Infrastructure.Workloads.Managed.ManagedWorkloadSettingsSource>()
+            .Should().BeOfType<Reeve.Infrastructure.Workloads.HostSettings.DatabaseWorkloadSettingsSource>()
             .And.BeSameAs(provider.GetRequiredService<IWorkloadOrchestratorSettingsSource>());
     }
 

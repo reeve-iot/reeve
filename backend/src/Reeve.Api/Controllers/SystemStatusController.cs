@@ -60,8 +60,7 @@ public sealed class SystemStatusController(
     ILogger<SystemStatusController> logger,
     Reeve.Application.Configuration.IDeploymentCapabilities deploymentCapabilities,
     Reeve.Application.Configuration.IDeclaredCapabilities declaredCapabilities,
-    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
-    Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader? snapshotStatus = null) : ReeveControllerBase
+    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime) : ReeveControllerBase
 {
     private const string ClusterKey = "cluster";
     private const string CertificatesKey = "certificates";
@@ -162,7 +161,6 @@ public sealed class SystemStatusController(
     {
         var managed = boxIds.Contains(ClusterKey, StringComparer.Ordinal) ? managedFeatures.Keys.ToArray() : [];
         var configurationError = managed.Length > 0 ? await ReadConfigurationErrorAsync(cancellationToken) : null;
-        var appliedSnapshots = boxIds.Contains(ClusterKey, StringComparer.Ordinal) ? await ReadAppliedSnapshotsAsync(cancellationToken) : null;
         var afterRestart = boxIds.Contains(ClusterKey, StringComparer.Ordinal) ? ReadCapabilitiesAfterRestart() : null;
         var showsCapabilities = (managed.Length > 0 && deploymentCapabilities.IsManaged) || afterRestart is not null;
         return Ok(new SystemStatusResponse(
@@ -174,7 +172,6 @@ public sealed class SystemStatusController(
             ConfigurationError = configurationError is null
                 ? null
                 : new SystemConfigurationError(configurationError.Feature, configurationError.Reason, configurationError.AtUtc),
-            AppliedSnapshots = appliedSnapshots,
         });
     }
 
@@ -205,54 +202,6 @@ public sealed class SystemStatusController(
         SecretReveal = capabilities.IsOn(CapabilitySwitches.SecretReveal),
         DiagnosticLogs = capabilities.IsOn(CapabilitySwitches.DiagnosticLogs),
     };
-
-    internal async Task<IReadOnlyList<SystemAppliedSnapshot>?> ReadAppliedSnapshotsAsync(CancellationToken cancellationToken)
-    {
-        if (snapshotStatus is null) return null;
-        try
-        {
-            var roster = await ReadRosterAsync(cancellationToken);
-            var heads = await snapshotStatus.ReadAsync(cancellationToken);
-            var reporting = roster.Reports.Where(pair => pair.Value.DeclaredSnapshots is not null).OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray();
-            var features = heads.Select(head => head.Feature)
-                .Concat(reporting.SelectMany(pair => pair.Value.DeclaredSnapshots!.Select(status => status.Feature)))
-                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-            if (features.Length == 0) return null;
-            return features.Select(feature => AppliedSnapshotOf(feature, heads, reporting, roster)).ToArray();
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "System status could not read the applied snapshots.");
-            return null;
-        }
-    }
-
-    private static SystemAppliedSnapshot AppliedSnapshotOf(string feature,
-        IReadOnlyList<Reeve.Application.Configuration.Snapshots.AppliedSnapshotFeatureStatus> heads,
-        KeyValuePair<string, ReplicaStatusReport>[] reporting, ReplicaRoster roster)
-    {
-        var head = heads.FirstOrDefault(item => item.Feature == feature);
-        var released = head?.ReleasedBy is not null;
-        var replicas = reporting.Select(pair => AppliedSnapshotReplicaOf(feature, released, pair)).ToArray();
-        return new SystemAppliedSnapshot(
-            feature, DeclaredSnapshotSelection.MostDeclaredByRunning(feature, roster.Agreeing, roster.Reports),
-            head?.Active is { } active ? new SystemAppliedSnapshotActive(active.Version, active.Sha, active.ActivatedAtUtc) : null,
-            head is { PendingSha: { } pendingSha, PendingCode: { } code, PendingReason: { } reason, PendingSinceUtc: { } since }
-                ? new SystemAppliedSnapshotPending(pendingSha, code, reason, since) : null,
-            head is { EffectsError: { } error, EffectsFailingSinceUtc: { } failingSince } ? new SystemAppliedSnapshotEffects(error, failingSince) : null,
-            head is { ReleasedBy: { } by, ReleasedAtUtc: { } at } ? new SystemAppliedSnapshotReleased(by, at) : null,
-            replicas);
-    }
-
-    private static SystemAppliedSnapshotReplica AppliedSnapshotReplicaOf(string feature, bool released, KeyValuePair<string, ReplicaStatusReport> pair)
-    {
-        var status = pair.Value.DeclaredSnapshots!.FirstOrDefault(item => item.Feature == feature);
-        var error = status is null ? (released ? null : "The replica does not declare the feature")
-            : status.Error ?? (status.UnresolvedReferences.Count > 0
-                ? "Cannot resolve " + string.Join(", ", status.UnresolvedReferences.Select(item => $"{item.Field} ({item.Reference})"))
-                : null);
-        return new SystemAppliedSnapshotReplica(pair.Key, status?.Sha, error);
-    }
 
     private async Task<ManagedConfigurationError?> ReadConfigurationErrorAsync(CancellationToken cancellationToken)
     {

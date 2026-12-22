@@ -8,7 +8,6 @@ using Reeve.Cluster;
 using Reeve.Cluster.Redis;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Configuration.Features;
-using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Authentication.Reconciling;
 using Reeve.Infrastructure.Cameras.MediaPlane;

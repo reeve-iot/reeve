@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220233140_AddPluginPoolReplicas";
+    public override string LastMigrationId => "20261222113129_DropAppliedSnapshots";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5577,105 +5577,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                         Singleton = true,
                         ConsecutiveFailures = 0
                     });
-            });
-
-        modelBuilder.Entity("Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotHeadEntity", b =>
-            {
-                b.Property<string>("Feature")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("feature");
-
-                b.Property<int?>("ActiveVersion")
-                    .HasColumnType("integer")
-                    .HasColumnName("active_version");
-
-                b.Property<int?>("EffectsDoneVersion")
-                    .HasColumnType("integer")
-                    .HasColumnName("effects_done_version");
-
-                b.Property<string>("EffectsError")
-                    .HasColumnType("text")
-                    .HasColumnName("effects_error");
-
-                b.Property<DateTimeOffset?>("EffectsFailingSinceUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("effects_failing_since_utc");
-
-                b.Property<int>("LastVersion")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(0)
-                    .HasColumnName("last_version");
-
-                b.Property<string>("PendingCode")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("pending_code");
-
-                b.Property<string>("PendingReason")
-                    .HasColumnType("text")
-                    .HasColumnName("pending_reason");
-
-                b.Property<string>("PendingSha")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("pending_sha");
-
-                b.Property<DateTimeOffset?>("PendingSinceUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("pending_since_utc");
-
-                b.Property<DateTimeOffset?>("ReleasedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("released_at_utc");
-
-                b.Property<string>("ReleasedBy")
-                    .HasMaxLength(253)
-                    .HasColumnType("character varying(253)")
-                    .HasColumnName("released_by");
-
-                b.HasKey("Feature");
-
-                b.ToTable("applied_snapshot_heads", "core");
-            });
-
-        modelBuilder.Entity("Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotVersionEntity", b =>
-            {
-                b.Property<string>("Feature")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("feature");
-
-                b.Property<int>("Version")
-                    .HasColumnType("integer")
-                    .HasColumnName("version");
-
-                b.Property<DateTimeOffset>("CreatedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("created_at_utc");
-
-                b.Property<string>("Document")
-                    .IsRequired()
-                    .HasColumnType("jsonb")
-                    .HasColumnName("document");
-
-                b.Property<string>("Sha")
-                    .IsRequired()
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("sha");
-
-                b.Property<DateTimeOffset?>("SupersededAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("superseded_at_utc");
-
-                b.HasKey("Feature", "Version");
-
-                b.HasIndex("SupersededAtUtc")
-                    .HasDatabaseName("ix_applied_snapshot_versions_superseded_at_utc");
-
-                b.ToTable("applied_snapshot_versions", "core");
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.ObjectStorage.Migration.ObjectStorageMigrationEntity", b =>

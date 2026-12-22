@@ -2,9 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
-using Reeve.Application.Configuration;
-using Reeve.Application.Configuration.Snapshots;
-using Reeve.Application.ReplicaStatus;
+using Reeve.Application.Alerts;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Workloads.Managed;
@@ -19,34 +17,37 @@ public sealed class WorkloadManagedStateReaderTests
 {
     private static readonly DateTimeOffset At = new(2026, 11, 13, 9, 0, 0, TimeSpan.Zero);
 
-    private readonly IAppliedSnapshotDeclarations declarations = Substitute.For<IAppliedSnapshotDeclarations>();
-    private readonly IAppliedSnapshotStatusReader statusReader = Substitute.For<IAppliedSnapshotStatusReader>();
-    private readonly IManagedWorkloadSettings source = Substitute.For<IManagedWorkloadSettings>();
+    private readonly IOpenAlertReader alerts = Substitute.For<IOpenAlertReader>();
+    private readonly IWorkloadOrchestratorSettingsSource source = Substitute.For<IWorkloadOrchestratorSettingsSource>();
     private readonly IWorkloadProviderSwitchGate gate = Substitute.For<IWorkloadProviderSwitchGate>();
-    private IReadOnlyList<DeclaredSnapshotStatus> declared = [];
-    private IReadOnlyList<AppliedSnapshotFeatureStatus> heads = [];
+    private IReadOnlyList<OpenAlertRef> open = [];
     private WorkloadOrchestratorSettings served = new();
 
     public WorkloadManagedStateReaderTests()
     {
-        declarations.Current().Returns(_ => declared);
-        statusReader.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(heads));
-        source.ServedAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(served));
+        alerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(_ => open);
+        source.GetAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult(served));
         gate.ReadAsync(Arg.Any<CancellationToken>()).Returns((WorkloadProviderSwitchPending?)null);
-        source.NotServedReason(Arg.Any<string>()).Returns((string?)null);
     }
 
-    private Task<WorkloadManagedState?> Read(params (string Key, string Value)[] settings)
+    private static OpenAlertRef Alert(string feature, string? metadata, string? replica = null)
     {
-        source.ProvidersManaged.Returns(settings.Any(pair => pair.Key.StartsWith("Managed:WorkloadProviders", StringComparison.Ordinal)));
-        source.OrchestratorManaged.Returns(settings.Any(pair => pair.Key.StartsWith("Managed:WorkloadOrchestrator", StringComparison.Ordinal)));
-        return ReadWith(settings);
+        var parameters = new Dictionary<string, string> { ["feature"] = feature };
+        if (replica is not null) parameters["replica"] = replica;
+        return new OpenAlertRef($"{feature}-{replica}", "configuration.pending", parameters, metadata);
     }
 
-    private Task<WorkloadManagedState?> ReadWith(params (string Key, string Value)[] settings) =>
+    private Task<WorkloadManagedState?> Read(params (string Key, string Value)[] settings) =>
+        ReadWith(
+            new ManagedWorkloadSettings(
+                settings.Any(pair => pair.Key.StartsWith("Managed:WorkloadProviders", StringComparison.Ordinal)),
+                settings.Any(pair => pair.Key.StartsWith("Managed:WorkloadOrchestrator", StringComparison.Ordinal))),
+            settings);
+
+    private Task<WorkloadManagedState?> ReadWith(ManagedWorkloadSettings managed, params (string Key, string Value)[] settings) =>
         new WorkloadManagedStateReader(
                 new ConfigurationBuilder().AddInMemoryCollection(settings.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value))).Build(),
-                declarations, statusReader, source, gate)
+                alerts, managed, source, gate)
             .ReadAsync(CancellationToken.None);
 
     [Fact]
@@ -56,57 +57,34 @@ public sealed class WorkloadManagedStateReaderTests
     }
 
     [Fact]
-    public async Task A_managed_orchestrator_reports_its_declaration_active_version_and_pending_head_and_leaves_the_providers_to_the_database()
+    public async Task A_declaration_that_waits_carries_the_code_the_reason_and_the_start_of_its_open_alert()
     {
-        declared = [new DeclaredSnapshotStatus("workload-orchestrator", "declared-sha", null, [])];
-        heads =
+        open =
         [
-            new AppliedSnapshotFeatureStatus(
-                "workload-orchestrator", new AppliedSnapshotActiveVersion(3, "active-sha", At), "pending-sha",
-                "provider_switch_blocked", "Instances still run on docker.", At.AddMinutes(5), null, null, null, null),
+            Alert("workload-orchestrator", """{"code":"provider_switch_blocked","reason":"Instances still run on docker.","pendingSinceUtc":"2026-11-13T09:05:00Z"}"""),
+            Alert("workload-providers", """{"replica":"r1"}""", replica: "r1"),
         ];
+
+        var state = await Read(
+            ("Managed:WorkloadOrchestrator:Provider", "kubernetes"),
+            ("Managed:WorkloadProviders:Kubernetes:Namespace", "reeve"));
+
+        state!.Orchestrator.Should().BeEquivalentTo(new WorkloadManagedFeatureState
+        {
+            Feature = "workload-orchestrator",
+            Pending = new WorkloadManagedPending { Code = "provider_switch_blocked", Reason = "Instances still run on docker.", SinceUtc = At.AddMinutes(5) },
+        });
+        state.Providers.Should().BeEquivalentTo(new WorkloadManagedFeatureState { Feature = "workload-providers" });
+    }
+
+    [Fact]
+    public async Task A_feature_that_is_not_declared_has_no_state_even_with_an_alert_left_open()
+    {
+        open = [Alert("workload-providers", """{"code":"provider_in_use","reason":"r","pendingSinceUtc":"2026-11-13T09:05:00Z"}""")];
 
         var state = await Read(("Managed:WorkloadOrchestrator:Provider", "kubernetes"));
 
         state!.Providers.Should().BeNull();
-        state.Orchestrator.Should().BeEquivalentTo(new WorkloadManagedFeatureState
-        {
-            Feature = "workload-orchestrator",
-            DeclaredSha = "declared-sha",
-            Active = new WorkloadManagedActiveVersion { Version = 3, Sha = "active-sha", ActivatedAtUtc = At },
-            Pending = new WorkloadManagedPending { Code = "provider_switch_blocked", Reason = "Instances still run on docker.", SinceUtc = At.AddMinutes(5) },
-        });
-        state.Secrets.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_feature_still_on_database_rows_has_no_active_version()
-    {
-        declared = [new DeclaredSnapshotStatus("workload-providers", "declared-sha", null, [])];
-
-        var state = await Read(("Managed:WorkloadProviders:Manual:ExternalGatewayUrl", "ws://gw:8080"));
-
-        state!.Providers!.Active.Should().BeNull();
-        state.Providers.Pending.Should().BeNull();
-        state.Providers.DeclaredSha.Should().Be("declared-sha");
-    }
-
-    [Fact]
-    public async Task A_declaration_that_does_not_parse_or_cannot_resolve_its_references_reports_the_error()
-    {
-        declared =
-        [
-            new DeclaredSnapshotStatus("workload-orchestrator", null, "Provider is not a compiled-in provider", []),
-            new DeclaredSnapshotStatus("workload-providers", null, null, [new UnresolvedSnapshotReference("Kubernetes:Kubeconfig", "ref:vault/kube")]),
-        ];
-
-        var state = await Read(
-            ("Managed:WorkloadOrchestrator:Provider", "nonsense"),
-            ("Managed:WorkloadProviders:Kubernetes:Namespace", "reeve"));
-
-        state!.Orchestrator!.DeclarationError.Should().Be("Provider is not a compiled-in provider");
-        state.Providers!.DeclarationError.Should().Contain("Kubernetes:Kubeconfig").And.Contain("ref:vault/kube");
-        state.Providers.DeclaredSha.Should().BeNull();
     }
 
     [Fact]
@@ -122,7 +100,7 @@ public sealed class WorkloadManagedStateReaderTests
     }
 
     [Fact]
-    public async Task A_pending_switch_is_carried_with_the_head_reason()
+    public async Task A_pending_switch_is_carried_with_its_reason()
     {
         gate.ReadAsync(Arg.Any<CancellationToken>())
             .Returns(new WorkloadProviderSwitchPending("kubernetes", "docker", "provider_switch_blocked", "Instances still run on docker.", At));
@@ -183,37 +161,9 @@ public sealed class WorkloadManagedStateReaderTests
     }
 
     [Fact]
-    public async Task A_managed_feature_that_is_not_served_carries_the_reason_and_the_other_feature_does_not()
-    {
-        const string reason = "The active snapshot is not served: cannot resolve Kubernetes:Kubeconfig (ref:vault/kube).";
-        source.NotServedReason("workload-providers").Returns(reason);
-
-        var state = await Read(
-            ("Managed:WorkloadProviders:Kubernetes:Namespace", "reeve"),
-            ("Managed:WorkloadOrchestrator:Provider", "kubernetes"));
-
-        state!.Providers!.NotServedReason.Should().Be(reason);
-        state.Orchestrator!.NotServedReason.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task The_configured_providers_are_unknown_not_empty_while_the_list_is_managed_but_not_served_here()
-    {
-        source.NotServedReason("workload-providers").Returns("The active snapshot is not served.");
-        served = new WorkloadOrchestratorSettings { ConfiguredProviders = [] };
-
-        var state = await Read(("Managed:WorkloadProviders:Manual:ExternalGatewayUrl", "ws://gw:8080"));
-
-        state!.ConfiguredProviders.Should().BeNull();
-    }
-
-    [Fact]
     public async Task Managed_is_decided_by_the_boot_time_flags_not_by_the_live_configuration()
     {
-        source.ProvidersManaged.Returns(true);
-        source.OrchestratorManaged.Returns(false);
-
-        var state = await ReadWith();
+        var state = await ReadWith(new ManagedWorkloadSettings(ProvidersManaged: true, OrchestratorManaged: false));
 
         state!.Providers.Should().NotBeNull();
         state.Orchestrator.Should().BeNull();

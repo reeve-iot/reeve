@@ -9,8 +9,6 @@ using Reeve.Workloads.Providers.Manual;
 
 namespace Reeve.Infrastructure.Workloads.Managed;
 
-public sealed record SecretNotSet(string Provider, string Field);
-
 public static class ManagedWorkloadProjection
 {
     public static IReadOnlyCollection<WorkloadProviderId> ConfiguredProviders(DeclaredWorkloadProviders declared)
@@ -30,25 +28,6 @@ public static class ManagedWorkloadProjection
 
         if (declared.Manual is { } manual) entries[ManualProvider.Id] = Element(Manual(manual));
         return entries;
-    }
-
-    public static IReadOnlyList<SecretNotSet> SecretsNotSet(DeclaredWorkloadProviders declared)
-    {
-        var fields = new List<SecretNotSet>();
-        if (declared.Kubernetes is { ConnectionMode: DeclaredKubernetesConnectionMode.RemoteKubeconfig } kubernetes && string.IsNullOrEmpty(kubernetes.Kubeconfig))
-        {
-            fields.Add(new SecretNotSet(KubernetesProvider.Id.ToString(), "kubeconfig"));
-        }
-
-        foreach (var credential in declared.Docker?.RegistryCredentials ?? [])
-        {
-            if (string.IsNullOrEmpty(credential.Token))
-            {
-                fields.Add(new SecretNotSet(DockerProvider.Id.ToString(), $"registry token for '{credential.HostPattern}'"));
-            }
-        }
-
-        return fields;
     }
 
     public static WorkloadOrchestratorConfig Selection(DeclaredWorkloadOrchestrator declared) => new()
