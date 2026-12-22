@@ -800,33 +800,18 @@ public sealed class BabyMonitorEvaluatorTests
     }
 
     [Fact]
-    public async Task Operator_stopped_camera_clears_a_raised_reason_without_dispatch()
+    public async Task Operator_stopped_camera_raises_camera_offline_after_sixty_seconds()
     {
         var f = new Fixture(); f.CaptureCommit(); var evaluator = f.Evaluator();
-        var stored = StoredWith(f, RaisedHealth(f.Camera));
         var stopped = new Dictionary<Guid, BabyMonitorMotionReading> { [f.Camera] = new(false, null) { OperatorStopped = true } };
-        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, stored), stopped, Now.AddSeconds(61), NoVerdicts, CancellationToken.None);
+        for (var second = 0; second < 60; second++)
+            await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, f.Committed), stopped, Now.AddSeconds(second), NoVerdicts, CancellationToken.None);
         f.Committed!.Health!.Reasons().Should().BeEmpty();
+
+        await evaluator.EvaluateProfileAsync(f.Profile, f.Sessions, new(null, f.Committed), stopped, Now.AddSeconds(60), NoVerdicts, CancellationToken.None);
+
+        f.Committed!.Health!.Reasons().Should().Equal(BabyMonitorReasons.CameraOffline);
         f.Sent.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Operator_stopped_camera_that_reads_unavailable_never_raises_where_the_same_reading_would()
-    {
-        var stoppedFixture = new Fixture(); stoppedFixture.CaptureCommit(); var stoppedEvaluator = stoppedFixture.Evaluator();
-        var stopped = new Dictionary<Guid, BabyMonitorMotionReading> { [stoppedFixture.Camera] = new(false, null) { OperatorStopped = true } };
-        for (var second = 0; second <= 120; second++)
-        {
-            await stoppedEvaluator.EvaluateProfileAsync(stoppedFixture.Profile, stoppedFixture.Sessions, new(null, stoppedFixture.Committed), stopped, Now.AddSeconds(second), NoVerdicts, CancellationToken.None);
-            stoppedFixture.Committed!.Health!.Reasons().Should().BeEmpty();
-        }
-        stoppedFixture.Sent.Should().BeEmpty();
-
-        var running = new Fixture(); running.CaptureCommit(); var runningEvaluator = running.Evaluator();
-        var unavailable = new Dictionary<Guid, BabyMonitorMotionReading> { [running.Camera] = new(false, null) };
-        for (var second = 0; second <= 60; second++)
-            await runningEvaluator.EvaluateProfileAsync(running.Profile, running.Sessions, new(null, running.Committed), unavailable, Now.AddSeconds(second), NoVerdicts, CancellationToken.None);
-        running.Committed!.Health!.Reasons().Should().ContainSingle();
     }
 
     [Fact]
@@ -1140,10 +1125,10 @@ public sealed class BabyMonitorEvaluatorTests
 
     private static BabyMonitorHealthState RaisedHealth(Guid camera)
     {
-        var timings = new BabyMonitorHealthTimings(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(75));
+        var timings = new BabyMonitorHealthTimings(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(75), TimeSpan.FromSeconds(10));
         BabyMonitorHealthState? state = null;
         for (var second = 0; second <= 60; second++)
-            state = BabyMonitorHealthMachine.Run(state, camera, new(true, false, BabyMonitorVerdict.Failing, null), timings, Now.AddSeconds(second)).State;
+            state = BabyMonitorHealthMachine.Run(state, camera, new(true, BabyMonitorVerdict.Failing, null, null), timings, Now.AddSeconds(second)).State;
         state!.Reasons().Should().ContainSingle();
         return state;
     }
