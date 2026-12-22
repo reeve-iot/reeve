@@ -83,9 +83,9 @@ internal sealed class ReeveMachineEffects
         var devices = Substitute.For<IDeviceService>();
         var response = new DeviceCommandResponse(
             Guid.Parse("88888888-8888-8888-8888-888888888888"), Guid.Empty, "set", "Completed", null, ReeveMachineWorlds.T0, ReeveMachineWorlds.T0);
-        devices.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Reeve.Contracts.Devices.Canonical.CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+        devices.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Reeve.Contracts.Devices.Canonical.CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(response);
-        devices.SetRawPropertiesAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, System.Text.Json.JsonElement>>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+        devices.SetRawPropertiesAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, System.Text.Json.JsonElement>>(), Arg.Any<CancellationToken>())
             .Returns(response);
         return devices;
     }

@@ -1,4 +1,3 @@
-using Reeve.Workloads.Abstractions;
 using Reeve.Infrastructure.Automations.Triggers;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge;
@@ -8,7 +7,6 @@ public sealed class MatterBridgeButtonPressDedup(TimeProvider time)
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
 
     private readonly Lock sync = new();
-    [SingleNodeState("Presses of the last ten seconds seen by this link holder; every copy of a press converges here.")]
     private readonly Dictionary<string, Entry> seen = new(StringComparer.Ordinal);
 
     internal int TrackedKeys { get { lock (sync) return seen.Count; } }

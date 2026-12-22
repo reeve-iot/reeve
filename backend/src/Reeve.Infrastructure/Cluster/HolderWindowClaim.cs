@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Telemetry;
-using Reeve.Workloads.Abstractions;
 using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Cluster;
@@ -15,7 +14,6 @@ public sealed class HolderWindowClaim(Lazy<IConnectionMultiplexer> redis, Domain
 
     internal Func<Task>? BeforeRenewal { get; init; }
 
-    [SingleNodeState("Log de-duplication only, never consulted for a claim decision. Each replica reporting its own view of a Redis fault is the desired behaviour.")]
     private int _warned;
 
     public async Task<bool> TryClaimAsync(string use, string key, TimeSpan window, CancellationToken cancellationToken)

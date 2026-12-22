@@ -313,7 +313,6 @@ The review is `GET /api/plugins/pools/update`, which needs `integrations.manage`
 |---|---|
 | 200 | The preview: `fromVersion`, `toVersion`, `deploymentJson`, `automatic`, and `pools`, each with `applicationId`, `name`, `enabled`, `lastUpdateFailed`, `consent`, `requirementsFingerprint`, `widensConsent` and `requiresPrivilegedInstall` |
 | 204 | Nothing to update |
-| 409 | The replicas run different builds; update once every replica runs one |
 
 `POST /api/plugins/pools/update` starts the cohort and needs `workloads.approve` as well. Its body is
 `{ "pools": [{ "applicationId", "requirementsFingerprint" }] }`, one entry for every deployed pool, with the

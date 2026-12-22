@@ -9,7 +9,6 @@ using Reeve.PluginHost.Grains.Supervision;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginPackaging.Declarations;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -118,7 +117,6 @@ internal sealed partial class PooledInstanceSpecs(
 {
     private PluginInstanceManager manager => managerOf();
 
-    [SingleNodeState("The host services and event sinks of the instance bindings this process issued to its pool observers, kept until the binding ends. A peer replica issues and ends its own, and a restarted process holds none because every binding it issued ended with it.")]
     private readonly ConcurrentDictionary<Guid, (IPluginHostServices Host, IAsyncDisposable Sink)> resources = new();
 
     public async Task<InstanceSpecResponse> AssembleAsync(InstanceSpecRequest request, PoolReplicaId observer, CancellationToken cancellationToken)

@@ -437,6 +437,18 @@ public sealed class HostCallsTests
         }
     }
 
+    [Fact]
+    public async Task A_call_goes_where_its_route_says_and_to_the_binding_of_the_caller_without_one()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
+
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, route: new PoolRoute.Replica("replica-a"));
+
+        caller.Options.Select(options => options.Route).Should().Equal(new PoolRoute.Binding(BindingId), new PoolRoute.Replica("replica-a"));
+    }
+
     private static readonly HashSet<string> BackendToPoolOnlyCodes =
     [
         PluginCallCodes.AssemblyNotLoadable,
@@ -454,7 +466,6 @@ public sealed class HostCallsTests
         PluginCallCodes.PoolNotRunning,
         PluginCallCodes.DeclarationMismatch,
         PluginCallCodes.FlowUnknown,
-        PluginCallCodes.TriggerUnknown,
         PluginCallCodes.SubscriberUnknown,
         PluginCallCodes.SessionUnknown,
     ];

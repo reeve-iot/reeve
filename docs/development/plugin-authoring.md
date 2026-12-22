@@ -403,9 +403,9 @@ marker and a removal shows no notice, and its delivery is logged as failed and n
 
 Its `IPluginDrainable` works in a pool (see [limits of a pooled instance](#limits-of-a-pooled-instance)), and so do its
 `IAdapterTelemetryIngestor` and `IAdapterDataFrameIngestor`, whose calls each end after 30 s there (see
-[adapter frames](#adapter-frames-and-observation)). So do its `IAdapterObservationConsumer` and
-`IAdapterObservationCheckpointSource` (see [opting in](#opting-in-iadapterobservationconsumer) and
-[checkpoints](#checkpoints-iadapterobservationcheckpointsource)). Its `ICameraWebRtcSource`, `ICameraMediaSource` and
+[adapter frames](#adapter-frames-and-observation)). Its
+`IAdapterObservationConsumer` and `IAdapterObservationCheckpointSource` do not stop it from loading, but the host never
+calls them. Its `ICameraWebRtcSource`, `ICameraMediaSource` and
 `ICameraPlaneIngestSource` work, but each read ends after 10 s, and so
 does `CanNegotiateAsync`; an open and a send of a WebRTC session end after 30 s and its close after 10 s (see [limits of
 a pooled instance](#limits-of-a-pooled-instance)). A signal you raise before `OpenWebRtcSessionAsync` returns reaches
@@ -599,8 +599,7 @@ failure is logged, as one that throws is, and the adapter session stays open. Th
 dispatch closes a session only when one envelope's dispatch outlasts it, for example a snapshot whose frames each wait
 their 30 s. Each frame call that waits holds one of the instance's 16 places until it answers or its 30 s end, one per
 adapter session, so a plugin that hangs in its ingest with many adapter sessions delays its own commands by up to 30 s.
-An observation and a gap notice hold a place the same way, for up to 30 s, and a checkpoint call for up to the handover
-drain timeout plus 10 s, at least 30 s. The payload of a data frame crosses as a string and must fit one 1 MiB call once
+The payload of a data frame crosses as a string and must fit one 1 MiB call once
 JSON has escaped it: a frame that does not is refused before it reaches you and dropped the same way. The backend's
 proxy escapes the payload when it writes the call: a quotation mark and each of the HTML-sensitive characters `<`, `>`,
 `&` and `'` grow sixfold under the default encoder, and non-ASCII characters grow by less, so the practical ceiling of a

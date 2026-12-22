@@ -1,3 +1,6 @@
+# A test bench for developers: three backends on one machine, to try what several replicas do together. It is not an
+# availability setup, because the machine, PostgreSQL and Redis stay single points of failure. For availability run the
+# Helm chart on several nodes.
 services:
   backend:
     secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
