@@ -19,7 +19,6 @@ public sealed class CollapseJobHandlerTests
     private static readonly CollapseRequest Request = new(Guid.NewGuid(), "strip", [], ["plug-a", "plug-b"]);
 
     private readonly IDeviceModelGate gate = Substitute.For<IDeviceModelGate>();
-    private readonly IPluginDeviceOwnershipIndex ownership = Substitute.For<IPluginDeviceOwnershipIndex>();
     private readonly IPluginDeviceRuntimeService runtime = Substitute.For<IPluginDeviceRuntimeService>();
 
     private readonly IPluginIssueRegistryFactory registries = Substitute.For<IPluginIssueRegistryFactory>();
@@ -28,7 +27,7 @@ public sealed class CollapseJobHandlerTests
     private CollapseJobHandler Handler()
     {
         registries.Create(Request.PluginInstanceId).Returns(issues);
-        return new CollapseJobHandler(gate, runtime, ownership, registries, NullLogger<CollapseJobHandler>.Instance);
+        return new CollapseJobHandler(gate, runtime, registries, NullLogger<CollapseJobHandler>.Instance);
     }
 
     private static DeviceModelJob Job(string? options = null) => new(Guid.NewGuid(), DeviceModelJobKinds.Collapse, Source, Target,
@@ -48,7 +47,6 @@ public sealed class CollapseJobHandlerTests
         result.Should().Be(eventId);
         await gate.Received(1).ApplyDeferredCollapseAsync(Source, Arg.Is<CollapseRequest>(request => request.ReplacedSourceIds.SequenceEqual(Request.ReplacedSourceIds)),
             Arg.Any<CancellationToken>());
-        ownership.Received(1).Remove(Request.PluginInstanceId, "plug-a");
         await runtime.Received(1).NotifyRehomedAsync(oldDevice, Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
@@ -90,7 +88,6 @@ public sealed class CollapseJobHandlerTests
         var result = await Handler().HandleAsync(Job(), CancellationToken.None);
 
         result.Should().BeNull();
-        ownership.DidNotReceiveWithAnyArgs().Remove(default, default!);
         await runtime.DidNotReceiveWithAnyArgs().NotifyRehomedAsync(default, default, cancellationToken: default);
     }
 

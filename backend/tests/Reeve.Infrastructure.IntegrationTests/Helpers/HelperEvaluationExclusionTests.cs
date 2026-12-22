@@ -143,7 +143,7 @@ public sealed class HelperEvaluationExclusionTests
         var queue = Substitute.For<IHelperEvaluationQueue>();
         var clock = new TestClock(Now);
         var graphs = new HelperGraphs(new FakeConfigView<HelperState>(HelperState.Load([], [])),
-            new FakeConfigView<DeviceState>(DeviceState.Load([], 1, 0)), queue, clock, NullLogger<HelperGraphs>.Instance);
+            new FakeConfigView<DeviceState>(DeviceState.Load([])), queue, clock, NullLogger<HelperGraphs>.Instance);
         return new HelperEvaluationWorker(
             queue,
             services.GetRequiredService<IServiceScopeFactory>(),

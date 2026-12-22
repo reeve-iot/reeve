@@ -8,7 +8,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;

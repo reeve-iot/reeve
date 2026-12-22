@@ -397,7 +397,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
                 new MatterBridgeOptions(true, "integration", Guid.Parse(BridgeSystemUser)),
                 (exposed ? [deviceId] : Array.Empty<Guid>()).ToFrozenDictionary(id => id, _ => new MatterDeviceExposure(null, null, null)),
                 FrozenDictionary<Guid, MatterSceneExposure>.Empty)),
-            new FakeConfigView<DeviceState>(DeviceState.Load([new DeviceRow(deviceId, "lamp", deviceType, null, [])], 1, 0)),
+            new FakeConfigView<DeviceState>(DeviceState.Load([new DeviceRow(deviceId, "lamp", deviceType, null, [])])),
             plugins);
         return (read, () => Volatile.Read(ref visibleReadCount), views);
     }

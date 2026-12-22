@@ -141,6 +141,7 @@
     <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />
     <Compile Include="..\Shared\Fakes\FakeConfigView.cs" Link="Shared\Fakes\FakeConfigView.cs" />
     <Compile Include="..\Shared\Fakes\AccessViews.cs" Link="Shared\Fakes\AccessViews.cs" />
+    <Compile Include="..\Shared\Fakes\FakeDeviceView.cs" Link="Shared\Fakes\FakeDeviceView.cs" />
     <Compile Include="..\Shared\Fakes\FakePluginConfigView.cs" Link="Shared\Fakes\FakePluginConfigView.cs" />
     <Compile Include="..\Shared\Fakes\FakeEnabledPluginInstanceIds.cs" Link="Shared\Fakes\FakeEnabledPluginInstanceIds.cs" />
   </ItemGroup>

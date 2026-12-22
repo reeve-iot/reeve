@@ -23,7 +23,7 @@ public sealed class GenerationTriggerSyncSourceTests
     }
 
     private static DeviceState Devices() =>
-        DeviceState.Load([new DeviceRow(KnownDevice, "Lamp", "Light", null, [])], build: 1, threshold: 0);
+        DeviceState.Load([new DeviceRow(KnownDevice, "Lamp", "Light", null, [])]);
 
     private GenerationTriggerSyncSource Source(AutomationState? automations, DeviceState? devices) =>
         new(new FakeConfigView<AutomationState>(automations), new FakeConfigView<DeviceState>(devices), _phase);

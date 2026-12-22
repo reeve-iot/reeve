@@ -64,7 +64,7 @@ public sealed class ClockRepresentativesTests
         var options = Options.Create(new HelpersOptions());
         var queue = Substitute.For<IHelperEvaluationQueue>();
         var graphs = new HelperGraphs(new FakeConfigView<HelperState>(HelperState.Load([], [])),
-            new FakeConfigView<DeviceState>(DeviceState.Load([], 1, 0)), queue, clock, NullLogger<HelperGraphs>.Instance);
+            new FakeConfigView<DeviceState>(DeviceState.Load([])), queue, clock, NullLogger<HelperGraphs>.Instance);
         return new HelperEvaluationWorker(
             queue,
             scopeFactory,

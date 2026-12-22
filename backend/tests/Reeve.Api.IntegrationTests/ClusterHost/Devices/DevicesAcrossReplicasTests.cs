@@ -11,12 +11,12 @@ using Reeve.Infrastructure.Plugins;
 namespace Reeve.Api.IntegrationTests.ClusterHost.Devices;
 
 [Collection("IntegrationTests")]
-public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
+public sealed class DevicesAcrossReplicasTests(ReeveApiFactory factory)
 {
     private readonly HttpClient client = factory.CreateClient();
 
     [Fact]
-    public async Task A_merge_on_the_host_reaches_the_replicas_names_and_index_when_acknowledged()
+    public async Task A_merge_on_the_host_reaches_the_replicas_names_and_index()
     {
         await PrepareAsync();
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin");
@@ -26,12 +26,13 @@ public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
 
         (await client.PostAsync($"api/logical-devices/{target}/merge/{absorbed}", null)).EnsureSuccessStatusCode();
 
+        await factory.AwaitAppliedAsync(replica.Services);
         Read(replica, state => (state.NameOf(target), state.NameOf(absorbed))).Should().Be(("Target", null));
         await EventuallyAsync(replica, index => index.TryGet(plugin, "ext-2", out var owned) && owned.LogicalDeviceId == target);
     }
 
     [Fact]
-    public async Task A_detach_on_the_host_reaches_the_replicas_names_and_index_when_acknowledged()
+    public async Task A_detach_on_the_host_reaches_the_replicas_names_and_index()
     {
         await PrepareAsync();
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin");
@@ -45,12 +46,13 @@ public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
         response.EnsureSuccessStatusCode();
         var detached = (await response.Content.ReadFromJsonAsync<DetachedLogicalDeviceDto>())!.NewLogicalDeviceId;
 
-        Read(replica, state => state.NameOf(detached)).Should().NotBeNull("the new device is in the state the response waited for");
+        await factory.AwaitAppliedAsync(replica.Services);
+        Read(replica, state => state.NameOf(detached)).Should().NotBeNull("the new device is in the state");
         await EventuallyAsync(replica, index => index.TryGet(plugin, "ext-2", out var owned) && owned.LogicalDeviceId == detached);
     }
 
     [Fact]
-    public async Task A_remove_on_the_host_reaches_the_replicas_names_and_index_when_acknowledged()
+    public async Task A_remove_on_the_host_reaches_the_replicas_names_and_index()
     {
         await PrepareAsync();
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin");
@@ -60,6 +62,7 @@ public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
 
         (await client.DeleteAsync($"api/logical-devices/{doomed}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
+        await factory.AwaitAppliedAsync(replica.Services);
         Read(replica, state => (state.NameOf(doomed), state.NameOf(kept))).Should().Be((null, "Kept"));
         await EventuallyAsync(replica, index => !index.TryGet(plugin, "ext-1", out _) && index.TryGet(plugin, "ext-2", out _));
     }
@@ -86,15 +89,15 @@ public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin");
         var device = await factory.CreateLogicalDeviceAsync("Light", "kitchen", null, plugin, "ext-1");
         await using var replica = await FencedReplica.StartServingAsync(factory);
-        var installed = replica.Services.GetRequiredService<InstalledDeviceState>();
-        await EventuallyAsync(() => installed.VersionOf(device) > 0);
-        var versionBefore = installed.VersionOf(device);
+        var devices = replica.Services.GetRequiredService<IConfigView<DeviceState>>();
+        await EventuallyAsync(() => devices.TryGet()?.NameOf(device) == "kitchen");
 
         (await client.PutAsJsonAsync($"api/logical-devices/{device}/name", new RenameLogicalDeviceRequest("galley")))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
+        await factory.AwaitAppliedAsync(replica.Services);
         Read(replica, state => state.NameOf(device)).Should().Be("galley");
-        await EventuallyAsync(() => installed.VersionOf(device) > versionBefore);
+        await EventuallyAsync(() => devices.TryGet()?.NameOf(device) == "galley");
     }
 
     [Fact]
@@ -108,16 +111,17 @@ public sealed class DeviceReconcilerReplicaTests(ReeveApiFactory factory)
         var sourceId = (await client.GetFromJsonAsync<LogicalDeviceDto>($"api/logical-devices/{target}"))!.Sources.Single(s => s.ExternalId == "ext-2").Id;
         await using var replica = await FencedReplica.StartServingAsync(factory);
         var views = replica.Services.GetRequiredService<DeviceIngestViewCache>();
-        var installed = replica.Services.GetRequiredService<InstalledDeviceState>();
-        await EventuallyAsync(() => installed.VersionOf(target) > 0);
+        var devices = replica.Services.GetRequiredService<IConfigView<DeviceState>>();
+        await EventuallyAsync(() => SourcesOf(target) == 2);
         (await views.GetAsync(target, CancellationToken.None))!.Sources.Should().HaveCount(2);
-        var version = installed.VersionOf(target);
 
         (await client.PostAsync($"api/logical-devices/{target}/sources/{sourceId}/detach", null)).EnsureSuccessStatusCode();
 
-        await EventuallyAsync(() => installed.VersionOf(target) > version);
+        await EventuallyAsync(() => SourcesOf(target) == 1);
         (await views.GetAsync(target, CancellationToken.None))!.Sources.Should().ContainSingle(
-            "the cached view carried the detached source until the new structure version was installed");
+            "the cached view carried the detached source until the replica had the new state of the device");
+
+        int SourcesOf(Guid id) => devices.TryGet() is { } state && state.TryGetRecord(id, out var record) ? record.Sources.Length : 0;
     }
 
     private async Task PrepareAsync()

@@ -50,10 +50,10 @@ internal sealed class MatterViews
             FrozenDictionary<Guid, MatterSceneExposure>.Empty);
 
     public static DeviceState DeviceStateOf(params TypedDeviceSummaryResponse[] devices) =>
-        DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))], 1, 0);
+        DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))]);
 
     public static DeviceState DeviceStateOf(IEnumerable<Reeve.Contracts.Devices.DeviceSummary> devices) =>
-        DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))], 1, 0);
+        DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))]);
 }
 
 internal sealed class ComputedConfigView<TState>(Func<TState?> read) : IConfigView<TState>

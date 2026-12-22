@@ -164,7 +164,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<ISourceTargetedCommandDispatcher>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
         services.AddScoped<IPhysicalDeviceService, PhysicalDeviceService>();
         services.AddScoped<IDeviceEventLogQueryService, DeviceEventLogQueryService>();
-        services.AddSingleton<Reeve.Infrastructure.Devices.Reconciling.InstalledDeviceState>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.DeviceIngestViewPending>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.DeviceIngestViewCache>();
         services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp =>

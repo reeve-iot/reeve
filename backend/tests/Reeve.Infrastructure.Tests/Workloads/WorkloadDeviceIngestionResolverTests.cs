@@ -436,7 +436,5 @@ public sealed class WorkloadDeviceIngestionResolverTests
         public bool TryGet(Guid pluginInstanceId, string externalId, out OwnedDevice owned) { owned = default; return false; }
         public bool TryGetByLogicalId(Guid logicalDeviceId, out OwnedDevice owned) { owned = default; return false; }
         public bool TryGetSource(Guid logicalDeviceId, string externalId, out OwnedDevice owned) { owned = default; return false; }
-        public void Upsert(string externalId, OwnedDevice owned) { }
-        public void Remove(Guid pluginInstanceId, string externalId) { }
     }
 }

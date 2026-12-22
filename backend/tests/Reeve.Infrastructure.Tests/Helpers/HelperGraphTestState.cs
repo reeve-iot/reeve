@@ -11,7 +11,6 @@ internal sealed class HelperGraphTestState
     private readonly FakeConfigView<DeviceState> devices = new();
     private readonly Dictionary<Guid, string> names = [];
     private readonly Dictionary<Guid, HashSet<string>> dependencies = [];
-    private long build;
 
     internal HelperGraphTestState() => Graphs = new HelperGraphs(helpers, devices, new TestQueue(), new TestClock(DateTimeOffset.UtcNow),
         Microsoft.Extensions.Logging.Abstractions.NullLogger<HelperGraphs>.Instance);
@@ -35,7 +34,7 @@ internal sealed class HelperGraphTestState
         var helperRows = dependencies.Keys.Select(id => new HelperRow(id, id.ToString("N"), null)).ToArray();
         var dependencyRows = dependencies.SelectMany(pair => pair.Value.Select(key => (pair.Key, key))).ToArray();
         helpers.Publish(HelperState.Load(helperRows, dependencyRows));
-        devices.Publish(DeviceState.Load(names.Select(pair => new DeviceRow(pair.Key, pair.Value, "Light", null, [])).ToArray(), ++build, 0));
+        devices.Publish(DeviceState.Load(names.Select(pair => new DeviceRow(pair.Key, pair.Value, "Light", null, [])).ToArray()));
     }
 
     private sealed class TestQueue : Reeve.Application.Helpers.IHelperEvaluationQueue

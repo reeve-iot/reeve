@@ -280,7 +280,7 @@ public sealed class ChannelLabelSurvivalTests
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             Substitute.For<IServiceScopeFactory>(),
             NullLoggerFactory.Instance,
             Substitute.For<IPluginHostServicesFactory>(),

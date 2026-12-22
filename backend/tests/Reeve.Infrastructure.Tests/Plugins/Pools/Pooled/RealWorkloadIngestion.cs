@@ -29,7 +29,7 @@ internal sealed class RealWorkloadIngestion : IAsyncDisposable
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
             clock,
             NullLoggerFactory.Instance,
-            new PluginDeviceOwnershipIndex());
+            new FakeDeviceView().Index);
     }
 
     public Guid WorkloadInstanceId { get; }

@@ -13,7 +13,7 @@ namespace Reeve.Infrastructure.Tests.Helpers;
 public sealed class HelperGraphsTests
 {
     private readonly FakeConfigView<HelperState> helpers = new(HelperState.Load([], []));
-    private readonly FakeConfigView<DeviceState> devices = new(DeviceState.Load([], 1, 0));
+    private readonly FakeConfigView<DeviceState> devices = new(DeviceState.Load([]));
     private readonly IHelperEvaluationQueue queue = Substitute.For<IHelperEvaluationQueue>();
     private readonly ILogger<HelperGraphs> logger = Substitute.For<ILogger<HelperGraphs>>();
     private readonly Guid first = Guid.NewGuid();
@@ -53,7 +53,7 @@ public sealed class HelperGraphsTests
         var graphs = Graphs();
         graphs.TryGet()!.DeviceNameOf(device).Should().BeNull();
 
-        devices.Publish(DeviceState.Load([new DeviceRow(device, "kitchen", "Light", null, [])], 2, 0));
+        devices.Publish(DeviceState.Load([new DeviceRow(device, "kitchen", "Light", null, [])]));
 
         graphs.TryGet()!.DeviceNameOf(device).Should().Be("kitchen");
     }
@@ -80,7 +80,7 @@ public sealed class HelperGraphsTests
 
         graphs.TryGet();
         graphs.TryGet();
-        devices.Publish(DeviceState.Load([], 2, 0));
+        devices.Publish(DeviceState.Load([]));
         graphs.TryGet();
 
         logger.ReceivedCalls().Count(call => call.GetMethodInfo().Name == "Log" && (LogLevel)call.GetArguments()[0]! == LogLevel.Warning)

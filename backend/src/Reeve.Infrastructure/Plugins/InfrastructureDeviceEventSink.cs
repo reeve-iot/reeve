@@ -54,7 +54,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private readonly ISystemClock systemClock;
     private readonly ILogger<InfrastructureDeviceEventSink> logger;
     private readonly string pluginTypeId;
-    private readonly IPluginDeviceOwnershipIndex ownershipIndex;
     private readonly AutomationFreshnessOptions freshness;
     private readonly TelemetryIngestOptions telemetryIngest;
     private readonly DeviceIngestOptions deviceIngest;
@@ -127,7 +126,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         this.systemClock = systemClock;
         this.logger = logger;
         this.pluginTypeId = string.IsNullOrWhiteSpace(pluginTypeId) ? "unknown" : pluginTypeId.Trim();
-        this.ownershipIndex = ownershipIndex ?? NoOpOwnershipIndex.Instance;
         this.freshness = ResolveFreshnessOptions(serviceScopeFactory);
         this.telemetryIngest = ResolveTelemetryIngestOptions(serviceScopeFactory);
         this.deviceIngest = ResolveDeviceIngestOptions(serviceScopeFactory);
@@ -443,11 +441,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             var effectiveRegistration = gated.Registration;
 
             var logicalDevice = await dbContext.LogicalDevices.SingleAsync(d => d.Id == effectiveRegistration.LogicalDeviceId, cancellationToken);
-            var sourceDeviceType = await dbContext.DeviceSources
-                .Where(source => source.Id == effectiveRegistration.DeviceSourceId)
-                .Select(source => source.DeviceType)
-                .SingleAsync(cancellationToken);
-            ownershipIndex.Upsert(sourceId.Trim(), new OwnedDevice(instanceId, logicalDevice.Id, sourceDeviceType));
 
             if (!await dbContext.PluginInstances.AnyAsync(instance => instance.Id == instanceId, cancellationToken))
             {
@@ -562,7 +555,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         foreach (var removed in collapsed.RemovedSources)
         {
             _sources.ForgetLogicalSource(removed.ExternalId);
-            ownershipIndex.Remove(instanceId, removed.ExternalId);
             _health.ForgetHealth(removed.ExternalId);
             _health.ForgetOffline(removed.ExternalId.Trim());
             await reportRejections.ClearAsync(removed.ExternalId, cancellationToken).ConfigureAwait(false);
@@ -650,7 +642,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             {
                 effectiveResolution = logicalResolution with { LogicalDeviceId = rehome.TargetDeviceId };
                 _sources.CacheRehomedSource(effectiveResolution);
-                ownershipIndex.Upsert(logicalResolution.ExternalId.Trim(), new OwnedDevice(instanceId, rehome.TargetDeviceId, descriptor.DeviceType.ToString()));
                 await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, rehome.OldPreviousAvailability, rehome.TargetPreviousAvailability, DeferLogicalDevicePush, cancellationToken);
             }
             await PublishCapabilityDescriptorAsync(dbContext, realtimeNotifier, effectiveResolution, applied.Descriptor, now, cancellationToken);
@@ -766,7 +757,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             if (currentOwner is not { } ownerNow || !await dbContext.LogicalDevices.AnyAsync(d => d.Id == ownerNow, cancellationToken))
             {
                 _sources.ForgetLogicalSource(deviceSourceId);
-                ownershipIndex.Remove(instanceId, deviceSourceId);
                 return;
             }
 
@@ -847,7 +837,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (removal.LogicalDevice is not { } logicalDevice)
         {
             _sources.ForgetLogicalSource(deviceSourceId);
-            ownershipIndex.Remove(instanceId, deviceSourceId);
             return;
         }
 
@@ -883,7 +872,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         _health.ForgetOffline(_sources.CanonicalSourceKey(deviceSourceId));
         _sources.ForgetLogicalSource(deviceSourceId);
-        ownershipIndex.Remove(instanceId, deviceSourceId);
         _health.ForgetHealth(deviceSourceId);
 
         _streamPredecessors.Forget(removal.TelemetryCacheSourceIds);
@@ -1446,16 +1434,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     internal static string ComputeStatePushFreshness(
         DeviceAvailability availability, DateTimeOffset now, DateTimeOffset? sourceObservedAtUtc, TimeSpan labelTtl, TimeSpan sourceTimeWindow)
         => ComputeFreshness(availability, now, TelemetrySampleIdentity.NotAheadOfCapture(sourceObservedAtUtc, now, sourceTimeWindow) ?? now, labelTtl);
-
-    private sealed class NoOpOwnershipIndex : IPluginDeviceOwnershipIndex
-    {
-        public static readonly NoOpOwnershipIndex Instance = new();
-        public bool TryGet(Guid pluginInstanceId, string externalId, out OwnedDevice owned) { owned = default; return false; }
-        public bool TryGetByLogicalId(Guid logicalDeviceId, out OwnedDevice owned) { owned = default; return false; }
-        public bool TryGetSource(Guid logicalDeviceId, string externalId, out OwnedDevice owned) { owned = default; return false; }
-        public void Upsert(string externalId, OwnedDevice owned) { }
-        public void Remove(Guid pluginInstanceId, string externalId) { }
-    }
 
     internal static string GetDeviceType(TypedDiscoveredDevice device)
     {

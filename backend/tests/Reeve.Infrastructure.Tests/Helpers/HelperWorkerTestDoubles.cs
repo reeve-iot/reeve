@@ -23,7 +23,7 @@ internal static class HelperWorkerTestGraphs
         ISystemClock clock, IHelperEvaluationQueue queue, params (Guid Id, string Name, string[] Keys)[] helpers)
     {
         var view = new FakeConfigView<HelperState>(StateOf(helpers));
-        return (new HelperGraphs(view, new FakeConfigView<DeviceState>(DeviceState.Load([], 1, 0)), queue, clock, NullLogger<HelperGraphs>.Instance), view);
+        return (new HelperGraphs(view, new FakeConfigView<DeviceState>(DeviceState.Load([])), queue, clock, NullLogger<HelperGraphs>.Instance), view);
     }
 
     public static HelperState StateOf(params (Guid Id, string Name, string[] Keys)[] helpers) =>

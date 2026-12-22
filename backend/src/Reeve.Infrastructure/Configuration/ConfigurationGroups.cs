@@ -3,6 +3,7 @@ using Reeve.Infrastructure.Authentication.Reconciling;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
+using Reeve.Infrastructure.Devices.Live;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
@@ -19,6 +20,7 @@ public static class ConfigurationGroups
 {
     public static IServiceCollection AddConfigurationGroups(this IServiceCollection services) => services
         .AddPluginConfigGroup()
+        .AddDeviceConfigGroup()
         .AddAccessConfigGroup()
         .AddHelpersConfigGroup()
         .AddAutomationsConfigGroup()

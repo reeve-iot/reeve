@@ -77,7 +77,7 @@ public sealed class InfrastructureDeviceEventSinkRequestScopeTests
             clock,
             new FakeClusterBus(),
             new DeviceIngestViewPending(),
-            new InstalledDeviceState()));
+            new FakeDeviceView()));
         var provider = services.BuildServiceProvider();
 
         using var requestScope = scopes.Enter();
