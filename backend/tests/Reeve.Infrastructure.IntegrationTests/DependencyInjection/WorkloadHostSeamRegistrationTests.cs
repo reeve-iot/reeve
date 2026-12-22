@@ -10,6 +10,7 @@ using Reeve.Application.Workloads;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Workloads;
+using Reeve.Infrastructure.Workloads.Engine;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.Pipeline;
@@ -96,7 +97,7 @@ public sealed class WorkloadHostSeamRegistrationTests
     }
 
     [Fact]
-    public async Task The_cross_replica_seams_resolve_to_the_forwards_onto_Reeve_s_own_bus_census_and_locks()
+    public async Task The_cross_replica_seams_resolve_to_the_forwards_onto_Reeve_s_own_bus_census_and_engine_seat()
     {
         var services = BaseServices();
         services.AddSingleton<IConfiguration>(Configuration());
@@ -107,15 +108,15 @@ public sealed class WorkloadHostSeamRegistrationTests
         Implementations<IWorkloadClusterBus>(services).Should().Equal(
             typeof(InProcessWorkloadClusterBus), typeof(WorkloadClusterBus));
         Implementations<IWorkloadLockProvider>(services).Should().Equal(
-            typeof(InProcessWorkloadLockProvider), typeof(WorkloadLockProvider));
+            typeof(InProcessWorkloadLockProvider));
 
-        Implementations<IWorkloadLeaderElection>(services)[^1].Should().Be<WorkloadLeaderElection>();
         Implementations<IWorkloadLeaderElection>(services).Should().NotContain(
             typeof(Reeve.Workloads.EntityFrameworkCore.PostgreSql.PostgreSqlAdvisoryLockLeaderElection));
 
         services.Should().ContainSingle(d => d.ServiceType == typeof(IPluginRollCensus));
         await using var provider = BuildProvider();
         provider.GetRequiredService<IPluginRollCensus>().Should().BeOfType<PluginRollCensus>();
+        provider.GetRequiredService<IWorkloadLeaderElection>().Should().BeSameAs(provider.GetRequiredService<WorkloadsEngineSeat>());
     }
 
     private static IReadOnlyList<Type?> Implementations<TPort>(IServiceCollection services)
