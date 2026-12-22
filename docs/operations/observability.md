@@ -135,8 +135,7 @@ draining pod, waits out the drain with `for:`, or is silenced for an hour by a r
 | `ClusterTriggerRunsDropped` | `reeve_trigger_runs_dropped_total`, `shutting_down` excepted (every deploy produces it) | Warning |
 | `ClusterTelemetryDedupStoreFailing` | `reeve_telemetry_dedup_store_failures_total` rises for 5 minutes | Warning |
 
-A
-replica that is gone stops reporting rather than reporting a bad phase, so pair `ClusterReplicaNotServing` with an `up`
+A replica that is gone stops reporting rather than reporting a bad phase, so pair `ClusterReplicaNotServing` with an `up`
 alert on the backend target.
 
 ### Worth watching beyond the shipped rules

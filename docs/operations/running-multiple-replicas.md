@@ -45,7 +45,7 @@ Each request and its answer are sealed with the replicas' shared Data Protection
 
 A replica is **running** while its member row reads `joining` or `active` with a valid lease, or `fenced` (the process lives and will be readmitted). A stopped replica (a `draining` row), a crashed one (an expired lease) and an id with no row are not running. A request for a flow's owner is sent only while the owner reads as running, and names the owner's process, so a new process under the same replica id answers that the flow's process is gone. In either case the replica that receives the next step adopts the flow.
 
-**A stopping replica takes no new request.** It lets the requests it took from peers finish for up to a quarter of its shutdown timeout, cancels the rest and waits a sixteenth more. Only then does the library's own drain start. That drain hands over the owned work and ends by writing `draining`. The web server lets the HTTP requests that are still running finish. Until then, and for as long as it is fenced, the replica keeps its flows and their steps answer `FLOW_OWNER_BUSY`.
+**A stopping replica takes no new request.** It lets the requests it took from peers finish for up to a quarter of its shutdown timeout, cancels the rest and waits a sixteenth more. Only then does the library's own drain start. That drain hands over the owned work and ends by writing `draining`. Until then, and for as long as it is fenced, the replica keeps its flows and their steps answer `FLOW_OWNER_BUSY`. The web server lets the HTTP requests that are still running finish before it stops.
 
 An owner that crashed inside its lease reads as running until the lease expires. An owner cut off from Redis keeps renewing its lease in PostgreSQL, so it reads as running for as long as it is cut off.
 
@@ -662,7 +662,7 @@ Read-only is not replica-safe. Token revocation, one-time-code replay protection
 
 ### What a fenced replica does
 
-A fenced replica fails `/health/ready`, aborts the WebSockets (every hub connection among them) and camera streams it holds. A request or hub call that still reaches it is answered, and its saves commit.
+A fenced replica fails `/health/ready` and aborts the WebSockets (every hub connection among them) and camera streams it holds. A request or hub call that still reaches it is answered, and its saves commit.
 
 It stops its unit kinds at fence step 0 and leaves the rest of the coordination at once. It claims no device-model job and no automation fire, and hands no running plugin instance to commands, notifications, alert deliveries, peer plugin calls or discovery scans. It takes its share back once the cluster library reports it `Serving` after that fence (the unit kinds at the library's next placement pass), whatever `/health/ready` says for other reasons. The log reads `This replica is fenced: it aborted N open connections…` at the fence and `This replica serves again after fence N…` at readmission.
 
