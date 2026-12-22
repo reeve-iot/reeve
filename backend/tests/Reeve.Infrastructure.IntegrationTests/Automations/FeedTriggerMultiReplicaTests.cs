@@ -1,350 +1,153 @@
-using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using NSubstitute;
-using Reeve.Application.Abstractions;
-using Reeve.Application.Automations;
+using Microsoft.EntityFrameworkCore;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.IntegrationTests.Automations.Fires;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
-using StackExchange.Redis;
-using Xunit;
-using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
-using Reeve.Infrastructure.Automations.Seams;
-using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
 
-[Collection("RedisIntegration")]
-public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime, IClassFixture<PostgresContainerFixture>
+[Collection("InfrastructureIntegration")]
+public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime
 {
-    private readonly RedisContainerFixture _redisFixture;
-    private IConnectionMultiplexer _mux = null!;
-    private readonly List<WindowClaimRig> _rigs = [];
-    private string _dbName = null!;
-    private Guid _userId;
-    private Guid _workflowId;
-    private readonly Guid _triggerId = Guid.NewGuid();
-    private readonly List<StateChangeTriggerPlugin> _triggers = [];
-    private readonly List<WorkflowEngine> _engines = [];
+    private const string Motion = "motion.detected";
 
-    public FeedTriggerMultiReplicaTests(RedisContainerFixture redisFixture, PostgresContainerFixture pgFixture)
-    {
-        _redisFixture = redisFixture;
-        _ = pgFixture;
-    }
+    private static readonly Guid Watched = Guid.NewGuid();
+    private static readonly string MotionTrigger =
+        $$"""{"deviceId":"{{Watched}}","canonicalCapabilityKey":"{{Motion}}","toValue":"true"}""";
+
+    private readonly Guid owner = Guid.NewGuid();
+    private readonly List<AutomationReplica> replicas = [];
+    private ReeveDbContext db = null!;
+    private Workflow workflow = null!;
 
     public async ValueTask InitializeAsync()
     {
-        _mux = await _redisFixture.ConnectAsync();
-        _dbName = nameof(FeedTriggerMultiReplicaTests) + Guid.NewGuid().ToString("N");
-        _userId = Guid.NewGuid();
-        _workflowId = Guid.NewGuid();
-
-        var db = TestDbContextFactory.Create(_dbName);
-
-        db.SeedUser(_userId);
-
-        var definition = JsonSerializer.Serialize(new
-        {
-            nodes = new object[]
-            {
-                new { id = "__workflow_input__", blockTypeId = "WorkflowInput" },
-                new { id = "n1", blockTypeId = "counting-block" }
-            },
-            edges = new[]
-            {
-                new { id = "c0", sourceNodeId = "__workflow_input__", targetNodeId = "n1", mappings = Array.Empty<object>() }
-            }
-        });
-
-        var workflow = SeededWorkflow.New(_workflowId, "MultiReplica", null,
-            definition, null, null, true, _userId, DateTimeOffset.UtcNow);
-        workflow.ConfigureConcurrency(WorkflowMode.Parallel, maxConcurrentRuns: 8, maxQueuedRuns: 0,
-            WorkflowOverflowBehavior.Drop, DateTimeOffset.UtcNow);
-
-#pragma warning disable CS0618
-        var version = new WorkflowVersion(Guid.NewGuid(), workflow.Id, 1,
-            workflow.SeededDefinition(), workflow.SeededInputParameters(),
-            workflow.SeededOutputParameters(),
-#pragma warning restore CS0618
-            _userId, DateTimeOffset.UtcNow, isPublished: true, publishedAtUtc: DateTimeOffset.UtcNow);
-
-        db.WorkflowStore().Workflows.Add(workflow);
-        await db.SaveBothAsync();
-        workflow.SetCurrentVersion(version, DateTimeOffset.UtcNow);
-        db.WorkflowStore().WorkflowVersions.Add(version);
-        await db.SaveBothAsync();
-        await db.DisposeAsync();
+        db = await TestDbContextFactory.CreateAsync();
+        workflow = await FireSeed.WorkflowAsync(db, owner);
     }
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var trigger in _triggers) await trigger.DisposeAsync();
-        _engines.ForEach(engine => engine.Dispose());
-        _rigs.ForEach(rig => rig.Dispose());
-        await _mux.CloseAsync();
-        _mux.Dispose();
-    }
-
-    private ReeveWorkflowFireDedup ReplicaDedup()
-    {
-        var rig = new WindowClaimRig(new RedisBackedClaims(_mux));
-        _rigs.Add(rig);
-        return new ReeveWorkflowFireDedup(rig.Claim, rig.Holder(_mux));
-    }
-
-    private (WorkflowEngine Engine, CountingPlugin Plugin) BuildReplica(IWorkflowFireDedup sharedDedup)
-    {
-        var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        scopeFactory.CreateScope().Returns(_ =>
+        foreach (var replica in replicas)
         {
-            var scope = Substitute.For<IServiceScope>();
-            var sp = Substitute.For<IServiceProvider>();
-            WorkflowContextForTests.ServedBy(
-                sp, TestDbContextFactory.Create(_dbName, ensureFresh: false, ensureCreated: false));
-            scope.ServiceProvider.Returns(sp);
-            return scope;
-        });
+            await replica.DisposeAsync();
+        }
 
-        var plugin = new CountingPlugin();
+        await db.DisposeAsync();
+    }
 
-        var factory = SubstituteBlockFactory.Create();
-        factory.BlockTypeId.Returns("counting-block");
-        factory.DisplayName.Returns("Counting");
-        factory.Description.Returns("Counting");
-        factory.Category.Returns("Test");
-        factory.Inputs.Returns(Array.Empty<BlockPortDefinition>());
-        factory.Outputs.Returns(Array.Empty<BlockPortDefinition>());
-        factory.Create().Returns(plugin);
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_report_handled_by_one_of_three_replicas_starts_one_run(int handler)
+    {
+        var trigger = await StartThreeAsync(BuiltInTriggerTypes.StateChange, MotionTrigger);
 
-        var registry = new WorkflowBlockRegistry([factory], [], true);
+        await ReportMotionAsync(replicas[handler], previous: "false", current: "true");
 
-        var engine = TestWorkflowEngine.Create(
-            scopeFactory,
-            registry,
-            NullLoggerFactory.Instance,
-            TestDomainMetrics.Create(),
-            Substitute.For<IWorkflowExecutionNotifier>(),
-            Options.Create(new WorkflowOptions()),
-            isMultiReplica: true,
-            fireDedup: sharedDedup);
-
-        return (engine, plugin);
+        (await RunsAsync()).Should().ContainSingle().Which.TriggerId.Should().Be(trigger.Id);
     }
 
     [Fact]
-    public async Task Parallel_one_physical_event_runs_once_across_three_replicas()
+    public async Task Edges_of_one_device_that_different_replicas_handle_each_start_a_run()
     {
-        var dedup = ReplicaDedup();
-        var replicas = Enumerable.Range(0, 3).Select(_ => BuildReplica(dedup)).ToList();
+        await StartThreeAsync(BuiltInTriggerTypes.StateChange, MotionTrigger);
 
-        var deviceId = Guid.NewGuid();
-        var fireKey = FireDedupKey.ForState(new DeviceStateSnapshot(
-            deviceId,
-            deviceId.ToString("N"),
-            "{\"temperature\":21}",
-            DateTimeOffset.UtcNow,
-            SourceTimestampUtc: new DateTimeOffset(2026, 6, 23, 10, 0, 0, TimeSpan.Zero)));
+        await ReportMotionAsync(replicas[0], previous: "false", current: "true");
+        await ReportMotionAsync(replicas[1], previous: "true", current: "false");
+        await ReportMotionAsync(replicas[2], previous: "false", current: "true");
+        await ReportMotionAsync(replicas[1], previous: "true", current: "true");
 
-        await Task.WhenAll(replicas.Select(r =>
-            r.Engine.ExecuteAsync(_workflowId, new ReeveWorkflow.Abstractions.WorkflowFire { DedupKey = fireKey }, null,
-                cancellationToken: CancellationToken.None)));
-
-        replicas.Sum(r => r.Plugin.Invocations).Should().Be(1,
-            "the 3-replica fan-out of one physical event collapses to a single run");
-
-        foreach (var r in replicas) r.Engine.Dispose();
+        (await RunsAsync()).Should().HaveCount(2, "each replica compares a report with the row that report replaced");
     }
 
     [Fact]
-    public async Task Parallel_later_distinct_event_starts_a_new_run()
+    public async Task Two_presses_that_look_the_same_both_start_a_run()
     {
-        var dedup = ReplicaDedup();
-        var replicas = Enumerable.Range(0, 3).Select(_ => BuildReplica(dedup)).ToList();
-        var deviceId = Guid.NewGuid();
+        await StartThreeAsync(BuiltInTriggerTypes.DeviceEvent, $$"""{"deviceId":"{{Watched}}","buttonIndex":2}""");
+        var press = new DeviceEventSnapshot(
+            Watched, "button.singleClick", new DeviceEventPayload(ButtonIndex: 2), DateTimeOffset.UtcNow, RawPayload: """{"action":"3_single"}""");
 
-        string KeyAt(DateTimeOffset obs) => FireDedupKey.ForState(new DeviceStateSnapshot(
-            deviceId, deviceId.ToString("N"), "{\"temperature\":21}", DateTimeOffset.UtcNow,
-            SourceTimestampUtc: obs))!;
+        await replicas[0].Events.PublishAsync(press, CancellationToken.None);
+        await replicas[0].Events.PublishAsync(press, CancellationToken.None);
+        await replicas[1].Events.PublishAsync(press, CancellationToken.None);
 
-        var keyX = KeyAt(new DateTimeOffset(2026, 6, 23, 10, 0, 0, TimeSpan.Zero));
-        var keyY = KeyAt(new DateTimeOffset(2026, 6, 23, 10, 5, 0, TimeSpan.Zero));
-
-        await Task.WhenAll(replicas.Select(r =>
-            r.Engine.ExecuteAsync(_workflowId, new ReeveWorkflow.Abstractions.WorkflowFire { DedupKey = keyX }, null,
-                cancellationToken: CancellationToken.None)));
-
-        await Task.WhenAll(replicas.Select(r =>
-            r.Engine.ExecuteAsync(_workflowId, new ReeveWorkflow.Abstractions.WorkflowFire { DedupKey = keyY }, null,
-                cancellationToken: CancellationToken.None)));
-
-        replicas.Sum(r => r.Plugin.Invocations).Should().Be(2,
-            "two genuinely-distinct events both produce one run each");
-
-        foreach (var r in replicas) r.Engine.Dispose();
+        (await RunsAsync()).Should().HaveCount(3);
     }
 
     [Fact]
-    public async Task Event_two_button_presses_collapse_per_broadcast_and_admit_the_second_press()
+    public async Task Equal_helper_changes_made_on_two_replicas_both_start_a_run()
     {
-        var dedup = ReplicaDedup();
-        var replicas = Enumerable.Range(0, 3).Select(_ => BuildReplica(dedup)).ToList();
-        var deviceId = Guid.NewGuid();
-        var stamp = deviceId.ToString("N");
+        await StartThreeAsync(BuiltInTriggerTypes.StateChange, $$"""{"helperId":"{{Watched}}","toValue":"on"}""");
 
-        DeviceEventSnapshot Press(string lastSeen, int replicaMillis) => new(
-            deviceId, "button.singleClick", new DeviceEventPayload(ButtonIndex: 2),
-            new DateTimeOffset(2026, 6, 23, 9, 0, 0, replicaMillis, TimeSpan.Zero),
-            RawPayload: $"{{\"action\":\"3_single\",\"src\":\"{stamp}\",\"last_seen\":\"{lastSeen}\"}}");
-
-        var firstKeys = new[] { 111, 222, 333 }.Select(ms => FireDedupKey.ForEvent(Press("2026-06-23T09:00:00Z", ms))).ToList();
-        firstKeys.Distinct().Should().HaveCount(1, "one broadcast yields one cluster-stable key across replicas");
-        await Task.WhenAll(replicas.Select((r, i) =>
-            r.Engine.ExecuteAsync(_workflowId, new ReeveWorkflow.Abstractions.WorkflowFire { DedupKey = firstKeys[i] }, null,
-                cancellationToken: CancellationToken.None)));
-
-        var secondKey = FireDedupKey.ForEvent(Press("2026-06-23T09:00:09Z", 444));
-        secondKey.Should().NotBe(firstKeys[0], "a second physical press of the same button must produce a distinct key");
-        await replicas[0].Engine.ExecuteAsync(_workflowId, new ReeveWorkflow.Abstractions.WorkflowFire { DedupKey = secondKey }, null,
-            cancellationToken: CancellationToken.None);
-
-        replicas.Sum(r => r.Plugin.Invocations).Should().Be(2,
-            "the 3-replica fan-out of the first press collapses to one run, and the second distinct press runs");
-
-        foreach (var r in replicas) r.Engine.Dispose();
-    }
-
-    [Fact]
-    public async Task State_identical_untimed_edges_inside_the_window_run_twice_on_two_replicas()
-    {
-        var device = Guid.NewGuid();
-        var (a, b) = (await FeedReplicaAsync(DeviceTrigger(device)), await FeedReplicaAsync(DeviceTrigger(device)));
-        await BroadcastAsync([a, b], Motion(device, false));
-
-        await BroadcastAsync([a, b], Motion(device, true));
-        Runs(a, b).Should().Be(1, "one broadcast seen by two replicas runs once");
-
-        await BroadcastAsync([a, b], Motion(device, false));
-        await BroadcastAsync([b, a], Motion(device, true));
-        Runs(a, b).Should().Be(2, "a second motion inside the window is a new edge, however identical its payload");
-    }
-
-    [Fact]
-    public async Task A_replica_that_missed_earlier_edges_never_runs_a_later_one_twice()
-    {
-        var device = Guid.NewGuid();
-        var (a, b) = (await FeedReplicaAsync(DeviceTrigger(device)), await FeedReplicaAsync(DeviceTrigger(device)));
-        await BroadcastAsync([a, b], Motion(device, false));
-
-        await BroadcastAsync([a], Motion(device, true));
-        await BroadcastAsync([a], Motion(device, false));
-        await BroadcastAsync([a], Motion(device, true));
-        await BroadcastAsync([a, b], Motion(device, false));
-        await BroadcastAsync([b, a], Motion(device, true));
-        await BroadcastAsync([a, b], Motion(device, false));
-        await BroadcastAsync([b, a], Motion(device, true));
-
-        Runs(a, b).Should().Be(4, "each of the four edges runs once");
-        b.Plugin.Invocations.Should().Be(0, "the lagging replica's copies are refused while the holder runs its repeats");
-    }
-
-    [Fact]
-    public async Task Identical_helper_edges_emitted_on_two_replicas_both_run()
-    {
-        var helper = Guid.NewGuid();
-        var trigger = new Dictionary<string, string> { ["helperId"] = helper.ToString(), ["toValue"] = "on" };
-        var (a, b) = (await FeedReplicaAsync(trigger), await FeedReplicaAsync(trigger));
-
-        await HelperEventState.EmitChangeAsync(a.Feed, helper, "hall", null, "off", "on", DateTimeOffset.UtcNow, CancellationToken.None);
-        await HelperEventState.EmitChangeAsync(b.Feed, helper, "hall", null, "off", "on", DateTimeOffset.UtcNow.AddMilliseconds(1), CancellationToken.None);
-
-        Runs(a, b).Should().Be(2, "each replica emitted its own change, and the emitter's time names it");
-    }
-
-    private sealed record FeedReplica(InfrastructureDeviceStateFeed Feed, WorkflowEngine Engine, CountingPlugin Plugin);
-
-    private static Dictionary<string, string> DeviceTrigger(Guid device) => new()
-    {
-        ["deviceId"] = device.ToString(),
-        ["canonicalCapabilityKey"] = "motion.detected",
-        ["toValue"] = "true",
-    };
-
-    private async Task<FeedReplica> FeedReplicaAsync(Dictionary<string, string> config)
-    {
-        var dedup = ReplicaDedup();
-        var (engine, plugin) = BuildReplica(dedup);
-        var feed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
-        var window = TimeSpan.FromSeconds(new WorkflowOptions().Engine.FireDedupWindowSeconds);
-        var trigger = new StateChangeTriggerPlugin(feed, config);
-        _triggers.Add(trigger);
-        _engines.Add(engine);
-        await trigger.StartAsync(new TriggerContext(_userId, async (key, _, ct) =>
+        foreach (var replica in replicas.Take(2))
         {
-            if (await dedup.TryClaimFireAsync(FireDedupKey.ScopedToTrigger(_triggerId, key)!, window, ct))
-                await engine.ExecuteAsync(_workflowId, new ReeveWorkflow.Abstractions.WorkflowFire(), null, cancellationToken: ct);
-        }), CancellationToken.None);
-        return new FeedReplica(feed, engine, plugin);
+            await HelperEventState.EmitChangeAsync(
+                replica.States, Watched, "hall", null, "off", "on", DateTimeOffset.UtcNow, CancellationToken.None);
+        }
+
+        (await RunsAsync()).Should().HaveCount(2);
     }
 
-    private static async Task BroadcastAsync(IEnumerable<FeedReplica> replicas, DeviceStateSnapshot snapshot)
+    [Fact]
+    public async Task An_automation_pointed_at_another_workflow_runs_that_one_on_a_replica_that_has_not_reloaded_it()
+    {
+        var trigger = await StartThreeAsync(BuiltInTriggerTypes.StateChange, MotionTrigger);
+        var other = await FireSeed.WorkflowAsync(db, owner);
+        await db.Automations.Where(automation => automation.Id == trigger.AutomationId)
+            .ExecuteUpdateAsync(update => update.SetProperty(automation => automation.WorkflowId, other.Id));
+
+        await ReportMotionAsync(replicas[1], previous: "false", current: "true");
+
+        (await RunsAsync()).Should().ContainSingle().Which.WorkflowId.Should().Be(other.Id);
+    }
+
+    [Fact]
+    public async Task An_automation_disabled_on_a_replica_that_has_not_reloaded_it_starts_no_run()
+    {
+        var trigger = await StartThreeAsync(BuiltInTriggerTypes.StateChange, MotionTrigger);
+        await db.Automations.Where(automation => automation.Id == trigger.AutomationId)
+            .ExecuteUpdateAsync(update => update.SetProperty(automation => automation.IsEnabled, false));
+
+        await ReportMotionAsync(replicas[1], previous: "false", current: "true");
+
+        (await RunsAsync()).Should().BeEmpty();
+    }
+
+    private async Task<AutomationTrigger> StartThreeAsync(string triggerTypeId, string configurationJson)
+    {
+        var trigger = await FireSeed.TriggerAsync(db, workflow, triggerTypeId, configurationJson);
+        for (var replica = 0; replica < 3; replica++)
+        {
+            replicas.Add(await AutomationReplica.StartAsync(db));
+        }
+
+        return trigger;
+    }
+
+    private static Task ReportMotionAsync(AutomationReplica replica, string previous, string current) =>
+        replica.States.PublishAsync(
+            new DeviceStateSnapshot(Watched, "hall-motion", "{}", DateTimeOffset.UtcNow)
+            {
+                CanonicalState = new Dictionary<string, string?> { [Motion] = current },
+            },
+            new DeviceStateWrite(Guid.NewGuid(), 2, key => key == Motion ? (true, previous) : (false, null)),
+            CancellationToken.None);
+
+    private async Task<List<WorkflowExecutionLog>> RunsAsync()
     {
         foreach (var replica in replicas)
-            await replica.Feed.PublishAsync(snapshot, CancellationToken.None);
-    }
-
-    private static DeviceStateSnapshot Motion(Guid device, bool detected) =>
-        new(device, device.ToString("N"), detected ? "{\"occupancy\":true}" : "{\"occupancy\":false}", DateTimeOffset.UtcNow)
         {
-            CanonicalState = new Dictionary<string, string?> { ["motion.detected"] = detected ? "true" : "false" },
-        };
-
-    private static int Runs(params FeedReplica[] replicas) => replicas.Sum(r => r.Plugin.Invocations);
-
-    [Fact]
-    public async Task Shared_subscription_delivery_on_non_leader_replica_fires_exactly_once()
-    {
-        var dedup = ReplicaDedup();
-        var replicas = Enumerable.Range(0, 3).Select(_ => BuildReplica(dedup)).ToList();
-
-        var key = FireDedupKey.ForState(new DeviceStateSnapshot(
-            Guid.NewGuid(), "z2m/sensor", "{\"t\":21}", DateTimeOffset.UtcNow,
-            SourceTimestampUtc: new DateTimeOffset(2026, 6, 23, 11, 0, 0, TimeSpan.Zero)))!;
-
-        var shardTarget = replicas[1];
-        await shardTarget.Engine.ExecuteAsync(_workflowId, new ReeveWorkflow.Abstractions.WorkflowFire { DedupKey = key }, null,
-            cancellationToken: CancellationToken.None);
-
-        replicas.Sum(r => r.Plugin.Invocations).Should().Be(1,
-            "the non-leader shard target fired the singleton shard delivery exactly once (no leader-only suppression, no over-collapse)");
-
-        foreach (var r in replicas) r.Engine.Dispose();
-    }
-
-    private sealed class CountingPlugin : IWorkflowBlockPlugin
-    {
-        private int _invocations;
-        public int Invocations => Volatile.Read(ref _invocations);
-
-        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-            IReadOnlyDictionary<string, object?> inputs,
-            WorkflowBlockContext context,
-            CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref _invocations);
-            return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
+            await replica.StopAsync();
         }
+
+        return await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().ToListAsync();
     }
 }

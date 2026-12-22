@@ -4,7 +4,7 @@ using Reeve.Infrastructure.Automations.Reconciling;
 
 namespace Reeve.Infrastructure.Automations.Matching;
 
-internal sealed record IndexedTrigger<TMatcher>(TriggerSyncRow Row, TMatcher Matcher);
+internal sealed record IndexedTrigger<TMatcher>(EnabledTrigger Row, TMatcher Matcher);
 
 internal sealed partial class AutomationTriggerIndex
 {
@@ -72,7 +72,7 @@ internal sealed partial class AutomationTriggerIndex
 
         public List<(Guid Watched, IndexedTrigger<IDeviceEventMatcher> Trigger)> DeviceEvents { get; } = [];
 
-        public void Add(TriggerSyncRow row, IReadOnlyDictionary<string, string> config, ILogger logger)
+        public void Add(EnabledTrigger row, IReadOnlyDictionary<string, string> config, ILogger logger)
         {
             if (IsType(row.TriggerTypeId, BuiltInTriggerTypes.StateChange))
             {
@@ -88,7 +88,7 @@ internal sealed partial class AutomationTriggerIndex
             }
         }
 
-        private void AddStateChange(TriggerSyncRow row, IReadOnlyDictionary<string, string> config)
+        private void AddStateChange(EnabledTrigger row, IReadOnlyDictionary<string, string> config)
         {
             if (Guid.TryParse(config.GetValueOrDefault("helperId"), out var helperId))
             {

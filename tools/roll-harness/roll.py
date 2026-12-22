@@ -579,7 +579,6 @@ class Run:
     def check4(self) -> tuple[bool, str]:
         s = self.stack
         host = self.pool_host()
-        s.redis("EVAL", "for _,k in ipairs(redis.call('KEYS','holder-claim:fire:*')) do redis.call('DEL',k) end return 1", "0")
         for wanted, payload in ((False, "OFF"), (True, "ON")):
             if wanted:
                 time.sleep(TRIGGER_ARM_SECONDS)
@@ -594,10 +593,9 @@ class Run:
         until("an execution", lambda: self.executions() > before, 90, 2)
         time.sleep(SETTLE_SECONDS)
         runs = self.executions() - before
-        keys = [k for k in s.redis("--scan", "--pattern", "holder-claim:fire:*").splitlines() if k]
-        if runs != 1 or len(keys) != 1:
-            return False, f"{runs} run(s) and {len(keys)} fire key(s) for one event"
-        return True, f"one run, one fire key (switch reported through {host})"
+        if runs != 1:
+            return False, f"{runs} run(s) for one event"
+        return True, f"one run (switch reported through {host})"
 
     def check5(self, mixed: bool, leg: str, replica_pair: tuple[str, str]) -> tuple[bool, str]:
         repo = UPDATED_REPOSITORIES[leg]

@@ -4,17 +4,22 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Fires;
+using Reeve.Infrastructure.Automations.Matching;
+using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cameras.Motion;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using ReeveWorkflow.Abstractions;
 using StackExchange.Redis;
 using Xunit;
 
@@ -71,13 +76,25 @@ public sealed class CameraMotionTwoHostTests(RedisContainerFixture redisFixture)
 
     private sealed record Delivered(string Type, string Stretch);
 
+    private sealed class RecordingFires(string host, ConcurrentQueue<Fire> fires) : IAutomationFires
+    {
+        public void Enqueue(AutomationFire fire) =>
+            fires.Enqueue(new Fire(host, (string)fire.Payload!["edge"]!, (string)fire.Payload["stretchId"]!));
+
+        public Task<AutomationFireResult> FireAsync(AutomationFire fire, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class FixedAutomations(AutomationState state) : IConfigView<AutomationState>
+    {
+        public AutomationState? TryGet() => state;
+    }
+
     private sealed class Host
     {
-        private WindowClaimRig? claims;
-
         private readonly CancellationTokenSource stopping = new();
-        private readonly List<CameraMotionTriggerPlugin> triggers = [];
         private ServiceProvider provider = null!;
+        private TriggerFeedSubscriber subscriber = null!;
         private MotionStretchCloser closer = null!;
         private MotionStretchProbe probe = null!;
         private bool stopped;
@@ -113,29 +130,18 @@ public sealed class CameraMotionTwoHostTests(RedisContainerFixture redisFixture)
                 return Task.CompletedTask;
             });
 
-            claims = new WindowClaimRig(new RedisBackedClaims(redis));
-            var cooldown = new ClusterCooldownGate(claims.Claim);
-            for (var i = 0; i < triggerIds.Length; i++)
-            {
-                var edge = edges[i];
-                var trigger = new CameraMotionTriggerPlugin(
-                    feed,
-                    new Dictionary<string, string>
-                    {
-                        ["deviceId"] = camera.ToString(),
-                        ["edge"] = edge,
-                        [TriggerSyncRunner.ReservedTriggerIdKey] = triggerIds[i].ToString(),
-                    },
-                    cooldown);
-                await trigger.StartAsync(
-                    new TriggerContext(Guid.NewGuid(), (_, payload, _) =>
-                    {
-                        fires.Enqueue(new Fire(Name, (string)payload!["edge"]!, (string)payload["stretchId"]!));
-                        return Task.CompletedTask;
-                    }),
-                    CancellationToken.None);
-                triggers.Add(trigger);
-            }
+            var automation = Guid.NewGuid();
+            subscriber = new TriggerFeedSubscriber(
+                new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance), feed,
+                new AutomationTriggerIndexes(
+                    new FixedAutomations(AutomationState.Build(
+                        [new AutomationRow(automation, true, Guid.NewGuid(), null, false, Guid.NewGuid())],
+                        [.. triggerIds.Zip(edges, (id, edge) => new TriggerRow(
+                            id, automation, BuiltInTriggerTypes.CameraMotion, $$"""{"deviceId":"{{camera}}","edge":"{{edge}}"}""", true))])),
+                    NullLogger<AutomationTriggerIndex>.Instance),
+                new RecordingFires(Name, fires), new TestClock(Start), Options.Create(new AutomationFreshnessOptions()),
+                Options.Create(new TelemetryIngestOptions()), NullLogger<TriggerFeedSubscriber>.Instance);
+            await subscriber.StartAsync(CancellationToken.None);
 
             var lifetime = Substitute.For<IHostApplicationLifetime>();
             lifetime.ApplicationStopping.Returns(stopping.Token);
@@ -167,13 +173,8 @@ public sealed class CameraMotionTwoHostTests(RedisContainerFixture redisFixture)
             stopped = true;
             await stopping.CancelAsync();
             await probe.StopAsync(CancellationToken.None);
-            foreach (var trigger in triggers)
-            {
-                await trigger.StopAsync(CancellationToken.None);
-            }
-
+            await subscriber.StopAsync(CancellationToken.None);
             closer.Dispose();
-            claims?.Dispose();
             await provider.DisposeAsync();
         }
     }

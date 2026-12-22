@@ -29,7 +29,7 @@ public sealed class AutomationTriggerMatchGateTests
 
         world.Condition.Answer = false;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().NotBeNull();
         world.Condition.Calls.Should().Be(0);
     }
@@ -45,7 +45,7 @@ public sealed class AutomationTriggerMatchGateTests
 
         world.Condition.Answer = true;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().NotBeNull();
         world.Condition.Calls.Should().Be(2);
     }
@@ -60,7 +60,7 @@ public sealed class AutomationTriggerMatchGateTests
 
         world.Condition.Answer = false;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().BeNull();
         await world.AuditWriter.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
     }
@@ -75,7 +75,7 @@ public sealed class AutomationTriggerMatchGateTests
 
         world.Condition.Answer = null;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().BeNull();
     }
 
@@ -89,7 +89,7 @@ public sealed class AutomationTriggerMatchGateTests
 
         world.Condition.Answer = true;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().BeNull();
     }
 
@@ -103,7 +103,7 @@ public sealed class AutomationTriggerMatchGateTests
 
         world.Condition.Answer = true;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().NotBeNull();
     }
 
@@ -119,13 +119,13 @@ public sealed class AutomationTriggerMatchGateTests
         var workflowId = world.RunNow().WorkflowId;
         world.Owners.Hide(workflowId, deviceId);
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().BeNull("the run would tell the workflow the hidden device's state");
         world.Condition.Calls.Should().Be(0, "the hidden device's state is not read");
 
         world.Owners.Show(workflowId, deviceId);
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().NotBeNull("a sibling on a device the owner may view holds as before");
     }
 
@@ -139,13 +139,13 @@ public sealed class AutomationTriggerMatchGateTests
         world.Condition.Answer = true;
         world.Owners.DeviceSetLookupThrows = true;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().BeNull("a sibling whose device access could not be read counts as not satisfied");
         world.Condition.Calls.Should().Be(0, "the device's state is not read while its access is unknown");
 
         world.Owners.DeviceSetLookupThrows = false;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().NotBeNull("once the lookup answers, the sibling holds as before");
     }
 
@@ -159,7 +159,7 @@ public sealed class AutomationTriggerMatchGateTests
 
         world.Condition.Answer = false;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().NotBeNull();
         world.Condition.Calls.Should().Be(0);
     }
@@ -175,7 +175,7 @@ public sealed class AutomationTriggerMatchGateTests
 
         world.DisableAutomation();
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().BeNull();
     }
 
@@ -186,7 +186,7 @@ public sealed class AutomationTriggerMatchGateTests
         var firing = world.AddTrigger("StateChange", enabled: false);
         world.Save();
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().BeNull();
     }
 
@@ -197,28 +197,10 @@ public sealed class AutomationTriggerMatchGateTests
         var firing = world.AddTrigger("StateChange");
         world.Save();
 
-        (await world.Gate.AdmitRunAsync(Guid.NewGuid(), firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing) with { AutomationId = Guid.NewGuid() }))
             .Should().BeNull("the automation is gone");
-        (await world.Gate.AdmitRunAsync(world.AutomationId, Guid.NewGuid(), world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing) with { TriggerId = Guid.NewGuid() }))
             .Should().BeNull("the trigger that fired is gone");
-    }
-
-    [Theory]
-    [InlineData("configuration")]
-    [InlineData("type")]
-    public async Task A_fire_from_a_plugin_built_before_an_edit_does_not_start_a_run_and_the_re_armed_one_does(string edit)
-    {
-        await using var world = World.Create(AutomationTriggerMatchMode.Any);
-        var firing = world.AddTrigger("StateChange");
-        world.Save();
-        var stale = world.Armed(firing);
-
-        world.Edit(firing, edit);
-
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, stale, world.LastKnown, CancellationToken.None))
-            .Should().BeNull($"the {edit} the plugin was built from is no longer the trigger's");
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
-            .Should().Be(world.RunNow(), "a plugin re-armed after the edit fires with what the rows say now");
     }
 
     [Theory]
@@ -247,30 +229,25 @@ public sealed class AutomationTriggerMatchGateTests
         await using var world = World.Create(AutomationTriggerMatchMode.Any);
         var firing = world.AddTrigger("StateChange");
         world.Save();
-        var armed = world.Armed(firing);
+        var fire = world.Fire(firing);
         var before = world.RunNow();
 
         world.Edit(firing, edit);
 
-        var run = await world.Gate.AdmitRunAsync(world.AutomationId, firing, armed, before, CancellationToken.None);
+        var run = await world.AdmitAsync(fire);
         run.Should().Be(world.RunNow(), $"the {edit} is read when the run is taken up");
         run.Should().NotBe(before);
     }
 
     [Fact]
-    public async Task When_the_rows_cannot_be_read_the_run_starts_with_the_last_known_parameters()
+    public async Task When_the_row_cannot_be_read_the_wake_is_let_out()
     {
         var scopes = Substitute.For<IServiceScopeFactory>();
         scopes.CreateScope().Returns(_ => throw new InvalidOperationException("the database is away"));
-        var gate = new AutomationTriggerMatchGate(
-            scopes, new TriggerStateConditionRegistry([]), Reeve.Tests.Shared.TestTriggerSync.NoRemovedDevices, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
-        var lastKnown = new AutomationRunParameters(Guid.NewGuid(), "{\"Room\":\"hall\"}", true);
 
-        (await gate.AdmitRunAsync(Guid.NewGuid(), Guid.NewGuid(), new ArmedTriggerIdentity("StateChange", "{}"),
-                lastKnown, CancellationToken.None))
-            .Should().Be(lastKnown, "a transient read failure must not silence the home");
-        (await gate.AllowsWakeAsync(Guid.NewGuid(), new ArmedTriggerIdentity("StateChange", "{}"), CancellationToken.None))
-            .Should().BeTrue("a wake is let out on a failed read as a run is");
+        (await Reeve.Tests.Shared.TestMatchGate.Over(scopes)
+                .AllowsWakeAsync(Guid.NewGuid(), new ArmedTriggerIdentity("StateChange", "{}"), CancellationToken.None))
+            .Should().BeTrue();
     }
 
     [Theory]
@@ -280,7 +257,7 @@ public sealed class AutomationTriggerMatchGateTests
     [InlineData("inputs", true)]
     [InlineData("debug", true)]
     [InlineData("name", true)]
-    public async Task A_fire_wakes_parked_runs_only_while_its_plugin_matches_the_row(string edit, bool wakes)
+    public async Task A_fire_wakes_parked_runs_only_while_it_matches_the_row(string edit, bool wakes)
     {
         await using var world = World.Create(AutomationTriggerMatchMode.Any);
         var firing = world.AddTrigger("StateChange");
@@ -317,7 +294,7 @@ public sealed class AutomationTriggerMatchGateTests
 
         world.RemovedDevices.Stops = true;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().BeNull();
         world.RemovedDevices.Checked.Should().Equal(world.AutomationId);
     }
@@ -331,22 +308,22 @@ public sealed class AutomationTriggerMatchGateTests
 
         world.RemovedDevices.Fails = true;
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, world.Armed(firing), world.LastKnown, CancellationToken.None))
+        (await world.AdmitAsync(world.Fire(firing)))
             .Should().NotBeNull("a transient read failure must not silence the home");
     }
 
     [Fact]
-    public async Task Renaming_the_automation_leaves_its_armed_triggers_firing()
+    public async Task Renaming_the_automation_leaves_its_triggers_firing()
     {
         await using var world = World.Create(AutomationTriggerMatchMode.Any);
         var firing = world.AddTrigger("StateChange");
         world.Save();
-        var armed = world.Armed(firing);
+        var fire = world.Fire(firing);
 
         world.Edit(firing, "name");
 
-        (await world.Gate.AdmitRunAsync(world.AutomationId, firing, armed, world.LastKnown, CancellationToken.None))
-            .Should().NotBeNull("nothing the arm captured changed");
+        (await world.AdmitAsync(fire))
+            .Should().NotBeNull("nothing the fire was matched with changed");
     }
 
     private sealed class World : IAsyncDisposable
@@ -413,11 +390,12 @@ public sealed class AutomationTriggerMatchGateTests
         public AutomationFire Fire(Guid triggerId) =>
             new(AutomationId, triggerId, Armed(triggerId).TriggerTypeId, Armed(triggerId).ConfigurationJson, Now, null, null, null);
 
+        public async Task<AutomationRunParameters?> AdmitAsync(AutomationFire fire) =>
+            await Gate.AdmitRunAsync(fire, await Gate.LoadAsync(fire.AutomationId, CancellationToken.None), CancellationToken.None);
+
         public AutomationRunParameters RunNow() =>
             _db.Automations.AsNoTracking().Where(a => a.Id == AutomationId)
                 .Select(a => new AutomationRunParameters(a.WorkflowId, a.InputParametersJson, a.IsDebugMode)).Single();
-
-        public AutomationRunParameters LastKnown { get; } = new(Guid.NewGuid(), null, false);
 
         public void Edit(Guid triggerId, string what)
         {

@@ -165,7 +165,7 @@ An instance start or reload and an alert-subscriber build read the `plugin_insta
 row, its configuration revision and the type's `plugin_grant` state from the `PluginConfig` that
 `IPluginGenerationGuard.BeginBuild` returns, not from PostgreSQL. A request that writes one of those rows does not start
 or restart a component itself. The convergence that follows the write does, on every replica. A component
-is published only through `TryRegister` with the `PluginConfig` it began on.
+is published only through `TryRegister` or `TryArm` with the `PluginConfig` it began on.
 
 ### No lock is held across a plugin's `StartAsync` or `StopAsync`
 
@@ -924,7 +924,9 @@ How each kind of holder learns of the loss:
 
 ### Exclusive work stops while the replica is fenced
 
-The cluster library stops every unit kind at fence step 0, and every held mutex fires `Lost` there. Everything else that acts for the fleet observes the singleton `ReplicaEligibility`, which is turned off at fence step 4. That covers plugin dispatch, the flow submit router and its relayed handlers, the device-model job worker and the start of runs by triggers. While it is off the replica runs no flow step, adopts no flow, claims no job, starts no run for a trigger, and hands no running plugin instance to a caller. Only `ReplicaReadmissionHostedService` turns it on again, after a `Serving` read of the cluster phase taken after the latest fence. Readiness is not an input.
+The cluster library stops every unit kind at fence step 0, and every held mutex fires `Lost` there. Everything else that acts for the fleet observes the singleton `ReplicaEligibility`, which is turned off at fence step 4. That covers plugin dispatch, the flow submit router and its relayed handlers and the device-model job worker. While it is off the replica runs no flow step, adopts no flow, claims no job, and hands no running plugin instance to a caller. Only `ReplicaReadmissionHostedService` turns it on again, after a `Serving` read of the cluster phase taken after the latest fence. Readiness is not an input.
+
+The start of a run by a trigger does not read the flag. The lock or the slot that the run takes is refused while the replica is fenced, so the run does not start. No peer starts it instead, because only the replica that took the event knows it.
 
 A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
 

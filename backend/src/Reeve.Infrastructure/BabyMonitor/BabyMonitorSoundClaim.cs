@@ -1,6 +1,7 @@
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Devices;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.BabyMonitor;
@@ -17,7 +18,7 @@ public static class BabyMonitorSoundClaim
             || !string.IsNullOrEmpty(snapshot.RawPayload)
             || snapshot.ObservedAtUtc is not null)
         {
-            return (FireDedupKey.ForEvent(snapshot), IdentifiedWindow);
+            return (DeviceEventKey.Of(snapshot), IdentifiedWindow);
         }
 
         var soundClass = SoundClassList.Normalise(snapshot.Payload.SoundClass)?.ToLowerInvariant() ?? "-";

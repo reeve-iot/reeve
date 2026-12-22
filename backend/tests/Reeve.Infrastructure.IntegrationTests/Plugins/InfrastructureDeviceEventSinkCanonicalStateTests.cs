@@ -569,7 +569,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
     }
 
     [Fact]
-    public async Task Replicas_whose_clocks_differ_publish_one_report_from_a_clock_far_ahead_under_one_fire_key()
+    public async Task Replicas_whose_clocks_differ_publish_a_report_from_a_clock_far_ahead_with_the_time_the_device_gave_it()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clockA = new TestClock(At);
@@ -613,8 +613,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         lock (writesA) { fromA = writesA.Single(w => w.Snapshot.LogicalDeviceId == deviceId).Snapshot; }
         lock (writesB) { fromB = writesB.Single(w => w.Snapshot.LogicalDeviceId == deviceId).Snapshot; }
         fromA.SourceTimestampUtc.Should().Be(deviceClock, "the snapshot carries the time the device reported");
-        FireDedupKey.ForState(fromB).Should().Be(FireDedupKey.ForState(fromA),
-            "every replica names one report's fire by the device's time, not by its own clock");
+        fromB.SourceTimestampUtc.Should().Be(deviceClock, "every replica keeps the device's time, not its own clock's");
     }
 
     [Fact]
@@ -711,7 +710,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         lock (feedLock) { snapshots = feedSnapshots.Where(s => s.LogicalDeviceId == deviceId).ToList(); }
 
         snapshots.Should().NotContain(s => s.SourceTimestampUtc == tOlder,
-            "the older out-of-order canonical update must NOT publish a DeviceStateSnapshot to the state feed (it would spuriously fire StateChangeTriggerPlugin)");
+            "the older out-of-order canonical update must NOT publish a DeviceStateSnapshot to the state feed (it would spuriously start automations)");
 
         bool RaisedColorTemp(double kelvin) => stateChangedEvents.Any(e =>
             e.DeviceId == deviceId

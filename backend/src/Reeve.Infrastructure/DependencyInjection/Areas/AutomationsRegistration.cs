@@ -58,10 +58,9 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IWorkflowCoordinators>(sp =>
             new EngineWorkflowCoordinators(sp.GetRequiredService<ReeveWorkflow.Core.Execution.WorkflowEngine>()));
         services.AddSingleton<WorkflowDeletionConvergence>();
-        services.AddTriggerHost();
-        services.AddAutomationFires();
         services.AddTriggerCatalogue();
         services.AddTriggerMarks();
+        services.AddAutomationClock();
         services.AddWebhooks();
         services.AddLocations();
 

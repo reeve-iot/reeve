@@ -16,11 +16,6 @@ public static class TriggerConfiguration
         var result = new Dictionary<string, string>(parsed.Count);
         foreach (var (key, value) in parsed)
         {
-            if (TriggerSyncRunner.HostReservedTriggerConfigKeys.Contains(key))
-            {
-                continue;
-            }
-
             switch (value.ValueKind)
             {
                 case JsonValueKind.Null or JsonValueKind.Undefined:

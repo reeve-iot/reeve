@@ -28,26 +28,25 @@ internal sealed partial class ClockAlerts(IServiceScopeFactory scopes, TimeProvi
 
     public async Task ReconcileFaultsAsync(IReadOnlyCollection<ClockTrigger> triggers, CancellationToken cancellationToken)
     {
-        var now = time.GetUtcNow();
         var failing = triggers
-            .Select(trigger => (Trigger: trigger, Failure: FailureOf(trigger, now)))
+            .Select(trigger => (Trigger: trigger, Failure: FailureOf(trigger)))
             .Where(checkedTrigger => checkedTrigger.Failure is not null)
             .Select(faulty => new UnarmedTrigger(
-                faulty.Trigger.Id, faulty.Trigger.AutomationId, faulty.Trigger.TriggerTypeId, faulty.Failure!, Persistent: true))
+                faulty.Trigger.Id, faulty.Trigger.AutomationId, faulty.Trigger.TriggerTypeId, faulty.Failure!))
             .ToList();
         await using var scope = scopes.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<TriggerArmAlerts>().ReconcileAsync(failing, cancellationToken);
     }
 
-    private static TriggerArmFailure? FailureOf(ClockTrigger trigger, DateTimeOffset now)
+    private static TriggerArmFailure? FailureOf(ClockTrigger trigger)
     {
         if (!BuiltInTriggerTypes.Exists(trigger.TriggerTypeId))
         {
-            return new TriggerArmFailure(TriggerArmFailureReason.TypeNotRegistered, null, now);
+            return new TriggerArmFailure(TriggerArmFailureReason.TypeNotRegistered, null);
         }
 
         return TriggerFaults.Of(trigger.TriggerTypeId, trigger.ConfigurationJson) is { } fault
-            ? new TriggerArmFailure(TriggerArmFailureReason.Faulted, fault, now)
+            ? new TriggerArmFailure(TriggerArmFailureReason.Faulted, fault)
             : null;
     }
 

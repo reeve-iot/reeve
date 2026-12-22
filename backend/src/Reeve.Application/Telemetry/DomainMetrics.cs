@@ -32,7 +32,6 @@ public sealed class DomainMetrics : IDisposable
     private readonly Counter<long> matterBridgeButtonPresses;
     private readonly Counter<long> windowClaimErrors;
     private readonly Counter<long> triggerRunsDropped;
-    private readonly Counter<long> triggerRunsUnordered;
     private readonly Counter<long> telemetryDedupStoreFailures;
     private readonly Histogram<int> deviceIngestBatchSize;
     private readonly Counter<long> deviceIngestQueueDropped;
@@ -146,11 +145,7 @@ public sealed class DomainMetrics : IDisposable
 
         triggerRunsDropped = meter.CreateCounter<long>(
             "reeve_trigger_runs_dropped_total",
-            description: "Trigger fires whose run never ran on this replica. Labels: reason (queue_full|notification_queue_full|shutting_down).");
-
-        triggerRunsUnordered = meter.CreateCounter<long>(
-            "reeve_trigger_runs_unordered_total",
-            description: "Trigger runs that gave up waiting for the fire queued before them, of the same automation, and were admitted out of order.");
+            description: "Trigger fires whose run never ran on this replica. Labels: reason (queue_full|shutting_down).");
 
         telemetryDedupStoreFailures = meter.CreateCounter<long>(
             "reeve_telemetry_dedup_store_failures_total",
@@ -254,15 +249,9 @@ public sealed class DomainMetrics : IDisposable
         triggerRunsDropped.Add(1, new KeyValuePair<string, object?>("reason", reason));
     }
 
-    public void RecordTriggerRunUnordered()
-    {
-        triggerRunsUnordered.Add(1);
-    }
-
     public static class TriggerRunDropReason
     {
         public const string QueueFull = "queue_full";
-        public const string NotificationQueueFull = "notification_queue_full";
         public const string ShuttingDown = "shutting_down";
     }
 

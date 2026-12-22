@@ -5,7 +5,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Automations.Matching;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Persistence;
@@ -138,15 +138,12 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
     {
         await using var h = new Harness();
         var fires = new List<string?>();
-        var trigger = new DeviceEventTriggerPlugin(
-            h.EventFeed, new Dictionary<string, string> { ["deviceId"] = CameraId.ToString() });
-        await trigger.StartAsync(
-            new ReeveWorkflow.Abstractions.TriggerContext(Guid.NewGuid(), (_, payload, _) =>
-            {
-                fires.Add((string?)payload!["eventType"]);
-                return Task.CompletedTask;
-            }),
-            CancellationToken.None);
+        var trigger = new DeviceEventMatcher(new Dictionary<string, string>());
+        h.EventFeed.Subscribe((report, _) =>
+        {
+            if (trigger.Match(report) is { } match) fires.Add((string?)match.Payload!["eventType"]);
+            return Task.CompletedTask;
+        });
 
         for (var beat = 0; beat < 5; beat++)
         {

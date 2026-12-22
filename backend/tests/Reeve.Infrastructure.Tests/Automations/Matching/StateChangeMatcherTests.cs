@@ -148,6 +148,14 @@ public sealed class StateChangeMatcherTests
     }
 
     [Fact]
+    public void A_report_from_a_source_that_is_not_the_active_one_does_not_fire()
+    {
+        var write = DeviceStateWriteBuilder.For(false, Guid.NewGuid(), 2, true, Stored(Motion(false)), descriptor: null);
+
+        Device("sensor.motionDetected", to: "true").Match(Report(Motion(true)), write).Should().BeNull();
+    }
+
+    [Fact]
     public void A_state_change_carries_neither_payload_nor_interval()
     {
         var match = Device("sensor.motionDetected", to: "true").Match(Report(Motion(true)), Write(Motion(false)));

@@ -19,29 +19,6 @@ public sealed partial class AutomationTriggerMatchGate(
     public Task<OwnerDeviceAnswer> OwnerMayViewFiringDeviceAsync(Guid workflowId, Guid deviceId) =>
         ownerDeviceView.OwnerMayViewAsync(workflowId, deviceId);
 
-    public async Task<AutomationRunParameters?> AdmitRunAsync(
-        Guid automationId,
-        Guid firingTriggerId,
-        ArmedTriggerIdentity armedWith,
-        AutomationRunParameters lastKnown,
-        CancellationToken cancellationToken)
-    {
-        AutomationMatchSubject? subject;
-        try
-        {
-            subject = await LoadAsync(automationId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex,
-                "Could not read the trigger match mode for automation {AutomationId}; the run starts as if the mode were Any.",
-                automationId);
-            return lastKnown;
-        }
-
-        return await DecideAsync(subject, automationId, firingTriggerId, armedWith, cancellationToken).ConfigureAwait(false);
-    }
-
     internal Task<AutomationRunParameters?> AdmitRunAsync(
         AutomationFire fire, AutomationMatchSubject? subject, CancellationToken cancellationToken) =>
         DecideAsync(
@@ -237,7 +214,7 @@ public sealed partial class AutomationTriggerMatchGate(
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: it or its trigger {FiringTriggerId} was disabled or deleted after the trigger fired.")]
     private static partial void LogTriggerDisabledOrDeleted(ILogger logger, Guid automationId, Guid firingTriggerId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired under a type or configuration it no longer has; it is re-armed with the current one.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired under a type or configuration it no longer has.")]
     private static partial void LogTriggerConfigurationChanged(ILogger logger, Guid automationId, Guid firingTriggerId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: it uses a device that was removed, so it was stopped.")]

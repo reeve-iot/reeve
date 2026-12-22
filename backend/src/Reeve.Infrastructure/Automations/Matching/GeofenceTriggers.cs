@@ -33,7 +33,7 @@ internal static class GeofenceTriggers
             .ToList();
     }
 
-    private static bool Matches(TriggerSyncRow trigger, IReadOnlyCollection<ZoneCrossing> crossings)
+    private static bool Matches(EnabledTrigger trigger, IReadOnlyCollection<ZoneCrossing> crossings)
     {
         var onEnter = trigger.TriggerTypeId.Equals(BuiltInTriggerTypes.GeofenceEnter, StringComparison.OrdinalIgnoreCase);
         if (!onEnter && !trigger.TriggerTypeId.Equals(BuiltInTriggerTypes.GeofenceLeave, StringComparison.OrdinalIgnoreCase))

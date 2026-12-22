@@ -106,7 +106,7 @@ internal sealed partial class TriggerFeedSubscriber(
         return true;
     }
 
-    private void Enqueue(TriggerSyncRow row, TriggerMatch? match, DateTimeOffset occurredAtUtc, Guid? firingDeviceId)
+    private void Enqueue(EnabledTrigger row, TriggerMatch? match, DateTimeOffset occurredAtUtc, Guid? firingDeviceId)
     {
         if (match is not null)
         {

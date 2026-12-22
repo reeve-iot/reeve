@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Cluster.Redis;
 using Reeve.Infrastructure.Cluster;
-using StackExchange.Redis;
 
 namespace Reeve.Tests.Shared;
 
@@ -40,13 +39,6 @@ public sealed class WindowClaimRig : IDisposable
 
     public static WindowClaim FirstWins() =>
         new(new FakeRedisClaims(), new DomainMetrics(new MeterFactory()), NullLogger<WindowClaim>.Instance);
-
-    public HolderWindowClaim Holder(IConnectionMultiplexer redis) =>
-        new(new Lazy<IConnectionMultiplexer>(() => redis), Metrics, NullLogger<HolderWindowClaim>.Instance);
-
-    public HolderWindowClaim UnreachableHolder() => new(
-        new Lazy<IConnectionMultiplexer>(() => throw new InvalidOperationException("This rig has no Redis.")),
-        Metrics, NullLogger<HolderWindowClaim>.Instance);
 
     public DomainMetrics Metrics { get; }
 

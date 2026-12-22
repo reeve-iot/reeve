@@ -7,6 +7,7 @@ using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
@@ -34,7 +35,7 @@ public sealed class SunTriggerLocationAlertTests
     private static Task<List<AlertRow>> ActiveAsync(ReeveDbContext db) =>
         db.AlertRows.AsNoTracking().Where(row => row.Active && row.Kind == SunTriggerLocationAlert.Kind).ToListAsync();
 
-    private static async Task AddAutomationAsync(ReeveDbContext db, Guid userId, string name, bool automationEnabled, bool triggerEnabled, string triggerType = SunTriggerPluginFactory.TypeId)
+    private static async Task AddAutomationAsync(ReeveDbContext db, Guid userId, string name, bool automationEnabled, bool triggerEnabled, string triggerType = BuiltInTriggerTypes.Sun)
     {
         var workflow = SeededWorkflow.New(Guid.NewGuid(), name, null, "{}", null, null, true, userId, Now, null);
         await db.SeedWorkflowAsync(workflow);

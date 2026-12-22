@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Tests.Plugins;
@@ -67,6 +69,20 @@ public sealed class AutomationFiresTests
         rig.Owners.Hide(workflow, device);
         await rig.Fires.FireAsync(fire, CancellationToken.None);
         rig.Log.At(LogLevel.Information).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task An_owner_lookup_that_fails_wakes_and_starts_nothing_and_names_no_hidden_device()
+    {
+        await using var rig = new AutomationFiresRig();
+        var device = Guid.NewGuid();
+        var fire = (await rig.AutomationAsync(triggerId: rig.WaitedForTrigger)) with { FiringDeviceId = device };
+        rig.Owners.FailLookup(await rig.WorkflowOfAsync(fire.AutomationId), device);
+
+        (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.NotStarted);
+
+        rig.Steps.Should().Equal("owner");
+        rig.Log.At(LogLevel.Information).Should().BeEmpty();
     }
 
     [Fact]
@@ -221,6 +237,39 @@ public sealed class AutomationFiresTests
         rig.Starts.Asked.Should().HaveCount(2);
         rig.Log.At(LogLevel.Error).Should().HaveCount(2).And.OnlyContain(line => line.Contains(fire.AutomationId.ToString()));
         rig.Drops(DomainMetrics.TriggerRunDropReason.ShuttingDown).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_queued_fire_continues_the_trace_of_the_report_that_caused_it()
+    {
+        using var source = new ActivitySource("AutomationFiresTests");
+        var fired = new TaskCompletionSource<Activity>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ActivityTraceId trace = default;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = listened => listened.Name == source.Name || listened.Name == WorkflowTelemetryNames.ActivitySource,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (activity.OperationName == "trigger.fire" && activity.TraceId == trace) fired.TrySetResult(activity);
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        await using var rig = new AutomationFiresRig();
+        var fire = await rig.AutomationAsync();
+
+        ActivitySpanId report;
+        using (var activity = source.StartActivity("report")!)
+        {
+            trace = activity.TraceId;
+            report = activity.SpanId;
+            rig.Fires.Enqueue(fire);
+        }
+
+        await rig.Fires.StartAsync(CancellationToken.None);
+
+        (await fired.Task.WaitAsync(Patience)).ParentSpanId.Should().Be(report);
+        await rig.Fires.StopAsync(CancellationToken.None);
     }
 
     [Fact]

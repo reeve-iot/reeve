@@ -12,6 +12,7 @@ using Reeve.Application.Workflows;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Triggers;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Blocks;
@@ -497,16 +498,17 @@ public sealed class WorkflowServiceTests
         scope.ServiceProvider.Returns(provider);
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         scopeFactory.CreateScope().Returns(scope);
-        return new AutomationTriggerMatchGate(scopeFactory, new TriggerStateConditionRegistry([]), Reeve.Tests.Shared.TestTriggerSync.NoRemovedDevices, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
+        return new AutomationTriggerMatchGate(scopeFactory, new TriggerStateConditionRegistry([]), Reeve.Tests.Shared.TestMatchGate.NoRemovedDevices, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
     }
 
-    private static async Task<ArmedTriggerIdentity> ArmedAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid triggerId)
+    private static async Task<AutomationRunParameters?> AdmittedAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid automationId, Guid triggerId)
     {
+        var gate = GateOver(db);
         var trigger = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.Id == triggerId);
-        return new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson);
+        var fire = new AutomationFire(
+            automationId, triggerId, trigger.TriggerTypeId, trigger.ConfigurationJson, DateTimeOffset.UtcNow, null, null, null);
+        return await gate.AdmitRunAsync(fire, await gate.LoadAsync(automationId, CancellationToken.None), CancellationToken.None);
     }
-
-    private static readonly AutomationRunParameters NoRowHolds = new(Guid.NewGuid(), null, false);
 
     private static async Task<bool> IsEnabledAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid automationId) =>
         await db.Automations.AsNoTracking().Where(a => a.Id == automationId).Select(a => a.IsEnabled).SingleAsync();
@@ -528,7 +530,7 @@ public sealed class WorkflowServiceTests
         SameJson(published.DefinitionJson, NotifyDefinitionV2).Should().BeTrue();
         cascade.Should().BeNull();
         (await IsEnabledAsync(db, automationId)).Should().BeTrue();
-        (await GateOver(db).AdmitRunAsync(automationId, triggerId, await ArmedAsync(db, triggerId), NoRowHolds, CancellationToken.None)).Should().NotBeNull();
+        (await AdmittedAsync(db, automationId, triggerId)).Should().NotBeNull();
     }
 
     [Fact]
@@ -550,9 +552,9 @@ public sealed class WorkflowServiceTests
         cascade!.DisabledAutomations.Should().ContainSingle()
             .Which.Should().Match<DisabledAutomationInfo>(info => info.AutomationId == brokenId && info.Reason.Contains("'Target level' is now required"));
         (await IsEnabledAsync(db, brokenId)).Should().BeFalse();
-        (await GateOver(db).AdmitRunAsync(brokenId, brokenTriggerId, await ArmedAsync(db, brokenTriggerId), NoRowHolds, CancellationToken.None)).Should().BeNull();
+        (await AdmittedAsync(db, brokenId, brokenTriggerId)).Should().BeNull();
         (await IsEnabledAsync(db, fineId)).Should().BeTrue();
-        (await GateOver(db).AdmitRunAsync(fineId, fineTriggerId, await ArmedAsync(db, fineTriggerId), NoRowHolds, CancellationToken.None)).Should().NotBeNull();
+        (await AdmittedAsync(db, fineId, fineTriggerId)).Should().NotBeNull();
     }
 
     [Fact]

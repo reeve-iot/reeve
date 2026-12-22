@@ -49,7 +49,7 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
     public AutomationFires Fires { get; }
     public bool DatabaseAway { get; set; }
 
-    public AutomationFiresRig(ReeveWorkflowWakeSource? wakeSource = null)
+    public AutomationFiresRig(ReeveWorkflowWakeSource? wakeSource = null, WorkflowOptions? options = null)
     {
         var store = Guid.NewGuid().ToString();
         _services = new ServiceCollection()
@@ -107,7 +107,7 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
             Starts,
             new DroppedPayloadKeyNotes(scopes, clock, NullLogger<DroppedPayloadKeyNotes>.Instance),
             _metrics,
-            Options.Create(new WorkflowOptions()),
+            Options.Create(options ?? new WorkflowOptions()),
             lifetime,
             Log);
     }
@@ -201,6 +201,8 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
         public void Hide(Guid workflowId, Guid deviceId) => _inner.Hide(workflowId, deviceId);
 
         public void Show(Guid workflowId, Guid deviceId) => _inner.Show(workflowId, deviceId);
+
+        public void FailLookup(Guid workflowId, Guid deviceId) => _inner.FailLookup(workflowId, deviceId);
 
         public Task<OwnerDeviceAnswer> OwnerMayViewAsync(Guid workflowId, Guid deviceId)
         {

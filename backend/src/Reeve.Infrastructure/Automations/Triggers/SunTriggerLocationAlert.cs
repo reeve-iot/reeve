@@ -20,7 +20,7 @@ public sealed partial class SunTriggerLocationAlert(
 {
     public const string Kind = "home.location_missing";
 
-    private static readonly string SunTypeId = SunTriggerPluginFactory.TypeId.ToLowerInvariant();
+    private static readonly string SunTypeId = BuiltInTriggerTypes.Sun.ToLowerInvariant();
 
     public async Task ReconcileAsync(CancellationToken cancellationToken)
     {

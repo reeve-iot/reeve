@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Api.IntegrationTests.Bootstrap;
 using Reeve.Api.IntegrationTests.ClusterHost;
-using Reeve.Api.IntegrationTests.ClusterHost.Automations;
 using Reeve.Api.IntegrationTests.ClusterHost.Helpers;
 using Reeve.Application.Helpers;
 using Reeve.Cluster;
@@ -15,7 +14,6 @@ using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster.Units;
-using Reeve.PluginAbstractions;
 using StackExchange.Redis;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -59,11 +57,8 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
                 provider => new ClusterStatusSilos(provider.GetRequiredService<IClusterStatus>()));
             ReconcilerFaults.Install(services);
             Mutexes.Install(services);
-            ArmedTriggers.Install(services);
-            CapturedWarnings.Install(services);
             ViewerSlots.Install(services);
             FenceSteps.Install(services);
-            services.AddSingleton<ITriggerPluginFactory>(new RecordingTriggerFactory());
             services.AddSingleton(Journal);
             services.AddReeveTenureUnit<AcceptanceProbeUnit>(UnitJournal.Kind, SafeModeCapability.Anywhere);
         });
@@ -207,10 +202,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         }
     }
 
-    internal static ArmedTriggers ArmedOf(IServiceProvider host) => host.GetRequiredService<ArmedTriggers>();
-
-    internal static CapturedWarnings WarningsOf(IServiceProvider host) => host.GetRequiredService<CapturedWarnings>();
-
     internal async Task RetireAsync(FencedReplica replica)
     {
         await peersLock.WaitAsync();
@@ -299,9 +290,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
     }
 
     internal static ReconcilerFaults FaultsOf(IServiceProvider host) => host.GetRequiredService<ReconcilerFaults>();
-
-    internal static RecordingTriggerFactory TriggersOf(IServiceProvider host) =>
-        host.GetServices<ITriggerPluginFactory>().OfType<RecordingTriggerFactory>().Single();
 
     internal void ArmEverywhere(string aggregateType)
     {

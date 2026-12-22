@@ -13,8 +13,7 @@ public sealed record UnarmedTrigger(
     Guid TriggerId,
     Guid AutomationId,
     string TriggerTypeId,
-    TriggerArmFailure Failure,
-    bool Persistent);
+    TriggerArmFailure Failure);
 
 public interface ITriggerArmAlertFacts
 {
@@ -55,17 +54,13 @@ public sealed class TriggerArmAlerts(
             .Select(group => (Fingerprint: group.Key, First: group.First(), Triggers: group.ToList()))
             .ToList();
         var stillFailing = byAlert.Select(group => group.Fingerprint.Hash).ToHashSet(StringComparer.Ordinal);
-        var persistent = byAlert
-            .Select(group => (group.Fingerprint, group.First, Triggers: group.Triggers.Where(trigger => trigger.Persistent).ToList()))
-            .Where(group => group.Triggers.Count > 0)
-            .ToList();
 
         var desired = new List<Desired>();
-        if (persistent.Count > 0)
+        if (byAlert.Count > 0)
         {
             var names = await facts.ReadAutomationNamesAsync(
-                persistent.Select(group => group.First.AutomationId).Distinct().ToArray(), cancellationToken).ConfigureAwait(false);
-            foreach (var (fingerprint, first, triggers) in persistent)
+                byAlert.Select(group => group.First.AutomationId).Distinct().ToArray(), cancellationToken).ConfigureAwait(false);
+            foreach (var (fingerprint, first, triggers) in byAlert)
             {
                 if (!names.TryGetValue(first.AutomationId, out var name)) continue;
                 var reasons = string.Join("; ", triggers
@@ -121,7 +116,6 @@ public sealed class TriggerArmAlerts(
     private static string Describe(UnarmedTrigger trigger) => trigger.Failure.Reason switch
     {
         TriggerArmFailureReason.TypeNotRegistered => $"trigger type '{trigger.TriggerTypeId}' does not exist",
-        TriggerArmFailureReason.TimedOut => $"'{trigger.TriggerTypeId}' did not finish starting in time",
         _ => Bound($"'{trigger.TriggerTypeId}': {trigger.Failure.Message}"),
     };
 

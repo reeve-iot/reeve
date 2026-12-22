@@ -77,8 +77,7 @@
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Spin.cs" Link="Shared\Spin.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestWakeSource.cs" Link="Shared\TestWakeSource.cs" />
-    <Compile Include="..\Shared\TestTriggerRunDispatcher.cs" Link="Shared\TestTriggerRunDispatcher.cs" />
-    <Compile Include="..\Shared\TestTriggerSync.cs" Link="Shared\TestTriggerSync.cs" />
+    <Compile Include="..\Shared\TestMatchGate.cs" Link="Shared\TestMatchGate.cs" />
     <Compile Include="..\Shared\TestWorkflowEnabledGate.cs" Link="Shared\TestWorkflowEnabledGate.cs" />
     <Compile Include="..\Shared\TestPluginArtifactStore.cs" Link="Shared\TestPluginArtifactStore.cs" />
     <Compile Include="..\Shared\PluginFixtureEntry.cs" Link="Shared\PluginFixtureEntry.cs" />
@@ -90,7 +89,6 @@
     <Compile Include="..\Shared\GatewaySettingsRowData.cs" Link="Shared\GatewaySettingsRowData.cs" />
     <Compile Include="..\Shared\FakeClusterBus.cs" Link="Shared\FakeClusterBus.cs" />
     <Compile Include="..\Shared\FakeRedisClaims.cs" Link="Shared\FakeRedisClaims.cs" />
-    <Compile Include="..\Shared\WindowClaimRig.cs" Link="Shared\WindowClaimRig.cs" />
     <Compile Include="..\Shared\IngestViewCaching.cs" Link="Shared\IngestViewCaching.cs" />
     <Compile Include="..\Shared\GateAnnouncementFakes.cs" Link="Shared\GateAnnouncementFakes.cs" />
     <Compile Include="..\Shared\NoAlertSubscriberGrants.cs" Link="Shared\NoAlertSubscriberGrants.cs" />

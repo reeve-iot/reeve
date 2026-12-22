@@ -1,7 +1,7 @@
 #pragma warning disable RWMACHINE001
 using AwesomeAssertions;
-using Reeve.Infrastructure.Automations;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Testing;
 using Xunit;
@@ -12,8 +12,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Machine;
 public sealed class WaitForTriggerDifferentialTests
 {
     private const int HangGuardMilliseconds = 240_000;
-
-    private const int MaxPayloadValueBytes = 65_536;
 
     private static readonly Guid CalleeId = Guid.Parse("77777777-7777-7777-7777-777777777777");
 
@@ -27,8 +25,16 @@ public sealed class WaitForTriggerDifferentialTests
     private static MachineDelivery Delivery(Guid triggerId, int seconds) => new(
         ReeveMachineWorlds.T0.AddSeconds(seconds),
         triggerId.ToString("D"),
-        TriggerSyncRunner.BuildTriggerWakeData(
-            triggerId, new Dictionary<string, object?> { ["door"] = "open" }, ReeveMachineWorlds.T0.AddSeconds(seconds), MaxPayloadValueBytes));
+        new Dictionary<string, object?>
+        {
+            ["triggerData"] = new Dictionary<string, object?>
+            {
+                ["door"] = "open",
+                [TriggerEnvelope.TriggerIdKey] = triggerId.ToString(),
+                [TriggerEnvelope.IdKey] = triggerId.ToString(),
+                [TriggerEnvelope.FiredAtKey] = ReeveMachineWorlds.T0.AddSeconds(seconds).ToString("O"),
+            },
+        });
 
     private static GraphStep Set(Guid deviceId) => new("set", "SetProperty")
     {

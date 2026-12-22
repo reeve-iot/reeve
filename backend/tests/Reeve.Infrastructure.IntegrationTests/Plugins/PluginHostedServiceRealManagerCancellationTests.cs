@@ -6,7 +6,6 @@ using NSubstitute;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.IntegrationTests;
@@ -79,7 +78,6 @@ public sealed class PluginHostedServiceRealManagerCancellationTests
 
 
         var pluginOptions = Options.Create(new PluginsOptions());
-        var triggerRegistry = new TriggerPluginRegistry([], []);
         var service = new PluginHostedService(
             manager,
             registry,

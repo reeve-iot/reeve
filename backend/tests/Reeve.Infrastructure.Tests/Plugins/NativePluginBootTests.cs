@@ -166,7 +166,6 @@ public sealed class NativePluginBootTests : IDisposable
         await provider.GetRequiredService<IPooledPartsBoot>().RegisterBootAsync(CancellationToken.None);
 
         provider.GetRequiredService<WorkflowBlockRegistry>().Find(CountingBlock).Should().NotBeNull();
-        provider.GetRequiredService<TriggerPluginRegistry>().Find(FixtureTrigger).Should().BeNull();
         logs.Warnings.Should().ContainSingle(entry => entry.Contains(FixtureTrigger)).Which.Should().Contain(BlocksType);
     }
 
