@@ -62,7 +62,7 @@ nothing whose loss breaks correctness. Each Redis use states what happens when R
 The second-factor, passkey, step-up and OIDC hand-off stores, repair-flow sessions and widget previews live in Redis at
 every replica count. There is no in-memory implementation in production and no backend switch. Nothing pins a follow-up
 request to the replica that served the first one, so a per-replica store would break the flow. While Redis is down these
-flows fail closed, as sessions do. A new store for cross-request state is written against Redis or PostgreSQL
+flows fail closed. A new store for cross-request state is written against Redis or PostgreSQL
 ([no correctness-critical state in one replica's memory](constraints.md#no-correctness-critical-state-in-one-replicas-memory)).
 
 ## The backend cluster
@@ -302,7 +302,6 @@ fallback ([constraint](constraints.md#advisory-locks)). Without the fallback a s
 |---|---|---|
 | Fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
 | Workflow run slots (`Parallel`, `Queued`), camera viewer and event-media slots | PostgreSQL held slot | Admits |
-| OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
 Fire de-duplication and cooldowns are best effort, so they are not worth a database write per event. A slot is held by

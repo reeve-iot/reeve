@@ -276,7 +276,6 @@ public sealed class ClusterHostRegistrationTests
             provider.GetRequiredService<IClusterGenerations>();
             slots = provider.GetRequiredService<IClusterSlots>();
             provider.GetRequiredService<IClusterStatus>();
-            provider.GetRequiredService<Reeve.Application.Authentication.IOidcRefreshLease>();
             provider.GetRequiredService<IRedisClaims>();
             cooldown = provider.GetRequiredService<ICooldownGate>();
             fireDedup = provider.GetRequiredService<ReeveWorkflow.Core.Execution.IWorkflowFireDedup>();

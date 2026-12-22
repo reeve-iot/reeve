@@ -10,11 +10,6 @@ public sealed class RedisOptions
     [Required]
     public string ConnectionString { get; set; } = string.Empty;
 
-    [Range(1, 365)]
-    public int SessionLifetimeDays { get; set; } = 30;
-
-    public int SessionSlideIntervalMinutes { get; set; } = 60;
-
     [Range(0, 600)]
     public int StartupWaitSeconds { get; set; } = 90;
 }

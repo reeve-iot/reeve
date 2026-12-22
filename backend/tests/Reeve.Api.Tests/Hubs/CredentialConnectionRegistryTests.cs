@@ -283,7 +283,7 @@ public sealed class CredentialConnectionRegistryTests
             SessionResult = new SessionReadResult(
                 new Dictionary<string, StoredSession>
                 {
-                    [rawSessionId] = new StoredSession(Guid.NewGuid(), null!, DateTimeOffset.UnixEpoch)
+                    [rawSessionId] = new StoredSession(Guid.NewGuid(), "user", DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue)
                 }, new HashSet<string>()),
             Database = connections => Task.FromResult<IReadOnlyDictionary<string, CredentialAuthorityVerdict>>(
                 connections.ToDictionary(x => x.ConnectionId, _ => CredentialAuthorityVerdict.Valid))
@@ -313,7 +313,7 @@ public sealed class CredentialConnectionRegistryTests
         var source = new FakeHubCredentialStateSource
         {
             SessionResult = new SessionReadResult(
-                new Dictionary<string, StoredSession> { [rawSessionId] = new StoredSession(userId, null!, DateTimeOffset.UnixEpoch) },
+                new Dictionary<string, StoredSession> { [rawSessionId] = new StoredSession(userId, "user", DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue) },
                 new HashSet<string>()),
             ThrowDatabase = true
         };
@@ -394,7 +394,7 @@ public sealed class CredentialConnectionRegistryTests
         var source = new FakeHubCredentialStateSource
         {
             SessionResult = new SessionReadResult(
-                new Dictionary<string, StoredSession> { [rawSessionId] = new StoredSession(userId, null!, DateTimeOffset.UnixEpoch) },
+                new Dictionary<string, StoredSession> { [rawSessionId] = new StoredSession(userId, "user", DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue) },
                 new HashSet<string>()),
             Database = connections => Task.FromResult<IReadOnlyDictionary<string, CredentialAuthorityVerdict>>(
                 connections.ToDictionary(x => x.ConnectionId, _ => CredentialAuthorityVerdict.Revoked))
