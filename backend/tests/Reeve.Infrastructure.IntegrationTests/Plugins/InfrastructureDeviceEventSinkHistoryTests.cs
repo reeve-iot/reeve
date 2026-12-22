@@ -20,8 +20,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkHistoryTests
 {
-    public InfrastructureDeviceEventSinkHistoryTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     [Fact]
     public async Task DeviceEventOccurredAsync_persists_a_history_row_that_the_query_service_returns()
     {
@@ -346,7 +344,7 @@ public sealed class InfrastructureDeviceEventSinkHistoryTests
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
 
-        TelemetryRedisTestSupport.RegisterStore(services, clock);
+        services.AddSingleton<TelemetryLastValues>();
         var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         TestDbContextFactory.MigrateEveryChain(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());

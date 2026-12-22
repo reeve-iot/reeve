@@ -409,7 +409,6 @@ Redis is mandatory on every deployment. Start-up aborts if it does not answer PI
 - OAuth state (15-minute TTL, with the PKCE verifier), repair-flow sessions (sliding TTL), config-flow state and widget preview sessions
 - sign-in challenges, second-factor counters and rate-limit counters
 - workload adapter presence (the ground truth for session liveness)
-- telemetry last values and copy claims
 - window claims for fire de-duplication and cooldowns
 - observation-replication streams
 
@@ -419,7 +418,6 @@ Failure behaviour differs by feature:
 |---|---|
 | Rate limits, failed-login gate | Fail closed |
 | Fire de-duplication, trigger cooldowns, baby monitor claims | Admit (`Grant`): each replica that sees an event runs it |
-| Telemetry de-duplication | Fails open: duplicate rows, no lost readings ([below](#telemetry-de-duplication)) |
 | Workload presence | A read for one instance propagates the fault, so a Redis blip is never read as "offline" and healthy sockets are not force-closed. Fleet-wide presence reads and writes swallow faults. |
 | Workload handshake limiter | Fails open |
 | OAuth, repair and config flows | Cannot resume on a peer replica |
@@ -432,19 +430,11 @@ Redis Cluster is supported: Reeve avoids multi-key commands, and observation key
 
 ### Telemetry de-duplication
 
-No replica is elected to write telemetry. A row's key is derived from the reading: the device's own timestamp when it lies within `TelemetryIngest:SourceTimeWindow` (two minutes) of capture, plus source, metric and value. A duplicate insert is skipped, so a timestamped reading delivered to several replicas is stored once. A plugin must never time a broadcast reading with its replica's clock, or every replica stores its own row.
+No replica is elected to write telemetry. Each device report reaches one replica, and that replica stores it. A row's key is derived from the reading: the device's own timestamp when it lies within `TelemetryIngest:SourceTimeWindow` (two minutes) of capture, plus source, metric and value. A duplicate insert is skipped, so a timestamped reading that arrives twice is stored once.
 
-Change-only storage compares each reading with the last value the cluster stored for that series, kept in Redis, so a value that returns to an earlier one is stored however delivery was split. The last value moves only after the rows commit. A record nothing has written for half its day-long life is rewritten unchanged, so it cannot expire under a device that keeps re-sending one value (one write per half-life). A replica stopped between the commit and that move leaves it one value behind, so a return to that value is not stored until the series changes again (at most a day).
+Change-only storage compares each reading with the last value the receiving replica stored for that series, which it keeps in memory. The state row of a device source carries a version that grows by one with every write, whichever replica wrote it. When the version is not one above the last one a replica saw for that source, another replica has written in between, and the replica drops what it remembers of that source. A value that returns to an earlier one is therefore stored however the reports were split. The remembered value moves only after the rows commit.
 
-Readings with no usable timestamp are recorded at each replica's capture time, so only the first replica to claim the copy within `TelemetryIngest:CopyDedupWindow` (3 s) stores it.
-
-- The claim is the value together with the value before it in that replica's own ordered stream. A claim owner may re-claim its own key, so every repeat in that replica's stream is stored.
-- A failed batch releases its claims.
-- A claim is held for `TelemetryIngest:CopyClaimCommitWindow` (30 s) while its batch commits, and is shortened afterwards to expire one dedup window after the reading arrived. A replica killed mid-batch holds its claims for that window.
-- A copy arriving after the claim expires may be stored again.
-- A replica starting mid-stream claims against the shared last stored value until its own stream establishes a predecessor.
-
-When Redis fails, the store fails open at once while disconnected and skips Redis for five seconds after a failure (each attempted operation bounded to 500 ms). Ingest continues, repeated change-only values can add rows, and cross-replica copy suppression is unavailable for that time. `reeve_telemetry_dedup_store_failures_total` counts failures and skipped calls.
+A replica that remembers nothing stores the next reading of every series, even when it repeats the last row: one extra row per series after a restart, and per source when its reports move to another replica. A utility meter that sums deltas counts such a row, so a delta the plugin re-sends from its cache right after a restart is counted a second time.
 
 ## Observation replication
 

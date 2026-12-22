@@ -33,7 +33,6 @@ public sealed class DomainMetrics : IDisposable
     private readonly Counter<long> windowClaimErrors;
     private readonly Counter<long> triggerRunsDropped;
     private readonly Counter<long> triggerRunsUnordered;
-    private readonly Counter<long> telemetryDedupStoreFailures;
     private readonly Histogram<int> deviceIngestBatchSize;
     private readonly Counter<long> deviceIngestQueueDropped;
 
@@ -151,10 +150,6 @@ public sealed class DomainMetrics : IDisposable
         triggerRunsUnordered = meter.CreateCounter<long>(
             "reeve_trigger_runs_unordered_total",
             description: "Trigger runs that gave up waiting for the fire queued before them, of the same automation, and were admitted out of order.");
-
-        telemetryDedupStoreFailures = meter.CreateCounter<long>(
-            "reeve_telemetry_dedup_store_failures_total",
-            description: "Cluster telemetry last-value store calls that failed; ingest stored the readings without cross-replica dedup. Labels: operation (read|claim|advance).");
 
         deviceIngestQueueDropped = meter.CreateCounter<long>("reeve_device_ingest_queue_dropped_total", description: "Device ingest items dropped. Labels: sink_kind, reason.");
 
@@ -394,9 +389,6 @@ public sealed class DomainMetrics : IDisposable
 
     public void RecordClusterBusReceived(string channel) =>
         clusterBusReceived.Add(1, new KeyValuePair<string, object?>("channel", channel));
-
-    public void RecordTelemetryDedupStoreFailure(string operation) =>
-        telemetryDedupStoreFailures.Add(1, new KeyValuePair<string, object?>("operation", operation));
 
     public void RecordDeviceIngestBatch(string pluginType, int updates) =>
         deviceIngestBatchSize.Record(updates, new KeyValuePair<string, object?>("plugin_type", pluginType));

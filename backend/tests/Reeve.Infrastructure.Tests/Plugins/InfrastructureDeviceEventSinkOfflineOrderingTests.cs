@@ -191,7 +191,7 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
             Reeve.Infrastructure.DependencyInjection.ServiceCollectionExtensions.AddDeviceModelGate(services);
             services.AddGateAnnouncementFakes();
             services.AddSingleton<ISystemClock>(Clock);
-            services.AddSingleton(Substitute.For<ITelemetryLastValueStore>());
+            services.AddSingleton<TelemetryLastValues>();
             services.AddSingleton(Runtime);
             services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
             services.AddSingleton(_gate);

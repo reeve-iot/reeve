@@ -7,7 +7,6 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Reeve.Infrastructure.Configuration;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -350,7 +349,6 @@ internal sealed class DeviceIngestQueue
         NpgsqlException => true,
         DbException { IsTransient: true } => true,
         TimeoutException or IOException or SocketException or OperationCanceledException => true,
-        RedisConnectionException or RedisTimeoutException => true,
         _ => false,
     };
 
