@@ -8,9 +8,9 @@ using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Repositories.Sync;
 using Xunit;
 
@@ -90,9 +90,8 @@ public sealed class ResourceIndexesManagedApiTests : IDisposable
         });
         await AdminClientAsync(managed);
         await using var scope = managed.Services.CreateAsyncScope();
-        var definition = scope.ServiceProvider.GetServices<MaintenanceStepDefinition>().Single(step => step.Name == "catalogue");
 
-        await ((IMaintenanceStep)scope.ServiceProvider.GetRequiredService(definition.Step)).RunAsync(CancellationToken.None);
+        await scope.ServiceProvider.GetRequiredService<CatalogueStep>().RunAsync(CancellationToken.None);
 
         await syncs.Received(1).SyncAsync(
             RepositorySyncKind.Index, DeclaredId, null, RepositorySyncTrigger.Scheduled, Arg.Any<CancellationToken>());
