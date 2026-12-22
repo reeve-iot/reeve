@@ -6,6 +6,8 @@ using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Infrastructure.Automations.Seams;
 
@@ -21,7 +23,49 @@ internal sealed class ReeveWorkflowNodeValidator(IServiceScopeFactory scopeFacto
         [
             .. await ValidateHelperNodesAsync(request, scope.ServiceProvider, cancellationToken).ConfigureAwait(false),
             .. await ValidateDeviceLiteralsAsync(request, scope.ServiceProvider, cancellationToken).ConfigureAwait(false),
+            .. await ValidateCalleeRunPoliciesAsync(request, scope.ServiceProvider, cancellationToken).ConfigureAwait(false),
         ];
+    }
+
+    private static async Task<IReadOnlyList<WorkflowValidationFinding>> ValidateCalleeRunPoliciesAsync(
+        WorkflowNodeValidationRequest request, IServiceProvider services, CancellationToken cancellationToken)
+    {
+        if (request.Phase is WorkflowValidationPhase.Admission)
+            return [];
+        var calls = request.Nodes
+            .Where(n => string.Equals(n.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase)
+                && n.Configuration.ContainsKey("WorkflowId"))
+            .ToList();
+        if (calls.Count == 0)
+            return [];
+
+        var db = services.GetRequiredService<WorkflowDbContext>();
+        var alreadyCalled = request.Phase switch
+        {
+            WorkflowValidationPhase.Save => new HashSet<Guid>(),
+            WorkflowValidationPhase.Publish => await CalledRunPolicies.CurrentCalleesAsync(db, request.WorkflowId, cancellationToken)
+                .ConfigureAwait(false),
+            _ => throw new InvalidOperationException($"The callee run policy is not judged at {request.Phase}."),
+        };
+
+        var findings = new List<WorkflowValidationFinding>();
+        foreach (var node in calls)
+        {
+            var definition = new WorkflowDefinition
+            {
+                Nodes = [new WorkflowNodeDefinition { Id = node.NodeId, BlockTypeId = node.BlockTypeId, Config = new(node.Configuration) }],
+            };
+            var refusals = await CalledRunPolicies.FindAsync(db, request.WorkflowId, definition, cancellationToken).ConfigureAwait(false);
+            findings.AddRange(refusals
+                .Where(refusal => !alreadyCalled.Contains(refusal.CalleeWorkflowId))
+                .Select(refusal => new WorkflowValidationFinding(refusal.Code, refusal.Message)
+                {
+                    CanvasPath = node.CanvasPath,
+                    NodeId = node.NodeId,
+                }));
+        }
+
+        return findings;
     }
 
     private static async Task<IReadOnlyList<WorkflowValidationFinding>> ValidateDeviceLiteralsAsync(

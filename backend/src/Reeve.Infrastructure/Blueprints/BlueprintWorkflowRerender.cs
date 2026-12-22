@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
@@ -83,11 +85,21 @@ internal sealed class BlueprintWorkflowRerender(
         var verdict = await compiler.EnsureAsync(newVersion, null, cancellationToken);
         if (!verdict.IsValid)
             throw new WorkflowDoesNotCompileException(verdict.Diagnostics);
+        await RefuseIntroducedCalleeRunPoliciesAsync(workflow, newVersion.DefinitionJson, cancellationToken);
 
         workflowDb.WorkflowVersions.Add(newVersion);
         workflow.SetCurrentVersion(newVersion, now);
         workflow.SetDraftVersion(null, now);
         return admission;
+    }
+
+    private async Task RefuseIntroducedCalleeRunPoliciesAsync(Workflow workflow, string definitionJson, CancellationToken cancellationToken)
+    {
+        var definition = JsonSerializer.Deserialize<WorkflowDefinition>(definitionJson, WorkflowGraphHelpers.JsonOptions)!;
+        var refusals = await CalledRunPolicies.FindAsync(workflowDb, workflow.Id, definition, cancellationToken);
+        var alreadyCalled = SubWorkflowReferences.Read(workflow.CurrentVersion?.DefinitionJson);
+        if (refusals.FirstOrDefault(refusal => !alreadyCalled.Contains(refusal.CalleeWorkflowId)) is { } introduced)
+            throw new WorkflowSaveRefusedException(introduced.Message, introduced.Code);
     }
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken) => workflowDb.SaveChangesAsync(cancellationToken);
