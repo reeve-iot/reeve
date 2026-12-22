@@ -907,12 +907,8 @@ it.
 ## The chart and plugin artifact storage
 
 The chart is restricted by default (non-root, read-only root filesystem, default seccomp, no capabilities).
-Built-in plugins ship inside the image. Marketplace installs need a writable directory, offered two ways:
-
-| Shape | Behaviour |
-|---|---|
-| per-replica scratch directory (`ephemeral`) | self-healed at boot by re-pulling the recorded installed set |
-| per-replica persistent volume (`perReplica`) | through a stateful workload kind |
+Built-in plugins ship inside the image. Marketplace installs need a writable directory: the chart gives every backend pod
+an empty one, which heals itself at boot by pulling the recorded installed set again.
 
 ## The container provider
 

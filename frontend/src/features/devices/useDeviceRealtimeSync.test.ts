@@ -411,6 +411,31 @@ describe('useDeviceRealtimeSync — reconnect invalidation', () => {
     }
   })
 
+  it('announces a reconnect and a restart after a drop on window, but not the first connection', async () => {
+    const { api: axiosApi } = await import('../../lib/http')
+    vi.spyOn(axiosApi, 'get').mockResolvedValue({ data: {} })
+    const announced = vi.fn()
+    window.addEventListener('reeve:realtime-reconnected', announced)
+    vi.useFakeTimers()
+    try {
+      const { unmount } = renderHook(() => useDeviceRealtimeSync())
+      await act(async () => { await flushAsync() })
+      const conn = getLastConn()
+      expect(announced).not.toHaveBeenCalled()
+
+      act(() => { conn.onreconnected.mock.calls[0][0]() })
+      expect(announced).toHaveBeenCalledTimes(1)
+
+      act(() => { conn.onclose.mock.calls[0][0]() })
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(announced).toHaveBeenCalledTimes(2)
+      unmount()
+    } finally {
+      vi.useRealTimers()
+      window.removeEventListener('reeve:realtime-reconnected', announced)
+    }
+  })
+
   it('refetches the device lists after a restart, but not after the first connection', async () => {
     const { api: axiosApi } = await import('../../lib/http')
     vi.spyOn(axiosApi, 'get').mockResolvedValue({ data: {} })

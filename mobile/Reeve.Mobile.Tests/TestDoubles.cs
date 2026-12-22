@@ -1854,6 +1854,17 @@ internal sealed class FakeLocalNotifier : ILocalNotifier
         => Shown.Add((title, message, importance));
 }
 
+internal sealed class InMemoryNotificationCursorStore : INotificationCursorStore
+{
+    private NotificationCursor? cursor;
+
+    public NotificationCursor? Load() => cursor;
+
+    public void Save(NotificationCursor value) => cursor = value;
+
+    public void Clear() => cursor = null;
+}
+
 internal sealed class RecordingBackgroundServiceHost : IBackgroundServiceHost
 {
     public List<BackgroundJobs> Applied { get; } = [];

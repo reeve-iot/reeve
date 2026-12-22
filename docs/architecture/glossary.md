@@ -477,10 +477,10 @@ allowed to use it. Created and edited under `babymonitor.manage`, where the depl
 **Baby monitor episode** — one alarm's lifetime, from its first confirmed detection until the quiet
 period passes without activity; acknowledging it stops the ringing but does not end it.
 
-**Baby monitor problem notification** — the one quiet notification a phone shows while it cannot vouch
-for the monitor (server lost, evaluator stale, camera fault, the dead-man switch firing). It follows
-silent mode and Do Not Disturb and never rings; only a detection rings. A problem that comes back to the same room within
-ten minutes of clearing is posted silently.
+**Baby monitor problem notification** — the one quiet notification a phone shows while it cannot vouch for the
+monitor (server lost, evaluator stale, camera fault, the dead-man switch firing). It follows silent mode and Do Not
+Disturb. A problem that lasts five minutes also rings once. A problem that comes back to the same room within ten
+minutes of clearing is posted silently.
 
 **Baby monitor dead-man switch** — an exact Android alarm about three minutes ahead, re-armed by every successful
 contact with the server. It fires only when the app stopped checking in, and then posts the problem notification, or

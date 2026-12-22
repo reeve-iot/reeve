@@ -138,7 +138,7 @@ No Compose file has a profile.
 | Single Agent | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.secret-providers-agent.yml` |
 | Multi Agent | `docker-compose.yml`, `docker-compose.secret-providers.yml`, `docker-compose.multi.yml`, `docker-compose.multi.secret-providers.yml`, `docker-compose.secret-providers-agent.yml`, `docker-compose.multi.secret-providers-agent.yml` |
 
-`scripts/compose-config-check.sh` renders every row, and the observation, roll, end-to-end and test harnesses, with
+`scripts/compose-config-check.sh` renders every row, and the observation, end-to-end and test harnesses, with
 `docker compose config --format json`. It checks that no service has two sources (value, `_FILE`, `_REF`) for one
 secret, and that no row runs a media plane of its own (a `media-plane` or `media-remux` service, a MediaMTX or go2rtc
 image) or sets a `Cameras__MediaPlane__` setting the backend refuses. An empty value or reference is ignored by the
