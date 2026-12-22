@@ -16,10 +16,17 @@ import type { WorkloadLogLine } from '../../../contracts/generated/workloads'
 import { LOG_FLUSH_DELAY_MS, appendBounded, queueBounded } from './logBuffer'
 
 const LOG_TAIL_LINES = 200
-function useWorkloadLogStream(id: string, enabled: boolean): { lines: WorkloadLogLine[]; streaming: boolean } {
+function useWorkloadLogStream(id: string, replica: string | undefined, enabled: boolean): { lines: WorkloadLogLine[]; streaming: boolean } {
   const [lines, setLines] = useState<WorkloadLogLine[]>([])
   const [streaming, setStreaming] = useState(false)
   const pending = useRef<WorkloadLogLine[]>([])
+  const [shownReplica, setShownReplica] = useState(replica)
+
+  if (shownReplica !== replica) {
+    setShownReplica(replica)
+    setLines([])
+    setStreaming(false)
+  }
 
   useEffect(() => {
     if (!enabled) return undefined
@@ -47,7 +54,10 @@ function useWorkloadLogStream(id: string, enabled: boolean): { lines: WorkloadLo
         pending.current = []
         setLines([])
         setStreaming(true)
-        connection.stream('StreamLogs', id, LOG_TAIL_LINES).subscribe({
+        const source = replica
+          ? connection.stream<WorkloadLogLine>('StreamReplicaLogs', id, replica, LOG_TAIL_LINES)
+          : connection.stream<WorkloadLogLine>('StreamLogs', id, LOG_TAIL_LINES)
+        source.subscribe({
           next: (line: WorkloadLogLine) => {
             if (disposed) return
             queueBounded(pending.current, line)
@@ -75,7 +85,7 @@ function useWorkloadLogStream(id: string, enabled: boolean): { lines: WorkloadLo
         void connection.stop()
       }
     }
-  }, [id, enabled])
+  }, [id, replica, enabled])
 
   return { lines: enabled ? lines : [], streaming: enabled ? streaming : false }
 }
@@ -83,12 +93,14 @@ function useWorkloadLogStream(id: string, enabled: boolean): { lines: WorkloadLo
 export function WorkloadLogsPanel({
   id,
   provider,
+  replica,
   note,
   hideHeading = false,
   hideSessionDiagnosticsHint = false,
 }: {
   id: string
   provider: WorkloadProvider | null
+  replica?: string
   note?: string
   hideHeading?: boolean
   hideSessionDiagnosticsHint?: boolean
@@ -98,13 +110,13 @@ export function WorkloadLogsPanel({
   const tailLines = LOG_TAIL_LINES
 
   const logsQuery = useQuery({
-    queryKey: [...workloadQueryKeys.logs(id), previous ? 'previous' : 'current'],
-    queryFn: ({ signal }) => apiClient.workloads.logs(id, { previous, tailLines }, signal),
+    queryKey: [...workloadQueryKeys.logs(id), previous ? 'previous' : 'current', replica ?? null],
+    queryFn: ({ signal }) => apiClient.workloads.logs(id, { previous, tailLines, replica }, signal),
   })
 
   const data = logsQuery.data
 
-  const stream = useWorkloadLogStream(id, follow && Boolean(data?.providerAvailable) && !previous)
+  const stream = useWorkloadLogStream(id, replica, follow && Boolean(data?.providerAvailable) && !previous)
   const displayLines: WorkloadLogLine[] =
     stream.streaming && stream.lines.length > 0 ? stream.lines : (data?.lines ?? [])
 

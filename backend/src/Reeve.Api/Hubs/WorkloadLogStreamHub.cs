@@ -41,8 +41,22 @@ public sealed class WorkloadLogStreamHub : Hub
         this.logger = logger;
     }
 
-    public async IAsyncEnumerable<WorkloadLogLineDto> StreamLogs(
+    public IAsyncEnumerable<WorkloadLogLineDto> StreamLogs(
         string instanceId,
+        int? tailLines,
+        CancellationToken cancellationToken)
+        => StreamInstanceLogsAsync(instanceId, replica: null, tailLines, cancellationToken);
+
+    public IAsyncEnumerable<WorkloadLogLineDto> StreamReplicaLogs(
+        string instanceId,
+        string replica,
+        int? tailLines,
+        CancellationToken cancellationToken)
+        => StreamInstanceLogsAsync(instanceId, string.IsNullOrEmpty(replica) ? null : replica, tailLines, cancellationToken);
+
+    private async IAsyncEnumerable<WorkloadLogLineDto> StreamInstanceLogsAsync(
+        string instanceId,
+        string? replica,
         int? tailLines,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -71,7 +85,7 @@ public sealed class WorkloadLogStreamHub : Hub
         var tail = Math.Clamp(tailLines ?? DefaultTailLines, 1, MaxTailLines);
 
         await foreach (var line in StreamProviderLogsAsync(
-                provider, WorkloadRef.FromInstance(instance), tail, DefaultPollInterval, logger, cancellationToken)
+                provider, WorkloadRef.FromInstance(instance), replica, tail, DefaultPollInterval, logger, cancellationToken)
             .ConfigureAwait(false))
         {
             yield return line;
@@ -81,6 +95,7 @@ public sealed class WorkloadLogStreamHub : Hub
     internal static async IAsyncEnumerable<WorkloadLogLineDto> StreamProviderLogsAsync(
         IWorkloadProvider provider,
         WorkloadRef reference,
+        string? replica,
         int tailLines,
         TimeSpan pollInterval,
         ILogger logger,
@@ -89,7 +104,7 @@ public sealed class WorkloadLogStreamHub : Hub
         WorkloadLogLine? lastShown = null;
 
         var first = await provider
-            .GetRecentLogsAsync(reference, tailLines + 1, previousContainer: false, cancellationToken)
+            .GetRecentLogsAsync(reference, tailLines + 1, previousContainer: false, replica, cancellationToken)
             .ConfigureAwait(false);
         foreach (var line in WorkloadLogTail.LinesAfter(first.Lines, lastShown, tailLines).Lines)
         {
@@ -105,7 +120,7 @@ public sealed class WorkloadLogStreamHub : Hub
             {
                 await Task.Delay(pollInterval, cancellationToken).ConfigureAwait(false);
                 next = await provider
-                    .GetRecentLogsAsync(reference, tailLines + 1, previousContainer: false, cancellationToken)
+                    .GetRecentLogsAsync(reference, tailLines + 1, previousContainer: false, replica, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException)

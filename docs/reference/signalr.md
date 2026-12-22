@@ -8,7 +8,7 @@ The backend exposes five SignalR hubs:
 | `WorkflowExecutionHub` | `/hubs/workflows` | Per-workflow node start and finish events for the editor's live replay |
 | `WorkflowDebugHub` | `/hubs/workflow-debug` | Step-through debugger state and snapshots |
 | `AdminUpdatesHub` | `/hubs/admin` | Workload-status updates (`integrations.manage`), recovery updates (`home.manage`) and `AlertsChanged` (the view permission of the alert's kind) |
-| `WorkloadLogStreamHub` | `/hubs/workload-logs` | Live log lines of a workload instance (`integrations.manage`); the hub polls the provider every 2 seconds and sends only lines that extend what was already sent |
+| `WorkloadLogStreamHub` | `/hubs/workload-logs` | Live log lines of a workload instance (`integrations.manage`); `StreamLogs` follows the log, `StreamReplicaLogs` that of one named replica; the hub polls the provider every 2 seconds and sends only lines that extend what was already sent |
 
 The admin hub has no single admin group. A connection joins one `perm:{code}` group for each realtime permission
 it holds (`integrations.manage`, `home.manage` and the view permission of every alert kind), so a message reaches

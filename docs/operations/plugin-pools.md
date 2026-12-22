@@ -133,7 +133,9 @@ actions.
 Under **Deployment** the page shows whether the pool's application runs, the state of its workload, the version, the
 buttons that stop, start and configure it, and the reason and the message of the workload's state when there is one. Under
 **Logs** it shows the log of that workload where the workload provider offers it, and otherwise says why not. With more
-than one replica the log comes from one of them only.
+than one replica a **Replica** select chooses whose log is shown, by host name. The first listed one is chosen at first,
+and the choice stays when the page reads the replicas again. A replica that is gone or no longer listed is marked
+`(gone)`. When the replicas cannot be read, the log comes from one of them only, and the page says so.
 
 The page reads `GET api/plugins/pools/{id}/details` and reads it again every 10 seconds. The answer is the pool as the
 list gives it, the replicas, each identified by a key that says nothing about its address, and the instances. It is
