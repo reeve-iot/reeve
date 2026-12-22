@@ -17,7 +17,7 @@ internal sealed partial class WorkflowAdmissionRecorder(
 {
     public async Task RecordAsync(Guid workflowId, MachineWorkflowActions actions)
     {
-        var refusals = new List<MachineWorkflowAudit.Refused>();
+        var needingSettings = new List<MachineWorkflowAudit>();
         foreach (var audit in actions.Audit)
         {
             switch (audit)
@@ -28,30 +28,99 @@ internal sealed partial class WorkflowAdmissionRecorder(
                 case MachineWorkflowAudit.RestartPending:
                     Count(workflowId, nameof(WorkflowMode.Restart), WorkflowAdmissionOutcomes.Restarted);
                     break;
-                case MachineWorkflowAudit.Refused refused:
-                    refusals.Add(refused);
+                case MachineWorkflowAudit.Refused:
+                    needingSettings.Add(audit);
                     break;
-                case MachineWorkflowAudit.Granted or MachineWorkflowAudit.StoodAside:
+                case MachineWorkflowAudit.Granted granted:
+                    CountGranted(workflowId, granted);
+                    needingSettings.Add(audit);
+                    break;
+                case MachineWorkflowAudit.StoodAside aside:
+                    CountStoodAside(workflowId, aside);
+                    needingSettings.Add(audit);
                     break;
                 default:
                     throw new InvalidOperationException($"Unknown workflow audit {audit}.");
             }
         }
 
-        if (refusals.Count == 0)
+        if (needingSettings.Count > 0)
         {
-            return;
+            await RecordWithSettingsAsync(workflowId, needingSettings);
         }
+    }
 
+    private async Task RecordWithSettingsAsync(Guid workflowId, IReadOnlyList<MachineWorkflowAudit> audits)
+    {
         await using var scope = scopes.CreateAsyncScope();
         if (await SettingsAsync(scope.ServiceProvider, workflowId) is not { } settings)
         {
             return;
         }
 
-        foreach (var refused in refusals)
+        foreach (var audit in audits)
         {
-            await RecordRefusalAsync(scope.ServiceProvider, workflowId, settings, refused);
+            switch (audit)
+            {
+                case MachineWorkflowAudit.Refused refused:
+                    await RecordRefusalAsync(scope.ServiceProvider, workflowId, settings, refused);
+                    break;
+                case MachineWorkflowAudit.Granted granted:
+                    await RecordGrantedAsync(scope.ServiceProvider, workflowId, settings, granted);
+                    break;
+                case MachineWorkflowAudit.StoodAside aside:
+                    await AuditAsync(
+                        scope.ServiceProvider, workflowId, settings,
+                        WorkflowAuditEventKinds.RunSkipped, WorkflowAdmissionOutcomes.Skipped, aside.Reason);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unknown workflow audit {audit}.");
+            }
+        }
+    }
+
+    private void CountGranted(Guid workflowId, MachineWorkflowAudit.Granted granted)
+    {
+        CountStarted(workflowId);
+        switch (granted.From)
+        {
+            case MachineRunState.RestartPending:
+                Count(workflowId, nameof(WorkflowMode.Restart), WorkflowAdmissionOutcomes.Started);
+                break;
+            case MachineRunState.Admitted or MachineRunState.Queued:
+                break;
+            default:
+                throw new InvalidOperationException($"Unknown granted run state {granted.From}.");
+        }
+    }
+
+    private void CountStoodAside(Guid workflowId, MachineWorkflowAudit.StoodAside aside)
+    {
+        const string mode = nameof(WorkflowMode.Restart);
+        Count(workflowId, mode, WorkflowAdmissionOutcomes.Skipped);
+        LogRunNotStarted(logger, workflowId, aside.Row.ExecutionId, mode, WorkflowAdmissionOutcomes.Skipped, aside.Reason);
+    }
+
+    private async Task RecordGrantedAsync(
+        IServiceProvider services, Guid workflowId, Settings settings, MachineWorkflowAudit.Granted granted)
+    {
+        switch (granted.From)
+        {
+            case MachineRunState.Admitted:
+                Count(workflowId, settings.Mode.ToString(), WorkflowAdmissionOutcomes.Started);
+                break;
+            case MachineRunState.Queued:
+                await AuditAsync(
+                    services, workflowId, settings,
+                    WorkflowAuditEventKinds.RunQueued, WorkflowAdmissionOutcomes.Queued, "queued_then_started");
+                break;
+            case MachineRunState.RestartPending:
+                await AuditAsync(
+                    services, workflowId, settings,
+                    WorkflowAuditEventKinds.RunRestarted, WorkflowAdmissionOutcomes.Restarted, "restart_mode_supersession");
+                break;
+            default:
+                throw new InvalidOperationException($"Unknown granted run state {granted.From}.");
         }
     }
 
@@ -119,6 +188,18 @@ internal sealed partial class WorkflowAdmissionRecorder(
         }
     }
 
+    private void CountStarted(Guid workflowId)
+    {
+        try
+        {
+            metrics.RecordExecutionStarted();
+        }
+        catch (Exception exception)
+        {
+            LogStartNotCounted(logger, exception, workflowId);
+        }
+    }
+
     private async Task AuditAsync(
         IServiceProvider services, Guid workflowId, Settings settings, string kind, string outcome, string reason)
     {
@@ -144,10 +225,10 @@ internal sealed partial class WorkflowAdmissionRecorder(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId} is not stored: what was decided about its runs is not audited.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId} is not stored: what was decided about its runs is not fully counted or audited.")]
     private static partial void LogSettingsMissing(ILogger logger, Guid workflowId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId} could not be read: what was decided about its runs is not audited; the decision itself stands.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId} could not be read: what was decided about its runs is not fully counted or audited; the decision itself stands.")]
     private static partial void LogSettingsUnread(ILogger logger, Exception exception, Guid workflowId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Workflow {WorkflowId} run {ExecutionId} not started: mode={Mode} outcome={Outcome} reason={Reason}")]
@@ -158,6 +239,9 @@ internal sealed partial class WorkflowAdmissionRecorder(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId}: the admission outcome {Mode}/{Outcome} could not be counted.")]
     private static partial void LogOutcomeNotCounted(ILogger logger, Exception exception, Guid workflowId, string mode, string outcome);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId}: a started run could not be counted.")]
+    private static partial void LogStartNotCounted(ILogger logger, Exception exception, Guid workflowId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to write the {Kind} admission audit for workflow {WorkflowId}; the decision itself stands.")]
     private static partial void LogAuditNotWritten(ILogger logger, Exception exception, string kind, Guid workflowId);
