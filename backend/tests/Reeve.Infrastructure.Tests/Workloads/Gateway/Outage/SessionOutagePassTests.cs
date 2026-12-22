@@ -1,16 +1,15 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway.Outage;
 using Reeve.Workloads.Abstractions;
 
-namespace Reeve.Infrastructure.Tests.Plugins.Workloads;
+namespace Reeve.Infrastructure.Tests.Workloads.Gateway.Outage;
 
 public sealed class SessionOutagePassTests
 {
@@ -39,7 +38,7 @@ public sealed class SessionOutagePassTests
             .Returns(Task.FromResult<IReadOnlyList<Guid>>([]));
     }
 
-    private SessionOutagePass Pass(WorkloadGatewayOptions? options = null)
+    private SessionOutagePass Pass()
     {
         var services = new ServiceCollection();
         services.AddSingleton(_roster);
@@ -47,7 +46,7 @@ public sealed class SessionOutagePassTests
         services.AddSingleton(_outage);
         return new SessionOutagePass(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), _clock, _systemClock,
-            Options.Create(options ?? new WorkloadGatewayOptions()), NullLogger<SessionOutagePass>.Instance);
+            NullLogger<SessionOutagePass>.Instance);
     }
 
     private void Reads(Guid instance, params AdapterSessionReading[] readings) => _readings[instance] = new Queue<AdapterSessionReading>(readings);
@@ -62,7 +61,7 @@ public sealed class SessionOutagePassTests
     private async Task RunUntilGraceAsync(SessionOutagePass pass)
     {
         await TickAsync(pass, TimeSpan.Zero);
-        await TickAsync(pass, TimeSpan.FromSeconds(180));
+        await TickAsync(pass, TimeSpan.FromSeconds(90));
     }
 
     [Fact]
@@ -83,7 +82,7 @@ public sealed class SessionOutagePassTests
         var pass = Pass();
 
         await TickAsync(pass, TimeSpan.Zero);
-        await TickAsync(pass, TimeSpan.FromSeconds(150));
+        await TickAsync(pass, TimeSpan.FromSeconds(60));
 
         await _outage.DidNotReceiveWithAnyArgs().RecordSessionAbsentAsync(default, default, default);
     }
@@ -95,23 +94,10 @@ public sealed class SessionOutagePassTests
         var pass = Pass();
 
         await RunUntilGraceAsync(pass);
-        await TickAsync(pass, TimeSpan.FromSeconds(180) + Tick);
+        await TickAsync(pass, TimeSpan.FromSeconds(90) + Tick);
 
-        await _outage.Received(1).RecordSessionAbsentAsync(A, T0 + TimeSpan.FromSeconds(180), Arg.Any<CancellationToken>());
-        await _outage.Received(1).RecordSessionAbsentAsync(A, T0 + TimeSpan.FromSeconds(180) + Tick, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GraceFollowsInstallFenceMaxHold()
-    {
-        Reads(A, AdapterSessionReading.Absent);
-        var pass = Pass(new WorkloadGatewayOptions { InstallFenceMaxHoldSeconds = 300 });
-
-        await RunUntilGraceAsync(pass);
-        await _outage.DidNotReceiveWithAnyArgs().RecordSessionAbsentAsync(default, default, default);
-        await TickAsync(pass, TimeSpan.FromSeconds(360));
-
-        await _outage.Received(1).RecordSessionAbsentAsync(A, T0 + TimeSpan.FromSeconds(360), Arg.Any<CancellationToken>());
+        await _outage.Received(1).RecordSessionAbsentAsync(A, T0 + TimeSpan.FromSeconds(90), Arg.Any<CancellationToken>());
+        await _outage.Received(1).RecordSessionAbsentAsync(A, T0 + TimeSpan.FromSeconds(90) + Tick, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -166,9 +152,9 @@ public sealed class SessionOutagePassTests
         await TickAsync(pass, TimeSpan.Zero);
 
         _roster.ListEnabledAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Guid>>([]));
-        await TickAsync(pass, TimeSpan.FromSeconds(90));
+        await TickAsync(pass, TimeSpan.FromSeconds(45));
         _roster.ListEnabledAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Guid>>([A]));
-        await TickAsync(pass, TimeSpan.FromSeconds(180));
+        await TickAsync(pass, TimeSpan.FromSeconds(90));
 
         await _outage.DidNotReceiveWithAnyArgs().RecordSessionAbsentAsync(default, default, default);
     }
@@ -181,10 +167,10 @@ public sealed class SessionOutagePassTests
         await TickAsync(pass, TimeSpan.Zero);
 
         _roster.ListEnabledAsync(Arg.Any<CancellationToken>()).Throws(new InvalidOperationException("db"));
-        var faulted = () => TickAsync(pass, TimeSpan.FromSeconds(90));
+        var faulted = () => TickAsync(pass, TimeSpan.FromSeconds(45));
         await faulted.Should().ThrowAsync<InvalidOperationException>();
         _roster.ListEnabledAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Guid>>([A]));
-        await TickAsync(pass, TimeSpan.FromSeconds(180));
+        await TickAsync(pass, TimeSpan.FromSeconds(90));
 
         await _outage.DidNotReceiveWithAnyArgs().RecordSessionAbsentAsync(default, default, default);
     }
@@ -210,10 +196,10 @@ public sealed class SessionOutagePassTests
         var pass = Pass();
         await TickAsync(pass, TimeSpan.Zero);
         _presence.ReadAsync(A, Arg.Any<CancellationToken>()).Throws(new InvalidOperationException("db"));
-        await TickAsync(pass, TimeSpan.FromSeconds(90));
+        await TickAsync(pass, TimeSpan.FromSeconds(45));
         _presence.ReadAsync(A, Arg.Any<CancellationToken>()).Returns(Task.FromResult(AdapterSessionReading.Absent));
 
-        await TickAsync(pass, TimeSpan.FromSeconds(180));
+        await TickAsync(pass, TimeSpan.FromSeconds(90));
 
         await _outage.DidNotReceiveWithAnyArgs().RecordSessionAbsentAsync(default, default, default);
     }
@@ -238,8 +224,8 @@ public sealed class SessionOutagePassTests
         Reads(A, AdapterSessionReading.Absent);
         var pass = Pass();
         await TickAsync(pass, TimeSpan.Zero);
-        _clock.UtcNow.Returns(T0 + TimeSpan.FromSeconds(180));
-        var stamping = T0 + TimeSpan.FromSeconds(180) + TimeSpan.FromHours(1);
+        _clock.UtcNow.Returns(T0 + TimeSpan.FromSeconds(90));
+        var stamping = T0 + TimeSpan.FromSeconds(90) + TimeSpan.FromHours(1);
         _systemClock.UtcNow.Returns(stamping);
 
         await pass.RunAsync(CancellationToken.None);
@@ -255,11 +241,11 @@ public sealed class SessionOutagePassTests
         await TickAsync(pass, TimeSpan.Zero);
 
         pass.Reset();
-        await TickAsync(pass, TimeSpan.FromSeconds(600));
+        await TickAsync(pass, TimeSpan.FromSeconds(300));
 
         await _outage.DidNotReceiveWithAnyArgs().RecordSessionAbsentAsync(default, default, default);
-        await TickAsync(pass, TimeSpan.FromSeconds(780));
-        await _outage.Received(1).RecordSessionAbsentAsync(A, T0 + TimeSpan.FromSeconds(780), Arg.Any<CancellationToken>());
+        await TickAsync(pass, TimeSpan.FromSeconds(390));
+        await _outage.Received(1).RecordSessionAbsentAsync(A, T0 + TimeSpan.FromSeconds(390), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -272,11 +258,11 @@ public sealed class SessionOutagePassTests
         await TickAsync(pass, TimeSpan.Zero);
         _presence.ReadAsync(A, Arg.Any<CancellationToken>()).Throws(new TaskCanceledException("the read timed out"));
 
-        await TickAsync(pass, TimeSpan.FromSeconds(90));
+        await TickAsync(pass, TimeSpan.FromSeconds(45));
         _presence.ReadAsync(A, Arg.Any<CancellationToken>()).Returns(Task.FromResult(AdapterSessionReading.Absent));
-        await TickAsync(pass, TimeSpan.FromSeconds(270));
+        await TickAsync(pass, TimeSpan.FromSeconds(135));
 
-        await _outage.Received(1).RecordSessionAbsentAsync(B, T0 + TimeSpan.FromSeconds(270), Arg.Any<CancellationToken>());
+        await _outage.Received(1).RecordSessionAbsentAsync(B, T0 + TimeSpan.FromSeconds(135), Arg.Any<CancellationToken>());
         await _outage.DidNotReceive().RecordSessionAbsentAsync(A, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 

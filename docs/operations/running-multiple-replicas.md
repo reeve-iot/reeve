@@ -184,7 +184,7 @@ These unit kinds are registered on every replica and placed by the cluster libra
 
 | Group | Kinds |
 |---|---|
-| Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
+| Workloads and devices | the presence sweep, the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
 | Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
