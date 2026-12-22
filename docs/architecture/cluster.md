@@ -183,6 +183,15 @@ A change of a grain interface or of the Orleans package changes what two builds 
 ([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)). Every grain interface, method and
 serializable type carries an `[Alias]`.
 
+### One grain syncs a repository
+
+Every plugin, blueprint and widget repository and every resource index has one sync grain, keyed by kind and id. The
+grain is not reentrant, so a second sync of a repository waits for the first. A sync ends after ten minutes or when the
+replica that runs it stops, and its row records that it did not finish.
+
+Calls go one way: an index sync calls the sync grains of the repositories the index names, and a plugin repository's sync
+installs plugin updates. The install side never calls a sync grain. A call back would wait for the sync that made it.
+
 ### A stopping replica leaves the others' grains alone
 
 The backend silo runs Orleans' distributed grain directory (`AddDistributedGrainDirectory`), not the default local one.
@@ -256,8 +265,8 @@ placement pass after it serves. The kinds a replica holds are in its `reeve` sta
 list is advisory, because a kind can show on two replicas for a moment while it moves.
 
 Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
-triggers only), the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
-workload presence, orphan and observation sweeps and the demo content runs.
+triggers only), the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator and the
+workload presence, orphan and observation sweeps.
 
 ### Each single-runner job is a unit kind of its own
 
@@ -281,14 +290,12 @@ after 30 s ([constraint](constraints.md#a-per-key-mutex-is-a-held-slot-that-its-
 
 ### Plugin operations hold mutexes; the boot steps keep a session lock
 
-The plugin install, update-start, sync, retention and broadcaster-apply locks are `ClusterMutex` keys. These operations
+The plugin install, update-start, retention and broadcaster-apply locks are `ClusterMutex` keys. These operations
 check the mutex's `Lost` token between steps and stop at the next one, so a draining or fenced replica stops installing
 while a peer takes over.
 
-- A sync walk saves once, so an abandoned one leaves nothing and the next trigger redoes it.
 - An install that stops before its record commits answers `409 install_in_progress`. After the record commits, it runs
   its tail.
-- A sync that fails after losing its lock records no error, because a peer may hold the key.
 - Instance create and delete take the update-start mutex for one commit and carry no `Lost` check.
 
 The database initialiser and the demo seed run before the replica serves, when every cluster primitive refuses an acquire.
@@ -781,9 +788,9 @@ Starting, resuming and submitting a flow resolve the type the same way and answe
 the flow as it was. Every replica applies every enabled instance: an instance runs in its pool and every replica holds a proxy for it ([every replica runs the instances of a pool](plugins.md#every-replica-runs-the-instances-of-a-pool)). Creates, deletes, enables and disables reach each
 replica through the `plugin_instance` generation. See [plugins](plugins.md).
 
-**Balancer resend rules.** The chart's ingress and the Compose balancer resend a request to another replica after a
-connection error or a `503`, up to three tries, for idempotent methods only, and never after a read timeout
-([constraint](constraints.md#transport-and-proxies)). A refusal at admission means nothing ran. A request that timed out
+**Balancer resend rules.** The chart's ingress and the Compose balancer give a replica 2 s to accept a connection and then
+try the next one. After a connection error or a `503` they resend an idempotent request, up to three tries, never more
+than 5 s after it arrived and never after a read timeout ([constraint](constraints.md#transport-and-proxies)). A refusal at admission means nothing ran. A request that timed out
 may have committed.
 
 The balancer matches the status alone, so it may resend a `PUT` or `DELETE` answered `503 write_refused`. What those

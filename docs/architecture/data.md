@@ -567,9 +567,7 @@ provider is state, not configuration. The kinds are:
 - Refusals. Removing `db`, the active provider, the target of a running migration or
   the source of a migration awaiting purge; editing the target of a running migration, the source of a migration awaiting
   purge, or the location (bucket, endpoint, prefix, path style, root path) of the active provider, while credentials and
-  region may change; switching to an unknown provider, to the active one, or while a migration runs; aborting when no migration runs (`storage_abort_nothing_running`); adding, editing or
-  removing any provider, any switch and any abort, while the replicas run more than one build
-  (`storage_mixed_fleet`, decided with `IHostBuildConsensus`, failing closed when the fleet cannot be read). One pure
+  region may change; switching to an unknown provider, to the active one, or while a migration runs; aborting when no migration runs (`storage_abort_nothing_running`). One pure
   decision function holds these rules. Every state conflict is a `409` with an `errorCode` naming the reason
   (`storage_provider_active`, `storage_provider_in_migration`,
   `storage_provider_location_locked`, `storage_provider_migration_target`, `storage_provider_built_in`,
@@ -699,23 +697,17 @@ dedicated tables.
   a 500.
 - The onboarding time zone is the client's own (IANA) and is persisted, so cron triggers resolve wall-clock
   schedules in the user's zone; a blank value resets to `Etc/UTC`. Language says nothing about location.
-- Demo content is seeded by a durable cluster command. Completing onboarding with demo content, and the Home
-  settings "Seed demo content" button, send a command of the kind `demo-content-seed` and answer at once with its run
-  id; the kind's owner runs the seeder. Installing the plugin and waiting on the simulator can take minutes, longer than
-  a proxy timeout. A run whose owner is lost is run again (`InDoubtPolicy.ReRun`), every seeder step resumes from what
-  the first attempt left, and one key serialises runs per owner. Any replica reads a run's state (queued, running,
-  succeeded or failed, with the seeder's outcome and reason) from the command row, long-polling up to two seconds.
-  Progress has no stage between running and the outcome.
-- Completion starts the run only after home and room edits are saved, so the run sees them. The onboarding run id
-  is derived from the user, so a repeated completion finds the same run; a Home settings run gets a fresh id. The Home
-  settings reseed is gated by `home.manage`, not by onboarding state, so an operator who onboarded against a down
-  simulator can recover; with no home there is nothing to attach demo content to.
-- The household's latest run is named by the newest audit row a start wrote (`home.demo-content.requested`, or
-  `user.onboarding.completed` with demo chosen), because the command store cannot list runs. A run is considered only
-  for the command retention (24 hours) after its start, which keeps the read a short range of the `created_at_utc`
-  index; a run still in progress after that reads as none. "Newest" is the audit row's time, written from each replica's
-  clock, then its id, so two starts on two replicas within their clock skew may resolve to either. A start whose audit
-  write failed is not found until the next run.
+- Demo content is seeded by one grain of the backend cluster (`DemoContentGrain`, key `home`). Completing onboarding
+  with demo content, the Home settings "Seed demo content" button and demo mode ask it to start a run, and it answers at
+  once with the run id. Installing the plugin and waiting on the simulator can take minutes, longer than a proxy timeout,
+  so the run is a background task of the grain. There is one run at a time: a start during a run answers that run.
+- The grain keeps the last run (queued, running, succeeded or failed, with the seeder's outcome and reason) in grain
+  storage, so any replica reads it and it survives a restart. A run that was active when its replica ended reads as
+  failed and is not resumed; a new run reuses what it left. The API reports a run for 24 hours after its start and
+  answers `none` after that. The audit entries of a start and of an outcome are records only.
+- Completion starts the run only after home and room edits are saved, so the run sees them. The Home settings reseed is
+  gated by `home.manage`, not by onboarding state, so an operator who onboarded against a down simulator can recover;
+  with no home there is nothing to attach demo content to.
 - Demo devices come from a plugin's own sync, never from database-only device rows, which would have no live
   integration source and fail telemetry and command paths silently.
 

@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.PluginAbstractions;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -43,43 +42,6 @@ public sealed class PooledTypeReleaseTests : IDisposable
     }
 
     [Fact]
-    public async Task A_release_unregisters_the_owner_s_trigger_types_before_it_releases_the_context()
-    {
-        var factory = new PooledTriggerFactory(
-            rig.Owner(), PooledTriggerFactoryTests.Descriptor("pool-fixture.one"), InertTriggerServices.Create());
-        rig.TriggerTypes.TryRegisterOwned("pool-fixture", factory, out _);
-        rig.TriggerTypes.Register(new PlainTriggerFactory("plain.one"));
-        using var sync = rig.Reloader.SubscribeSyncRequests();
-        ITriggerPluginFactory? heldWhenReleased = factory;
-        var syncRequestedBeforeRelease = false;
-        var checking = new CheckingScopes(() =>
-        {
-            heldWhenReleased = rig.TriggerTypes.Find("pool-fixture.one");
-            syncRequestedBeforeRelease = sync.TryTake();
-        });
-
-        rig.Release(checking, rig.Registrar(), log).Release("pool-fixture");
-
-        await checking.Released.WaitAsync(HangGuard);
-        heldWhenReleased.Should().BeNull("the arms of the type must stop before its context is released");
-        rig.TriggerTypes.Find("plain.one").Should().NotBeNull();
-        syncRequestedBeforeRelease.Should().BeTrue("the lanes must be asked to sync before the context is released");
-    }
-
-    [Fact]
-    public void A_release_unregisters_the_owned_trigger_types_of_any_native_type()
-    {
-        rig.TriggerTypes.TryRegisterOwned(
-            "elsewhere", new PlainTriggerFactory("elsewhere.one"), out _);
-        using var sync = rig.Reloader.SubscribeSyncRequests();
-
-        rig.Release(scopes, rig.Registrar(), log).Release("elsewhere");
-
-        rig.TriggerTypes.Find("elsewhere.one").Should().BeNull();
-        sync.TryTake().Should().BeTrue();
-    }
-
-    [Fact]
     public async Task An_uninstall_of_any_native_type_releases_it_in_the_pool()
     {
         var release = rig.Release(scopes, rig.Registrar(), log);
@@ -102,34 +64,4 @@ public sealed class PooledTypeReleaseTests : IDisposable
 
         log.At(LogLevel.Warning).Should().ContainSingle().Which.Should().Contain("pool-fixture");
     }
-
-    private sealed class CheckingScopes(Action onRelease) : IPoolTypeReleases
-    {
-        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Released => released.Task;
-
-        public Task ReleaseOutsideAssignedPoolAsync(IEnumerable<string> pluginTypeIds, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task ReleaseEverywhereAsync(string pluginTypeId, CancellationToken cancellationToken)
-        {
-            onRelease();
-            released.TrySetResult();
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class PlainTriggerFactory(string id) : ITriggerPluginFactory
-    {
-        public string TriggerTypeId { get; } = id;
-
-        public string DisplayName => TriggerTypeId;
-
-        public string Description => string.Empty;
-
-        public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
-
-        public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) => throw new NotSupportedException();
-    }
-
 }

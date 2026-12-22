@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Reeve.Application.Blueprints;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories.Sync;
 
 namespace Reeve.Infrastructure.Blueprints;
 
@@ -11,7 +12,22 @@ internal sealed class BlueprintRepositorySyncUnit(
     BlueprintCacheBlobs blobs,
     BlueprintRepositoryStaging stager)
 {
-    public async Task SyncUnderLockAsync(Guid repositoryId, bool fetchWhenRevisionUnknown, CancellationToken cancellationToken)
+    public async Task SyncAsync(Guid repositoryId, bool fetchWhenRevisionUnknown, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SyncStagedAsync(repositoryId, fetchWhenRevisionUnknown, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not BlueprintRepositoryNotFoundException)
+        {
+            db.ChangeTracker.Clear();
+            if (!await RecordSyncFailureAsync(repositoryId, RepositorySyncFailure.Describe(ex, cancellationToken)))
+                throw new BlueprintRepositoryNotFoundException(repositoryId);
+            throw;
+        }
+    }
+
+    private async Task SyncStagedAsync(Guid repositoryId, bool fetchWhenRevisionUnknown, CancellationToken cancellationToken)
     {
         var repo = await db.BlueprintRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken)
             ?? throw new BlueprintRepositoryNotFoundException(repositoryId);
@@ -44,15 +60,15 @@ internal sealed class BlueprintRepositorySyncUnit(
         }
     }
 
-    public async Task<bool> RecordSyncFailureAsync(Guid repositoryId, string error, CancellationToken cancellationToken)
+    private async Task<bool> RecordSyncFailureAsync(Guid repositoryId, string error)
     {
-        var repo = await db.BlueprintRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken);
+        var repo = await db.BlueprintRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, CancellationToken.None);
         if (repo is null)
             return false;
         repo.MarkSyncError(error);
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(CancellationToken.None);
             return true;
         }
         catch (DbUpdateConcurrencyException ex) when (DatabaseContention.IsLostOptimisticRace(ex))

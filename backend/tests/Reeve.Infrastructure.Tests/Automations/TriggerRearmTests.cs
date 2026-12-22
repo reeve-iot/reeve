@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Automations;
@@ -98,7 +97,7 @@ public sealed class TriggerRearmTests : IAsyncLifetime
         _registry = new TriggerPluginRegistry([_pulse, _beat, _deviceEvent, _plugin, new StateChangeTriggerPluginFactory(_feed)], []);
         _runner = new TriggerSyncRunner(
             scopes, _registry,
-            _engine, _reloader, new SafeModeState(false, null), NullLogger<TriggerSyncRunner>.Instance, _dispatcher,
+            _engine, _reloader, NullLogger<TriggerSyncRunner>.Instance, _dispatcher,
             wakeSource, TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving());

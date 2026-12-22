@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Reeve.Application.Blueprints;
+using Reeve.Application.Repositories;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 
@@ -82,7 +83,6 @@ public sealed class BlueprintRepositoriesController(IBlueprintRepositoryService 
     [EnableRateLimiting("blueprints-sync")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SyncRepository(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -97,23 +97,8 @@ public sealed class BlueprintRepositoriesController(IBlueprintRepositoryService 
         {
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Repository not found"));
         }
-        catch (BlueprintRepositorySyncInProgressException ex)
+        catch (Exception ex) when (ex is RepositorySyncFailedException or TimeoutException or OperationCanceledException)
         {
-            return Conflict(CreateProblem(StatusCodes.Status409Conflict, ex.Message));
-        }
-        catch (InvalidBlueprintManifestException ex)
-        {
-            _ = ex;
-            return Accepted();
-        }
-        catch (HttpRequestException ex)
-        {
-            _ = ex;
-            return Accepted();
-        }
-        catch (TaskCanceledException ex)
-        {
-            _ = ex;
             return Accepted();
         }
     }

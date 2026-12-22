@@ -1,6 +1,13 @@
+using Orleans;
+
 namespace Reeve.Infrastructure.Persistence.SeedData.DemoContent;
 
-public sealed record DemoContentTarget(Guid HomeId, Guid OwnerUserId, Guid WorkflowOwnerUserId, bool ManageFavorites);
+[GenerateSerializer, Immutable, Alias("reeve.demoContent.DemoContentTarget")]
+public sealed record DemoContentTarget(
+    [property: Id(0)] Guid HomeId,
+    [property: Id(1)] Guid OwnerUserId,
+    [property: Id(2)] Guid WorkflowOwnerUserId,
+    [property: Id(3)] bool ManageFavorites);
 
 public enum DemoSeedOutcome
 {
