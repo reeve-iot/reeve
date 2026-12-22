@@ -63,8 +63,8 @@ public enum PluginInstanceActionKind
     Flow = 2,
 }
 
-/// <summary>Operator-facing view of a configured plugin instance. The SHA fields (<c>LoadedAssemblySha256</c>,
-/// <c>PendingAssemblySha256</c>, <c>UpdateAvailable</c>) are in-memory enrichments computed at render time — never persisted.</summary>
+/// <summary>Operator-facing view of a configured plugin instance. <c>LoadedAssemblySha256</c> is read from the running
+/// instance when the response is built — never persisted.</summary>
 public sealed record PluginInstanceResponse(
     Guid Id,
     string PluginTypeId,
@@ -78,11 +78,7 @@ public sealed record PluginInstanceResponse(
     IReadOnlyDictionary<string, string> Config,
     PluginSignatureStatusDto SignatureStatus = PluginSignatureStatusDto.Unknown,
     string? LoadedAssemblySha256 = null,
-    string? PendingAssemblySha256 = null,
-    bool UpdateAvailable = false,
     IReadOnlyCollection<PluginInstanceActionDescriptor>? InstanceActions = null,
-    bool RequiresRestart = false,
-    string? RestartReason = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyCollection<PluginViewDescriptorDto>? Views = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -151,14 +147,10 @@ public sealed record PluginNavEntryResponse(
     string ViewId,
     string? Icon);
 
-/// <summary>Preview data for the reload confirmation modal: loaded/pending SHA values, optional version
-/// strings (may be null), and the logical devices transiently affected by the reload. <c>BuildKnown</c> is false when
-/// the instance runs at another replica and that replica could not be asked now, so the two SHA values are unknown and
-/// not absent.</summary>
+/// <summary>Preview data for the reload confirmation modal: the loaded SHA value, optional version strings
+/// (may be null), and the logical devices transiently affected by the reload.</summary>
 public sealed record PluginReloadPreviewResponse(
-    bool BuildKnown,
     string? LoadedSha,
-    string? PendingSha,
     string? FromVersion,
     string? ToVersion,
     IReadOnlyCollection<AffectedDeviceDto> AffectedDevices);

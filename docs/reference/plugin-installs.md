@@ -396,8 +396,8 @@ for an OCI plugin whose repository has been deleted there is no source and no co
 The put happens under the install lock for that plugin identity, after re-reading that a record still
 names the digest — uninstall commits its record removal *before* it reclaims the object, so a put
 decided earlier would leave an object nothing reclaims again. The download runs outside
-that lock: retention waits for the same key, and holding it across a download would make an
-uninstall's reclaim wait for the download.
+that lock: retention waits for the same key, and holding it across a download would make a
+retention pass wait for the download.
 
 The signature gate does not run in this pass, and nothing is loaded from what it stores. The bytes
 are hashed against the digest the record names — on the streaming arm twice, since the download verifies
@@ -409,11 +409,9 @@ introduce bytes the install did not verify.
 
 Uninstalling a type deletes every stored object of that type: the digests its records named and those of its releases
 in their repositories, so nothing kept for rollback outlives the type. An object stays while another `PluginInstallation`
-row or another plugin's release names its digest, and the uninstall re-checks the records under the same install lock
-the install path takes for that plugin identity, immediately before each delete. This runs last, after the eviction and
-the fan-out, on a token the request cannot cancel, which gives up after 10 minutes. The lock is polled for up to `Plugins:RetentionLockWaitSeconds`,
-since a retention pass of the same identity holds it briefly; if it stays taken, the object stays in storage, a Warning
-says so and an audit entry names it. Two records sharing a digest — the deduplication case — keep the object alive. An
+row or another plugin's release names its digest, and the uninstall re-checks the records immediately before each delete.
+This runs last, after the eviction, on a token the request cannot cancel; the whole uninstall gives up after 10 minutes.
+It takes no lock: the open uninstall operation refuses a second operation of the type. Two records sharing a digest — the deduplication case — keep the object alive. An
 object written within the last **5 minutes** is left alone: an object no record names is exactly the
 shape of an install that stored its artifact and then failed before committing.
 
@@ -421,8 +419,7 @@ During an object-storage backend migration the uninstall completes rather than r
 records are already committed by that point, so refusing would report a finished removal as broken for
 as long as the migration runs. The object is left behind and an audit entry
 `plugin.type.artifact_retained` records `pluginTypeId`, `artifactSha256` and a reason —
-`artifact_store_migrating`, `install_lock_held` when the install lock stayed taken for the whole wait,
-`reclaim_deadline_passed` for each object the uninstall had not yet examined when its 10 minutes ran out (one still
+`artifact_store_migrating`, `reclaim_deadline_passed` for each object the uninstall had not yet examined when its 10 minutes ran out (one still
 named by another record is among them, and stays), or
 `artifact_delete_failed` for any other storage fault.
 
@@ -600,27 +597,28 @@ replica's root while it boots, so the record read the boot already took decides,
 A `Reeve.Plugins.*.dll` without a manifest is not a typed install and is left to the orphan report.
 `PluginOrphanArtifactBootReporter` continues to name unaccounted-for directories without deleting them.
 
-An uninstall tombstone is positive evidence. The operator uninstall writes a normalized type id
-to `core.plugin_uninstall_tombstones` in the same save that removes its installation rows. Every path
-that writes an installation record clears that type's tombstone in the same save. A replica's recovery
+A recorded uninstall is positive evidence. The operator uninstall opens a row of kind *Uninstall* in
+`integration.plugin_operations` before it removes the installation rows, and closes it as done or as failed with a
+reason. While an install, update or uninstall of the type is open, a further uninstall answers `409` with the reason
+`install_in_progress`. A replica's recovery
 pass considers only a loaded registration whose manifest is under the reportable install root and
-whose type has a tombstone but no installation row. The plugin_type generation hands every such type to the sweep, and
-the sweep re-reads the tombstone under the locks before it deletes. A failed read changes nothing. If the install root
+whose type has an uninstall operation but no installation row. The plugin_type generation hands every such type to the
+sweep, and the sweep re-reads the operation and the installation rows under the locks before it deletes. A failed read changes nothing. If the install root
 is also the bundled root, the sweep is disabled.
 
-The timestamp cutoff comes from the tombstone. The sweep compares both the install directory and manifest mtimes with
+The timestamp cutoff is the start of the latest uninstall operation of the type. The sweep compares both the install directory and manifest mtimes with
 that database timestamp, and logs when it preserves a newer artifact. Replica filesystem clocks are expected to stay
 close to PostgreSQL through NTP; if a filesystem clock runs ahead, a recently installed artifact can be preserved for
 operator review rather than removed. A copied development drop is judged by its mtimes: tools that preserve old
-timestamps can make a post-uninstall copy look older than the tombstone and eligible for removal.
+timestamps can make a post-uninstall copy look older than the uninstall and eligible for removal.
 
 The sweep evicts factory-bearing types and registration-only types (found by their instanceless marker). A removal that meets a local install or a busy lock is retried, as is one that
 fails. Two cases are not retried and log a warning: a directory newer than the uninstall (a re-pull that began before it and
 landed after it, or a clock ahead of PostgreSQL), and a replica whose install root is missing or is the bundled root. For
 both, remove the artifact directory by hand and restart the replica.
 
-The origin replica can crash mid-uninstall. The records and the tombstone commit before the artifact is deleted: a
+The origin replica can crash mid-uninstall. The removal of the records commits before the artifact is deleted: a
 process killed between the two leaves the rows gone cluster-wide and the artifact on the origin's disk. The retry does not
 help, because there is no installation record left to remove: `DELETE` answers 404. Every replica's generation still
-carries the tombstone, so each removes its own artifact and registration; the origin does so at its next boot.
+carries the uninstall, so each removes its own artifact and registration; the origin does so at its next boot.
 

@@ -290,7 +290,8 @@ while a peer takes over.
 - An install that stops before its record commits answers `409 install_in_progress`. After the record commits, it runs
   its tail.
 - A sync that fails after losing its lock records no error, because a peer may hold the key.
-- Instance create and delete take the update-start mutex for one commit and carry no `Lost` check.
+- Instance create, instance delete and type uninstall take no mutex. Create and delete are refused with `409` while an
+  operation of the type or an update cohort is open; an uninstall is an operation itself, and a type has at most one.
 
 The database initialiser and the demo seed run before the replica serves, when every cluster primitive refuses an acquire.
 They take `BootLock`, a PostgreSQL session lock on its own connection, bounded at 60 attempts 2 s apart with an unguarded

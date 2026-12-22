@@ -420,7 +420,7 @@ where they are not (the list ends with it):
 Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
 plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every
 replica.
-`RequiresRestart`, `HostUpgradeReason`, `ArtifactRejectedReason`, `WaitingForSecret` and `ReplicaId` stay per replica.
+`HostUpgradeReason`, `ArtifactRejectedReason`, `WaitingForSecret` and `ReplicaId` stay per replica.
 One request reads the workload rows once for all instances and the session presence in one batch.
 
 | Status | Means |

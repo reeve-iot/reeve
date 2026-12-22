@@ -536,11 +536,7 @@ export const pluginInstanceResponseSchema = z.object({
   config: z.record(z.string(), z.string()),
   signatureStatus: pluginSignatureStatusSchema.default(0),
   loadedAssemblySha256: z.string().nullable().optional(),
-  pendingAssemblySha256: z.string().nullable().optional(),
-  updateAvailable: z.boolean().default(false),
   instanceActions: z.array(pluginInstanceActionDescriptorSchema).nullable().default([]),
-  requiresRestart: z.boolean().default(false),
-  restartReason: z.string().nullable().optional(),
   views: z.array(pluginViewDescriptorSchema).nullable().optional().default([]),
   manifestJson: z.string().nullable().optional().default(null),
   installedVersion: z.string().nullable().default(null),
@@ -748,9 +744,7 @@ export const pluginPoolUpdateRequestSchema = z.object({
 export type PluginPoolUpdateRequest = z.infer<typeof pluginPoolUpdateRequestSchema>
 
 export const pluginReloadPreviewResponseSchema = z.object({
-  buildKnown: z.boolean().default(true),
   loadedSha: z.string().nullable(),
-  pendingSha: z.string().nullable(),
   fromVersion: z.string().nullable(),
   toVersion: z.string().nullable(),
   affectedDevices: z.array(affectedDeviceSchema),

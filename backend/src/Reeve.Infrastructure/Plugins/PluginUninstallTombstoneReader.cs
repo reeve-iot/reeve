@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -17,12 +18,11 @@ internal sealed class EfPluginUninstallTombstoneReader(IServiceScopeFactory scop
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await db.PluginUninstallTombstones.AsNoTracking()
-            .Where(tombstone => tombstone.TypeId == pluginTypeId
-                && !db.PluginInstallations.AsNoTracking()
-                    .Any(installation => installation.PluginTypeId == tombstone.TypeId))
-            .Select(tombstone => (DateTimeOffset?)tombstone.UninstalledUtc)
-            .SingleOrDefaultAsync(cancellationToken)
+        return await db.PluginOperations.AsNoTracking()
+            .Where(operation => operation.Kind == PluginOperationKind.Uninstall
+                && operation.PluginTypeId == pluginTypeId
+                && !db.PluginInstallations.Any(installation => installation.PluginTypeId == pluginTypeId))
+            .MaxAsync(operation => (DateTimeOffset?)operation.StartedUtc, cancellationToken)
             .ConfigureAwait(false);
     }
 }

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reeve.Cluster;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Persistence;
@@ -34,7 +35,7 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
     {
         await factory.ResetDatabaseAsync();
         var typeId = $"state.gone.{Guid.NewGuid():N}";
-        await SeedTombstoneAsync(typeId);
+        await SeedUninstallAsync(typeId);
 
         var state = await ReconcileAsync(previous: null);
 
@@ -43,11 +44,11 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
     }
 
     [Fact]
-    public async Task A_reinstalled_type_is_installed_whatever_its_old_tombstone_says()
+    public async Task A_reinstalled_type_is_installed_whatever_its_earlier_uninstall_says()
     {
         await factory.ResetDatabaseAsync();
         var typeId = $"state.back.{Guid.NewGuid():N}";
-        await SeedTombstoneAsync(typeId);
+        await SeedUninstallAsync(typeId);
         await SeedInstallationAsync(typeId, "2.0.0");
 
         var state = await ReconcileAsync(previous: null);
@@ -231,11 +232,12 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
         await db.SaveChangesAsync();
     }
 
-    private async Task SeedTombstoneAsync(string typeId)
+    private async Task SeedUninstallAsync(string typeId)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.PluginUninstallTombstones.Add(new PluginUninstallTombstone(typeId));
+        db.PluginOperations.Add(new PluginOperation(
+            PluginOperationKind.Uninstall, typeId, null, "1.0.0", null, Guid.NewGuid(), "replica-a", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync();
     }
 

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using AwesomeAssertions;
@@ -28,7 +27,7 @@ using Reeve.PluginAbstractions.Views;
 using Reeve.Workloads.Testing;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Update;
-using Reeve.Infrastructure.Cluster.Mutex;
+using Reeve.Infrastructure.Plugins.Operations;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
@@ -37,7 +36,7 @@ public sealed class PluginManagementServiceTests
 {
     private readonly IAuthorizationService authorizationService = Substitute.For<IAuthorizationService>();
     private readonly IPluginInstanceManager pluginInstanceManager = Substitute.For<IPluginInstanceManager>();
-    private readonly IPluginAssemblyChangeStore assemblyChangeStore = Substitute.For<IPluginAssemblyChangeStore>();
+    private readonly InMemoryPluginOperations operations = new();
     private readonly IAuditWriter auditWriter = Substitute.For<IAuditWriter>();
     private readonly ISystemClock systemClock = Substitute.For<ISystemClock>();
     private readonly Guid actorUserId = Guid.NewGuid();
@@ -59,7 +58,6 @@ public sealed class PluginManagementServiceTests
         IReadOnlyDictionary<string, IPluginFactory>? factories = null,
         IPluginInstalledArtifactDeleter? artifactDeleter = null,
         IReadOnlySet<string>? instancelessPluginTypeIds = null,
-        IClusterMutexProvider? locks = null,
         bool freshDatabase = true,
         IEnumerable<Reeve.Application.Secrets.ISecretProvider>? secretProviders = null,
         IAuditWriter? audit = null,
@@ -82,7 +80,7 @@ public sealed class PluginManagementServiceTests
             registry,
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry(secretProviders ?? []),
             pluginInstanceManager,
-            assemblyChangeStore,
+            operations,
             audit ?? auditWriter,
             settingsStore,
             authorizationService,
@@ -92,7 +90,7 @@ public sealed class PluginManagementServiceTests
             Reeve.Workloads.Testing.HostModuleStore.InstanceRepository(dbContext),
             Reeve.Workloads.Testing.HostModuleStore.Context(dbContext),
             artifactDeleter: artifactDeleter,
-            distributedLockProvider: locks ?? new InMemoryLocks(),
+            pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: new ActivePluginUpdates(Reeve.Workloads.Testing.HostModuleStore.Context(dbContext), activeIntents, new FixedBackendSilos(1)),
@@ -198,135 +196,42 @@ public sealed class PluginManagementServiceTests
         await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Deleting_an_instance_while_an_update_of_its_type_is_being_started_is_refused_and_deletes_nothing()
+    [Theory]
+    [InlineData(PluginOperationKind.Install)]
+    [InlineData(PluginOperationKind.Update)]
+    [InlineData(PluginOperationKind.Uninstall)]
+    public async Task Creating_and_deleting_an_instance_is_refused_until_the_open_operation_of_its_type_has_ended(
+        PluginOperationKind kind)
     {
-        var locks = Substitute.For<IClusterMutexProvider>();
-        locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((IClusterMutex?)null);
         var (service, dbContext) = CreateService(
-            nameof(Deleting_an_instance_while_an_update_of_its_type_is_being_started_is_refused_and_deletes_nothing), locks: locks);
+            nameof(Creating_and_deleting_an_instance_is_refused_until_the_open_operation_of_its_type_has_ended) + kind,
+            new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") });
         var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Starting", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        var delete = () => service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-
-        var refusal = (await delete.Should().ThrowAsync<PluginUpdateInProgressException>()).Which;
-        refusal.IntentId.Should().BeNull();
-        refusal.Message.Should().Contain(instanceId.ToString()).And.Contain("being started");
-        await locks.Received().TryAcquireAsync("plugin-update-start:plugin.test", Arg.Any<CancellationToken>());
-        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(pi => pi.Id == instanceId)).Should().BeTrue();
-        await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_delete_refused_by_another_delete_of_its_type_says_so()
-    {
-        var (service, dbContext) = CreateService(
-            nameof(A_delete_refused_by_another_delete_of_its_type_says_so), locks: new InMemoryLocks());
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(first, "plugin.test", "First", true, systemClock.UtcNow));
-        dbContext.PluginInstances.Add(new PluginInstance(second, "plugin.test", "Second", true, systemClock.UtcNow));
+        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Existing", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
         activeIntents.GetActiveIntentIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((Guid?)null);
-        var firstStopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        pluginInstanceManager.StopInstanceAsync(first, Arg.Any<CancellationToken>()).Returns(async _ =>
-        {
-            firstStopping.SetResult();
-            await releaseFirst.Task;
-        });
+        var request = new CreatePluginInstanceRequest("plugin.test", "New", false, new Dictionary<string, string> { ["host"] = "h" });
+        await operations.BeginAsync(new PluginOperationStart(
+            PluginOperationKind.Update, "plugin.other", null, null, null, actorUserId), CancellationToken.None);
+        var open = await operations.BeginAsync(
+            new PluginOperationStart(kind, "plugin.test", null, null, null, actorUserId), CancellationToken.None);
 
-        var firstDelete = service.DeleteInstanceAsync(actorUserId, first, CancellationToken.None);
-        await firstStopping.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var secondDelete = () => service.DeleteInstanceAsync(actorUserId, second, CancellationToken.None);
+        var create = () => service.CreateInstanceAsync(actorUserId, request, CancellationToken.None);
+        var delete = () => service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
-        var refusal = (await secondDelete.Should().ThrowAsync<PluginUpdateInProgressException>()).Which;
-        refusal.IntentId.Should().BeNull();
-        refusal.Message.Should().Contain(second.ToString()).And.Contain("another instance of its plugin type is being deleted");
-        releaseFirst.SetResult();
-        await firstDelete;
-        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(pi => pi.Id == first)).Should().BeFalse();
-        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(pi => pi.Id == second)).Should().BeTrue();
-        await service.DeleteInstanceAsync(actorUserId, second, CancellationToken.None);
-        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(pi => pi.Id == second)).Should().BeFalse(
-            "the refusal is retryable once the first delete has released the key");
-    }
+        (await create.Should().ThrowAsync<PluginUpdateInProgressException>()).Which.IntentId.Should().BeNull();
+        (await delete.Should().ThrowAsync<PluginUpdateInProgressException>()).Which.IntentId.Should().BeNull();
+        var kept = await dbContext.PluginInstances.AsNoTracking().SingleAsync(pi => pi.PluginTypeId == "plugin.test");
+        kept.Id.Should().Be(instanceId);
+        kept.IsDeleting.Should().BeFalse();
+        await pluginInstanceManager.DidNotReceive().StopInstanceAsync(instanceId, Arg.Any<CancellationToken>());
 
-    private sealed class InMemoryLocks : IClusterMutexProvider
-    {
-        private readonly HashSet<string> held = [];
-
-        public IClusterMutex Hold(string lockKey)
-        {
-            lock (held)
-            {
-                if (!held.Add(lockKey))
-                {
-                    throw new InvalidOperationException("The test lock was already held.");
-                }
-
-                return new Handle(this, lockKey);
-            }
-        }
-
-        public Task<IClusterMutex?> TryAcquireAsync(string lockKey, CancellationToken cancellationToken = default)
-        {
-            lock (held)
-            {
-                return Task.FromResult<IClusterMutex?>(held.Add(lockKey) ? new Handle(this, lockKey) : null);
-            }
-        }
-
-        private sealed class Handle(InMemoryLocks owner, string key) : IClusterMutex
-        {
-            public string Key => key;
-
-            public string Token => "in-memory";
-
-            public CancellationToken Lost => CancellationToken.None;
-
-            public TimeSpan RemainingValidity { get; set; } = TimeSpan.FromSeconds(27);
-
-            public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
-
-            public ValueTask DisposeAsync()
-            {
-                lock (owner.held)
-                {
-                    owner.held.Remove(key);
-                }
-
-                return ValueTask.CompletedTask;
-            }
-        }
-    }
-
-    [Fact]
-    public async Task Deleting_an_instance_holds_the_update_start_key_until_the_delete_has_committed()
-    {
-        var instanceId = Guid.NewGuid();
-        bool? rowGoneAtRelease = null;
-        ReeveDbContext? db = null;
-        var held = Substitute.For<IClusterMutex>();
-        held.DisposeAsync().Returns(_ =>
-        {
-            rowGoneAtRelease = !db!.PluginInstances.AsNoTracking().Any(pi => pi.Id == instanceId);
-            return ValueTask.CompletedTask;
-        });
-        var locks = Substitute.For<IClusterMutexProvider>();
-        locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(held);
-        var (service, dbContext) = CreateService(
-            nameof(Deleting_an_instance_holds_the_update_start_key_until_the_delete_has_committed), locks: locks);
-        db = dbContext;
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Deleting", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-        activeIntents.GetActiveIntentIdAsync(instanceId, Arg.Any<CancellationToken>()).Returns((Guid?)null);
-
+        await operations.DoneAsync(open.Id, CancellationToken.None);
+        await service.CreateInstanceAsync(actorUserId, request, CancellationToken.None);
         await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
-        rowGoneAtRelease.Should().BeTrue("the key is released only after the delete committed");
+        (await dbContext.PluginInstances.AsNoTracking().SingleAsync(pi => pi.PluginTypeId == "plugin.test"))
+            .DisplayName.Should().Be("New", "an operation of another plugin type never stood in the way");
     }
 
     [Fact]
@@ -349,7 +254,7 @@ public sealed class PluginManagementServiceTests
         var (service, dbContext) = CreateService(nameof(Platform_owned_system_instance_is_not_addressable_by_any_instance_scoped_operation));
         var id = SeedIds.SystemPluginInstanceId;
 
-        var operations = new (string Name, Func<Task> Invoke)[]
+        var instanceOperations = new (string Name, Func<Task> Invoke)[]
         {
             ("GetInstanceAsync", () => service.GetInstanceAsync(actorUserId, id, CancellationToken.None)),
             ("UpdateInstanceAsync", () => service.UpdateInstanceAsync(
@@ -361,7 +266,7 @@ public sealed class PluginManagementServiceTests
             ("GetReloadPreviewAsync", () => service.GetReloadPreviewAsync(actorUserId, id, CancellationToken.None)),
         };
 
-        foreach (var (name, invoke) in operations)
+        foreach (var (name, invoke) in instanceOperations)
         {
             await invoke.Should().ThrowAsync<PluginInstanceNotFoundException>(
                 "{0} must report the platform-owned System instance as absent", name);
@@ -490,26 +395,6 @@ public sealed class PluginManagementServiceTests
         dbContext.PluginInstances.Should().Contain(instance => instance.Id == created.Id
             && instance.PluginTypeId == factory.PluginTypeId);
         dbContext.PluginInstances.Count(instance => instance.PluginTypeId == factory.PluginTypeId).Should().Be(2);
-    }
-
-    [Fact]
-    public async Task CreateInstanceAsync_refuses_while_the_cohort_initiator_holds_the_type_lock()
-    {
-        var factory = CreateFactory("plugin.cohort");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.cohort"] = factory };
-        var locks = new InMemoryLocks();
-        await using var held = locks.Hold(PluginInstallLocks.UpdateStartLockKey("plugin.cohort"));
-        var (service, dbContext) = CreateService(
-            nameof(CreateInstanceAsync_refuses_while_the_cohort_initiator_holds_the_type_lock), factories,
-            locks: locks);
-        var request = new CreatePluginInstanceRequest(
-            factory.PluginTypeId, "New Instance", false, new Dictionary<string, string> { ["host"] = "localhost" });
-
-        var refused = async () => await service.CreateInstanceAsync(actorUserId, request, CancellationToken.None);
-
-        var exception = (await refused.Should().ThrowAsync<PluginUpdateInProgressException>()).Which;
-        exception.Message.Should().Contain("being started");
-        dbContext.PluginInstances.Should().NotContain(instance => instance.PluginTypeId == factory.PluginTypeId);
     }
 
     [Fact]
@@ -1521,141 +1406,6 @@ public sealed class PluginManagementServiceTests
         result.Status.Should().Be("Accepted");
     }
 
-    private static async Task<(string Path, string Sha)> WriteTempDllAsync(byte[] content)
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"asm-{Guid.NewGuid():N}.dll");
-        await File.WriteAllBytesAsync(path, content);
-        var sha = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
-        return (path, sha);
-    }
-
-    private List<ApplicationAuditEntry> ConfigureAuditCapture()
-    {
-        var captured = new List<ApplicationAuditEntry>();
-        auditWriter
-            .WriteAsync(Arg.Do<ApplicationAuditEntry>(captured.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        return captured;
-    }
-
-    private static JsonElement SerializeMetadata(object? metadata)
-        => JsonSerializer.SerializeToDocument(metadata).RootElement;
-
-    [Fact]
-    public async Task ReloadInstanceAsync_records_on_disk_toSha_when_change_store_is_empty_T_61()
-    {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(ReloadInstanceAsync_records_on_disk_toSha_when_change_store_is_empty_T_61),
-            factories);
-
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Reload Test", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        var (assemblyPath, onDiskSha) = await WriteTempDllAsync(System.Text.Encoding.UTF8.GetBytes("fresh content"));
-        try
-        {
-            const string loadedSha = "1111111111111111111111111111111111111111111111111111111111111111";
-            pluginInstanceManager.GetHealthSnapshot(instanceId)
-                .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, assemblyPath, "plugin.test"));
-            pluginInstanceManager.GetLoadedAssemblySha(assemblyPath).Returns(loadedSha);
-
-            assemblyChangeStore.GetPendingSha(assemblyPath).Returns((string?)null);
-
-            var captured = ConfigureAuditCapture();
-
-            var response = await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-
-            response.Should().NotBeNull();
-
-            var requested = captured.Should().ContainSingle(e => e.Action == "plugin.reload.requested").Subject;
-            var metadata = SerializeMetadata(requested.Metadata);
-            metadata.GetProperty("fromSha").GetString().Should().Be(loadedSha,
-                "fromSha is the in-memory loaded SHA (unchanged)");
-            metadata.GetProperty("toSha").GetString().Should().Be(onDiskSha,
-                "toSha MUST be read from disk, not from the empty change-store");
-        }
-        finally
-        {
-            File.Delete(assemblyPath);
-        }
-    }
-
-    [Fact]
-    public async Task ReloadInstanceAsync_records_on_disk_toSha_even_when_change_store_has_entry_T_61()
-    {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(ReloadInstanceAsync_records_on_disk_toSha_even_when_change_store_has_entry_T_61),
-            factories);
-
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Reload Test", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        var (assemblyPath, onDiskSha) = await WriteTempDllAsync(System.Text.Encoding.UTF8.GetBytes("sanity content"));
-        try
-        {
-            const string loadedSha = "2222222222222222222222222222222222222222222222222222222222222222";
-            const string stalePendingSha = "3333333333333333333333333333333333333333333333333333333333333333";
-            pluginInstanceManager.GetHealthSnapshot(instanceId)
-                .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, assemblyPath, "plugin.test"));
-            pluginInstanceManager.GetLoadedAssemblySha(assemblyPath).Returns(loadedSha);
-            assemblyChangeStore.GetPendingSha(assemblyPath).Returns(stalePendingSha);
-
-            var captured = ConfigureAuditCapture();
-
-            await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-
-            var requested = captured.Should().ContainSingle(e => e.Action == "plugin.reload.requested").Subject;
-            var metadata = SerializeMetadata(requested.Metadata);
-            metadata.GetProperty("toSha").GetString().Should().Be(onDiskSha,
-                "change-store is no longer consulted; toSha is always the on-disk hash");
-            metadata.GetProperty("toSha").GetString().Should().NotBe(stalePendingSha,
-                "the stale change-store value must not appear in the audit row");
-        }
-        finally
-        {
-            File.Delete(assemblyPath);
-        }
-    }
-
-    [Fact]
-    public async Task ReloadInstanceAsync_records_null_toSha_when_assembly_file_missing_T_61()
-    {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(ReloadInstanceAsync_records_null_toSha_when_assembly_file_missing_T_61),
-            factories);
-
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Reload Test", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        var missingPath = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.dll");
-        const string loadedSha = "4444444444444444444444444444444444444444444444444444444444444444";
-        pluginInstanceManager.GetHealthSnapshot(instanceId)
-            .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, missingPath, "plugin.test"));
-        pluginInstanceManager.GetLoadedAssemblySha(missingPath).Returns(loadedSha);
-        assemblyChangeStore.GetPendingSha(missingPath).Returns((string?)null);
-
-        var captured = ConfigureAuditCapture();
-
-        var response = await service.ReloadInstanceAsync(actorUserId, instanceId, CancellationToken.None);
-        response.Should().NotBeNull("reload must not throw when the DLL is missing on disk");
-
-        var requested = captured.Should().ContainSingle(e => e.Action == "plugin.reload.requested").Subject;
-        var metadata = SerializeMetadata(requested.Metadata);
-        metadata.GetProperty("toSha").ValueKind.Should().Be(JsonValueKind.Null,
-            "toSha is null when the on-disk file cannot be hashed (graceful degradation)");
-        metadata.GetProperty("fromSha").GetString().Should().Be(loadedSha,
-            "fromSha (the loaded value) is unaffected by an on-disk read failure");
-    }
-
     [Fact(DisplayName = "a failed create (class-22 config fault) rolls back, leaving no orphan instance")]
     public async Task CreateInstanceAsync_configFault_rollsBack_leavingNoOrphan()
     {
@@ -1766,62 +1516,17 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
-    public async Task GetInstancesAsync_stamps_RequiresRestart_from_manager_state()
+    public async Task GetInstancesAsync_surfaces_the_rejection_reason()
     {
         var factory = CreateFactory("plugin.test");
         var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
         var (service, dbContext) = CreateService(
-            nameof(GetInstancesAsync_stamps_RequiresRestart_from_manager_state), factories);
-
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Pending Restart", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        pluginInstanceManager.GetRequiresRestart(instanceId)
-            .Returns("native register declined: unsupported SDK 0.5.0");
-
-        var result = await service.GetInstancesAsync(actorUserId, CancellationToken.None);
-
-        var mapped = result.Should().ContainSingle(i => i.Id == instanceId).Subject;
-        mapped.RequiresRestart.Should().BeTrue(
-            "a non-null manager reason means the instance is not hot-usable");
-        mapped.RestartReason.Should().Be("native register declined: unsupported SDK 0.5.0");
-    }
-
-    [Fact]
-    public async Task GetInstancesAsync_leaves_RequiresRestart_false_when_manager_has_no_reason()
-    {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(GetInstancesAsync_leaves_RequiresRestart_false_when_manager_has_no_reason), factories);
-
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Healthy Instance", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        pluginInstanceManager.GetRequiresRestart(instanceId).Returns((string?)null);
-
-        var result = await service.GetInstancesAsync(actorUserId, CancellationToken.None);
-
-        var mapped = result.Should().ContainSingle(i => i.Id == instanceId).Subject;
-        mapped.RequiresRestart.Should().BeFalse();
-        mapped.RestartReason.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetInstancesAsync_surfaces_the_rejection_reason_and_no_restart()
-    {
-        var factory = CreateFactory("plugin.test");
-        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(GetInstancesAsync_surfaces_the_rejection_reason_and_no_restart), factories);
+            nameof(GetInstancesAsync_surfaces_the_rejection_reason), factories);
 
         var instanceId = Guid.NewGuid();
         dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Rejected Instance", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
-        pluginInstanceManager.GetRequiresRestart(instanceId).Returns((string?)null);
         pluginInstanceManager.GetHostUpgradeRequired(instanceId).Returns((string?)null);
         pluginInstanceManager.GetArtifactRejected(instanceId).Returns("echo_mismatch");
 
@@ -1830,7 +1535,6 @@ public sealed class PluginManagementServiceTests
         var mapped = result.Should().ContainSingle(i => i.Id == instanceId).Subject;
         mapped.ArtifactRejectedReason.Should().Be("echo_mismatch",
             "the refusal names the check the operator must act on, so it must reach the instance badge");
-        mapped.RequiresRestart.Should().BeFalse("the next boot refuses this registration again, so a restart is not offered");
         mapped.HostUpgradeReason.Should().BeNull();
     }
 
