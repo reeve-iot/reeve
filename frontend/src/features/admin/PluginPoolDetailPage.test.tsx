@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -6,6 +6,9 @@ import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { buildUser } from '../../test/fixtures'
 import type { PluginPoolDetailsResponse } from '../../contracts/generated/plugins'
+import type { WorkloadLogsResponse } from '../../contracts/generated/workloads'
+import { queryClient } from '../../lib/queryClient'
+import { queryKeys } from '../../lib/queryKeys'
 
 const PATH = '/app/admin/plugin-pools/garage'
 const lampId = '11111111-1111-4111-8111-111111111111'
@@ -143,12 +146,65 @@ describe('PluginPoolDetailPage', () => {
 
   it('says the pool was not found and links back to the list', async () => {
     server.use(http.get('/api/plugins/pools/garage/details', () =>
-      HttpResponse.json({ title: 'Not found', status: 404 }, { status: 404 })))
+      HttpResponse.json({ title: 'Not found', status: 404, errorCode: 'pool_unknown' }, { status: 404 })))
 
     await render()
 
     expect(await screen.findByText('Pool not found.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Back to pools' })).toHaveAttribute('href', '/app/admin/plugin-pools')
+  })
+
+  it('keeps the loaded pool and an open dialog when a later read answers a 404 without a code', async () => {
+    serve(healthy)
+    await render()
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete Garage pool' }))
+    await screen.findByRole('dialog', { name: 'Delete pool' })
+    server.use(http.get('/api/plugins/pools/garage/details', () =>
+      HttpResponse.json({ title: 'Not found', status: 404 }, { status: 404 })))
+
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.pluginPoolDetails('garage') }))
+
+    expect(await screen.findByText('The pool is unavailable')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Delete pool' })).toBeInTheDocument()
+    expect(screen.getByTestId('replica-one')).toBeInTheDocument()
+    expect(screen.queryByText('Pool not found.')).not.toBeInTheDocument()
+  })
+
+  it('shows the deployment with its cause and the log of one replica for a pool with two', async () => {
+    serveDeployed('docker', { providerAvailable: true, lines: [logLine('pool started')], truncated: false, message: null })
+
+    await render()
+
+    const deployment = await screen.findByTestId('pool-section-deployment')
+    expect(await within(deployment).findByText('Reason: HealthCheckFailing')).toBeInTheDocument()
+    expect(within(deployment).getByText('The pod does not answer.')).toBeInTheDocument()
+    expect(within(deployment).getByRole('button', { name: 'Stop Garage pool' })).toBeInTheDocument()
+    const logs = screen.getByTestId('pool-section-logs')
+    expect(await within(logs).findByText('pool started')).toBeInTheDocument()
+    expect(within(logs).getByText('The log comes from one replica of the pool only.')).toBeInTheDocument()
+    expect(within(logs).getAllByText('Logs')).toHaveLength(1)
+  })
+
+  it('offers no log and no session diagnostics for a pool in manual mode', async () => {
+    serveDeployed('manual', { providerAvailable: false, lines: [], truncated: false, message: null })
+
+    await render()
+
+    expect(await screen.findByText('Logs are not streamed in manual mode')).toBeInTheDocument()
+    expect(screen.queryByText('The log comes from one replica of the pool only.')).not.toBeInTheDocument()
+    expect(screen.queryByText(/session diagnostics/)).not.toBeInTheDocument()
+  })
+
+  it('counts a disabled instance without a state as disabled', async () => {
+    serve({
+      ...healthy,
+      instances: [healthy.instances[0], { ...healthy.instances[1], enabled: false, state: null, faultCode: null, faultMessage: null, replicaKey: null }],
+    })
+
+    await render()
+
+    expect(within(await screen.findByTestId('figure-instances')).getByText('1 running, 1 disabled')).toBeInTheDocument()
   })
 
   it('shows only the restricted notice without integrations.manage', async () => {
@@ -176,6 +232,55 @@ describe('PluginPoolDetailPage', () => {
     expect(deleted).toBe(true)
   })
 })
+
+function logLine(text: string) {
+  return { text, atUtc: null, isRestartMarker: false, isGapMarker: false }
+}
+
+function serveDeployed(provider: 'docker' | 'manual', logs: WorkloadLogsResponse) {
+  const applicationId = 'aaaaaaaa-0000-4000-8000-000000000001'
+  const workloadInstanceId = 'bbbbbbbb-0000-4000-8000-000000000001'
+  serve({ ...healthy, pool: { ...healthy.pool, applicationId } })
+  server.use(
+    http.get('/api/applications', () => HttpResponse.json([{
+      id: applicationId,
+      typeId: 'plugin-pool',
+      displayName: 'Garage pool',
+      enabled: true,
+      createdAtUtc: '2026-05-21T08:00:00Z',
+      version: '1.0.0',
+      deploymentJson: '{}',
+      availableVersion: null,
+      updateIntentId: null,
+      workloads: [{ workloadInstanceId, workloadId: 'plugin-pool', state: 'Degraded' }],
+    }])),
+    http.get(`/api/workloads/${workloadInstanceId}`, () => HttpResponse.json({
+      instance: {
+        id: workloadInstanceId,
+        pluginInstanceId: applicationId,
+        pluginTypeId: 'plugin-pool',
+        workloadId: 'plugin-pool',
+        kind: null,
+        provider,
+        state: 'Degraded',
+        stateReason: 'HealthCheckFailing',
+        stateMessage: 'The pod does not answer.',
+        provisioningPercent: null,
+        desiredSpecHash: 'spec-1',
+        appliedSpecHash: 'spec-1',
+        degradations: [],
+        observeOnly: false,
+        restartCount: 0,
+        lastHealthyAtUtc: null,
+        resolvedParameters: {},
+      },
+      status: null,
+      recentEvents: [],
+      reservedParameters: [],
+    })),
+    http.get(`/api/workloads/${workloadInstanceId}/logs`, () => HttpResponse.json(logs)),
+  )
+}
 
 function alert(poolId: string, message: string) {
   return {

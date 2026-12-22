@@ -16,7 +16,7 @@ export function PoolState({ pool }: { pool: PluginPoolResponse }) {
         </Typography>
       ) : (
         <Typography variant="body2" color="textSecondary">
-          This replica holds no client for this pool
+          This backend replica holds no client for this pool
         </Typography>
       )}
     </>

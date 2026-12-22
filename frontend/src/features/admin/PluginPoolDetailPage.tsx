@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
@@ -24,6 +24,7 @@ import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { WorkloadLogsPanel } from '../workloads/deployment/WorkloadLogsPanel'
 import { workloadQueryKeys } from '../workloads/queryKeys'
 import type { PluginPoolDetailsResponse, PluginPoolResponse } from '../../contracts/generated/plugins'
+import type { WorkloadInstanceDetailResponse } from '../../contracts/generated/workloads'
 import { PoolApplicationSection } from './PluginPoolDeployment'
 import { PLUGIN_POOL_WORKLOAD_ID, usePluginPoolApplications } from './pluginPoolApplications'
 import { PoolState } from './PoolState'
@@ -47,7 +48,7 @@ function instanceFigure({ instances, statesReadable }: PluginPoolDetailsResponse
   if (!statesReadable) return UNKNOWN
   const counts = new Map<string, number>()
   for (const instance of instances) {
-    const state = instance.state?.toLowerCase() ?? 'not reported'
+    const state = instance.state?.toLowerCase() ?? (instance.enabled ? 'not reported' : 'disabled')
     counts.set(state, (counts.get(state) ?? 0) + 1)
   }
   return [...counts].map(([state, count]) => `${count} ${state}`).join(', ')
@@ -110,24 +111,6 @@ function PoolPageActions({ actions }: { actions: PoolActionSet }) {
   )
 }
 
-function PoolLogs({ pool, workloadInstanceId }: { pool: PluginPoolResponse; workloadInstanceId: string }) {
-  const detailQuery = useQuery({
-    queryKey: workloadQueryKeys.detail(workloadInstanceId),
-    queryFn: ({ signal }) => apiClient.workloads.detail(workloadInstanceId, signal),
-    retry: false,
-  })
-  return (
-    <Paper variant="outlined" sx={{ p: 2, mt: 3 }}>
-      {pool.replicas > 1 && (
-        <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
-          The log comes from one replica of the pool only.
-        </Typography>
-      )}
-      <WorkloadLogsPanel id={workloadInstanceId} provider={detailQuery.data?.instance.provider ?? null} />
-    </Paper>
-  )
-}
-
 function PoolHeader({ pool, actions }: { pool: PluginPoolResponse; actions: PoolActionSet }) {
   return (
     <>
@@ -187,19 +170,65 @@ function PoolFigures({ details, openAlerts }: { details: PluginPoolDetailsRespon
   )
 }
 
+function PoolSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Paper variant="outlined" sx={{ p: 2, mt: 3 }} data-testid={`pool-section-${title.toLowerCase()}`}>
+      <Typography variant="subtitle2" component="h2" sx={{ mb: 1 }}>{title}</Typography>
+      {children}
+    </Paper>
+  )
+}
+
+function WorkloadCause({ instance }: { instance: WorkloadInstanceDetailResponse['instance'] }) {
+  return (
+    <Box sx={{ mt: 1.5, overflowWrap: 'anywhere' }}>
+      {instance.stateReason !== 'None' && (
+        <Typography variant="body2" color="textSecondary">Reason: {instance.stateReason}</Typography>
+      )}
+      {instance.stateMessage && <Typography variant="body2">{instance.stateMessage}</Typography>}
+    </Box>
+  )
+}
+
 function PoolDeployment({ pool }: { pool: PluginPoolResponse }) {
   const poolApplications = usePluginPoolApplications(true)
   const application = poolApplications.applications.find((candidate) => candidate.id === pool.applicationId) ?? null
-  const workload = application?.workloads.find((candidate) => candidate.workloadId === PLUGIN_POOL_WORKLOAD_ID)
+  const workloadInstanceId = application?.workloads
+    .find((candidate) => candidate.workloadId === PLUGIN_POOL_WORKLOAD_ID)?.workloadInstanceId
+  const detailQuery = useQuery({
+    queryKey: workloadQueryKeys.detail(workloadInstanceId ?? ''),
+    queryFn: ({ signal }) => apiClient.workloads.detail(workloadInstanceId ?? '', signal),
+    enabled: workloadInstanceId !== undefined,
+    refetchInterval: 10_000,
+    retry: false,
+  })
   return (
     <>
-      {poolApplications.error && (
-        <Alert severity="error" role="alert" sx={{ mt: 2 }}>
-          The pool's deployment could not be read: {poolApplications.error.message}
-        </Alert>
+      <PoolSection title="Deployment">
+        {poolApplications.error && (
+          <Alert severity="error" role="alert">
+            The pool's deployment could not be read: {poolApplications.error.message}
+          </Alert>
+        )}
+        <PoolApplicationSection pool={pool} application={application} applicationsLoaded={poolApplications.loaded} />
+        {detailQuery.error && (
+          <Alert severity="error" role="alert" sx={{ mt: 1.5 }}>
+            The state of the deployment could not be read: {detailQuery.error.message}
+          </Alert>
+        )}
+        {detailQuery.data && <WorkloadCause instance={detailQuery.data.instance} />}
+      </PoolSection>
+      {workloadInstanceId !== undefined && (
+        <PoolSection title="Logs">
+          <WorkloadLogsPanel
+            id={workloadInstanceId}
+            provider={detailQuery.data?.instance.provider ?? null}
+            note={pool.replicas > 1 ? 'The log comes from one replica of the pool only.' : undefined}
+            hideHeading
+            hideSessionDiagnosticsHint
+          />
+        </PoolSection>
       )}
-      <PoolApplicationSection pool={pool} application={application} applicationsLoaded={poolApplications.loaded} />
-      {workload && <PoolLogs pool={pool} workloadInstanceId={workload.workloadInstanceId} />}
     </>
   )
 }
@@ -257,7 +286,7 @@ export function PluginPoolDetailPage() {
     )
   }
 
-  if (detailsQuery.error instanceof ApiError && detailsQuery.error.status === 404) {
+  if (detailsQuery.error instanceof ApiError && detailsQuery.error.errorCode === 'pool_unknown') {
     return (
       <Box sx={{ p: 3 }}>
         <Alert severity="warning" role="alert">

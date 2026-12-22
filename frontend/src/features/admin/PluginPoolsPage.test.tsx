@@ -176,7 +176,7 @@ describe('PluginPoolsPage', () => {
     expect(within(screen.getByTestId('pool-garage')).getByText(/connected since/i)).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-garage')).getByText(/build 1\.0\.0/i)).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-attic')).getByText(/not connected since/i)).toBeInTheDocument()
-    expect(within(screen.getByTestId('pool-cellar')).getByText(/this replica holds no client for this pool/i))
+    expect(within(screen.getByTestId('pool-cellar')).getByText(/this backend replica holds no client for this pool/i))
       .toBeInTheDocument()
   })
 
@@ -186,7 +186,7 @@ describe('PluginPoolsPage', () => {
     await renderApp({ path: PATH })
 
     const card = await screen.findByTestId('pool-default')
-    expect(within(card).getByText(/this replica holds no client for this pool/i)).toBeInTheDocument()
+    expect(within(card).getByText(/this backend replica holds no client for this pool/i)).toBeInTheDocument()
     expect(within(card).getByText('Not connected')).toBeInTheDocument()
     expect(within(card).getByRole('button', { name: /new token for default pool/i })).toBeEnabled()
     expect(within(card).getByRole('button', { name: /delete default pool/i })).toBeEnabled()
