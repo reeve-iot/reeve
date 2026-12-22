@@ -51,9 +51,8 @@ public static partial class ServiceCollectionExtensions
         RegisterRepositoryAccess(services, configuration);
         RegisterPluginInstances(services);
         RegisterPluginPools(services, configuration);
-        RegisterPluginRecovery(services);
+        RegisterPluginOutages(services);
         RegisterMatterBridge(services);
-        RegisterPluginAssemblyWatch(services);
         RegisterEgressGuard(services, configuration);
         RegisterOidcClient(services);
         RegisterGuardedHttpClients(services);

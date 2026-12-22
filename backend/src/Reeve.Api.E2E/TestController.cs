@@ -32,7 +32,6 @@ public sealed class TestController : ControllerBase
     private readonly E2ETestClock _clock;
     private readonly ReeveDbContext _dbContext;
     private readonly ReeveDatabaseInitializer _initializer;
-    private readonly IPluginInstanceManager _pluginInstanceManager;
     private readonly IConnectionMultiplexer _redis;
     private readonly IMemoryCache _cache;
     private readonly WorkloadsStoreOptions _workloadsStore;
@@ -48,7 +47,6 @@ public sealed class TestController : ControllerBase
         E2ETestClock clock,
         ReeveDbContext dbContext,
         ReeveDatabaseInitializer initializer,
-        IPluginInstanceManager pluginInstanceManager,
         IConnectionMultiplexer redis,
         IMemoryCache cache,
         WorkloadsStoreOptions workloadsStore,
@@ -65,7 +63,6 @@ public sealed class TestController : ControllerBase
         _clock = clock;
         _dbContext = dbContext;
         _initializer = initializer;
-        _pluginInstanceManager = pluginInstanceManager;
         _redis = redis;
         _cache = cache;
         _workloadsStore = workloadsStore;
@@ -108,7 +105,6 @@ public sealed class TestController : ControllerBase
         var preserveSubstrate = !string.Equals(scope, "all", StringComparison.OrdinalIgnoreCase);
 
         await DisablePluginInstancesAsync(cancellationToken);
-        await _pluginInstanceManager.StopAllAsync(cancellationToken);
         await _outageDrain.WhenAppliedAsync(cancellationToken);
 
         var workloadInstances = $"'{_workloadsStore.Schema}.workload_instances'";
