@@ -981,6 +981,7 @@ export const workflowExecutionLogEntryResponseSchema = z.object({
   iterationIndex: z.number().int().nullable(),
   callStackJson: z.string().nullable(),
   timestamp: z.iso.datetime({ offset: true }),
+  attemptNumber: z.number().int(),
 })
 export type WorkflowExecutionLogEntryResponse = z.infer<typeof workflowExecutionLogEntryResponseSchema>
 
@@ -998,6 +999,8 @@ export const workflowExecutionStepResponseSchema = z.object({
   errorMessage: z.string().nullable(),
   errorStackTrace: z.string().nullable(),
   errorJson: z.string().nullable(),
+  attemptNumber: z.number().int(),
+  callStackJson: z.string().nullable(),
 })
 export type WorkflowExecutionStepResponse = z.infer<typeof workflowExecutionStepResponseSchema>
 
@@ -1015,6 +1018,7 @@ export const workflowExecutionDetailResponseSchema = z.object({
   steps: z.array(workflowExecutionStepResponseSchema).default([]),
   outputsJson: z.string().nullable().optional(),
   failureReason: z.string().nullable(),
+  grantedAtUtc: z.iso.datetime({ offset: true }).nullable(),
 })
 export type WorkflowExecutionDetailResponse = z.infer<typeof workflowExecutionDetailResponseSchema>
 
