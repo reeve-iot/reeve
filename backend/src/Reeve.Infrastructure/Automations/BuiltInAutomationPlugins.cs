@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
@@ -38,7 +37,6 @@ public sealed class BuiltInAutomationPlugins(
     IDeviceStateFeed stateFeed,
     IDeviceEventFeed eventFeed,
     Lazy<IUserLocationFeed> locationFeed,
-    IWebhookTriggerService webhookService,
     IServiceScopeFactory scopeFactory,
     Reeve.Infrastructure.Household.Reconciling.HomeConfigProvider homeConfig,
     ILoggerFactory loggerFactory,
@@ -63,7 +61,7 @@ public sealed class BuiltInAutomationPlugins(
         new GeofenceEnterTriggerPluginFactory(_locationFeed, loggerFactory.CreateLogger<GeofenceTriggerPlugin>()),
         new GeofenceLeaveTriggerPluginFactory(_locationFeed, loggerFactory.CreateLogger<GeofenceTriggerPlugin>()),
         new CronTriggerPluginFactory(homeConfig, loggerFactory.CreateLogger<CronTriggerPlugin>()),
-        new WebhookTriggerPluginFactory(webhookService),
+        new WebhookTriggerPluginFactory(),
         new SunTriggerPluginFactory(homeConfig, loggerFactory.CreateLogger<SunTriggerPlugin>()),
 
         new CameraObjectDetectedTriggerPluginFactory(

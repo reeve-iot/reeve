@@ -146,7 +146,7 @@ as **Failed** with a `failureReason` and appears under "has errors" in the autom
 
 A run already under way is never re-judged. A refusal is reported by door:
 
-- The trigger runner (every webhook fire goes through it) logs it once per verdict at Warning.
+- The trigger runner logs it once per verdict at Warning.
 - A script's `Host.TriggerWorkflowAsync` throws `WorkflowStartRefusedException` with the reason and the problems. The
   reason is `NotAdmitted` when the concurrency mode or safe mode did not let the run start.
 - A debug execute answers the refusal and ends the session `Cancelled`. For the two findings reasons the answer is a
@@ -957,8 +957,14 @@ a fire through uncounted.
 
 | Config field | Type | Required | Notes |
 |---|---|---|---|
-| `webhookId` | Text | yes | Becomes the path segment. Re-registering an id in use overwrites the previous callback. An id with leading or trailing whitespace is refused when the trigger is saved. |
+| `webhookId` | Text | yes | Becomes the path segment. An id another trigger already uses is refused when the trigger is saved, and so is an id with leading or trailing whitespace. |
 | `secret` | Password | no | Compared in constant time against the `X-Webhook-Secret` header. |
+
+Every replica serves the endpoint and looks the id up in PostgreSQL. It stores the invocation record, then starts the
+automation, and answers 202 once the start is decided: started, queued or refused (the automation's match mode or run
+mode). It does not wait for the run. If the id cannot be looked up, the record cannot be stored or the start fails,
+the answer is 503 with `Retry-After: 5`; a record that was already stored shows 503. A caller that gives up waiting and
+calls again can start the automation twice.
 
 **A webhook is a fire signal, not a data channel.** The body is **not** mapped into workflow input ports, and the
 workflow runs with its own defaults. For an accepted call, the body, headers (minus the secret) and source address are

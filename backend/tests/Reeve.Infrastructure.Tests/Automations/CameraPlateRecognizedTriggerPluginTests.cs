@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Automations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
@@ -451,7 +450,6 @@ public class CameraPlateRecognizedTriggerPluginTests
             Substitute.For<IDeviceStateFeed>(),
             Substitute.For<IDeviceEventFeed>(),
             new Lazy<IUserLocationFeed>(Substitute.For<IUserLocationFeed>()),
-            Substitute.For<IWebhookTriggerService>(),
             Substitute.For<IServiceScopeFactory>(),
             new Reeve.Infrastructure.Household.Reconciling.HomeConfigProvider(),
             Substitute.For<ILoggerFactory>(),

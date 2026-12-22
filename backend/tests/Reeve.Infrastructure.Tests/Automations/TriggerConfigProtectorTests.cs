@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Automations;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Observability;
@@ -21,7 +20,7 @@ public sealed class TriggerConfigProtectorTests
 {
     private static TriggerConfigProtector Create(IDataProtectionProvider? provider = null) =>
         new(provider ?? new EphemeralDataProtectionProvider(),
-            new TriggerPluginRegistry([new WebhookTriggerPluginFactory(Substitute.For<IWebhookTriggerService>())], []),
+            new TriggerPluginRegistry([new WebhookTriggerPluginFactory()], []),
             NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
 
     private const string Plain = """{"webhookId":"hook-1","secret":"hunter2-secret"}""";
@@ -83,7 +82,7 @@ public sealed class TriggerConfigProtectorTests
     public void An_unreadable_envelope_fails_closed_and_the_log_names_the_trigger_but_never_the_secret()
     {
         var logger = new CapturingLogger<TriggerConfigProtector>();
-        var registry = new TriggerPluginRegistry([new WebhookTriggerPluginFactory(Substitute.For<IWebhookTriggerService>())], []);
+        var registry = new TriggerPluginRegistry([new WebhookTriggerPluginFactory()], []);
         var protector = new TriggerConfigProtector(new EphemeralDataProtectionProvider(), registry, logger, new KnownSecretRegistry());
         const string plaintextSecret = "enc:plaintext-secret";
 
@@ -117,7 +116,7 @@ public sealed class TriggerConfigProtectorTests
     public void Protector_can_be_activated_by_constructor_injection()
     {
         var registry = new TriggerPluginRegistry(
-            [new WebhookTriggerPluginFactory(Substitute.For<IWebhookTriggerService>())], []);
+            [new WebhookTriggerPluginFactory()], []);
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDataProtection();
