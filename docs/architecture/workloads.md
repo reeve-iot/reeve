@@ -415,8 +415,8 @@ Each session looks after its own token, on the replica that holds its socket:
   one `reauth` frame, so the sidecar reconnects with a freshly read token instead of the socket dropping. A
   session is asked once: its expiry is the one its handshake read, and a renewed token arrives with a new
   session. Expiry closes the session.
-- **Revocation.** Revoking or rotating a token tells the replica that holds the session to close it. That
-  message can be lost, so every second heartbeat interval (50 s by default) the session also reads its token
+- **Revocation.** Revoking or rotating a token asks the replica that holds the session to close it. That
+  request can fail, so every second heartbeat interval (50 s by default) the session also reads its token
   from the database and closes with the cause `ServerRevokedToken` when the token is no longer valid. The read
   runs beside the heartbeat, never ahead of it, and is given up after 5 s. A database that does not answer
   closes nothing: the session stays open and the next check asks again.
@@ -429,15 +429,14 @@ with a full snapshot. For a pooled plugin every replica sends it for the session
 
 ### Every replica knows where a session is
 
-A session terminates on exactly one replica, and only that replica holds its socket. Each replica keeps its own
-sessions and the last list of every other active replica in memory; nothing about a session is in Redis or the
-database ([cluster](cluster.md#every-replica-knows-which-replica-holds-an-adapter-session)). A session is *here*, *at*
-a named replica, *nowhere* or *not known yet*. The health gate, the reconciler and the device state read that answer.
+A session terminates on exactly one replica, and only that replica holds its socket. One grain per workload instance
+knows which one it is ([cluster](cluster.md#one-grain-per-adapter-knows-which-replica-holds-its-session)). A session is
+*here*, *at* a named replica, *nowhere* or *not known yet*. The health gate, the reconciler and the device state read
+that answer.
 
-- Not known yet is never taken for absence. It is the answer while a replica that has just started has not heard from
-  every other one.
-- When a sidecar reconnects, the newest session wins. A replica that holds an older one closes it when it hears of the
-  new one, or when it misses its heartbeats.
+- Not known yet is never taken for absence. It is the answer while the grain cannot be reached.
+- When a sidecar reconnects, the newest session wins. The replica that holds an older one is asked to close it, and
+  closes it at the latest when it misses its heartbeats.
 - The replica that holds the socket ends a session that missed its heartbeats. When a replica stops, its sessions end
   with it and their sidecars reconnect to another one.
 - The server's own work is not peer silence. A sink call still running after three liveness windows (270 s
