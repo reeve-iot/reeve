@@ -239,15 +239,12 @@ public sealed class BabyMonitorEvaluatorApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Disabling_the_camera_plugin_clears_health_without_a_health_message()
+    public async Task Disabling_the_camera_plugin_lists_the_camera_as_offline_without_a_health_message()
     {
         var (profile, member, camera, session) = await StartMonitorAsync("camera-health-disabled");
-        await _factory.SetCameraOfflineAsync(camera);
-        await WaitForHealthAsync(profile, member, BabyMonitorReasons.CameraOffline, expected: true);
         await _factory.DisableCameraPluginAsync(camera);
-        await WaitForHealthAsync(profile, member, BabyMonitorReasons.CameraOffline, expected: false);
-        await Task.Delay(TimeSpan.FromSeconds(10));
-        (await HeartbeatStateAsync(profile, member, session)).Health.Should().BeEmpty();
+        await WaitForHealthAsync(profile, member, BabyMonitorReasons.CameraOffline, expected: true);
+        (await HeartbeatStateAsync(profile, member, session)).Health.Should().Contain(BabyMonitorReasons.CameraOffline);
         _factory.BabyMonitorMessages.Matching(item => item.Message.ProfileId == profile && item.Message.Kind == BabyMonitorMessageKinds.Health).Should().BeEmpty();
     }
 

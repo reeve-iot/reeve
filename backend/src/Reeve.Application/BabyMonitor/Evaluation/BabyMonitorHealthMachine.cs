@@ -11,20 +11,23 @@ public sealed record BabyMonitorSignalState(bool Raised, DateTimeOffset? Failing
 
 public sealed record BabyMonitorHealthState(Guid? CameraDeviceId, BabyMonitorSignalState Availability, BabyMonitorSignalState Picture)
 {
+    public BabyMonitorSignalState Listening { get; init; } = BabyMonitorSignalState.Initial;
+
     public static BabyMonitorHealthState Initial(Guid? cameraDeviceId) => new(cameraDeviceId, BabyMonitorSignalState.Initial, BabyMonitorSignalState.Initial);
 
     public IReadOnlyList<string> Reasons()
     {
-        var reasons = new List<string>(2);
+        var reasons = new List<string>(3);
         if (Availability.Raised) reasons.Add(BabyMonitorReasons.CameraOffline);
         if (Picture.Raised) reasons.Add(BabyMonitorReasons.NoPicture);
+        if (Listening.Raised) reasons.Add(BabyMonitorReasons.NotListening);
         return reasons;
     }
 }
 
-public sealed record BabyMonitorHealthObservations(bool HasLiveSession, bool CameraStopped, BabyMonitorVerdict? Availability, BabyMonitorVerdict? Picture);
+public sealed record BabyMonitorHealthObservations(bool HasLiveSession, BabyMonitorVerdict? Availability, BabyMonitorVerdict? Picture, BabyMonitorVerdict? Listening);
 
-public sealed record BabyMonitorHealthTimings(TimeSpan FailingFor, TimeSpan AvailabilityGap, TimeSpan PictureGap)
+public sealed record BabyMonitorHealthTimings(TimeSpan FailingFor, TimeSpan AvailabilityGap, TimeSpan PictureGap, TimeSpan ListeningGap)
 {
     public TimeSpan ClearAfter => FailingFor / 2;
 }
@@ -38,19 +41,17 @@ public static class BabyMonitorHealthMachine
     {
         ArgumentNullException.ThrowIfNull(observations);
         ArgumentNullException.ThrowIfNull(timings);
-        var idle = !observations.HasLiveSession || observations.CameraStopped;
-        if (idle || state is null || state.CameraDeviceId != cameraDeviceId)
-        {
-            state = BabyMonitorHealthState.Initial(cameraDeviceId);
-            if (idle) return new(state, []);
-        }
+        if (!observations.HasLiveSession) return new(BabyMonitorHealthState.Initial(cameraDeviceId), []);
+        if (state is null || state.CameraDeviceId != cameraDeviceId) state = BabyMonitorHealthState.Initial(cameraDeviceId);
 
         var raised = new List<string>();
         var (availability, availabilityRaised) = Observe(state.Availability, observations.Availability, timings.AvailabilityGap, timings, now);
         if (availabilityRaised) raised.Add(BabyMonitorReasons.CameraOffline);
         var (picture, pictureRaised) = Observe(state.Picture, observations.Picture, timings.PictureGap, timings, now);
         if (pictureRaised) raised.Add(BabyMonitorReasons.NoPicture);
-        return new(state with { Availability = availability, Picture = picture }, raised);
+        var (listening, listeningRaised) = Observe(state.Listening, observations.Listening, timings.ListeningGap, timings, now);
+        if (listeningRaised) raised.Add(BabyMonitorReasons.NotListening);
+        return new(state with { Availability = availability, Picture = picture, Listening = listening }, raised);
     }
 
     private static (BabyMonitorSignalState Next, bool RaisedNow) Observe(BabyMonitorSignalState signal, BabyMonitorVerdict? verdict,
