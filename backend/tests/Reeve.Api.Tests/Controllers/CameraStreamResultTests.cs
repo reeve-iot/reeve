@@ -1,27 +1,19 @@
 using System.Net;
-using System.Threading.Channels;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.Controllers;
 using Reeve.Api.Tests.Http;
-using Reeve.Cluster.AspNetCore;
 using Reeve.Infrastructure.Cameras;
 
 namespace Reeve.Api.Tests.Controllers;
 
 public sealed class CameraStreamResultTests
 {
-    private static readonly TimeSpan RenewEvery = TimeSpan.FromMinutes(1);
-
-    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
-    private static readonly IServiceProvider Services = new ServiceCollection()
-        .AddSingleton<ClusterConnections>()
-        .BuildServiceProvider();
+    private static readonly IServiceProvider Services = new ServiceCollection().BuildServiceProvider();
 
     private static CameraUpstreamResponse Upstream(HttpContent content, HttpStatusCode status = HttpStatusCode.OK)
         => new(new HttpResponseMessage(status) { Content = content });
@@ -151,119 +143,17 @@ public sealed class CameraStreamResultTests
         context.HttpContext.Response.ContentType.Should().Contain("problem+json");
     }
 
-    private sealed class Slot
-    {
-        private readonly Channel<int> renewed = Channel.CreateUnbounded<int>();
-        public int Renewals;
-        public bool Released;
-        public CameraSlotRenewalResult RenewalResult { get; set; } = CameraSlotRenewalResult.Renewed;
-        public FakeTimeProvider Clock { get; } = new();
-
-        public CameraViewerSlot Lease() => new(
-            () =>
-            {
-                renewed.Writer.TryWrite(Interlocked.Increment(ref Renewals));
-                return Task.FromResult(RenewalResult);
-            },
-            () => { Released = true; return Task.CompletedTask; },
-            RenewEvery,
-            Clock);
-
-        public async Task<int> RenewalAfterOnePeriodAsync()
-        {
-            Clock.Advance(RenewEvery);
-            return await renewed.Reader.ReadAsync().AsTask().WaitAsync(HangGuard);
-        }
-    }
-
     [Fact]
-    public async Task Releases_the_slot_when_the_stream_finishes_normally()
-    {
-        var (context, _) = Context();
-        var slot = new Slot();
-
-        await new CameraStreamResult(Upstream(Jpeg([1])), CameraMediaKind.Image, slot.Lease())
-            .ExecuteResultAsync(context);
-
-        slot.Released.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Releases_the_slot_when_the_viewer_disconnects_mid_stream()
+    public async Task A_viewer_who_disconnects_mid_stream_is_not_an_error()
     {
         using var disconnect = new CancellationTokenSource();
         var (context, _) = Context(disconnect.Token);
-        var slot = new Slot();
         var upstream = Upstream(new StreamContent(new BlockingStream(disconnect)));
 
-        var act = async () => await new CameraStreamResult(upstream, CameraMediaKind.Image, slot.Lease())
+        var act = async () => await new CameraStreamResult(upstream, CameraMediaKind.Image)
             .ExecuteResultAsync(context);
 
         await act.Should().NotThrowAsync("a closed tab is not an error");
-        slot.Released.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Keeps_saying_the_viewer_is_still_there_while_the_stream_runs()
-    {
-        using var disconnect = new CancellationTokenSource();
-        var (context, _) = Context(disconnect.Token);
-        var slot = new Slot();
-        var running = new CameraStreamResult(Upstream(new StreamContent(new HeldStream())), CameraMediaKind.Image, slot.Lease())
-            .ExecuteResultAsync(context);
-
-        (await slot.RenewalAfterOnePeriodAsync()).Should().Be(1);
-        (await slot.RenewalAfterOnePeriodAsync()).Should().Be(2);
-        (await slot.RenewalAfterOnePeriodAsync()).Should().Be(3);
-
-        await disconnect.CancelAsync();
-        await running.WaitAsync(HangGuard);
-        slot.Released.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Stops_the_stream_when_a_late_slot_reclaim_is_refused()
-    {
-        using var disconnect = new CancellationTokenSource();
-        var (context, body) = Context(disconnect.Token);
-        var slot = new Slot { RenewalResult = CameraSlotRenewalResult.Refused };
-        var running = new CameraStreamResult(Upstream(new StreamContent(new HeldStream())), CameraMediaKind.Image, slot.Lease())
-            .ExecuteResultAsync(context);
-
-        await slot.RenewalAfterOnePeriodAsync();
-        await running.WaitAsync(HangGuard);
-
-        slot.Renewals.Should().Be(1);
-        slot.Released.Should().BeTrue();
-        body.Length.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task Still_gives_the_slot_back_when_renewing_it_throws()
-    {
-        var (context, _) = Context();
-        var clock = new FakeTimeProvider();
-        var renewalThrew = new TaskCompletionSource();
-        var released = false;
-        var slot = new CameraViewerSlot(
-            () =>
-            {
-                renewalThrew.TrySetResult();
-                return Task.FromException<CameraSlotRenewalResult>(new InvalidOperationException("Redis is having a moment"));
-            },
-            () => { released = true; return Task.CompletedTask; },
-            RenewEvery,
-            clock);
-        var body = new HeldStream();
-        var running = new CameraStreamResult(Upstream(new StreamContent(body)), CameraMediaKind.Image, slot).ExecuteResultAsync(context);
-
-        clock.Advance(RenewEvery);
-        await renewalThrew.Task.WaitAsync(HangGuard);
-        body.End();
-
-        var act = async () => await running.WaitAsync(HangGuard);
-        await act.Should().NotThrowAsync();
-        released.Should().BeTrue();
     }
 
     [Fact]
@@ -323,23 +213,6 @@ public sealed class CameraStreamResultTests
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    [Fact]
-    public async Task Stops_renewing_once_the_stream_is_over()
-    {
-        var (context, _) = Context();
-        var slot = new Slot();
-        var body = new HeldStream();
-        var running = new CameraStreamResult(Upstream(new StreamContent(body)), CameraMediaKind.Image, slot.Lease())
-            .ExecuteResultAsync(context);
-        await slot.RenewalAfterOnePeriodAsync();
-
-        body.End();
-        await running.WaitAsync(HangGuard);
-        slot.Clock.Advance(RenewEvery * 3);
-
-        slot.Renewals.Should().Be(1);
-    }
-
     private sealed class BlockingStream(CancellationTokenSource disconnect) : Stream
     {
         private bool served;
@@ -355,30 +228,6 @@ public sealed class CameraStreamResultTests
 
             await disconnect.CancelAsync();
             await Task.Delay(Timeout.Infinite, cancellationToken);
-            return 0;
-        }
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    }
-
-    private sealed class HeldStream : Stream
-    {
-        private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public void End() => ended.TrySetResult();
-
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
-        {
-            await ended.Task.WaitAsync(cancellationToken);
             return 0;
         }
 

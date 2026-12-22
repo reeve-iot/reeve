@@ -3,7 +3,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Cluster;
@@ -58,7 +57,7 @@ public sealed class ModuleSwapBootAnnouncerTests
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         return new PluginRuntimeRecords(
             new PluginRegistry(new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([])),
-            new NativeBootLedger(), new SafeModeState(false, null), identity, new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()),
+            new NativeBootLedger(), identity, new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()),
             Substitute.For<ISystemClock>(), lifetime);
     }
 }

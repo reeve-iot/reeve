@@ -87,20 +87,11 @@ public sealed class CameraMediaController(
                     StatusCodes.Status400BadRequest, "This route accepts WebSocket connections only"));
             }
 
-            var slotToken = Guid.NewGuid().ToString("N");
-            if (!await slots.TryAcquireAsync(id, slotToken, options.Value.MaxViewers, cancellationToken))
-            {
-                throw new CameraViewerLimitExceededException(id);
-            }
-
+            Response.RegisterForDispose(AcquireViewerSlot(id));
             return Revocable(route, viewerUserId, new CameraWebRtcSocketResult(
                 route,
                 new CameraWebRtcSessionOptions(),
                 webRtc,
-                new CameraViewerSlot(
-                    () => slots.RenewAsync(id, slotToken, options.Value.MaxViewers),
-                    () => slots.ReleaseAsync(id, slotToken),
-                    slots.RenewInterval, clock),
                 loggerFactory.CreateLogger<CameraWebRtcSocketResult>(),
                 viewerIceServers,
                 viewerUserId,
@@ -180,25 +171,9 @@ public sealed class CameraMediaController(
                 return NotFound(CreateProblem(StatusCodes.Status404NotFound, "This camera has no such stream"));
             }
 
-            var slotToken = Guid.NewGuid().ToString("N");
-            if (!await slots.TryAcquireAsync(id, slotToken, options.Value.MaxViewers, cancellationToken))
-            {
-                throw new CameraViewerLimitExceededException(id);
-            }
-
-            try
-            {
-                var upstream = await proxy.OpenAsync(uri, origin.Headers, cancellationToken);
-                return Revocable(route, new CameraStreamResult(upstream, CameraMediaKind.Video, new CameraViewerSlot(
-                    () => slots.RenewAsync(id, slotToken, options.Value.MaxViewers),
-                    () => slots.ReleaseAsync(id, slotToken),
-                    slots.RenewInterval, clock), endsOnShutdown: true));
-            }
-            catch
-            {
-                await slots.ReleaseAsync(id, slotToken);
-                throw;
-            }
+            Response.RegisterForDispose(AcquireViewerSlot(id));
+            var upstream = await proxy.OpenAsync(uri, origin.Headers, cancellationToken);
+            return Revocable(route, new CameraStreamResult(upstream, CameraMediaKind.Video, endsOnShutdown: true));
         }, cancellationToken), cancellationToken);
 
     /// <summary>Answers the one question a failed transport needs answered — is there a viewer slot? —
@@ -208,24 +183,19 @@ public sealed class CameraMediaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public Task<IActionResult> HeadMseStream(Guid id, CancellationToken cancellationToken)
-        => WithOriginAsync(id, async origin =>
+        => WithOriginAsync(id, origin =>
         {
             Response.Headers.CacheControl = "no-store";
             Response.Headers.Pragma = "no-cache";
 
             if (origin.ResolveMseUri() is null)
             {
-                return NotFound(CreateProblem(StatusCodes.Status404NotFound, "This camera has no such stream"));
+                return Task.FromResult<IActionResult>(
+                    NotFound(CreateProblem(StatusCodes.Status404NotFound, "This camera has no such stream")));
             }
 
-            var slotToken = Guid.NewGuid().ToString("N");
-            if (!await slots.TryAcquireAsync(id, slotToken, options.Value.MaxViewers, cancellationToken))
-            {
-                throw new CameraViewerLimitExceededException(id);
-            }
-
-            await slots.ReleaseAsync(id, slotToken);
-            return Ok();
+            AcquireViewerSlot(id).Dispose();
+            return Task.FromResult<IActionResult>(Ok());
         }, cancellationToken);
 
     /// <summary>The same fMP4 the stream route serves, over a socket the client can steer. One viewer
@@ -252,40 +222,20 @@ public sealed class CameraMediaController(
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, "This camera has no such stream"));
         }
 
-        var slotToken = Guid.NewGuid().ToString("N");
-        if (!await slots.TryAcquireAsync(id, slotToken, options.Value.MaxViewers, cancellationToken))
+        Response.RegisterForDispose(AcquireViewerSlot(id));
+        var upstream = await proxy.OpenAsync(uri, origin.Headers, cancellationToken);
+        if ((int)upstream.StatusCode is < 200 or > 299)
         {
-            throw new CameraViewerLimitExceededException(id);
+            upstream.Dispose();
+            return Unavailable();
         }
 
-        CameraUpstreamResponse? upstream = null;
-        try
-        {
-            upstream = await proxy.OpenAsync(uri, origin.Headers, cancellationToken);
-            if ((int)upstream.StatusCode is < 200 or > 299)
-            {
-                upstream.Dispose();
-                upstream = null;
-                await slots.ReleaseAsync(id, slotToken);
-                return Unavailable();
-            }
-
-            return Revocable(route, new CameraSocketStreamResult(
-                upstream,
-                options.Value,
-                new CameraViewerSlot(
-                    () => slots.RenewAsync(id, slotToken, options.Value.MaxViewers),
-                    () => slots.ReleaseAsync(id, slotToken),
-                    slots.RenewInterval, clock),
-                loggerFactory.CreateLogger<CameraSocketStreamResult>()));
-        }
-        catch
-        {
-            upstream?.Dispose();
-            await slots.ReleaseAsync(id, slotToken);
-            throw;
-        }
+        return Revocable(route, new CameraSocketStreamResult(
+            upstream, options.Value, loggerFactory.CreateLogger<CameraSocketStreamResult>()));
     }
+
+    private IDisposable AcquireViewerSlot(Guid id) =>
+        slots.TryAcquire(id, options.Value.MaxViewers) ?? throw new CameraViewerLimitExceededException(id);
 
     private Task<IActionResult> WithEventMediaAsync(
         Guid id,
@@ -310,26 +260,10 @@ public sealed class CameraMediaController(
                 return NotFound(CreateProblem(StatusCodes.Status404NotFound, missingDetail));
             }
 
-            var slotToken = Guid.NewGuid().ToString("N");
-            if (!await slots.TryAcquireAsync(
-                    id, slotToken, options.Value.MaxEventMedia, cancellationToken, CameraSlotBudget.EventMedia))
-            {
-                throw new CameraEventMediaLimitExceededException(id);
-            }
-
-            try
-            {
-                var upstream = await proxy.OpenAsync(uri, origin.Headers, cancellationToken, deadline);
-                return new CameraStreamResult(upstream, kind, new CameraViewerSlot(
-                    () => slots.RenewAsync(id, slotToken, options.Value.MaxEventMedia, CameraSlotBudget.EventMedia),
-                    () => slots.ReleaseAsync(id, slotToken, CameraSlotBudget.EventMedia),
-                    slots.RenewInterval, clock));
-            }
-            catch
-            {
-                await slots.ReleaseAsync(id, slotToken, CameraSlotBudget.EventMedia);
-                throw;
-            }
+            Response.RegisterForDispose(
+                slots.TryAcquire(id, options.Value.MaxEventMedia, CameraSlotBudget.EventMedia)
+                ?? throw new CameraEventMediaLimitExceededException(id));
+            return new CameraStreamResult(await proxy.OpenAsync(uri, origin.Headers, cancellationToken, deadline), kind);
         }, cancellationToken);
     }
 

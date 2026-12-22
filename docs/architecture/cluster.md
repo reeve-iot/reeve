@@ -301,12 +301,12 @@ fallback ([constraint](constraints.md#advisory-locks)). Without the fallback a s
 | Use | Primitive | When the store does not answer |
 |---|---|---|
 | Fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
-| Workflow run slots (`Parallel`, `Queued`), camera viewer and event-media slots | PostgreSQL held slot | Admits |
+| Workflow run slots (`Parallel`, `Queued`) | PostgreSQL held slot | Admits |
 | OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
 Fire de-duplication and cooldowns are best effort, so they are not worth a database write per event. A slot is held by
-a run or a socket on one replica, so it must end at that replica's fence, which only the database's member rows can tell.
+a run on one replica, so it must end at that replica's fence, which only the database's member rows can tell.
 
 The windows are the stated exception to at-most-once. While Redis does not answer,
 `reeve_cluster_redis_policy_uses_total` counts each admission, and a Redis failover that loses a key can admit one event

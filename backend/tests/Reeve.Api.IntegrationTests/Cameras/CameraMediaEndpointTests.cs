@@ -385,6 +385,22 @@ public sealed class CameraMediaEndpointTests : IAsyncLifetime
         await viewers.CancelAsync();
     }
 
+    private async Task<HttpResponseMessage> OpenOnceAdmittedAsync(Guid camera, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var response = await client.GetAsync(
+                $"api/devices/{camera}/camera/stream.mp4", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (response.StatusCode != HttpStatusCode.TooManyRequests)
+            {
+                return response;
+            }
+
+            response.Dispose();
+            await Task.Delay(20, cancellationToken);
+        }
+    }
+
     [Fact]
     public async Task Frees_the_slot_when_the_viewer_disconnects()
     {
@@ -401,10 +417,8 @@ public sealed class CameraMediaEndpointTests : IAsyncLifetime
 
         await leaving.CancelAsync();
         abandoned.Dispose();
-        await WaitUntilAsync(() => workload.OpenStreams == 2, TimeSpan.FromSeconds(20));
 
-        var admitted = await client.GetAsync($"api/devices/{camera}/camera/stream.mp4",
-            HttpCompletionOption.ResponseHeadersRead, staying.Token);
+        var admitted = await OpenOnceAdmittedAsync(camera, staying.Token);
 
         admitted.StatusCode.Should().Be(HttpStatusCode.OK);
         admitted.Dispose();

@@ -26,12 +26,8 @@ internal sealed partial class CameraWebRtcRelay(
 
     private static readonly TimeSpan SessionCloseDeadline = TimeSpan.FromSeconds(10);
 
-    private static readonly TimeSpan RefusalSignalDeadline = TimeSpan.FromSeconds(2);
-
     private readonly TimeSpan keepAlive = keepAliveEvery ?? DefaultKeepAlive;
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
-    private readonly TaskCompletionSource refusalEndSent =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private readonly Channel<CameraSignal> fromCamera = Channel.CreateBounded<CameraSignal>(
         new BoundedChannelOptions(SignalBacklog)
@@ -44,12 +40,10 @@ internal sealed partial class CameraWebRtcRelay(
     public async Task RunAsync(
         ICameraWebRtcSession session,
         ICameraSignalTransport transport,
-        CameraViewerSlot slot,
         CancellationToken cancellationToken,
         ViewerIceServers? viewerIceServers = null)
     {
         using var negotiating = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var renewing = RenewWhileNegotiatingAsync(slot, negotiating);
         var hostEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         try
@@ -73,11 +67,9 @@ internal sealed partial class CameraWebRtcRelay(
         {
             await SwallowAsync(() => negotiating.CancelAsync(), "cancelling").ConfigureAwait(false);
             fromCamera.Writer.TryComplete();
-            await SwallowAsync(() => renewing, "renewal").ConfigureAwait(false);
             await SwallowAsync(
                     () => session.DisposeAsync().AsTask().WaitAsync(SessionCloseDeadline, CancellationToken.None), "session close")
                 .ConfigureAwait(false);
-            await SwallowAsync(slot.ReleaseAsync, "slot release").ConfigureAwait(false);
         }
     }
 
@@ -189,61 +181,12 @@ internal sealed partial class CameraWebRtcRelay(
                 await transport.SendAsync(CameraSignalCodec.Format(signal), cancellationToken)
                     .ConfigureAwait(false);
 
-                if (signal.Kind == CameraSignalKind.End && signal.Reason == "viewer limit")
-                {
-                    refusalEndSent.TrySetResult();
-                }
-
                 if (signal.Kind == CameraSignalKind.End)
                 {
                     hostEnded.TrySetResult();
                     return;
                 }
             }
-        }
-    }
-
-    private async Task RenewWhileNegotiatingAsync(CameraViewerSlot slot, CancellationTokenSource negotiating)
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(slot.RenewEvery, slot.Clock);
-            while (await timer.WaitForNextTickAsync(negotiating.Token).ConfigureAwait(false))
-            {
-                try
-                {
-                    if (await slot.RenewAsync().ConfigureAwait(false) == CameraSlotRenewalResult.Refused)
-                    {
-                        logger.LogInformation("Camera viewer slot renewal refused; ending the session.");
-                        using var refusalTimeout = new CancellationTokenSource(RefusalSignalDeadline, clock);
-                        using var signalDeadline = CancellationTokenSource.CreateLinkedTokenSource(negotiating.Token, refusalTimeout.Token);
-                        try
-                        {
-                            await fromCamera.Writer.WriteAsync(new CameraSignal(
-                                CameraSignalKind.End, Reason: "viewer limit", EndReason: CameraEndReason.Busy),
-                                signalDeadline.Token).ConfigureAwait(false);
-                            await refusalEndSent.Task.WaitAsync(signalDeadline.Token).ConfigureAwait(false);
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            await negotiating.CancelAsync().ConfigureAwait(false);
-                        }
-                        catch (ChannelClosedException)
-                        {
-                            await negotiating.CancelAsync().ConfigureAwait(false);
-                        }
-
-                        return;
-                    }
-                }
-                catch (Exception exception)
-                {
-                    logger.LogDebug(exception, "A camera viewer slot renewal failed.");
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
         }
     }
 

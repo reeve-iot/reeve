@@ -1,5 +1,4 @@
 using Reeve.PluginHost.Protocol.Session;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -7,7 +6,6 @@ internal sealed class PooledWorkPlaces
 {
     private readonly Lock gate = new();
 
-    [SingleNodeState("The calls this process has sent or queued to one of its own pool replicas under each work owner and each work, so a nested block can tell that the places it would wait for are all taken. A peer replica counts its own calls to its own pools, and a restarted process starts with none because its pools ended with it.")]
     private readonly Dictionary<(PoolReplicaId Replica, string Key), int> taken = [];
 
     public Place? TryTake(PoolReplicaId replica, string owner, string work, bool refuseWhenFull)

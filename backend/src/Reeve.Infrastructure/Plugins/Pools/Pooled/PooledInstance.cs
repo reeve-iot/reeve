@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySource, IPluginVersionFact
 {
-    private static readonly InstanceFacts NoFacts = new(null, null, null, null, null, null);
+    private static readonly InstanceFacts NoFacts = new(null, null, null, null);
 
     private static readonly IReadOnlySet<string> NoContracts = new HashSet<string>(StringComparer.Ordinal);
 

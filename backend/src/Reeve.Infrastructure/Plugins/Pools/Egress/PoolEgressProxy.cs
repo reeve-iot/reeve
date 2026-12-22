@@ -3,7 +3,6 @@ using System.Net.Sockets;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Security;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -24,12 +23,11 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
         SsrfGuard guard,
         IOptions<SsrfGuardOptions> guardOptions,
         IOptions<PluginPoolsOptions> poolsOptions,
-        ISafeModeState safeMode,
         TimeProvider timeProvider,
         ILogger<PoolEgressProxy> logger)
     {
         this.logger = logger;
-        if (poolsOptions.Value.EgressProxy is { IsSet: true } configured && !safeMode.IsActive)
+        if (poolsOptions.Value.EgressProxy is { IsSet: true } configured)
         {
             section = configured;
             networkListen = new IPEndPoint(IPAddress.Parse(configured.ListenAddress!), configured.Port!.Value);

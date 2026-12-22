@@ -1000,15 +1000,9 @@ counting. The `camera.motion` state remains what the camera's own plugin reports
 
 ### Viewer limit
 
-Each camera has a concurrent-viewer budget. It is enforced by a distributed slot limiter that admits viewers when
-the database is unavailable. A live stream renews its slot. If it lapses, it can reclaim a free slot, otherwise it
-ends. Snapshots take no slot.
-
-| Transport | When the budget is exceeded |
-| --- | --- |
-| HTTP stream | The response body ends. A `HEAD` probe reports the current budget |
-| Media WebSocket | Closes with status 1008, reason `viewer limit` |
-| WebRTC | Sends an `end` signal with reason `viewer limit`. If it cannot be delivered within 2 s, the session is cancelled |
+Each camera has a concurrent-viewer budget, counted per replica. A viewer over the budget is answered with status 429
+before a stream or a socket opens, on every transport, and a `HEAD` probe reports the current budget. A viewer who was
+admitted keeps the place until the stream ends. Snapshots take no slot.
 
 The Matter bridge exposes a snapshot camera endpoint by default. It exposes the full camera type only when a media
 port and signaller are present. It pulls media through the same access check and viewer budget as a browser.
@@ -1085,10 +1079,11 @@ minutes while it is active and unacknowledged.
 
 - A phone rings once per episode. The first alert it hears rings, even if it joined mid-episode. Later alerts are a
   quiet "nobody has answered yet" notification. The phone remembers the episode, so a restart does not ring again.
-- Only a detection rings: a new episode and the test alarm. Every failure is one quiet notification that follows
-  silent mode and Do Not Disturb, plus a status on the session screen. A problem sounds only the first time it
-  appears. If it comes back, it is shown silently until that room has been problem-free for ten minutes or the
-  session is restarted.
+- A new episode and the test alarm ring. Every failure is first one quiet notification that follows silent mode
+  and Do Not Disturb, plus a status on the session screen. Monitoring that stays broken for 5 minutes rings
+  once, for at most 20 seconds, and says what is wrong in which room; the phone's settings can turn that off. A
+  problem notification sounds only the first time it appears. If it comes back, it is shown silently until that
+  room has been problem-free for ten minutes or the session is restarted.
 - **OK** on a phone stops its ring and removes its notification, and tells the server, which stops the re-alerts.
   The episode itself continues.
 - A member can send a **test alarm** to their own phone. It is rate-limited, never reaches anyone else and is not
@@ -1114,10 +1109,11 @@ optional sound toggle, PTZ for members with device control, a status strip and r
   lock screen.
 - A readiness screen checks notifications, alarm volume, Do Not Disturb, battery optimisation and exact alarms. It
   never blocks Start.
-- Each phone chooses its alarm style, sound, alarm volume and an optional automatic stop time. It is told after
-  twelve hours that the monitor is still on. Alarm volume is 0 to 100 percent, 25 percent after install, set by a
-  slider or typed. It does not change the system alarm volume. At 0 percent the ring only vibrates and readiness
-  warns. The system alarm volume caps the level, and readiness warns when it is lower.
+- Each phone chooses its alarm style, sound, alarm volume, whether broken monitoring rings and an optional
+  automatic stop time. It is told after twelve hours that the monitor is still on. Alarm volume is 0 to 100
+  percent, 25 percent after install, set by a slider or typed. It does not change the system alarm volume. At 0
+  percent the ring only vibrates and readiness warns. The system alarm volume caps the level, and readiness
+  warns when it is lower.
 - If the app is killed or the phone restarts, the phone says once that the monitor stopped. It does not resume by
   itself. Signing out ends every session on the phone.
 - Managers see in the web app who is watching each profile.

@@ -61,7 +61,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
             Mutexes.Install(services);
             ArmedTriggers.Install(services);
             CapturedWarnings.Install(services);
-            ViewerSlots.Install(services);
             FenceSteps.Install(services);
             services.AddSingleton<ITriggerPluginFactory>(new RecordingTriggerFactory());
             services.AddSingleton(Journal);
@@ -72,8 +71,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
     internal UnitJournal Journal { get; } = new();
 
     internal MutexJournal Mutexes { get; } = new();
-
-    internal ViewerSlotJournal ViewerSlots { get; } = new();
 
     internal IReadOnlyList<IServiceProvider> Hosts
     {

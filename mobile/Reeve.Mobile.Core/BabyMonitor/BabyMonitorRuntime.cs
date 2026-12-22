@@ -12,7 +12,6 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
 
     private static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan StillOnEvery = TimeSpan.FromHours(12);
-    private static readonly TimeSpan HubNudgeEvery = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ApiBudget = TimeSpan.FromSeconds(10);
 
     public static readonly TimeSpan NetworkTailBudget = TimeSpan.FromSeconds(6);
@@ -28,7 +27,8 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
     private readonly IWakeLock wakeLock;
     private readonly IBabyMonitorNotifier notifier;
     private readonly TimeProvider timeProvider;
-    private readonly MonitorTimings timings;
+    private volatile MonitorTimings timings;
+    private readonly TimeSpan? lossRingAfter;
     private readonly long origin;
     private readonly DateTimeOffset localAtOrigin;
     private readonly CancellationTokenSource lifetime = new();
@@ -63,7 +63,6 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
     private readonly List<Task> ticks = [];
     private int tickQueued;
     private bool lastLive;
-    private TimeSpan? lastHubNudge;
     private volatile IReadOnlyList<MonitorSessionView> snapshot = [];
     private volatile IReadOnlyList<MonitorSession> sessionList = [];
     private Action? sessionsChanged;
@@ -93,6 +92,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         this.notifier = notifier;
         this.timeProvider = timeProvider;
         this.timings = timings;
+        lossRingAfter = timings.LossRingAfter;
         origin = timeProvider.GetTimestamp();
         localAtOrigin = timeProvider.GetLocalNow();
         heardLoad = new Lazy<Task>(LoadHeardAsync);
@@ -529,8 +529,10 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
                 return;
             }
 
-            var step = BabyMonitorSessionMachine.Reduce(before, input, Now, timings);
+            var anotherRoomRings = sessions.Values.Any(session => session.ProfileId != profileId && session.Ring is not null);
+            var step = BabyMonitorSessionMachine.Reduce(before, input, Now, timings, anotherRoomRings);
             sessions[profileId] = step.Session;
+            TellOtherRooms(step);
             if (step.Session.Lifecycle == MonitorLifecycle.Off)
             {
                 slots.TryRemove(profileId, out _);
@@ -562,6 +564,19 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         }
     }
 
+    private void TellOtherRooms(MonitorStep step)
+    {
+        if (step.Effects.OfType<RingStarted>().FirstOrDefault() is not { } ring)
+        {
+            return;
+        }
+
+        foreach (var id in order.Where(id => id != ring.ProfileId))
+        {
+            sessions[id] = BabyMonitorSessionMachine.AfterRingInAnotherRoom(sessions[id], ring.Kind);
+        }
+    }
+
     private List<BabyMonitorHeardEntry>? RememberHeard(MonitorSession session)
     {
         if (session.Heard is not { } now)
@@ -580,14 +595,14 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
 
     private async Task ApplyAsync(Batch batch)
     {
-        var rings = new List<Guid>();
+        var rings = new List<RingStarted>();
         foreach (var step in batch.Steps)
         {
             RunEffects(step, rings);
         }
 
-        Present(batch.Sessions, rings);
-        await ApplyPlayerAsync(rings.Count, batch.Sessions).ConfigureAwait(false);
+        Present(batch.Sessions, [.. rings.Select(ring => ring.ProfileId)]);
+        await ApplyPlayerAsync(rings, batch.Sessions).ConfigureAwait(false);
 
         if (batch.Running is not null)
         {
@@ -605,7 +620,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         }
     }
 
-    private void RunEffects(MonitorStep step, List<Guid> rings)
+    private void RunEffects(MonitorStep step, List<RingStarted> rings)
     {
         foreach (var effect in step.Effects)
         {
@@ -620,7 +635,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         }
     }
 
-    private void Execute(MonitorEffect effect, MonitorSession session, List<Guid> rings)
+    private void Execute(MonitorEffect effect, MonitorSession session, List<RingStarted> rings)
     {
         switch (effect)
         {
@@ -631,7 +646,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
                 TrackDelete(end);
                 break;
             case RingStarted ring:
-                rings.Add(ring.ProfileId);
+                rings.Add(ring);
                 break;
             case ShowNotice notice:
                 var info = BabyMonitorCopy.Notice(notice.Kind, session.ProfileName, notice.Subject);
@@ -639,7 +654,6 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
                 break;
             case ContactSucceeded:
                 deadMan.Arm(timeProvider.GetUtcNow() + DeadManLead);
-                NudgeHubIfDown();
                 break;
             case SessionStopped stopped:
                 if (stopped.Reason == StopReason.Disabled)
@@ -659,15 +673,15 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
     {
         foreach (var session in list)
         {
-            PresentAlarm(session, ringProfiles);
+            PresentAlarm(session, list, ringProfiles);
         }
 
         PresentProblem(list);
     }
 
-    private void PresentAlarm(MonitorSession session, IReadOnlyCollection<Guid> ringProfiles)
+    private void PresentAlarm(MonitorSession session, IReadOnlyList<MonitorSession> list, IReadOnlyCollection<Guid> ringProfiles)
     {
-        var content = BabyMonitorPresentation.Alarm(session, SlotOf(session.ProfileId), localAtOrigin);
+        var content = BabyMonitorPresentation.Alarm(session, SlotOf(session.ProfileId), localAtOrigin, list);
         appliedAlarms.TryGetValue(session.ProfileId, out var shown);
         if (content is null)
         {
@@ -745,16 +759,16 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         }
     }
 
-    private async Task ApplyPlayerAsync(int ringsStarted, IReadOnlyList<MonitorSession> list)
+    private async Task ApplyPlayerAsync(IReadOnlyList<RingStarted> rings, IReadOnlyList<MonitorSession> list)
     {
         try
         {
-            if (ringsStarted > 0)
+            if (rings.Count > 0)
             {
                 var ringSettings = await ReadSettingsAsync().ConfigureAwait(false);
-                for (var i = 0; i < ringsStarted; i++)
+                foreach (var ring in rings)
                 {
-                    player.Play(ringSettings, timings.RingCap);
+                    player.Play(ring.Kind == RingKind.Lost ? ringSettings with { Sound = AlarmSound.Chime } : ringSettings, timings.CapOf(ring.Kind));
                 }
             }
 
@@ -940,6 +954,12 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
             Guarded(() => notifier.ShowInfo(text.Title, text.Body));
         }
 
+        if (snapshot.Any(view => view.Loss is not null))
+        {
+            var settings = await ReadSettingsAsync().ConfigureAwait(false);
+            timings = timings with { LossRingAfter = settings.RingWhenBroken ? lossRingAfter : null };
+        }
+
         foreach (var id in LiveIds())
         {
             await ProcessAsync(id, new Tick()).ConfigureAwait(false);
@@ -962,41 +982,6 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         {
             Track(() => FeedAllAsync(new ConnectionRestored()));
         }
-    }
-
-    private void NudgeHubIfDown()
-    {
-        if (!sessionService.IsAuthenticated || updates.IsConnected)
-        {
-            return;
-        }
-
-        lock (stateLock)
-        {
-            if (lastHubNudge is { } last && Now - last < HubNudgeEvery)
-            {
-                return;
-            }
-
-            lastHubNudge = Now;
-        }
-
-        Track(async () =>
-        {
-            try
-            {
-                await updates.StartAsync(lifetimeToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                Log("starting the hub failed", ex);
-            }
-
-            if (updates.IsConnected)
-            {
-                await FeedAllAsync(new ConnectionRestored()).ConfigureAwait(false);
-            }
-        });
     }
 
     private async Task FeedAllAsync(MonitorInput input)
@@ -1061,7 +1046,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
     private static MonitorSessionView ViewOf(MonitorSession session) => new(
         session.ProfileId, session.ProfileName, session.Phase, session.Ring?.Kind, session.Loss?.Kind, session.LastState,
         session.OpenEpisodeId, session.LastStop, session.LossLatch,
-        BabyMonitorPresentation.Alarm(session, 0, DateTimeOffset.UnixEpoch) is not null);
+        BabyMonitorPresentation.HasAlarm(session));
 
     private List<Guid> LiveSessionIds() => [.. order.Where(id => sessions[id].Lifecycle != MonitorLifecycle.Off)];
 

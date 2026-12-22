@@ -14,7 +14,6 @@ internal sealed class CameraWebRtcSocketResult(
     CameraMediaRoute route,
     CameraWebRtcSessionOptions options,
     ICameraWebRtcSessionOpener opener,
-    CameraViewerSlot slot,
     ILogger logger,
     IViewerIceServers viewerIceServers,
     Guid userId,
@@ -53,7 +52,7 @@ internal sealed class CameraWebRtcSocketResult(
             relaying = true;
             using var sendLock = new SemaphoreSlim(1, 1);
             using var closing = http.CloseSocketOnShutdown(socket, sendLock, "the replica is shutting down");
-            await relay.RunAsync(session, new WebSocketTransport(socket, sendLock), slot, closing.Token, iceServers)
+            await relay.RunAsync(session, new WebSocketTransport(socket, sendLock), closing.Token, iceServers)
                 .ConfigureAwait(false);
             await CloseQuietlyAsync(socket).ConfigureAwait(false);
         }
@@ -70,14 +69,9 @@ internal sealed class CameraWebRtcSocketResult(
         }
         finally
         {
-            if (!relaying)
+            if (!relaying && session is not null)
             {
-                if (session is not null)
-                {
-                    await session.DisposeAsync().ConfigureAwait(false);
-                }
-
-                await slot.ReleaseAsync().ConfigureAwait(false);
+                await session.DisposeAsync().ConfigureAwait(false);
             }
         }
     }

@@ -7,7 +7,6 @@ using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.PluginHost.Grains;
-using Reeve.Workloads.Abstractions;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -36,10 +35,8 @@ internal sealed class GrainTypeScopes(
 {
     private readonly PooledWorkPlaces places = new();
 
-    [SingleNodeState("The type scopes this process holds open, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its flows and runs ended with it.")]
     private readonly ConcurrentDictionary<Guid, string> held = new();
 
-    [SingleNodeState("The builds this process has had a pool describe and judged to match their declaration. A peer replica judges for itself, and a restarted process asks the pool again on the first scope of each build.")]
     private readonly ConcurrentDictionary<string, bool> judged = new(StringComparer.Ordinal);
 
     public IReadOnlyCollection<string> OpenAssemblyPaths() => [.. held.Values];
