@@ -88,7 +88,7 @@ export async function runHeldProbe(api: APIRequestContext, instanceId: string) {
   const probe = await startAction(api, instanceId, 'probe')
   await waitFor(`no type scope of ${PROBE_TYPE_ID} to be left before the probe step`, async () => {
     const placement = await readPlacement(api, instanceId, PROBE_TYPE_ID)
-    if (placement.connected && placement.scopes.length === 0) {
+    if (placement.settled && placement.scopes.length === 0) {
       return true
     }
     throw new Error(`scopes still active or unknown: ${JSON.stringify(placement)}`)
@@ -109,7 +109,7 @@ export async function runHeldProbe(api: APIRequestContext, instanceId: string) {
         throw new FatalWaitError(`the probe step ended before it was released: ${ended}`)
       }
       const placement = await readPlacement(api, instanceId, PROBE_TYPE_ID)
-      if (placement.connected && placement.instances.length === 1 && placement.scopes.length === 1) {
+      if (placement.settled && placement.instances.length === 1 && placement.scopes.length === 1) {
         return placement
       }
       throw new Error(`placement: ${JSON.stringify(placement)}`)

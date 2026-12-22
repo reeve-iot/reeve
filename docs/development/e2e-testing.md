@@ -414,7 +414,7 @@ one before running.
 | `POST /api/test/clock` | Stops the clock at an absolute instant, body `{ "nowUtc": "…" }` |
 | `POST /api/test/clock/reset` | Makes the clock follow the real time again |
 | `POST /api/test/time/advance?seconds=N` | Stops the clock at its current answer plus `N` seconds |
-| `GET /api/test/pools/{poolId}/placement?instanceId=…&pluginTypeId=…` | Answers which silos of the pool list an activation of the instance (`instances`: empty when it is not activated, two while it moves) and which silos hold type scopes of the type (`scopes`, empty when no step or other scope is open), each with its silo address and IP. 404 when the answering replica is not connected to the pool |
+| `GET /api/test/pools/{poolId}/placement?instanceId=…&pluginTypeId=…` | Answers which silos of the pool list an activation of the instance (`instances`: empty when it is not activated, two while it moves) and which silos hold type scopes of the type (`scopes`, empty when no step or other scope is open), each with its silo address and IP. 404 when the answering replica is not connected to the pool, 503 when a silo or the connection goes away during the read |
 
 `POST /api/workflows/{id}/execute` is not test-only. It runs a workflow without a trigger for any caller holding the
 automation-management permission, and defaults to debug mode so execution logs and step errors are available.

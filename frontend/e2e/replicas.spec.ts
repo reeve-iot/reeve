@@ -138,7 +138,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     await expect
       .poll(async () => {
         const placement = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
-        if (!placement.connected) {
+        if (!placement.settled) {
           return placement.message
         }
         if (placement.instances.length !== 1) {
@@ -156,7 +156,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
       .poll(
         async () => {
           const placement = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
-          if (!placement.connected) {
+          if (!placement.settled) {
             return placement.message
           }
           if (placement.instances.length !== 1 || placement.instances[0].address === host.address) {
@@ -202,7 +202,7 @@ test.describe('a pooled virtual device on a pool of several replicas', () => {
     await expect
       .poll(async () => {
         const placement = await readPlacement(api, instanceId, VIRTUAL_DEVICES_TYPE_ID)
-        if (!placement.connected) {
+        if (!placement.settled) {
           return placement.message
         }
         const { instances } = placement

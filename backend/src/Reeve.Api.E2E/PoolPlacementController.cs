@@ -1,7 +1,9 @@
 using System.Net;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Orleans;
 using Orleans.Runtime;
+using Orleans.Runtime.Messaging;
 using Reeve.Api.Http;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.PluginHost.Grains;
@@ -18,6 +20,8 @@ public sealed record PoolPlacementResponse(IReadOnlyList<SiloPlacement> Instance
 [NoResponseCompression]
 public sealed class PoolPlacementController(IPoolClientRoster roster) : ControllerBase
 {
+    private const string MembershipChanging = "The pool's membership is changing";
+
     [HttpGet("{poolId}/placement")]
     public async Task<ActionResult<PoolPlacementResponse>> Placement(
         string poolId, [FromQuery] Guid instanceId, [FromQuery] string pluginTypeId)
@@ -30,7 +34,24 @@ public sealed class PoolPlacementController(IPoolClientRoster roster) : Controll
 
         var instanceGrain = pool.Client.GetGrain<IPluginInstanceGrain>(instanceId).GetGrainId();
         var scopeType = pool.Client.GetGrain<ITypeScopeGrain>(ScopeKeys.Of(pluginTypeId, Guid.Empty)).GetGrainId().Type;
-        var statistics = await pool.Client.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics();
+        DetailedGrainStatistic[] statistics;
+        try
+        {
+            statistics = await pool.Client.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics();
+        }
+        catch (OrleansMessageRejectionException)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, MembershipChanging);
+        }
+        catch (ConnectionFailedException)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, MembershipChanging);
+        }
+        catch (TimeoutException)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, MembershipChanging);
+        }
+
         var instances = statistics
             .Where(statistic => statistic.GrainId == instanceGrain)
             .Select(statistic => Of(statistic.SiloAddress))
