@@ -124,8 +124,8 @@ replica, or after the replica runs again. Nothing is resumed, because the versio
 installed or the previous one still is. An update that had reached its containers is not interrupted: another replica
 goes on with it.
 
-An interrupted uninstall says "Uninstall it again." When the uninstall had already removed the records, the type is gone
-and the second uninstall answers 404. Its stored artifact can stay behind in object storage.
+An interrupted uninstall says "If the plugin is still listed, uninstall it again." When the uninstall had already removed
+the records, the type is gone from the list and only its stored artifact can stay behind in object storage.
 
 ## Updates that change containers
 
@@ -305,8 +305,7 @@ shows the same code and text. A refused install changes nothing: the version bef
 
 ### The state of the installation
 
-`approve` and `reject` of a parked auto-update use the same codes. They answer 422 for `no_plugin_pool`,
-`install_pool_required` and `install_pool_differs`.
+`approve` and `reject` of a parked auto-update use the same codes and statuses.
 
 | Code | HTTP | Meaning | What to do |
 |---|---|---|---|
