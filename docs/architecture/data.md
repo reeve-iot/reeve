@@ -451,7 +451,7 @@ explicitly in the user-deletion path; their snapshots cascade, and neither remov
 A second, read-only context (`ReeveReadDbContext`) may be bound to a lagging replica. It is registered without a
 migrations assembly, so it can never drive schema changes, it inherits the same model, so drift between the two is
 impossible, and it reuses the primary's model instance through a shared model cache key, so the process holds one
-model. A save on it is refused. Every migrated service takes it as an optional trailing constructor parameter and falls
+model. A save on it is refused. Every service that reads history or statistics takes it as an optional trailing constructor parameter and falls
 back to the primary when it is absent: unset the replica connection and everything works with no code change.
 
 Routing is decided at the context type, not per query: one context per request cannot route individual queries, and
@@ -461,8 +461,7 @@ authentication handlers write then re-read inside the same request, so a per-req
 |---|---|
 | analytics and hourly aggregate queries | everything else |
 | device and location history, automation execution history | every get-by-id and detail read |
-| utility aggregation, preview, meter and tariff reads | personal dashboards and tab configuration |
-| browse-style collection lists: devices, scenes, rooms, shared dashboards | the automation list, the household home read |
+| utility aggregation and preview | every list of configuration: devices, scenes, rooms, dashboards, automations, meters, tariffs |
 
 **Read-only is not replica-safe.** Token revocation, one-time-code replay protection and session role sync are
 read-only, but a stale answer is a security defect, not a stale read; authentication, authorization, security and

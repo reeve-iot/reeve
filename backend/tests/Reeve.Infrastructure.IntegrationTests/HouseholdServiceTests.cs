@@ -43,7 +43,7 @@ public sealed class HouseholdServiceTests
     {
         authService ??= Substitute.For<IAuthorizationService>().SeeingEveryDevice();
         return new HouseholdService(
-            dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(), TestDeviceAccess.SessionCaller(), null, notifier,
+            dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), HomeConfigs.Writer(), TestDeviceAccess.SessionCaller(), notifier,
             freshness is null ? null : Options.Create(freshness));
     }
 

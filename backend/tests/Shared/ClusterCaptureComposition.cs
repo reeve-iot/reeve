@@ -21,6 +21,10 @@ using Reeve.Infrastructure.Repositories.Reconciling;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
+using Reeve.Infrastructure.ObjectStorage.Providers;
+using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Security.Reconciling;
+using Reeve.Infrastructure.Utility.Reconciling;
 
 namespace Reeve.Tests.Shared;
 
@@ -52,6 +56,9 @@ public static class ClusterCaptureComposition
         services.AddGenerationReaders();
         services.AddConfigView<IndexesConfig>(IndexesReconciler.Type);
         services.AddFeatureConfig<IndexesConfig>(FeatureKeys.Indexes);
+        services.AddConfigView<EgressAllowlistSnapshot>(EgressReconciler.Type);
+        services.AddConfigView<ObjectStorageConfig>(ObjectStorageReconciler.Type);
+        services.AddConfigView<UtilityMeterState>(UtilityMeterReconciler.Type);
         services.TryAddSingleton<MatterBridgeStateSignal>();
         return services.AddReeveClusterCapture();
     }

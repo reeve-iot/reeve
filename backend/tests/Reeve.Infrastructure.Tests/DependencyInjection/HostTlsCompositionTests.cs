@@ -40,6 +40,7 @@ public sealed class HostTlsCompositionTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddEmptyDatabaseConfigViews();
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
         services.RemoveAll<IConnectionMultiplexer>();

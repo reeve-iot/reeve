@@ -2,11 +2,10 @@ using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol.Session;
+using Reeve.Application.Generations;
 using Reeve.Application.Scenes;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Automations.Blocks;
-using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
@@ -17,8 +16,7 @@ internal sealed partial class MatterBridgeSceneActivation(
     MatterBridgeOptions options,
     IPluginHostServices hostServices,
     IServiceScopeFactory scopeFactory,
-    IClusterGenerations generations,
-    IClusterScopeAccessor scopes,
+    IConfigView<MatterBridgeState> matter,
     Action ensureOwner,
     MatterBridgeLinkSender sender,
     CancellationTokenSource linkStop,
@@ -38,13 +36,7 @@ internal sealed partial class MatterBridgeSceneActivation(
             throw new InvalidOperationException("Matter bridge requires the 'scenes.control' capability.");
     }
 
-    private bool IsSceneExported(Guid sceneId)
-    {
-        using (scopes.BeginBackground())
-        {
-            return generations.TryPin()?.Get<MatterBridgeState>(MatterBridgeReconciler.Type).ExportedScenes.ContainsKey(sceneId) ?? false;
-        }
-    }
+    private bool IsSceneExported(Guid sceneId) => matter.TryGet()?.ExportedScenes.ContainsKey(sceneId) ?? false;
 
     private async Task HandleSceneActivateAsync(MatterBridgeSceneActivate activate)
     {

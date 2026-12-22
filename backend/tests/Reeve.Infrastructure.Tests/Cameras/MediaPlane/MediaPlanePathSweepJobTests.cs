@@ -3,10 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cameras.MediaPlane;
-using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Tests.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Tests.Cluster.Units;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -39,9 +37,7 @@ public sealed class MediaPlanePathSweepJobTests
 
     private readonly CountingTime time = new();
     private readonly Sweeps sweeps = new();
-    private readonly FakeGenerationStore generations = new();
-
-    public MediaPlanePathSweepJobTests() => generations.Publish((MediaPlaneReconciler.Type, "switches as loaded"));
+    private readonly FakeConfigView<StoredMediaPlaneSwitches> switches = new(new(WebRtc: true, Fmp4: true, Transcoding: true));
 
     private MediaPlanePathSweepJob Job()
     {
@@ -50,7 +46,7 @@ public sealed class MediaPlanePathSweepJobTests
         return new MediaPlanePathSweepJob(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             NullLogger<MediaPlanePathSweepJob>.Instance,
-            generations,
+            switches,
             time);
     }
 
@@ -98,7 +94,7 @@ public sealed class MediaPlanePathSweepJobTests
 
         sweeps.Runs.Should().Be(1, "nothing was applied, so the sweep waits for its interval, and the clock has not moved");
 
-        generations.Publish((MediaPlaneReconciler.Type, "webrtc and fmp4 off"));
+        switches.Publish(new(WebRtc: false, Fmp4: false, Transcoding: true));
         await UntilAsync(() => sweeps.Runs == 2, "applying the write woke the sweep without the hour passing");
 
         await run.LoseAsync();
@@ -107,26 +103,12 @@ public sealed class MediaPlanePathSweepJobTests
     [Fact]
     public async Task A_write_applied_while_a_sweep_runs_brings_another_sweep_at_once()
     {
-        sweeps.During = () => generations.Publish((MediaPlaneReconciler.Type, "applied mid-sweep"));
+        sweeps.During = () => switches.Publish(new(WebRtc: false, Fmp4: true, Transcoding: true));
         var run = new OwnedJobRun<MediaPlanePathSweepJob>(Job(), time, MediaPlanePathSweepJob.Key);
 
         await UntilAsync(() => sweeps.Runs == 2, "the sweep that may have read the old switches is followed by one that reads the new");
 
         await run.LoseAsync();
-    }
-
-    [Fact]
-    public async Task A_change_to_another_type_does_not_wake_the_sweep()
-    {
-        var run = new OwnedJobRun<MediaPlanePathSweepJob>(Job(), time, MediaPlanePathSweepJob.Key);
-        await UntilAsync(() => sweeps.Runs == 1 && time.Timers >= 1, "the first sweep ran");
-
-        generations.Publish(("device", "a device renamed"));
-        generations.Publish((MediaPlaneReconciler.Type, "a switch applied after it"));
-        await UntilAsync(() => sweeps.Runs >= 2, "the switch write woke the sweep");
-        await run.LoseAsync();
-
-        sweeps.Runs.Should().Be(2, "the other type's change brought no sweep of its own");
     }
 
     [Fact]

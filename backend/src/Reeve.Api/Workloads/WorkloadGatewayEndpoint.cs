@@ -179,7 +179,6 @@ public static partial class WorkloadGatewayEndpoint
             tokenInfo.ExpiresAtUtc,
             sink,
             observation,
-            context.RequestServices.GetRequiredService<IConfigActionRunner>(),
             time,
             logger);
 

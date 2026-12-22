@@ -235,4 +235,4 @@ between two readings (more than half is a reset, less is counted as no use).
 - Unsatisfiable validity windows are rejected.
 - Asking explicitly for a missing tariff plan answers 404.
 - Unit spellings live in one table shared by consumption and the device-model scan, which folds `m³` and `µg/m³` superscripts.
-- Reads go to the read replica when one is configured.
+- Consumption and cost reads go to the read replica when one is configured; meters and tariffs are read from the primary.

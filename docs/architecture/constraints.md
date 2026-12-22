@@ -772,7 +772,8 @@ that acts on it.
 ### Security-sensitive reads stay on the primary
 
 The read-only context bound to a lagging replica is injected only into services classified replica-safe:
-analytics, device and location history, utility aggregation and high-volume browse listings. Authentication,
+analytics, device and location history and utility aggregation. Lists of configuration (devices, rooms, scenes,
+dashboards, meters, tariffs) read the primary, so a list shows a change its writer just saved. Authentication,
 authorization, security and rate-limiting reads, and every read-after-create, go to the primary. A revoked token
 or stale permission served from a lagging replica is a security defect.
 
@@ -983,15 +984,15 @@ Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveA
 A request reads configuration-derived state through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, which answers the request's pinned generation. A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table, outside any generation.
 
 - `Current` answers the state and throws `ConfigurationNotLoadedException` while the replica has none. `Changed` is raised within about a second after the replica installed another state of that type, the first one included, and not when another type changed.
-- Background code that acts on that state runs one action per `IConfigActionRunner.TryRunAsync` call, which pins a generation and skips the action when the replica does not serve.
+- Background code reads the views directly and does nothing while `TryGet` answers null, which it does while the replica does not serve.
 - Readers that cannot skip, such as the ingest sink or the egress guard, read a singleton installed through `TryActivate`. Inside `TryActivate` only a reference swap or a dictionary write runs, and a view read there throws.
 - A view read outside every scope (workflow blocks, scripting, plugin facades) is an action of its own, so two such reads may answer different generations.
-- A component built from several state types takes one pin, builds from it, installs through `DeferredActivation.ActivateAcrossTypes` and rebuilds on a new generation of any input type. A deferred walk covers every key of its type, never only the changed ones.
-- Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>`, `IFeatureConfig<>` or `IConfigActionRunner`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
+- A component built from several state types takes each state once at the start of a build, passes the objects on, runs one build at a time and builds again after `Changed` of any input type. A deferred walk covers every key of its type, never only the changed ones.
+- Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>` or `IFeatureConfig<>`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
 - The plugin health view combines the pool assignment with the pool directory's live state, which no pin covers, so it
   reads the assignment through `IPoolAssignments`, which answers the applied generation as the generation guard reads
   it, and not through a view pinned to the request.
-- Work that lives for a long-lived request's lifetime is not that request. A WebSocket's receive and heartbeat loops, and the loops of an object built lazily inside the request (an ingest sink, its push queue, a repeater), start with execution-context flow suppressed, so they carry no request scope and no pin from admission. Each inbound frame of such a socket that is dispatched (heartbeat, ack, close and hello frames are handled before dispatch) is one `IConfigActionRunner.TryRunAsync` action, except a command response, which is dispatched outside the runner so that it completes its command while the replica does not serve.
+- Work that lives for a long-lived request's lifetime is not that request. A WebSocket's receive and heartbeat loops, and the loops of an object built lazily inside the request (an ingest sink, its push queue, a repeater), start with execution-context flow suppressed, so they carry no request scope and no pin from admission.
 - `GetInputPlugin` and `GetOutputPlugin` answer the ambient scope's pin, so they do not tell whether an instance runs. Use `IsInstanceRunning`, or the start's own answer (`StartInstanceWithResultAsync`).
 
 ### A configuration write is answered once every serving replica has applied it
@@ -1071,7 +1072,7 @@ The directory `Plugins:CustomPluginsDirectory` names belongs to one replica, and
 
 A release is installed by a rolling update when every build in the fleet is inside its window. A full-stop release, and a jump from a build below the release's `ReeveRollFrom`, stop every replica of the previous release before any replica of the new one starts. A replica refuses to start while a member outside its window holds a lease.
 
-The window is the exact build unless the build stamps `ReeveRollFrom` in `backend/Directory.Build.props`. That widens it to every build at or above that version by SemVer precedence, build metadata ignored. `ReeveRollFrom` is a plain `X.Y.Z` without leading zeros and not above `<Version>`, or `Reeve.Api.csproj` fails the build. A prerelease whose core equals `ReeveRollFrom` is built without it, with the exact window and no version floor. Rolling is supported only while the cluster library's mixed-version harness and the host roll harness are green for the window, and the rules in this section are followed.
+The window is the exact build unless the build stamps `ReeveRollFrom` in `backend/Directory.Build.props`. That widens it to every build at or above that version by SemVer precedence, build metadata ignored. `ReeveRollFrom` is a plain `X.Y.Z` without leading zeros and not above `<Version>`, or `Reeve.Api.csproj` fails the build. A prerelease whose core equals `ReeveRollFrom` is built without it, with the exact window and no version floor. Rolling is supported only while the cluster library's mixed-version harness is green for the window and the rules in this section are followed.
 
 The check runs before the first migration, in the migration job too. A refusal exits with code 76 and records its reason in the replica's boot-state row behind the prefix `[window] ` without counting a failure.
 
@@ -1130,14 +1131,13 @@ A replacement is a new name, gated, and the old one goes by a contract step. A r
 slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. An
 owned-unit kind whose work no build needs any more is the exception: it is removed without a step, because the placer
 places a kind only on replicas that register it. Replicas of the earlier release keep it among themselves until the roll
-ends, and its row in `reeve_cluster.owned` stays behind. The host roll harness (see [end-to-end
-testing](../development/e2e-testing.md)) covers a mixed fleet and lists such a kind as removed (`REMOVED_UNIT_KINDS`).
+ends, and its row in `reeve_cluster.owned` stays behind.
 
 ### Releases and libraries
 
 The SemVer core of a host build is `<Version>` in `backend/Directory.Build.props`. A release build takes its version from the tag without the `v`, and the release commit raises the core. Builds that share a core must be able to roll among themselves, so a change that is not additive lands in a release commit and is tagged. A hotfix release is cut from `main`, never from an older tag. A deployment names one released chart version from OCI, which fixes the chart and every image.
 
-The cluster library keeps one release of overlap, so a window spans at most two adjacent releases of it. A library bump is measured against the library version of the build `ReeveRollFrom` names. When the library's notes do not say that jump rolls, the host release sets `ReeveRollFrom` to its own core. A bump of the workflow or workloads library inside a window needs the host roll harness green across that window, otherwise the release is a full stop.
+The cluster library keeps one release of overlap, so a window spans at most two adjacent releases of it. A library bump is measured against the library version of the build `ReeveRollFrom` names. When the library's notes do not say that jump rolls, the host release sets `ReeveRollFrom` to its own core. A bump of the workflow or workloads library is a full stop unless the library's notes say that the jump rolls.
 
 ## Testing conventions
 

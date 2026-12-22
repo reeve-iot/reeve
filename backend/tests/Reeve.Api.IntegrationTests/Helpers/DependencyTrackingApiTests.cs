@@ -265,7 +265,7 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
             sb.Append(" workerPaused=").Append(worker.PauseForTest);
             sb.Append(" evalsForHelper=").Append(worker.GetEvaluationsForHelper(helperId));
             sb.Append(" totalEvals=").Append(worker.TotalEvaluations);
-            sb.Append(" resolvedDeviceName=").Append(await ReeveApiFactory.ReadDeviceNameAsync(_factory.Services, deviceId) ?? "<null>");
+            sb.Append(" resolvedDeviceName=").Append(ReeveApiFactory.ReadDeviceName(_factory.Services, deviceId) ?? "<null>");
 
             using var scope = _factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();

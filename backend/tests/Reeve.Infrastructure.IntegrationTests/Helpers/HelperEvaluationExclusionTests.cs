@@ -6,17 +6,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Helpers;
-using Reeve.Application.Generations;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers.Reconciling;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using ReeveWorkflow.Core.Expressions;
 using Xunit;
 
@@ -145,28 +142,16 @@ public sealed class HelperEvaluationExclusionTests
     {
         var queue = Substitute.For<IHelperEvaluationQueue>();
         var clock = new TestClock(Now);
-        var generations = new FakeGenerationStore();
-        generations.Publish((HelperReconciler.Type, HelperState.Load([], [])),
-            (DeviceReconciler.Type, DeviceState.Load([])));
-        var view = new HelperGraphView(generations,
-            new HelperGraphs(queue, clock, NullLogger<HelperGraphs>.Instance));
+        var graphs = new HelperGraphs(new FakeConfigView<HelperState>(HelperState.Load([], [])),
+            new FakeConfigView<DeviceState>(DeviceState.Load([])), queue, clock, NullLogger<HelperGraphs>.Instance);
         return new HelperEvaluationWorker(
             queue,
             services.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             clock,
             Options.Create(new HelpersOptions()),
-            new InlineActionRunner(), view, new ServingPhase(),
+            graphs, new ServingPhase(),
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
-    }
-
-    private sealed class InlineActionRunner : IConfigActionRunner
-    {
-        public async Task<bool> TryRunAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken)
-        {
-            await action(cancellationToken);
-            return true;
-        }
     }
 
     private sealed class ServingPhase : IReplicaPhase

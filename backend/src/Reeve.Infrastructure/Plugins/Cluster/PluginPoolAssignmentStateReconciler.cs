@@ -19,6 +19,7 @@ public sealed class PluginPoolAssignmentStateReconciler(ReconcileDbContextFactor
 
     internal ReconcileResult ResultOf(PluginPoolAssignmentState state, PluginPoolAssignmentState? previous = null) => new(state)
     {
-        Deferred = (_, superseded) => ((Func<Task>)(() => services.GetRequiredService<IPluginPoolAssignmentConvergence>().RunAsync(superseded))).AroundAsync(services),
+        Deferred = (_, superseded) => ((Func<Task>)(() => ((Func<Task<bool>>)(() => services.GetRequiredService<IPluginPoolAssignmentConvergence>().RunAsync(superseded)))
+            .UntilSettledAsync(superseded))).AroundAsync(services),
     };
 }

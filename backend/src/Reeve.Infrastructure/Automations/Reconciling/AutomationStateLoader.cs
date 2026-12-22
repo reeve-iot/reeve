@@ -8,11 +8,11 @@ internal static class AutomationStateLoader
     internal static async Task<(List<AutomationRow> Automations, List<TriggerRow> Triggers)> LoadAsync(
         ReeveDbContext db, CancellationToken cancellationToken)
     {
-        var automations = await db.Automations.AsNoTracking()
+        var automations = await db.Automations.AsNoTracking().OrderBy(row => row.Id)
             .Select(row => new AutomationRow(
                 row.Id, row.IsEnabled, row.WorkflowId, row.InputParametersJson, row.IsDebugMode, row.CreatedByUserId))
             .ToListAsync(cancellationToken);
-        var triggers = await db.AutomationTriggers.AsNoTracking()
+        var triggers = await db.AutomationTriggers.AsNoTracking().OrderBy(row => row.Id)
             .Select(row => new TriggerRow(row.Id, row.AutomationId, row.TriggerTypeId, row.ConfigurationJson, row.IsEnabled))
             .ToListAsync(cancellationToken);
         return (automations, triggers);

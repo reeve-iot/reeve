@@ -1,23 +1,19 @@
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Configuration;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.RuntimeSettings;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.ObjectStorage.Providers;
 
 public sealed class ObjectStorageProviderRuntimeTests
 {
-    private static ObjectStorageProviderCatalog EmptyCatalog() => new();
+    private static ObjectStorageProviderCatalog EmptyCatalog() => new(new SettableConfigView<ObjectStorageConfig>(), ManagedFeatureSet.None);
 
     private static ObjectStorageConfig ListOf(params ObjectStorageProviderDefinition[] providers) =>
         new([ObjectStorageProviderDefinition.BuiltInDatabase, .. providers]);
@@ -36,42 +32,29 @@ public sealed class ObjectStorageProviderRuntimeTests
         NullLoggerFactory.Instance);
 
     [Fact]
-    public async Task The_deferred_step_installs_the_list_it_reconciled_while_its_generation_is_current()
+    public void The_catalog_follows_the_stored_list_after_the_one_installed_at_startup()
     {
-        var catalog = EmptyCatalog();
-        var reconciler = new ObjectStorageReconciler(
-            new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>()),
-            catalog,
-            ManagedFeatureSet.None,
-            new RuntimeSettingsEncryptor(new EphemeralDataProtectionProvider()),
-            NullLogger<ObjectStorageReconciler>.Instance);
-        var state = ListOf(S3("cold"));
-        var generation = new FakeGenerationStore().Publish((ObjectStorageReconciler.Type, state));
+        var stored = new SettableConfigView<ObjectStorageConfig>();
+        var catalog = new ObjectStorageProviderCatalog(stored, ManagedFeatureSet.None);
+        catalog.Install(ListOf(S3("boot")));
+        var next = ListOf(S3("cold"));
 
-        await reconciler.ResultOf(state).Deferred!(generation, CancellationToken.None);
+        stored.Set(next);
 
-        catalog.Current.Should().BeSameAs(state);
-        catalog.Find("cold").Should().NotBeNull();
+        catalog.Current.Should().BeSameAs(next);
     }
 
     [Fact]
-    public async Task The_deferred_step_installs_nothing_once_a_newer_generation_superseded_its_list()
+    public void A_managed_list_is_not_replaced_by_the_stored_one()
     {
-        var catalog = EmptyCatalog();
-        var reconciler = new ObjectStorageReconciler(
-            new ReconcileDbContextFactory(Options.Create(new ClusterOptions()), Substitute.For<IServiceProvider>()),
-            catalog,
-            ManagedFeatureSet.None,
-            new RuntimeSettingsEncryptor(new EphemeralDataProtectionProvider()),
-            NullLogger<ObjectStorageReconciler>.Instance);
-        var store = new FakeGenerationStore();
-        var older = ListOf(S3("old"));
-        var generation = store.Publish((ObjectStorageReconciler.Type, older));
-        store.Publish((ObjectStorageReconciler.Type, ListOf(S3("new"))));
+        var stored = new SettableConfigView<ObjectStorageConfig>();
+        var catalog = new ObjectStorageProviderCatalog(stored, new ManagedFeatureSet([FeatureKeys.ObjectStorage]));
+        var declared = ListOf(S3("declared"));
+        catalog.Install(declared);
 
-        await reconciler.ResultOf(older).Deferred!(generation, CancellationToken.None);
+        stored.Set(ListOf(S3("stored")));
 
-        catalog.Find("old").Should().BeNull();
+        catalog.Current.Should().BeSameAs(declared);
     }
 
     [Fact]
@@ -79,7 +62,6 @@ public sealed class ObjectStorageProviderRuntimeTests
     {
         var reconciler = new ObjectStorageReconciler(
             null!,
-            EmptyCatalog(),
             new ManagedFeatureSet([FeatureKeys.ObjectStorage]),
             new RuntimeSettingsEncryptor(new EphemeralDataProtectionProvider()),
             NullLogger<ObjectStorageReconciler>.Instance);
@@ -87,7 +69,6 @@ public sealed class ObjectStorageProviderRuntimeTests
         var result = await reconciler.ReconcileAsync(null!, CancellationToken.None);
 
         result.State.Should().BeOfType<ObjectStorageConfig>().Which.Providers.Select(p => p.Name).Should().Equal("db");
-        result.Deferred.Should().BeNull();
     }
 
     [Fact]

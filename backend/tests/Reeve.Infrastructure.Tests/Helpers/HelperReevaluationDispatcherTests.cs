@@ -209,13 +209,10 @@ public sealed class HelperReevaluationDispatcherTests
     }
 
     [Fact]
-    public async Task A_snapshot_with_dependents_dispatches_nothing_when_the_pin_is_refused()
+    public async Task A_snapshot_dispatches_nothing_before_the_configuration_is_loaded()
     {
         var registry = new HelperGraphTestState();
-        registry.SetDependencies(Guid.NewGuid(), new HashSet<string>(StringComparer.Ordinal) { "device:kitchen:temperature" });
         var deviceId = Guid.NewGuid();
-        registry.Name(deviceId, "kitchen");
-        registry.RefusePins = true;
         var queue = new TestQueue();
         var stateFeed = new StubStateFeed();
         var dispatcher = BuildDispatcher(stateFeed, registry, queue);
@@ -223,48 +220,7 @@ public sealed class HelperReevaluationDispatcherTests
 
         await stateFeed.PublishAsync(new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow), CancellationToken.None);
 
-        registry.Runner.Calls.Should().Be(1);
         queue.EnqueuedRequests.Should().BeEmpty();
-        await dispatcher.StopAsync(CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task A_snapshot_dispatches_from_the_pinned_generation()
-    {
-        var registry = new HelperGraphTestState();
-        var pinnedHelper = Guid.NewGuid();
-        var currentHelper = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        registry.Name(deviceId, "kitchen");
-        registry.SetDependencies(pinnedHelper, new HashSet<string>(StringComparer.Ordinal) { "device:kitchen:temperature" });
-        registry.PinnedGeneration = registry.CurrentGeneration;
-        registry.SetDependencies(pinnedHelper, new HashSet<string>(StringComparer.Ordinal) { "device:pantry:temperature" });
-        registry.SetDependencies(currentHelper, new HashSet<string>(StringComparer.Ordinal) { "device:kitchen:temperature" });
-        var queue = new TestQueue();
-        var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, queue);
-        await dispatcher.StartAsync(CancellationToken.None);
-
-        await stateFeed.PublishAsync(new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow), CancellationToken.None);
-
-        queue.EnqueuedRequests.Select(r => r.HelperId).Should().Equal(pinnedHelper);
-        await dispatcher.StopAsync(CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task A_snapshot_without_dependents_takes_no_pin()
-    {
-        var registry = new HelperGraphTestState();
-        registry.SetDependencies(Guid.NewGuid(), new HashSet<string>(StringComparer.Ordinal) { "device:kitchen:temperature" });
-        var deviceId = Guid.NewGuid();
-        registry.Name(deviceId, "garage");
-        var stateFeed = new StubStateFeed();
-        var dispatcher = BuildDispatcher(stateFeed, registry, new TestQueue());
-        await dispatcher.StartAsync(CancellationToken.None);
-
-        await stateFeed.PublishAsync(new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow), CancellationToken.None);
-
-        registry.Runner.Calls.Should().Be(0);
         await dispatcher.StopAsync(CancellationToken.None);
     }
 
@@ -578,9 +534,6 @@ public sealed class HelperReevaluationDispatcherTests
         new HelperReevaluationDispatcher(
             stateFeed,
             registry.Graphs,
-            registry.View,
-            registry.Generations,
-            registry.Runner,
             queue,
             TestHelperMetrics.Create(),
             clock ?? _clock,

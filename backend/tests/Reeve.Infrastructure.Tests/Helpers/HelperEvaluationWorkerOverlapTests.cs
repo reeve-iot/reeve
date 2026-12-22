@@ -49,7 +49,6 @@ public sealed class HelperEvaluationWorkerOverlapTests : IAsyncLifetime
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             _clock,
             Options.Create(new HelpersOptions()),
-            new InlineConfigActionRunner(),
             HelperWorkerTestGraphs.Empty(_clock, Substitute.For<IHelperEvaluationQueue>()),
             new ServingReplicaPhase(),
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);

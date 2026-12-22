@@ -35,7 +35,8 @@ Upgrading:
   ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
 
 - **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
-  process that stops gracefully move to a surviving replica with their build, generation and drain. The pool process's
+  process that stops gracefully move to a surviving replica with their build, generation and drain, and the stopping
+  replica waits up to 13 s for the moves before it announces its stop. The pool process's
   exit bound is now 25 s, so a workload's termination grace period must be longer (Kubernetes' default of 30 s is).
   The pool silo runs Orleans' distributed grain directory, so a stopping silo does not end the activations of the others
   ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).

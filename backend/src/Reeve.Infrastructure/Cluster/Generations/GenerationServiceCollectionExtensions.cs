@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Application.Generations;
 using Reeve.Cluster;
 
@@ -9,7 +8,6 @@ public static class GenerationServiceCollectionExtensions
 {
     public static IServiceCollection AddGenerationReaders(this IServiceCollection services)
     {
-        services.TryAddSingleton<IConfigActionRunner, ConfigActionRunner>();
         services.AddHostedService<ConfigViewChangeService>();
         return services;
     }

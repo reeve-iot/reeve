@@ -637,8 +637,7 @@ selected build of an installed type that has no signing information is refused.
   never removes its target or the version it replaced.
 - An install or uninstall on one replica is in effect on all serving replicas once the write is acknowledged, or
   within `Plugins:TypeCatchUpTimeout` (20 s by default) for an artifact still being pulled. A failed or retryable
-  apply is retried after `Plugins:TypeCatchUpRetryDelay`, with doubling delays up to
-  `Plugins:TypeCatchUpRetryMaxDelay`. An invalid artifact, a directory newer than the uninstall and a missing or
+  apply is retried after 1, 5 and 15 seconds and then every 60 seconds. An invalid artifact, a directory newer than the uninstall and a missing or
   bundled install root are refused with a warning and wait for an operator.
 - When installs are kept apart from the image, a plugin type with no installation record is not loaded and its
   files are removed at boot. Bundled plugins are exempt. A boot that cannot read the installation records fails

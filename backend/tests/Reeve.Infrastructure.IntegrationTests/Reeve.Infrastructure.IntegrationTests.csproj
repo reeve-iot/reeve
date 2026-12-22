@@ -56,6 +56,7 @@
   <ItemGroup>
     <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />
     <Compile Include="..\Shared\FakeReplicaRequests.cs" Link="Shared\FakeReplicaRequests.cs" />
+    <Compile Include="..\Shared\SiloPorts.cs" Link="Shared\SiloPorts.cs" />
     <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
@@ -90,6 +91,7 @@
     <Compile Include="..\Shared\FakeClusterBus.cs" Link="Shared\FakeClusterBus.cs" />
     <Compile Include="..\Shared\FakeRedisClaims.cs" Link="Shared\FakeRedisClaims.cs" />
     <Compile Include="..\Shared\WindowClaimRig.cs" Link="Shared\WindowClaimRig.cs" />
+    <Compile Include="..\Shared\SettableConfigView.cs" Link="Shared\SettableConfigView.cs" />
     <Compile Include="..\Shared\IngestViewCaching.cs" Link="Shared\IngestViewCaching.cs" />
     <Compile Include="..\Shared\GateAnnouncementFakes.cs" Link="Shared\GateAnnouncementFakes.cs" />
     <Compile Include="..\Shared\NoAlertSubscriberGrants.cs" Link="Shared\NoAlertSubscriberGrants.cs" />
@@ -138,6 +140,7 @@
     <Compile Include="..\Shared\Fakes\FakeAlertSubscriberSlots.cs" Link="Shared\Fakes\FakeAlertSubscriberSlots.cs" />
     <Compile Include="..\Shared\Fakes\TestMeterFactory.cs" Link="Shared\Fakes\TestMeterFactory.cs" />
     <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />
+    <Compile Include="..\Shared\Fakes\FakeConfigView.cs" Link="Shared\Fakes\FakeConfigView.cs" />
     <Compile Include="..\Shared\Fakes\AccessViews.cs" Link="Shared\Fakes\AccessViews.cs" />
     <Compile Include="..\Shared\Fakes\FakeDeviceView.cs" Link="Shared\Fakes\FakeDeviceView.cs" />
     <Compile Include="..\Shared\Fakes\FakeGenerationStore.cs" Link="Shared\Fakes\FakeGenerationStore.cs" />

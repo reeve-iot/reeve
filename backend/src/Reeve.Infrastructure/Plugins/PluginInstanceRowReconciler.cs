@@ -11,7 +11,7 @@ namespace Reeve.Infrastructure.Plugins;
 public interface IPluginInstanceRowReconciler
 {
     Task<PluginInstanceRowOutcome> ReconcileFromStateAsync(
-        PluginInstanceState state, long readSeq, Func<Guid, bool> stillCurrent, CancellationToken cancellationToken);
+        PluginInstanceState state, Func<Guid, bool> stillCurrent, CancellationToken cancellationToken);
 }
 
 public readonly record struct PluginInstanceRowOutcome(int Acted, int Failed = 0);
@@ -96,11 +96,12 @@ internal sealed partial class PluginInstanceRowReconciler(
     private readonly SemaphoreSlim passLock = new(1, 1);
 
     public async Task<PluginInstanceRowOutcome> ReconcileFromStateAsync(
-        PluginInstanceState state, long readSeq, Func<Guid, bool> stillCurrent, CancellationToken cancellationToken)
+        PluginInstanceState state, Func<Guid, bool> stillCurrent, CancellationToken cancellationToken)
     {
         await passLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            var readSeq = instances.NextReadSequence();
             var pending = instances.PendingStarts();
             var candidates = pending.Concat(instances.RunningRevisions().Select(revision => revision.InstanceId))
                 .Concat(instances.FaultedNotRunning()).Distinct().ToList();

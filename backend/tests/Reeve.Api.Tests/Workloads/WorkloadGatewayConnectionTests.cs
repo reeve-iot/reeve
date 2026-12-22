@@ -26,7 +26,7 @@ public sealed class WorkloadGatewayConnectionTests
 
     private static WorkloadGatewayConnection NewConnection(
         FakeWebSocket socket, IWorkloadSessionSink sink, DateTimeOffset? expiry = null, TimeProvider? time = null)
-        => new(socket, Instance, Guid.NewGuid(), Hello(), Now, expiry, sink, NoObservationSession.Instance, new FakeConfigActionRunner(), time ?? new FakeTimeProvider(), NullLogger.Instance);
+        => new(socket, Instance, Guid.NewGuid(), Hello(), Now, expiry, sink, NoObservationSession.Instance, time ?? new FakeTimeProvider(), NullLogger.Instance);
 
     [Fact]
     public void LastActivityUtc_is_initialized_to_the_connect_time()
@@ -259,7 +259,7 @@ public sealed class WorkloadGatewayConnectionTests
         observation.TryBufferAsync(default!, default, default!).ReturnsForAnyArgs(new ValueTask<bool>(false));
         observation.EnterDispatchAsync(default).ReturnsForAnyArgs(new ValueTask<IDisposable>(lease));
         var connection = new WorkloadGatewayConnection(
-            socket, Instance, Guid.NewGuid(), Hello(), Now, null, sink, observation, new FakeConfigActionRunner(), time, NullLogger.Instance);
+            socket, Instance, Guid.NewGuid(), Hello(), Now, null, sink, observation, time, NullLogger.Instance);
         socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
         var receive = connection.ReceiveLoopAsync(() => Now, _ => Task.CompletedTask, CancellationToken.None);
         await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));

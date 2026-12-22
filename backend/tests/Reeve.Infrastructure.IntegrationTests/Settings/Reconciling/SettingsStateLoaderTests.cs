@@ -122,7 +122,6 @@ public sealed class SettingsStateLoaderTests
     private static async Task<EgressAllowlistSnapshot> LoadEgressAsync(SnapshotPass pass)
     {
         var reconciler = new EgressReconciler(pass.Contexts,
-            new EgressAllowlistProvider(),
             Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, NullLogger<EgressReconciler>.Instance);
         return (EgressAllowlistSnapshot)(await reconciler.ReconcileAsync(pass.ContextFor(EgressReconciler.Type), CancellationToken.None)).State;
     }

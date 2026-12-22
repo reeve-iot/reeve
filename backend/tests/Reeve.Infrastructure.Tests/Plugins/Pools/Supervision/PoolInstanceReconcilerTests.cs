@@ -591,14 +591,14 @@ public sealed class PoolInstanceReconcilerTests
     public async Task A_committed_instance_change_leads_to_an_ensure_before_the_thirty_second_tick_and_again_when_its_convergence_ends_even_in_failure()
     {
         var convergence = Substitute.For<IPluginInstanceConvergence>();
-        var gate = new TaskCompletionSource();
-        convergence.RunAsync(Arg.Any<PluginConfig>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
+        var gate = new TaskCompletionSource<bool>();
+        convergence.RunAsync(Arg.Any<PluginConfig>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
         var services = new ServiceCollection()
             .AddSingleton(convergence)
             .AddSingleton<IPooledInstances>(new PooledInstances(generations, registry, proxies, signal, resets, Substitute.For<IPoolOperations>(), () => Reeve.Tests.Shared.NoPoolClients.Instance, clock))
             .BuildServiceProvider();
         var state = new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [instance] = new(Type, true, 2) }.ToFrozenDictionary());
-        var result = new PluginInstanceStateReconciler(null!, services).ResultOf(state, 1, true);
+        var result = new PluginInstanceStateReconciler(null!, services).ResultOf(state);
         var reconciler = Reconciler();
         await reconciler.StartAsync(CancellationToken.None);
         try

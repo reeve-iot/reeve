@@ -43,7 +43,7 @@ public sealed class WorkloadGatewayObservationTests
         });
 
     private WorkloadGatewayConnection NewConnection(FakeSocket socket, IObservationSession observation, IWorkloadSessionSink? sink = null) =>
-        new(socket, Instance, Guid.NewGuid(), Hello(), Now, null, sink ?? new RecordingSink(_timeline), observation, new FakeConfigActionRunner(), TimeProvider.System, NullLogger.Instance);
+        new(socket, Instance, Guid.NewGuid(), Hello(), Now, null, sink ?? new RecordingSink(_timeline), observation, TimeProvider.System, NullLogger.Instance);
 
     private static Task DrainAsync(WorkloadGatewayConnection connection, Func<DateTimeOffset>? clock = null) =>
         connection.ReceiveLoopAsync(clock ?? (() => Now), _ => Task.CompletedTask, CancellationToken.None);
@@ -427,7 +427,6 @@ public sealed class WorkloadGatewayObservationTests
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton<ISystemClock>(new FixedClock());
-        services.AddSingleton<Reeve.Application.Generations.IConfigActionRunner>(new FakeConfigActionRunner());
         services.AddSingleton<IWorkloadSessionRegistry>(registry);
         services.AddSingleton<IWorkloadSessionSink>(sink ?? new RecordingSink(_timeline));
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadGatewayOptions { ServerPingSeconds = 3600 }));

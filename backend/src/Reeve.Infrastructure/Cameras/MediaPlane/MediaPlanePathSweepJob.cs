@@ -1,7 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Generations;
 using Reeve.Cluster;
-using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster.Units;
 
 namespace Reeve.Infrastructure.Cameras.MediaPlane;
@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Cameras.MediaPlane;
 public sealed class MediaPlanePathSweepJob(
     IServiceScopeFactory scopeFactory,
     ILogger<MediaPlanePathSweepJob> logger,
-    IClusterGenerations generations,
+    IConfigView<StoredMediaPlaneSwitches> switches,
     TimeProvider time) : IOwnedJob
 {
     public const string Key = "media-plane-path-sweep";
@@ -18,12 +18,14 @@ public sealed class MediaPlanePathSweepJob(
 
     internal static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(1);
 
+    private CancellationTokenSource change = new();
+
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
-        var (again, changed) = await RunSweepTickAsync(context, stop).ConfigureAwait(false);
-
+        switches.Changed += OnSwitchesChanged;
         try
         {
+            var (again, changed) = await RunSweepTickAsync(context, stop).ConfigureAwait(false);
             while (!stop.IsCancellationRequested)
             {
                 await WaitAsync(again ? RetryInterval : SweepInterval, changed, stop).ConfigureAwait(false);
@@ -33,11 +35,17 @@ public sealed class MediaPlanePathSweepJob(
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
         }
+        finally
+        {
+            switches.Changed -= OnSwitchesChanged;
+        }
     }
+
+    private void OnSwitchesChanged() => _ = Interlocked.Exchange(ref change, new CancellationTokenSource()).CancelAsync();
 
     internal async Task<(bool Again, CancellationToken Changed)> RunSweepTickAsync(OwnedContext context, CancellationToken cancellationToken)
     {
-        var changed = generations.Current?.Superseded(MediaPlaneReconciler.Type) ?? CancellationToken.None;
+        var changed = Volatile.Read(ref change).Token;
         try
         {
             using var scope = scopeFactory.CreateScope();

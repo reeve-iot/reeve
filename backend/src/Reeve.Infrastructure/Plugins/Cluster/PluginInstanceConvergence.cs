@@ -1,7 +1,4 @@
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Runtime;
 
@@ -9,7 +6,7 @@ namespace Reeve.Infrastructure.Plugins.Cluster;
 
 public interface IPluginInstanceConvergence
 {
-    Task RunAsync(PluginConfig config, long readSeq, bool membershipChanged, CancellationToken superseded);
+    Task<bool> RunAsync(PluginConfig config, CancellationToken superseded);
 }
 
 internal interface IPluginInstanceStarter
@@ -24,47 +21,40 @@ internal sealed class PluginInstanceConvergence(
     IPluginInstanceRowReconciler rowReconciler,
     IPluginInstanceStarter starter,
     PluginRuntimeRecords runtimeRecords,
-    IOptions<PluginsOptions> options,
-    TimeProvider timeProvider,
-    ILogger<PluginInstanceConvergence> logger,
-    IHostApplicationLifetime lifetime) : IPluginInstanceConvergence
+    ILogger<PluginInstanceConvergence> logger) : IPluginInstanceConvergence
 {
     public const string AggregateType = "plugin_instance";
 
-    public async Task RunAsync(PluginConfig config, long readSeq, bool membershipChanged, CancellationToken superseded)
+    private PluginInstanceState? announced;
+
+    public async Task<bool> RunAsync(PluginConfig config, CancellationToken superseded)
     {
-        try
-        {
-            using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(superseded, lifetime.ApplicationStopping);
-            if (!await runtimeRecords.WaitForBootAsync(interrupted.Token).ConfigureAwait(false))
-                return;
+        if (!await runtimeRecords.WaitForBootAsync(superseded).ConfigureAwait(false))
+            return true;
 
-            if (membershipChanged)
-                runtimeRecords.NoteTargetableMayHaveChanged();
-
-            var state = config.Instances;
-            await DeferredWorkRetry.RunAsync(_ => WalkAsync(state, readSeq, interrupted.Token), options.Value, timeProvider, interrupted.Token)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (superseded.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested)
+        if (config.Instances.MembershipDiffers(announced))
         {
+            runtimeRecords.NoteTargetableMayHaveChanged();
+            announced = config.Instances;
         }
+
+        return await WalkAsync(config.Instances, superseded).ConfigureAwait(false);
     }
 
-    private async Task<bool> WalkAsync(PluginInstanceState state, long readSeq, CancellationToken interrupted)
+    private async Task<bool> WalkAsync(PluginInstanceState state, CancellationToken superseded)
     {
-        var retry = false;
+        var settled = true;
         bool StillCurrent(Guid id) =>
             view.TryGet() is { } current
             && ReferenceEquals(current.Instances.KeyState(id), state.KeyState(id));
 
-        var outcome = await rowReconciler.ReconcileFromStateAsync(state, readSeq, StillCurrent, interrupted).ConfigureAwait(false);
-        retry |= outcome.Failed > 0;
+        var outcome = await rowReconciler.ReconcileFromStateAsync(state, StillCurrent, superseded).ConfigureAwait(false);
+        settled &= outcome.Failed == 0;
 
         var enabled = state.Rows.Where(row => row.Value.IsEnabled).Select(row => (row.Key, row.Value.PluginTypeId)).ToList();
         var needingStart = starter.SelectInstancesNeedingRecovery(enabled);
         if (needingStart.Count == 0)
-            return retry;
+            return settled;
         foreach (var id in needingStart)
         {
             if (!StillCurrent(id))
@@ -76,12 +66,12 @@ internal sealed class PluginInstanceConvergence(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                retry = true;
+                settled = false;
                 logger.LogWarning(ex, "Plugin instance convergence: requesting the start of instance {InstanceId} failed; trying again later.", id);
             }
         }
 
-        return retry;
+        return settled;
     }
 
     private async Task ObserveStartAsync(Guid instanceId, Task<PluginInstanceManager.LaneAnswer> completion)

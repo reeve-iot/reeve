@@ -13,7 +13,7 @@ namespace Reeve.Infrastructure.Tests;
 
 public sealed class CronTriggerTests
 {
-    private readonly HomeConfigProvider _homeConfig = new();
+    private readonly HomeConfigProvider _homeConfig = HomeConfigs.Provider();
 
     [Fact]
     public void ComputeNextOccurrence_WithWarsawZone_FiresAtLocalSevenAm_NotUtc()

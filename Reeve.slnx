@@ -22,6 +22,7 @@
     <Project Path="backend/tests/Reeve.Api.E2E.Tests/Reeve.Api.E2E.Tests.csproj" />
     <Project Path="backend/tests/Reeve.Application.Tests/Reeve.Application.Tests.csproj" />
     <Project Path="backend/tests/Reeve.Domain.Tests/Reeve.Domain.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.Failure.IntegrationTests/Reeve.Failure.IntegrationTests.csproj" />
     <Project Path="backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj" />
     <Project Path="backend/tests/Reeve.Infrastructure.Tests/Reeve.Infrastructure.Tests.csproj" />
     <Project Path="backend/tests/Reeve.PluginHost.Protocol.Tests/Reeve.PluginHost.Protocol.Tests.csproj" />

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol;
@@ -8,16 +9,15 @@ using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Infrastructure.Cluster;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Generations;
+using Reeve.Infrastructure.Authorization.Reconciling;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge.Link;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
-using IDeviceAccessChangeSource = Reeve.Application.Devices.IDeviceAccessChangeSource;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge;
 
@@ -26,14 +26,13 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     private const string NotStartedMessage = "The Matter bridge integration is not started.";
 
     private readonly IMatterBridgeLinkGate linkGate;
-    private readonly IDeviceAccessChangeSource accessChangeSource;
+    private readonly MatterBridgeViews views;
+    private readonly IConfigView<AccessState> access;
     private readonly MatterBridgeStateSignal stateSignal;
     private readonly IMatterBridgeInboundFrameRelay inboundFrameRelay;
     private readonly ILogger<MatterBridgeIntegrationHost> logger;
     private readonly MatterBridgeLinkSupervisor supervisor;
     private readonly MatterBridgeConfigReconcileLoop configLoop;
-
-    private IDisposable? accessChangeSubscription;
 
     private IDisposable? stateSignalSubscription;
 
@@ -55,9 +54,10 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         IMatterBridgeLiveStateRelay liveStateRelay,
         IMatterBridgeButtonPressRelay buttonPressRelay,
         IMatterBridgeLiveStateReader liveStateReader,
-        IDeviceAccessChangeSource accessChangeSource,
-        IClusterGenerations generations,
-        IClusterScopeAccessor scopes,
+        IConfigView<MatterBridgeState> matter,
+        IConfigView<DeviceState> devices,
+        IConfigView<AccessState> access,
+        IConfigView<PluginConfig> plugins,
         MatterBridgeStateSignal stateSignal,
         DomainMetrics metrics,
         ILogger<MatterBridgeIntegrationHost> logger,
@@ -67,7 +67,8 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     {
         this.linkGate = linkGate;
         this.inboundFrameRelay = inboundFrameRelay;
-        this.accessChangeSource = accessChangeSource;
+        this.access = access;
+        views = new MatterBridgeViews(matter, devices, plugins);
         this.stateSignal = stateSignal;
         this.logger = logger;
         var time = timeProvider ?? TimeProvider.System;
@@ -77,11 +78,12 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             new MatterBridgeLinkFactory.Relays(sessionChannel, liveStateRelay, buttonPressRelay, liveStateReader),
             new MatterBridgeLinkFactory.Services(
                 serviceScopeFactory, loggerFactory, hostServicesFactory, systemUserResolver, systemClock, metrics, systemAlertBus),
-            new MatterBridgeLinkFactory.Cluster(linkGate, generations, scopes),
+            linkGate,
+            views,
             RebuildIfLinkedAsync,
             time,
             logger);
-        supervisor = new MatterBridgeLinkSupervisor(linkGate, generations, scopes, factory.BuildLinkAsync, logger);
+        supervisor = new MatterBridgeLinkSupervisor(linkGate, views, factory.BuildLinkAsync, logger);
         configLoop = new MatterBridgeConfigReconcileLoop(
             supervisor.ReconcilePassAsync, time, configReconcileInterval ?? TimeSpan.FromSeconds(30), logger);
     }
@@ -156,8 +158,10 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     {
         linkGate.Bind(ct => supervisor.EnterLinkAsync(ct), supervisor.ExitLinkAsync);
 
-        accessChangeSubscription = accessChangeSource.Subscribe(OnAccessChanged);
-        stateSignalSubscription = stateSignal.Subscribe(OnStateChanged);
+        views.Matter.Changed += OnLinkInputChanged;
+        views.Devices.Changed += OnExposureInputChanged;
+        access.Changed += OnExposureInputChanged;
+        stateSignalSubscription = stateSignal.Subscribe(OnLinkInputChanged);
 
         inboundFrameSubscription = inboundFrameRelay.Subscribe(OnForwardedInboundFrameAsync);
 
@@ -165,12 +169,12 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         return Task.CompletedTask;
     }
 
-    private void OnAccessChanged() => supervisor.Link?.RequestRebuild();
+    private void OnExposureInputChanged() => supervisor.Link?.OnExposureInputChanged();
 
-    private void OnStateChanged()
+    private void OnLinkInputChanged()
     {
         configLoop.Wake();
-        supervisor.Link?.RequestRebuild();
+        OnExposureInputChanged();
     }
 
     public void OnBridgeSessionOpened()
@@ -199,7 +203,9 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         {
             return;
         }
-        try { accessChangeSubscription?.Dispose(); } catch { }
+        views.Matter.Changed -= OnLinkInputChanged;
+        views.Devices.Changed -= OnExposureInputChanged;
+        access.Changed -= OnExposureInputChanged;
         try { stateSignalSubscription?.Dispose(); } catch { }
         try { inboundFrameSubscription?.Dispose(); } catch { }
         supervisor.MarkStopped();
@@ -252,6 +258,9 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         private readonly SemaphoreSlim rebuildSignal = new(0, 1);
         private int rebuildRequested;
+        private int resendRequested;
+        private volatile string? sentExposure;
+        private long sentExposureAt;
         private Task? rebuildLoop;
         private bool started;
 
@@ -269,8 +278,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             IMatterBridgeLiveStateRelay liveStateRelay,
             IMatterBridgeButtonPressRelay pressRelay,
             IMatterBridgeLiveStateReader liveStateReader,
-            IClusterGenerations generations,
-            IClusterScopeAccessor scopes,
+            MatterBridgeViews views,
             Action ensureOwner,
             Func<bool> isOwner,
             DomainMetrics metrics,
@@ -296,12 +304,12 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             presses = new MatterBridgeButtonPressDelivery(
                 () => PressesOpen, isOwner, () => TimeProvider, metrics, delivery, sender, sequence, logger);
             exposure = new MatterBridgeExposureBuilder(
-                options, () => GrantState, () => DeviceRead, generations, scopes, liveStateReader, sequence, delivery);
+                options, () => GrantState, () => DeviceRead, views, liveStateReader, sequence, delivery);
             commissioning = new MatterBridgeCommissioning(
                 () => LinkActive, scopeFactory, systemClock, sessionChannel, sender, cts, () => TimeProvider, logger);
             commands = new MatterBridgeCommandHandler(options, hostServices, ensureOwner, sender, cts, logger);
             camera = new MatterBridgeCameraRequests(options, scopeFactory, systemClock, sender, cts, logger);
-            scenes = new MatterBridgeSceneActivation(options, hostServices, scopeFactory, generations, scopes, ensureOwner, sender, cts, logger);
+            scenes = new MatterBridgeSceneActivation(options, hostServices, scopeFactory, views.Matter, ensureOwner, sender, cts, logger);
 
             stateHandler = HandleTypedStateAsync;
             eventHandler = presses.HandleDeviceEventAsync;
@@ -339,6 +347,12 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         internal void RequestRebuild()
         {
+            Volatile.Write(ref resendRequested, 1);
+            OnExposureInputChanged();
+        }
+
+        internal void OnExposureInputChanged()
+        {
             Volatile.Write(ref rebuildRequested, 1);
             try
             {
@@ -367,10 +381,13 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                 }
 
                 Interlocked.Exchange(ref rebuildRequested, 0);
+                var resend = Interlocked.Exchange(ref resendRequested, 0) != 0
+                    || periodic
+                    || TimeProvider.GetElapsedTime(sentExposureAt) >= PeriodicRebuildInterval;
                 rebuildSignal.Wait(0);
                 try
                 {
-                    var installed = await RebuildOnceAsync(token).ConfigureAwait(false);
+                    var installed = await RebuildOnceAsync(token, resend).ConfigureAwait(false);
                     if (installed && initialHealPending)
                     {
                         initialHealPending = false;
@@ -389,15 +406,23 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             }
         }
 
-        internal async Task<bool> RebuildOnceAsync(CancellationToken ct)
+        internal async Task<bool> RebuildOnceAsync(CancellationToken ct, bool resend = true)
         {
             if (!LinkActive) return false;
             var snapshot = await exposure.BuildAndInstallAsync(ct).ConfigureAwait(false);
             if (snapshot is null) return false;
-            await sender.SendCommandAsync(
+            var content = JsonSerializer.Serialize(snapshot with { Revision = 0, SequenceNumber = null });
+            if (!resend && content == sentExposure) return true;
+            sentExposure = null;
+            var sent = await sender.SendCommandAsync(
                 MatterBridgeCommandKinds.ExposeSnapshot,
                 MatterBridgeSessionFrames.CreateExposeSnapshotCommand(snapshot),
                 snapshot, ct).ConfigureAwait(false);
+            if (sent)
+            {
+                sentExposure = content;
+                sentExposureAt = TimeProvider.GetTimestamp();
+            }
 
             ResetContentDedupBaseline();
             return true;
@@ -408,6 +433,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         internal void HealOnSessionOpened()
         {
             if (Volatile.Read(ref disposed) != 0) return;
+            sentExposure = null;
             try
             {
                 var token = cts.Token;

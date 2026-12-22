@@ -7,15 +7,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Integrations.MatterBridge.Link;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
-using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.IntegrationTests.Cluster;
 using Reeve.Infrastructure.Integrations.MatterBridge;
@@ -44,7 +41,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
 
         var ownerLiveRelay = new MatterBridgeLiveStateRelay(ownerBus, NullLogger<MatterBridgeLiveStateRelay>.Instance);
         var ingestLiveRelay = new MatterBridgeLiveStateRelay(ingestBus, NullLogger<MatterBridgeLiveStateRelay>.Instance);
-        await using var ownerLink = BuildLink(ownerRead, owner.Generations, new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), ownerLiveRelay);
+        await using var ownerLink = BuildLink(ownerRead, owner.Views, new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), ownerLiveRelay);
         var frames = new List<MatterBridgeStateMessage>();
         var firstFrame = new TaskCompletionSource<MatterBridgeStateMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondFrame = new TaskCompletionSource<MatterBridgeStateMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -68,11 +65,11 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Guid.Parse(BridgeSystemUser));
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         await using var forwarder = new MatterBridgeLiveStateForwarder(
-            ingestFeed, NewEventFeed(), ingestLiveRelay, new InertMatterBridgeButtonPressRelay(), NewIdentity("ingest"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ingestClient, ingestRead.Generations,
-            Substitute.For<IClusterScopeAccessor>(), new MatterBridgeStateSignal(), factory, resolver, time,
+            ingestFeed, NewEventFeed(), ingestLiveRelay, new InertMatterBridgeButtonPressRelay(), NewIdentity("ingest"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ingestClient, ingestRead.Views.Matter, ingestRead.Views.Devices,
+            new MatterBridgeStateSignal(), factory, resolver, time,
             NullLogger<MatterBridgeLiveStateForwarder>.Instance);
         await forwarder.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => ingestRead.VisibleReadCount() >= 1 && ingestRead.MetadataReadCount() >= 1);
+        await WaitUntilAsync(() => ingestRead.VisibleReadCount() >= 1);
         var captured = DateTimeOffset.UtcNow;
         var on = State(true);
         await ingestFeed.PublishAsync(Snapshot(deviceId, captured), on,
@@ -110,7 +107,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
 
         var ownerLiveRelay = new MatterBridgeLiveStateRelay(ownerBus, NullLogger<MatterBridgeLiveStateRelay>.Instance);
         var ingestLiveRelay = new MatterBridgeLiveStateRelay(ingestBus, NullLogger<MatterBridgeLiveStateRelay>.Instance);
-        await using var ownerLink = BuildLink(ownerRead, owner.Generations, new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), ownerLiveRelay);
+        await using var ownerLink = BuildLink(ownerRead, owner.Views, new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), ownerLiveRelay);
         var frames = new List<MatterBridgeStateMessage>();
         var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ownerLink.SetPublishObserverForTest((kind, payload) =>
@@ -129,17 +126,16 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         var resolver = Substitute.For<IPluginSystemUserResolver>();
         resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Guid.Parse(BridgeSystemUser));
         await using var forwarder = new MatterBridgeLiveStateForwarder(
-            ingestFeed, NewEventFeed(), ingestLiveRelay, new InertMatterBridgeButtonPressRelay(), NewIdentity("ingest"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ingestClient, ingestRead.Generations,
-            Substitute.For<IClusterScopeAccessor>(), new MatterBridgeStateSignal(), HostServicesFactory(ingestRead.Access), resolver,
+            ingestFeed, NewEventFeed(), ingestLiveRelay, new InertMatterBridgeButtonPressRelay(), NewIdentity("ingest"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ingestClient, ingestRead.Views.Matter, ingestRead.Views.Devices,
+            new MatterBridgeStateSignal(), HostServicesFactory(ingestRead.Access), resolver,
             new FakeTimeProvider(DateTimeOffset.UtcNow), NullLogger<MatterBridgeLiveStateForwarder>.Instance);
         await forwarder.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => ingestRead.VisibleReadCount() >= 1 && ingestRead.MetadataReadCount() >= 1);
+        await WaitUntilAsync(() => ingestRead.VisibleReadCount() >= 1);
         await Task.Delay(30);
         await ingestFeed.PublishAsync(Snapshot(deviceId, DateTimeOffset.UtcNow), State(true), new(deviceId, 1), CancellationToken.None);
         await Task.Delay(150);
         relayed.Task.IsCompleted.Should().BeFalse("the publisher's cached exposure set excludes this device");
         ingestRead.VisibleReadCount().Should().BeGreaterThan(0);
-        ingestRead.MetadataReadCount().Should().BeGreaterThan(0);
         frames.Should().BeEmpty();
 
         await forwarder.StopAsync(CancellationToken.None);
@@ -161,8 +157,8 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         var resolver = Substitute.For<IPluginSystemUserResolver>();
         resolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Guid.Parse(BridgeSystemUser));
         await using var forwarder = new MatterBridgeLiveStateForwarder(feed, NewEventFeed(), new MatterBridgeLiveStateRelay(bus, NullLogger<MatterBridgeLiveStateRelay>.Instance),
-            new InertMatterBridgeButtonPressRelay(), NewIdentity("idle"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ClientAnswering(MatterBridgeLinkHolder.None), read.Generations,
-            Substitute.For<IClusterScopeAccessor>(), new MatterBridgeStateSignal(), HostServicesFactory(read.Access), resolver, new FakeTimeProvider(DateTimeOffset.UtcNow),
+            new InertMatterBridgeButtonPressRelay(), NewIdentity("idle"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(), ClientAnswering(MatterBridgeLinkHolder.None), read.Views.Matter, read.Views.Devices,
+            new MatterBridgeStateSignal(), HostServicesFactory(read.Access), resolver, new FakeTimeProvider(DateTimeOffset.UtcNow),
             NullLogger<MatterBridgeLiveStateForwarder>.Instance);
         await forwarder.StartAsync(CancellationToken.None);
         await Task.Delay(150);
@@ -267,7 +263,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
 
         var owner = ReadFor(deviceId, exposed: true, deviceType: "SceneController");
         var ownerEvents = NewEventFeed();
-        var ownerLink = BuildLink(owner.Access, owner.Generations, new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
+        var ownerLink = BuildLink(owner.Access, owner.Views, new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new InertMatterBridgeLiveStateRelay(), new MatterBridgeButtonPressRelay(ownerBus, NullLogger<MatterBridgeButtonPressRelay>.Instance),
             ownerEvents);
         var frames = new List<MatterBridgeStateMessage>();
@@ -289,12 +285,12 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), ingestEvents,
             new InertMatterBridgeLiveStateRelay(), new MatterBridgeButtonPressRelay(ingestBus, NullLogger<MatterBridgeButtonPressRelay>.Instance),
             NewIdentity("ingest"), TestDomainMetrics.Create(), Substitute.For<IMatterBridgeLinkGate>(), Substitute.For<IMatterBridgeIntegrationHost>(),
-            ClientAnswering(new MatterBridgeLinkHolder(holder, holder == MatterBridgeHolderKind.None ? null : "owner")), ingest.Generations,
-            Substitute.For<IClusterScopeAccessor>(), new MatterBridgeStateSignal(), HostServicesFactory(ingest.Access), resolver,
+            ClientAnswering(new MatterBridgeLinkHolder(holder, holder == MatterBridgeHolderKind.None ? null : "owner")), ingest.Views.Matter, ingest.Views.Devices,
+            new MatterBridgeStateSignal(), HostServicesFactory(ingest.Access), resolver,
             TimeProvider.System, NullLogger<MatterBridgeLiveStateForwarder>.Instance);
         await forwarder.StartAsync(CancellationToken.None);
         if (holder == MatterBridgeHolderKind.Elsewhere)
-            await WaitUntilAsync(() => ingest.VisibleReadCount() >= 1 && ingest.MetadataReadCount() >= 1);
+            await WaitUntilAsync(() => ingest.VisibleReadCount() >= 1);
         await Task.Delay(50);
         return new PressWorld
         {
@@ -325,7 +321,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         predicate().Should().BeTrue();
     }
 
-    private static MatterBridgeIntegrationHost.RunningLink BuildLink(IDeviceReadAccess read, IClusterGenerations generations,
+    private static MatterBridgeIntegrationHost.RunningLink BuildLink(IDeviceReadAccess read, MatterBridgeViews views,
         InfrastructureTypedDeviceStateFeed feed, IMatterBridgeLiveStateRelay relay, IMatterBridgeButtonPressRelay? pressRelay = null,
         InfrastructureDeviceEventFeed? eventFeed = null)
     {
@@ -338,12 +334,12 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         return new MatterBridgeIntegrationHost.RunningLink(
             new MatterBridgeOptions(true, "integration", Guid.Parse(BridgeSystemUser)), new TestHostServices(read, scenes),
             Substitute.For<IServiceScopeFactory>(), clock, null!, events, feed, relay, pressRelay ?? new InertMatterBridgeButtonPressRelay(),
-            Substitute.For<IMatterBridgeLiveStateReader>(), generations, Substitute.For<IClusterScopeAccessor>(),
+            Substitute.For<IMatterBridgeLiveStateReader>(), views,
             () => { }, () => true, TestDomainMetrics.Create(), _ => Task.CompletedTask,
             new RecordingSession(), NullLogger<MatterBridgeIntegrationHost.RunningLink>.Instance);
     }
 
-    private static (IDeviceReadAccess Access, Func<int> VisibleReadCount, Func<int> MetadataReadCount, IClusterGenerations Generations) ReadFor(
+    private static (IDeviceReadAccess Access, Func<int> VisibleReadCount, MatterBridgeViews Views) ReadFor(
         Guid deviceId, bool exposed, string deviceType = "Light")
     {
         var read = Substitute.For<IDeviceReadAccess>();
@@ -394,30 +390,16 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
                     LastEvent = null,
                 }]);
             });
-        var store = new FakeGenerationStore();
-        store.Publish(
-            (MatterBridgeReconciler.Type, new MatterBridgeState(
+        var plugins = new FakePluginConfigView();
+        plugins.Publish();
+        var views = new MatterBridgeViews(
+            new FakeConfigView<MatterBridgeState>(new MatterBridgeState(
                 new MatterBridgeOptions(true, "integration", Guid.Parse(BridgeSystemUser)),
                 (exposed ? [deviceId] : Array.Empty<Guid>()).ToFrozenDictionary(id => id, _ => new MatterDeviceExposure(null, null, null)),
                 FrozenDictionary<Guid, MatterSceneExposure>.Empty)),
-            (DeviceReconciler.Type, DeviceState.Load([new DeviceRow(deviceId, "lamp", deviceType, null, [])])),
-            (AccessReconciler.Type, new object()),
-            (PluginGrantConvergence.AggregateType, PluginGrantState.Build([], null)));
-        var generations = new CountingGenerations(store);
-        return (read, () => Volatile.Read(ref visibleReadCount), () => generations.Pins, generations);
-    }
-
-    private sealed class CountingGenerations(FakeGenerationStore store) : IClusterGenerations
-    {
-        private int pins;
-        public int Pins => Volatile.Read(ref pins);
-        public IGeneration? Current => store.Current;
-
-        public IGeneration? TryPin()
-        {
-            Interlocked.Increment(ref pins);
-            return store.TryPin();
-        }
+            new FakeConfigView<DeviceState>(DeviceState.Load([new DeviceRow(deviceId, "lamp", deviceType, null, [])])),
+            plugins);
+        return (read, () => Volatile.Read(ref visibleReadCount), views);
     }
 
     private static IPluginHostServicesFactory HostServicesFactory(IDeviceReadAccess read)

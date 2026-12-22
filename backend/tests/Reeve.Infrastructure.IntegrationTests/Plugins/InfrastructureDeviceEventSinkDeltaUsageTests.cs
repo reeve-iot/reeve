@@ -134,17 +134,17 @@ public sealed class InfrastructureDeviceEventSinkDeltaUsageTests : IDisposable
         await using var services = CreateProvider(db, clock, redis);
         var (instanceId, deviceId) = SeedSensor(db, "meter-late", At);
         var reported = Sensor("meter-late", energy: 5, power: 120) with { ReportedKeys = Keys(Energy) };
-        var index = services.GetRequiredService<DeltaUsageMeterIndex>();
+        var meters = services.GetRequiredService<SettableConfigView<UtilityMeterState>>();
 
         await using (var sink = CreateSink(services, instanceId, clock))
         {
             await IngestCanonicalAsync(sink, reported, clock);
 
-            index.Install(new UtilityMeterState(new[] { (deviceId, Energy) }.ToFrozenSet()));
+            meters.Set(new UtilityMeterState(new[] { (deviceId, Energy) }.ToFrozenSet()));
             clock.UtcNow += TimeSpan.FromSeconds(1);
             await IngestCanonicalAsync(sink, reported, clock);
 
-            index.Install(new UtilityMeterState(FrozenSet<(Guid, string)>.Empty));
+            meters.Set(new UtilityMeterState(FrozenSet<(Guid, string)>.Empty));
             clock.UtcNow += TimeSpan.FromSeconds(1);
             await IngestCanonicalAsync(sink, reported, clock);
         }

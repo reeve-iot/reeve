@@ -21,11 +21,9 @@ public sealed class PluginGrantConvergenceTests : IDisposable
     private const string TypeT = "acme-type-t";
     private const string TypeU = "acme-type-u";
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
 
     private readonly FakePluginConfigView _store = new();
     private readonly FakeRunningGrants _running = new();
-    private readonly TimerLog _time = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
         new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
@@ -41,14 +39,11 @@ public sealed class PluginGrantConvergenceTests : IDisposable
 
     private PluginGrantConvergence Convergence(IAlertSubscriberGrants? subscribers = null)
     {
-        var lifetime = Substitute.For<IHostApplicationLifetime>();
-        lifetime.ApplicationStopping.Returns(_stopping.Token);
         var reconciler = new PluginGrantReconciler(
             _running, subscribers ?? Plugins.NoAlertSubscriberGrants.Instance,
             NullLogger<PluginGrantReconciler>.Instance);
         return new PluginGrantConvergence(
-            reconciler, _records, Options.Create(new PluginsOptions()), _time,
-            NullLogger<PluginGrantConvergence>.Instance, lifetime);
+            reconciler, _records, NullLogger<PluginGrantConvergence>.Instance);
     }
 
     private PluginRuntimeRecords Records()
@@ -77,44 +72,37 @@ public sealed class PluginGrantConvergenceTests : IDisposable
 
     private static PluginGrant Grant(Guid repository, string typeId) => new(repository, typeId, [], [], [], DateTimeOffset.UtcNow);
 
-    private Task Run(PluginConfig generation, CancellationToken? superseded = null) =>
-        Convergence().RunAsync(generation, superseded ?? CancellationToken.None);
+    private Task<bool> Run(PluginConfig generation) => Convergence().RunAsync(generation, CancellationToken.None).WaitAsync(Bound);
 
-    private async Task Verified(Task run)
+    private async Task Verified(PluginConfig generation)
     {
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        run.IsCompleted.Should().BeFalse("the request has not been seen to land");
-        _time.Advance(RetryDelay);
-        await run.WaitAsync(Bound);
+        (await Run(generation)).Should().BeFalse("the request has not been seen to land");
+        (await Run(generation)).Should().BeTrue();
     }
 
     private static PluginGrant Granting(Guid repository, string typeId, params string[] codes) =>
         new(repository, typeId, codes, [], [], DateTimeOffset.UtcNow);
 
     [Fact]
-    public async Task A_type_whose_reload_has_not_landed_is_still_converged_when_another_types_grant_supersedes_the_walk()
+    public async Task A_type_whose_reload_has_not_landed_is_still_converged_by_the_change_of_another_types_grant()
     {
         var t = Wired(TypeT, Guid.NewGuid());
         var u = Wired(TypeU, Guid.NewGuid());
         _running.Running.AddRange([t, u]);
         _running.FailingReloads = 1;
         var first = Publish(Granting(t.Grant.RepositoryId, TypeT), Granting(u.Grant.RepositoryId, TypeU, PluginPermissions.DevicesRead));
-        using var firstSuperseded = new CancellationTokenSource();
-        var firstRun = Run(first, firstSuperseded.Token);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        (await Run(first)).Should().BeFalse();
         _running.Running.First().Grant.Effective.Codes.Should().NotBeEmpty("the revocation of T has not landed");
 
         var second = Publish(Granting(t.Grant.RepositoryId, TypeT), Granting(u.Grant.RepositoryId, TypeU, PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound));
-        await firstSuperseded.CancelAsync();
-        await firstRun.WaitAsync(Bound);
-        await Verified(Run(second));
+        await Verified(second);
 
         _running.Running.First(r => r.InstanceId == t.InstanceId).Grant.Effective.Codes.Should()
             .BeEmpty("the newer generation names only U, and still takes T onto its row");
     }
 
     [Fact]
-    public async Task Whatever_walks_are_cancelled_by_newer_generations_the_last_one_leaves_every_type_on_its_rows()
+    public async Task Whatever_earlier_runs_left_unfinished_the_last_one_leaves_every_type_on_its_rows()
     {
         var t = Wired(TypeT, Guid.NewGuid());
         var u = Wired(TypeU, Guid.NewGuid());
@@ -124,26 +112,22 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         var first = Publish(
             Granting(t.Grant.RepositoryId, TypeT), Granting(u.Grant.RepositoryId, TypeU),
             Granting(v.Grant.RepositoryId, "acme-type-v", PluginPermissions.DevicesRead));
-        using var firstSuperseded = new CancellationTokenSource();
-        var firstRun = Run(first, firstSuperseded.Token);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        (await Run(first)).Should().BeFalse();
         _running.Running.Count(r => r.Grant.Effective.Codes.Count > 0).Should().Be(3, "both reloads failed and V already agrees");
 
         var second = Publish(
             Granting(t.Grant.RepositoryId, TypeT), Granting(u.Grant.RepositoryId, TypeU),
             Granting(v.Grant.RepositoryId, "acme-type-v", PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound));
-        await firstSuperseded.CancelAsync();
-        await firstRun.WaitAsync(Bound);
-        await Verified(Run(second));
+        await Verified(second);
 
         _running.Running.Where(r => r.InstanceId != v.InstanceId).Should().NotBeEmpty().And.OnlyContain(
-            r => r.Grant.Effective.Codes.Count == 0, "what the cancelled walk left unsettled is settled by the one that cancelled it");
+            r => r.Grant.Effective.Codes.Count == 0, "what the first run left unfinished is finished by the next");
     }
 
     [Fact]
     public async Task Applying_a_grant_generation_starts_the_recovery_waits_over()
     {
-        await Run(Publish(Grant(Guid.NewGuid(), TypeT))).WaitAsync(Bound);
+        await Run(Publish(Grant(Guid.NewGuid(), TypeT)));
 
         _running.BackoffResets.Should().Be(1);
     }
@@ -156,7 +140,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         _running.Running.AddRange([t, u]);
         var generation = Publish(Grant(t.Grant.RepositoryId, TypeT), Grant(u.Grant.RepositoryId, TypeU));
 
-        await Verified(Run(generation));
+        await Verified(generation);
 
         _running.Reloads.Should().BeEquivalentTo(new[] { t.InstanceId, u.InstanceId });
     }
@@ -170,26 +154,21 @@ public sealed class PluginGrantConvergenceTests : IDisposable
             grants: PluginGrantState.Build(
             [new PluginGrant(t.Grant.RepositoryId, TypeT, [PluginPermissions.DevicesRead], [], [], DateTimeOffset.UtcNow)], null));
 
-        await Run(generation).WaitAsync(Bound);
+        await Run(generation);
 
         _running.Reloads.Should().BeEmpty("the committed row still grants what the instance was wired with");
     }
 
     [Fact]
-    public async Task A_pass_that_failed_is_walked_again_after_the_retry_delay()
+    public async Task A_pass_that_failed_leaves_the_work_unfinished()
     {
         var t = Wired(TypeT, Guid.NewGuid());
         _running.Running.Add(t);
         _running.ThrowOnce = true;
         var generation = Publish(Grant(t.Grant.RepositoryId, TypeT));
 
-        var run = Run(generation);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        run.IsCompleted.Should().BeFalse();
-        _time.Advance(RetryDelay);
-        await _time.TimerWithDue(RetryDelay * 2).WaitAsync(Bound);
-        _time.Advance(RetryDelay * 2);
-        await run.WaitAsync(Bound);
+        (await Run(generation)).Should().BeFalse();
+        await Verified(generation);
 
         _running.Reloads.Should().Equal(t.InstanceId);
     }
@@ -203,40 +182,29 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         _running.FailingReloads = 1;
         var generation = Publish(Grant(t.Grant.RepositoryId, TypeT));
 
-        var run = Run(generation);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        _running.Reloads.Should().HaveCount(1);
+        (await Run(generation)).Should().BeFalse();
         _running.Running.Single().Grant.Effective.Matches(PluginEffectiveGrant.AtRequested(Requested())).Should().BeTrue("the failed reload left the wide grant");
-        _time.Advance(RetryDelay);
-        await _time.TimerWithDue(RetryDelay * 2).WaitAsync(Bound);
-        _running.Reloads.Should().HaveCount(2, "the second pass issued the reload again");
-        _time.Advance(RetryDelay * 2);
-        await run.WaitAsync(Bound);
+        await Verified(generation);
 
-        _running.Reloads.Should().HaveCount(2, "the third pass found the instance on the rows and issued nothing");
+        _running.Reloads.Should().HaveCount(2, "the third run found the instance on the rows and issued nothing");
     }
 
     [Fact]
-    public async Task A_reload_that_is_still_pending_keeps_the_walk_going_until_it_lands()
+    public async Task A_reload_that_is_still_pending_leaves_the_work_unfinished_until_it_lands()
     {
         var t = Wired(TypeT, Guid.NewGuid());
         _running.Running.Add(t);
         _running.PendingPasses = 1;
         var generation = Publish(Grant(t.Grant.RepositoryId, TypeT));
 
-        var run = Run(generation);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        _time.Advance(RetryDelay);
-        await _time.TimerWithDue(RetryDelay * 2).WaitAsync(Bound);
-        run.IsCompleted.Should().BeFalse("the reload another request owns has not landed, so a pass that found it pending is not the last");
-        _time.Advance(RetryDelay * 2);
-        await run.WaitAsync(Bound);
+        (await Run(generation)).Should().BeFalse("the reload another request owns has not landed");
+        await Verified(generation);
 
         _running.Running.Single().Grant.Effective.Matches(PluginEffectiveGrant.AtRequested(Requested())).Should().BeFalse();
     }
 
     [Fact]
-    public async Task An_alert_subscriber_whose_rebuild_failed_is_rebuilt_again_after_the_retry_delay()
+    public async Task An_alert_subscriber_whose_rebuild_failed_is_rebuilt_by_the_next_run()
     {
         var requested = Requested();
         var repository = Guid.NewGuid();
@@ -246,20 +214,18 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         };
         var generation = Publish(Grant(repository, TypeT));
 
-        var run = Convergence(subscribers: subscribers).RunAsync(generation, CancellationToken.None);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
+        var convergence = Convergence(subscribers);
+        (await convergence.RunAsync(generation, CancellationToken.None).WaitAsync(Bound)).Should().BeFalse();
         subscribers.Rebuilds.Should().Be(1);
         subscribers.Withdrawn.Should().BeTrue("a failed rebuild leaves the subscriber withdrawn");
-        run.IsCompleted.Should().BeFalse();
-        _time.Advance(RetryDelay);
-        await run.WaitAsync(Bound);
+        (await convergence.RunAsync(generation, CancellationToken.None).WaitAsync(Bound)).Should().BeTrue();
 
         subscribers.Rebuilds.Should().Be(2);
         subscribers.Withdrawn.Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_provisional_grant_that_stays_unresolved_is_walked_again_until_it_resolves()
+    public async Task A_provisional_grant_that_stays_unresolved_leaves_the_work_unfinished_until_it_resolves()
     {
         var requested = PluginManifestPermissions.Empty;
         var resolutions = 0;
@@ -270,31 +236,10 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         _running.Running.Add(new RunningPluginGrant(Guid.NewGuid(), provisional));
         var generation = Publish();
 
-        var run = Run(generation);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        _time.Advance(RetryDelay);
-        await _time.TimerWithDue(RetryDelay * 2).WaitAsync(Bound);
-        _time.Advance(RetryDelay * 2);
-        await run.WaitAsync(Bound);
+        (await Run(generation)).Should().BeFalse();
+        await Verified(generation);
 
         resolutions.Should().Be(2, "the second pass resolved it and reloaded it onto a resolved grant, so the third resolves nothing");
-    }
-
-    [Fact]
-    public async Task A_generation_superseded_while_it_waits_to_retry_checks_nothing_more()
-    {
-        var t = Wired(TypeT, Guid.NewGuid());
-        _running.Running.Add(t);
-        _running.ThrowOnce = true;
-        var generation = Publish(Grant(t.Grant.RepositoryId, TypeT));
-        using var superseded = new CancellationTokenSource();
-
-        var run = Run(generation, superseded.Token);
-        await _time.TimerWithDue(RetryDelay).WaitAsync(Bound);
-        await superseded.CancelAsync();
-        await run.WaitAsync(Bound);
-
-        _running.Reloads.Should().BeEmpty("a newer generation walks every facade against its own rows");
     }
 
     [Fact]
@@ -310,7 +255,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         _running.Reloads.Should().BeEmpty();
 
         _records.MarkBootFinished();
-        await Verified(run);
+        (await run).Should().BeFalse("the request has not been seen to land");
 
         _running.Reloads.Should().Equal(t.InstanceId);
     }

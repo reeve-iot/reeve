@@ -1,10 +1,21 @@
+using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
+
 namespace Reeve.Infrastructure.ObjectStorage.Providers;
 
 public sealed class ObjectStorageProviderCatalog
 {
     private static readonly ObjectStorageConfig BuiltInOnly = new([ObjectStorageProviderDefinition.BuiltInDatabase]);
 
+    private readonly Lock gate = new();
     private volatile ObjectStorageConfig? installed;
+
+    public ObjectStorageProviderCatalog(IConfigView<ObjectStorageConfig> stored, IManagedFeatures managed)
+    {
+        if (managed.Keys.Contains(FeatureKeys.ObjectStorage)) return;
+        stored.Changed += () => InstallStored(stored);
+        InstallStored(stored);
+    }
 
     public ObjectStorageConfig Current => installed ?? BuiltInOnly;
 
@@ -19,5 +30,13 @@ public sealed class ObjectStorageProviderCatalog
             .Where(p => p.Kind != ObjectStorageProviderKind.Database && p.Name != ObjectStorageProviderNames.Database)
             .OrderBy(p => p.Name, StringComparer.Ordinal));
         return new ObjectStorageConfig(composed);
+    }
+
+    private void InstallStored(IConfigView<ObjectStorageConfig> stored)
+    {
+        lock (gate)
+        {
+            if (stored.TryGet() is { } config) Install(config);
+        }
     }
 }

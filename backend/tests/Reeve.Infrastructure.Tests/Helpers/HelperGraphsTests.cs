@@ -1,118 +1,89 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Helpers.Reconciling;
-using Reeve.Infrastructure.Tests.Cluster.Generations;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
 public sealed class HelperGraphsTests
 {
-    [Fact]
-    public void Memo_reuses_a_graph_for_the_same_state_pair()
-    {
-        var helperState = HelperState.Load([], []);
-        var deviceState = DeviceState.Load([]);
-        var store = new FakeGenerationStore();
-        var generation = store.Publish((HelperReconciler.Type, helperState), (DeviceReconciler.Type, deviceState));
-        var graphs = new HelperGraphs(Substitute.For<IHelperEvaluationQueue>(), Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance);
+    private readonly FakeConfigView<HelperState> helpers = new(HelperState.Load([], []));
+    private readonly FakeConfigView<DeviceState> devices = new(DeviceState.Load([]));
+    private readonly IHelperEvaluationQueue queue = Substitute.For<IHelperEvaluationQueue>();
+    private readonly ILogger<HelperGraphs> logger = Substitute.For<ILogger<HelperGraphs>>();
+    private readonly Guid first = Guid.NewGuid();
+    private readonly Guid second = Guid.NewGuid();
 
-        graphs.Of(generation).Should().BeSameAs(graphs.Of(generation));
+    private HelperGraphs Graphs() => new(helpers, devices, queue, Substitute.For<ISystemClock>(), logger);
+
+    private HelperState Cyclic() => HelperWorkerTestGraphs.StateOf(
+        (first, "first", [$"helper:{second}"]), (second, "second", [$"helper:{first}"]));
+
+    [Fact]
+    public void The_same_states_answer_the_same_graph_without_allocating()
+    {
+        var graphs = Graphs();
+        var graph = graphs.TryGet();
+        for (var i = 0; i < 1_000; i++) graphs.TryGet();
+
+        ThreadAllocations.During(10_000, () => graphs.TryGet()).Should().Be(0);
+        graphs.TryGet().Should().NotBeNull().And.BeSameAs(graph);
     }
 
     [Fact]
-    public void Reading_the_same_generation_again_allocates_nothing()
+    public void A_changed_helper_state_builds_a_new_graph()
     {
-        var store = new FakeGenerationStore();
-        var generation = store.Publish((HelperReconciler.Type, HelperState.Load([], [])), (DeviceReconciler.Type, DeviceState.Load([])));
-        var graphs = new HelperGraphs(Substitute.For<IHelperEvaluationQueue>(), Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance);
-        for (var i = 0; i < 1_000; i++) graphs.Of(generation);
+        var graphs = Graphs();
+        graphs.TryGet()!.ContainsHelper(first).Should().BeFalse();
 
-        ThreadAllocations.During(10_000, () => graphs.Of(generation)).Should().Be(0);
+        helpers.Publish(HelperWorkerTestGraphs.StateOf((first, "first", [])));
+
+        graphs.TryGet()!.ContainsHelper(first).Should().BeTrue();
     }
 
     [Fact]
-    public void A_new_helper_or_device_state_builds_a_new_graph()
+    public void A_changed_device_state_builds_a_new_graph()
     {
-        var store = new FakeGenerationStore();
-        var queue = Substitute.For<IHelperEvaluationQueue>();
-        var graphs = new HelperGraphs(queue, Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance);
-        var helperState = HelperState.Load([], []);
-        var deviceState = DeviceState.Load([]);
-        var first = store.Publish((HelperReconciler.Type, helperState), (DeviceReconciler.Type, deviceState));
-        var original = graphs.Of(first);
-        var next = store.Publish((DeviceReconciler.Type, DeviceState.Load([])));
+        var device = Guid.NewGuid();
+        var graphs = Graphs();
+        graphs.TryGet()!.DeviceNameOf(device).Should().BeNull();
 
-        graphs.Of(next).Should().NotBeSameAs(original);
+        devices.Publish(DeviceState.Load([new DeviceRow(device, "kitchen", "Light", null, [])]));
+
+        graphs.TryGet()!.DeviceNameOf(device).Should().Be("kitchen");
     }
 
     [Fact]
     public void Breaking_a_cycle_enqueues_each_surviving_member()
     {
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-        var previous = HelperState.Load(
-            [new HelperRow(first, "first", null), new HelperRow(second, "second", null)],
-            [(first, $"helper:{second}"), (second, $"helper:{first}")]);
-        var current = HelperState.Load(
-            [new HelperRow(first, "first", null), new HelperRow(second, "second", null)],
-            [(first, $"helper:{second}")]);
-        var devices = DeviceState.Load([]);
-        var store = new FakeGenerationStore();
-        var queue = Substitute.For<IHelperEvaluationQueue>();
-        var graphs = new HelperGraphs(queue, Substitute.For<ISystemClock>(), NullLogger<HelperGraphs>.Instance);
-        graphs.Of(store.Publish((HelperReconciler.Type, previous), (DeviceReconciler.Type, devices)));
+        helpers.Publish(Cyclic());
+        var graphs = Graphs();
+        graphs.TryGet();
 
-        graphs.Of(store.Publish((HelperReconciler.Type, current)));
+        helpers.Publish(HelperWorkerTestGraphs.StateOf((first, "first", [$"helper:{second}"]), (second, "second", [])));
+        graphs.TryGet();
 
         queue.Received(1).Enqueue(Arg.Is<HelperEvaluationRequest>(request => request.HelperId == first && request.TriggerSource == "cycle-released"));
         queue.Received(1).Enqueue(Arg.Is<HelperEvaluationRequest>(request => request.HelperId == second && request.TriggerSource == "cycle-released"));
     }
 
     [Fact]
-    public void A_cycle_is_logged_when_first_read_and_not_again_for_the_same_graph()
+    public void A_cycle_is_logged_when_first_read_and_not_again_while_it_stays()
     {
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-        var cyclic = HelperState.Load(
-            [new HelperRow(first, "first", null), new HelperRow(second, "second", null)],
-            [(first, $"helper:{second}"), (second, $"helper:{first}")]);
-        var store = new FakeGenerationStore();
-        var generation = store.Publish((HelperReconciler.Type, cyclic), (DeviceReconciler.Type, DeviceState.Load([])));
-        var logger = Substitute.For<ILogger<HelperGraphs>>();
-        var graphs = new HelperGraphs(Substitute.For<IHelperEvaluationQueue>(), Substitute.For<ISystemClock>(), logger);
+        helpers.Publish(Cyclic());
+        var graphs = Graphs();
 
-        graphs.Of(generation);
-        graphs.Of(generation);
-        graphs.Of(store.Publish((DeviceReconciler.Type, DeviceState.Load([]))));
+        graphs.TryGet();
+        graphs.TryGet();
+        devices.Publish(DeviceState.Load([]));
+        graphs.TryGet();
 
         logger.ReceivedCalls().Count(call => call.GetMethodInfo().Name == "Log" && (LogLevel)call.GetArguments()[0]! == LogLevel.Warning)
             .Should().Be(1);
-    }
-
-    [Fact]
-    public void Skip_read_does_not_release_cycle_members_or_log()
-    {
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-        var cyclic = HelperState.Load(
-            [new HelperRow(first, "first", null), new HelperRow(second, "second", null)],
-            [(first, $"helper:{second}"), (second, $"helper:{first}")]);
-        var store = new FakeGenerationStore();
-        var generation = store.Publish((HelperReconciler.Type, cyclic), (DeviceReconciler.Type, DeviceState.Load([])));
-        var queue = Substitute.For<IHelperEvaluationQueue>();
-        var logger = Substitute.For<ILogger<HelperGraphs>>();
-        var graphs = new HelperGraphs(queue, Substitute.For<ISystemClock>(), logger);
-
-        graphs.OfForSkip(generation);
-
-        queue.DidNotReceive().Enqueue(Arg.Any<HelperEvaluationRequest>());
-        logger.ReceivedCalls().Count(call => call.GetMethodInfo().Name == "Log")
-            .Should().Be(0);
     }
 }

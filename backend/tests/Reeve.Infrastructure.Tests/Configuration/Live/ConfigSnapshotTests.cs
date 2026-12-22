@@ -151,6 +151,25 @@ public sealed class ConfigSnapshotTests
         told.Should().Be(1);
     }
 
+    [Fact]
+    public async Task Rows_that_build_the_same_state_tell_nobody()
+    {
+        var same = new ConfigSnapshot<int[], Numbers>(
+            ConfigGroup.Devices, loads.LoadAsync, (rows, previous) => previous ?? new Numbers(rows), time,
+            NullLogger<ConfigSnapshot<int[], Numbers>>.Instance);
+        var told = 0;
+        same.Changed += () => told++;
+
+        foreach (var row in new[] { 1, 2 })
+        {
+            var reload = same.ReloadAsync(CancellationToken.None);
+            (await loads.NextAsync()).SetResult([row]);
+            await reload.Guarded();
+        }
+
+        told.Should().Be(1);
+    }
+
     private async Task LoadAsync(params int[] rows)
     {
         var reload = snapshot.ReloadAsync(CancellationToken.None);

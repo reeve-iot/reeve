@@ -87,7 +87,7 @@ internal sealed class ObjectStorageReplica : IAsyncDisposable
         services.AddSingleton(_ => new FilesystemBackendConfigReader(fsRoot));
         services.AddSingleton(_ =>
         {
-            var catalog = new ObjectStorageProviderCatalog();
+            var catalog = new ObjectStorageProviderCatalog(new SettableConfigView<ObjectStorageConfig>(), ManagedFeatureSet.None);
             catalog.Install(new ObjectStorageConfig([
                 ObjectStorageProviderDefinition.BuiltInDatabase,
                 new ObjectStorageProviderDefinition { Name = "fs", Kind = ObjectStorageProviderKind.Filesystem, RootPath = fsRoot },

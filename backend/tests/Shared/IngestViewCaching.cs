@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Utility;
+using Reeve.Infrastructure.Utility.Reconciling;
 using NSubstitute;
 
 namespace Reeve.Tests.Shared;
@@ -31,6 +32,8 @@ internal static class IngestViewCaching
         services.TryAddSingleton<FakeClusterBus>();
         services.TryAddSingleton<IClusterBus>(sp => sp.GetRequiredService<FakeClusterBus>());
         services.TryAddSingleton<IConfigView<DeviceState>, FakeDeviceView>();
+        services.TryAddSingleton<SettableConfigView<UtilityMeterState>>();
+        services.TryAddSingleton<IConfigView<UtilityMeterState>>(sp => sp.GetRequiredService<SettableConfigView<UtilityMeterState>>());
         services.TryAddSingleton<DeltaUsageMeterIndex>();
         services.AddSingleton<IngestViewReads>();
         services.AddSingleton<DeviceIngestViewPending>();

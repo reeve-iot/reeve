@@ -45,7 +45,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         ISourceRemovalNotifier sourceRemovals,
         IWorkflowDraftRewriter drafts,
         Reeve.Cluster.IChangeLog changeLog,
-        ReeveReadDbContext? readDbContext = null,
         Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
     {
         this.dbContext = dbContext;
@@ -57,7 +56,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.currentUserAccessor = currentUserAccessor;
         this.authorizationService = authorizationService;
         this.historySweep = historySweep;
-        this.readDbContext = readDbContext ?? dbContext;
         this.freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
         this.deviceAlerts = deviceAlerts;
         this.sourceRemovals = sourceRemovals;
@@ -68,7 +66,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly ReeveDbContext dbContext;
     private readonly IDeviceModelGate modelGate;
     private readonly IDeviceModelJobSignal modelJobSignal;
-    private readonly ReeveDbContext readDbContext;
     private readonly ISystemClock clock;
     private readonly ILogicalDeviceRealtimeNotifier notifier;
     private readonly ILogger<LogicalDeviceService> logger;
@@ -152,7 +149,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
     private async Task<IReadOnlyDictionary<Guid, (string TypeId, string Name)>> LoadPluginAttributionAsync(CancellationToken ct)
     {
-        var rows = await readDbContext.PluginInstances
+        var rows = await dbContext.PluginInstances
             .AsNoTracking()
             .Select(p => new { p.Id, p.PluginTypeId, p.DisplayName })
             .ToListAsync(ct);
@@ -181,7 +178,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         else
         {
             logger.LogWarning("Authorization service returned null accessible filter for user {UserId}; falling back to per-device checks.", userId.Value);
-            var allDeviceIds = await readDbContext.LogicalDevices.AsNoTracking().Select(d => d.Id).ToListAsync(cancellationToken);
+            var allDeviceIds = await dbContext.LogicalDevices.AsNoTracking().Select(d => d.Id).ToListAsync(cancellationToken);
             accessibleIds = new HashSet<Guid>();
             foreach (var id in allDeviceIds)
             {
@@ -201,7 +198,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             accessibleIds.IntersectWith(withinScope);
         }
 
-        var query = readDbContext.LogicalDevices
+        var query = dbContext.LogicalDevices
             .AsNoTracking()
             .Where(d => accessibleIds.Contains(d.Id))
             .Include(d => d.Sources)
@@ -244,7 +241,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
     private Task<ReplacementLookup> ReadReplacementsAsync(IEnumerable<LogicalDevice> devices,
         Func<IReadOnlyCollection<Guid>, Task<IReadOnlySet<Guid>>> viewable, CancellationToken cancellationToken) =>
-        ReplacementLookup.ReadAsync(readDbContext, devices, viewable, cancellationToken);
+        ReplacementLookup.ReadAsync(dbContext, devices, viewable, cancellationToken);
 
     private static LogicalDeviceDto WithReplacement(LogicalDeviceDto dto, LogicalDevice device, ReplacementLookup replacements) =>
         replacements.TryGetVisible(device, out var id, out var name)

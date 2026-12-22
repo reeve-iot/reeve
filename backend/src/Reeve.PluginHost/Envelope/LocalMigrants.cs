@@ -5,11 +5,11 @@ namespace Reeve.PluginHost.Envelope;
 
 internal sealed class LocalMigrants
 {
-    private readonly ConcurrentDictionary<GrainId, byte> grains = new();
+    private readonly ConcurrentDictionary<GrainId, IGrainContext> grains = new();
 
-    public void Add(GrainId id) => grains[id] = 0;
+    public void Add(IGrainContext context) => grains[context.GrainId] = context;
 
     public void Remove(GrainId id) => grains.TryRemove(id, out _);
 
-    public IReadOnlyList<GrainId> Snapshot() => [.. grains.Keys];
+    public IReadOnlyList<IGrainContext> Snapshot() => [.. grains.Values];
 }

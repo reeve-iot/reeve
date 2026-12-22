@@ -70,10 +70,12 @@ public sealed partial class ConfigSnapshot<TRows, TState>(
             using var limit = new CancellationTokenSource(LoadLimit, time);
             var rows = await load(limit.Token).ConfigureAwait(false);
             var loaded = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows, HashedRows));
-            var changed = !loaded.AsSpan().SequenceEqual(hash);
-            if (changed)
+            var changed = false;
+            if (!loaded.AsSpan().SequenceEqual(hash))
             {
-                state = build(rows, state);
+                var built = build(rows, state);
+                changed = !ReferenceEquals(built, state);
+                state = built;
                 hash = loaded;
             }
 
