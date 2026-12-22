@@ -123,6 +123,36 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     }
 
     [Fact]
+    public async Task An_artifact_that_declares_only_a_trigger_type_is_refused_as_declaring_nothing()
+    {
+        StageLayer("PluginWithBareFactory", "BareFactory.dll");
+        SeedRelease("bare-factory", "BareFactory.dll", declared: DeclaredWithTrigger("PluginWithBareFactory", "bare-factory"));
+
+        var caught = await CatchInstallAsync();
+
+        caught.Should().BeOfType<PluginInstallFailedException>().Which.Reason.Should().Be("nothing_declared");
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_artifact_that_declares_a_trigger_type_beside_a_block_passes_the_gate()
+    {
+        StageLayer("PluginWithBlocksOnly", "PluginWithBlocksOnly.dll");
+        SeedRelease("blocks-only", "PluginWithBlocksOnly.dll", declared: DeclaredWithTrigger("PluginWithBlocksOnly", "blocks-only"));
+
+        var caught = await CatchInstallAsync();
+
+        caught.Should().BeNull();
+        (await _db.PluginInstallations.CountAsync()).Should().Be(1);
+    }
+
+    private static System.Text.Json.Nodes.JsonNode DeclaredWithTrigger(string fixtureProject, string exportedTypeId) =>
+        Reeve.Tests.Shared.DeclaredManifests.Section(FixtureDll(fixtureProject, null), exportedTypeId, descriptor => descriptor with
+        {
+            Parts = descriptor.Parts with { Triggers = [new TriggerTypeDescriptor("fixture.trigger", "Fixture", "Fixture", [], [])] },
+        });
+
+    [Fact]
     public async Task An_artifact_with_a_block_the_host_refuses_is_refused()
     {
         StageLayer("PluginWithRefusedBlock", "RefusedBlock.dll");
@@ -140,15 +170,6 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
             Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.install.failed"
                 && AuditMetadataReader.Reason(entry) == PluginRepositoryService.BlockDeclarationRefusedReason),
             Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task An_artifact_with_a_trigger_type_declared_twice_is_refused_naming_the_check()
-    {
-        var trigger = new Reeve.PluginPackaging.Declarations.TriggerTypeDescriptor("fixture.twice", "Twice", "Declared twice.", [], []);
-        await AssertPartsRefusedAsync(
-            descriptor => descriptor with { Parts = descriptor.Parts with { Triggers = [trigger, trigger] } },
-            "trigger type", "twice");
     }
 
     [Fact]

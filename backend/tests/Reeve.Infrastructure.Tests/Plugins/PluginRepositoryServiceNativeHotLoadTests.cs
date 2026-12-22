@@ -845,10 +845,10 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task The_install_door_needs_no_restart_for_a_pooled_plugin_whose_only_parts_are_triggers()
+    public async Task The_install_door_needs_no_restart_for_a_pooled_plugin_whose_only_parts_are_blocks()
     {
         var manager = new RecordingInstanceManager();
-        var (registry, registration) = PreparedPooledTrigger(new Rt.CallResult.NotApplicable());
+        var (registry, booted, registration) = PreparedBlocksWithoutFactory(new Rt.CallResult.NotApplicable());
 
         var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
@@ -856,14 +856,14 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.None);
-        registry.OwnedBy("com.example.native").Should().Equal(PooledTriggerTypeId);
+        registry.Find(SwapBlock).Should().NotBeSameAs(booted);
     }
 
     [Fact]
-    public async Task The_install_door_still_asks_for_a_restart_when_the_trigger_swap_of_a_pooled_plugin_fell_short()
+    public async Task The_install_door_still_asks_for_a_restart_when_the_block_swap_of_a_plugin_without_a_factory_fell_short()
     {
         var manager = new RecordingInstanceManager();
-        var (registry, registration) = PreparedPooledTrigger(new Rt.CallResult.Ok("1.0.0"));
+        var (registry, booted, registration) = PreparedBlocksWithoutFactory(new Rt.CallResult.Ok("1.0.0"));
 
         var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
@@ -871,14 +871,14 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
-        registry.OwnedBy("com.example.native").Should().BeEmpty();
+        registry.Find(SwapBlock).Should().BeSameAs(booted);
     }
 
     [Fact]
-    public async Task The_install_door_still_asks_for_a_restart_when_the_trigger_swap_of_a_pooled_plugin_was_superseded()
+    public async Task The_install_door_still_asks_for_a_restart_when_the_block_swap_of_a_plugin_without_a_factory_was_superseded()
     {
         var manager = new RecordingInstanceManager();
-        var (registry, registration) = PreparedPooledTrigger(new Rt.CallResult.NotApplicable());
+        var (registry, booted, registration) = PreparedBlocksWithoutFactory(new Rt.CallResult.NotApplicable());
 
         var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
@@ -891,29 +891,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             });
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
-        registry.OwnedBy("com.example.native").Should().BeEmpty();
-    }
-
-    private const string PooledTriggerTypeId = "com.example.native.described-trigger";
-
-    private static (Reeve.Infrastructure.Automations.TriggerPluginRegistry Registry, NativeRegisterOutcome Registration)
-        PreparedPooledTrigger(Rt.CallResult result)
-    {
-        var owner = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsOwner(
-            "com.example.native", "/plugins/Native.dll", Target, PluginManifestPermissions.Empty,
-            Pools.Pooled.PooledPartsRig.NoParts);
-        var factory = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerFactory(
-            owner, Pools.Pooled.PooledTriggerFactoryTests.Descriptor(PooledTriggerTypeId), Pools.Pooled.InertTriggerServices.Create());
-        var registry = new Reeve.Infrastructure.Automations.TriggerPluginRegistry([], []);
-        var swap = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerSwap(
-            "com.example.native", Target, [factory], registry,
-            new Reeve.Infrastructure.Automations.AutomationTriggerReloader(), NullLogger.Instance);
-        return (registry, new NativeRegisterOutcome(false, "com.example.native", "no_plugin_factory")
-        {
-            Instanceless = true,
-            Result = result,
-            Triggers = swap,
-        });
+        registry.Find(SwapBlock).Should().BeSameAs(booted);
     }
 
     private const string SwapBlock = "com.example.block";
@@ -933,6 +911,18 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         {
             Result = new Rt.CallResult.Ok(Target),
             Blocks = swap,
+        });
+    }
+
+    private static (Reeve.Infrastructure.Automations.WorkflowBlockRegistry Registry, ReeveWorkflow.Abstractions.IWorkflowBlockFactory Booted, NativeRegisterOutcome Registration)
+        PreparedBlocksWithoutFactory(Rt.CallResult result)
+    {
+        var (registry, booted, prepared) = PreparedBlocks(TestBlockFactory.Int(SwapBlock, "Count"));
+        return (registry, booted, new NativeRegisterOutcome(false, "com.example.native", "no_plugin_factory")
+        {
+            Instanceless = true,
+            Result = result,
+            Blocks = prepared.Blocks,
         });
     }
 

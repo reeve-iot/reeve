@@ -1274,7 +1274,7 @@ public sealed partial class PluginInstanceManager(
     [LoggerMessage(Level = LogLevel.Information, Message = "Start of plugin instance {InstanceId} ({PluginTypeId}) was cancelled.")]
     internal static partial void LogStartPluginInstanceCancelled(ILogger logger, Guid instanceId, string pluginTypeId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block or trigger provider) and has no runnable instance; skipping start.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block provider) and has no runnable instance; skipping start.")]
     internal static partial void LogSkippedRegistrationOnlyType(ILogger logger, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) was not started: its row is {Row}.")]

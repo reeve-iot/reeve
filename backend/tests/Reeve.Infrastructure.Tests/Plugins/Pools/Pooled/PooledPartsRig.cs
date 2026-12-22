@@ -112,10 +112,6 @@ internal sealed class PooledPartsRig : IDisposable
 
     public WorkflowBlockRegistry Blocks { get; }
 
-    public TriggerPluginRegistry TriggerTypes { get; } = new([], []);
-
-    public AutomationTriggerReloader Reloader { get; } = new();
-
     public NativeBootLedger Ledger { get; } = new();
 
     public PluginRuntimeRecords Records { get; } = TestPluginRuntimeRecords.Create();
@@ -145,16 +141,16 @@ internal sealed class PooledPartsRig : IDisposable
     public static PooledPartsRegistrar RegistrarOver(
         IPluginAssemblyPaths paths, WorkflowBlockRegistry blocks, NativeBootLedger ledger, PluginRuntimeRecords records, Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots slots) =>
         new(
-            paths, TestTypeRegistry.Create(), blocks, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), ledger, records,
-            InertTriggerServices.Create(), FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds), slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
+            paths, TestTypeRegistry.Create(), blocks, ledger, records,
+            FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds), slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
 
     public PooledPartsRegistrar Registrar(IReadOnlyList<PooledPartsOwner>? bootOwners = null) =>
         new(
-            Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records,
-            InertTriggerServices.Create(), Assignments, AlertSubscribers, Gate, Log, bootOwners ?? []);
+            Paths, TestTypeRegistry.Create(), Blocks, Ledger, Records,
+            Assignments, AlertSubscribers, Gate, Log, bootOwners ?? []);
 
     public PooledTypeRelease Release(IPoolTypeReleases releases, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
-        new(releases, InertTypeVerification.Instance, registrar, TriggerTypes, Reloader, log);
+        new(releases, InertTypeVerification.Instance, registrar, log);
 
     public NativeRegistrar NativeRegistrar(PooledPartsRegistrar parts, IPooledTypeVerification? verification = null) =>
         new(

@@ -31,7 +31,6 @@ public sealed partial class WireSecretsTests
         [typeof(BlockExecuteRequest)] = () => new BlockExecuteRequest(
             "reeve.demo.block", new Dictionary<string, JsonElement> { ["Headers"] = JsonElement.Parse($"{{\"k\":\"{Secret}\"}}") }, "node", Guid.NewGuid(), Guid.NewGuid(), ["Out"], Guid.NewGuid(), new Dictionary<string, string> { ["Headers"] = "Map<String,String>" }, DateTimeOffset.UnixEpoch),
         [typeof(BlockExecuteResponse)] = () => new BlockExecuteResponse(new Dictionary<string, JsonElement> { ["Out"] = JsonElement.Parse($"\"{Secret}\"") }),
-        [typeof(TriggerArmRequest)] = () => new TriggerArmRequest("reeve.demo.trigger", Guid.NewGuid(), new Dictionary<string, string> { ["Token"] = Secret }),
         [typeof(ScriptDeviceCommandRequest)] = () => new ScriptDeviceCommandRequest(Guid.NewGuid(), Guid.NewGuid(), JsonElement.Parse($"{{\"code\":\"{Secret}\"}}")),
         [typeof(ScriptRawPropertiesRequest)] = () => new ScriptRawPropertiesRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, JsonElement> { ["pin"] = JsonElement.Parse($"\"{Secret}\"") }),
         [typeof(ScriptHistoryRequest)] = () => new ScriptHistoryRequest(Guid.NewGuid(), Guid.NewGuid(), JsonElement.Parse($"{{\"metricName\":\"{Secret}\"}}")),
@@ -42,7 +41,6 @@ public sealed partial class WireSecretsTests
         [typeof(ScriptTriggerResponse)] = () => new ScriptTriggerResponse(new Dictionary<string, JsonElement> { ["Code"] = JsonElement.Parse($"\"{Secret}\"") }, null, null),
         [typeof(ScriptStartRefusal)] = () => new ScriptStartRefusal(Guid.NewGuid(), WorkflowStartRefusalReason.DoesNotCompile, Secret, new ScriptRefusedVersion(Guid.NewGuid(), Guid.NewGuid(), JsonElement.Parse($"[\"{Secret}\"]"))),
         [typeof(ScriptRefusedVersion)] = () => new ScriptRefusedVersion(Guid.NewGuid(), Guid.NewGuid(), JsonElement.Parse($"[\"{Secret}\"]")),
-        [typeof(TriggerFireRequest)] = () => new TriggerFireRequest(Guid.NewGuid(), Secret, new Dictionary<string, JsonElement> { ["Zone"] = JsonElement.Parse($"\"{Secret}\"") }),
         [typeof(BlockSecretRevealResponse)] = () => new BlockSecretRevealResponse(new Dictionary<string, string> { ["Authorization"] = Secret }),
         [typeof(OAuthTokensResponse)] = () => new OAuthTokensResponse(new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read")),
         [typeof(OAuth2Wire)] = () => FlowOAuth2(),
