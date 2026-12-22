@@ -11,6 +11,7 @@ using Orleans.Configuration;
 using Orleans.Hosting;
 using Orleans.Runtime;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.PluginHost.Grains.PoolCluster;
 
 namespace Reeve.Infrastructure.BackendCluster;
@@ -26,7 +27,7 @@ internal sealed partial class BackendSilo : IBackendSiloRun
 {
     public const string AdoNetInvariant = "Npgsql";
 
-    public static readonly IReadOnlyCollection<Assembly> GrainAssemblies = [];
+    public static readonly IReadOnlyCollection<Assembly> GrainAssemblies = [typeof(WorkflowGrain).Assembly];
 
     private static readonly Assembly OrleansRuntime = typeof(OrleansSiloGenericHostExtensions).Assembly;
 

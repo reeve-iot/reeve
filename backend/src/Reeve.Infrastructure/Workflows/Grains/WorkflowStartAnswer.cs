@@ -23,6 +23,9 @@ public abstract record WorkflowStartAnswer
         [property: Id(0)] string Outcome,
         [property: Id(1)] string Reason) : WorkflowStartAnswer;
 
+    [GenerateSerializer, Immutable, Alias("reeve.workflow.WorkflowStartAnswer.Cancelled")]
+    public sealed record Cancelled : WorkflowStartAnswer;
+
     [GenerateSerializer, Immutable, Alias("reeve.workflow.WorkflowStartAnswer.Missing")]
     public sealed record Missing : WorkflowStartAnswer;
 }

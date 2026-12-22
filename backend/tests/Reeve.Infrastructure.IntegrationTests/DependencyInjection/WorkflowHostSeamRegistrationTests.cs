@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using Reeve.Contracts.Household;
 using Reeve.Contracts.Devices;
 using System.Diagnostics.Metrics;
@@ -60,6 +62,19 @@ public sealed class WorkflowHostSeamRegistrationTests
     private static ServiceDescriptor Effective(IServiceCollection services, Type seam) =>
         services.LastOrDefault(d => d.ServiceType == seam)
         ?? throw new InvalidOperationException($"Nothing at all is registered for {seam.Name}.");
+
+    [Fact]
+    public async Task Every_service_forwarded_to_the_backend_silo_resolves_from_the_host()
+    {
+        await using var provider = Container();
+
+        var forwards = provider.GetServices<Reeve.Infrastructure.BackendCluster.BackendSiloForward>()
+            .Select(forward => forward.ServiceType)
+            .ToList();
+
+        forwards.Should().Contain([typeof(IMachineRunStore), typeof(Reeve.Infrastructure.Workflows.Grains.WorkflowAdmissionRecorder)]);
+        forwards.Select(provider.GetRequiredService).Should().NotContainNulls();
+    }
 
     [Theory]
     [InlineData(typeof(IWorkflowMetrics), typeof(ReeveWorkflowMetrics), ServiceLifetime.Singleton)]
