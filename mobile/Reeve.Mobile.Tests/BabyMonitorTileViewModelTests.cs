@@ -262,14 +262,27 @@ public sealed class BabyMonitorTileViewModelTests
     }
 
     [Fact]
-    public void A_lost_connection_says_the_problem_is_quiet()
+    public void A_ring_for_broken_monitoring_offers_ok_and_says_that_nobody_hears_the_room()
+    {
+        var tile = new Harness().Tile(canControl: false);
+
+        tile.Apply(View(MonitorPhase.ConnectionLost, [BabyMonitorReasons.NotListening], ring: RingKind.Lost));
+        tile.ShowOkButton.Should().BeTrue();
+        tile.AttentionText.Should().Contain("nobody hears").And.NotContain("alarm not answered");
+
+        tile.Apply(View(MonitorPhase.ConnectionLost, [BabyMonitorReasons.NotListening]));
+        tile.ShowOkButton.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_lost_connection_says_the_room_is_not_watched()
     {
         var h = new Harness();
         var tile = h.Tile(canControl: false);
 
         tile.Apply(View(MonitorPhase.ConnectionLost));
 
-        tile.AlarmText.Should().Contain("quiet");
+        tile.AlarmText.Should().Contain("Not watching");
         tile.AlarmLight.Should().Be(ReadinessLight.Red);
     }
 

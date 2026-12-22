@@ -4,7 +4,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -20,7 +19,6 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
 
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero));
     private readonly FakePhase phase = new(ReplicaPhase.Loading);
-    private readonly ISafeModeState safeMode = Substitute.For<ISafeModeState>();
     private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
     private readonly FakePoolClientFactory factory;
     private readonly PoolClients clients;
@@ -30,7 +28,7 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
     {
         factory = new FakePoolClientFactory(clock);
         clients = new PoolClients(factory, PoolClientSettings.Default, clock, NullLogger<PoolClients>.Instance);
-        supervisor = new PoolClientSupervisor(clients, Stores(), phase, generations, safeMode, clock, NullLogger<PoolClientSupervisor>.Instance);
+        supervisor = new PoolClientSupervisor(clients, Stores(), phase, generations, clock, NullLogger<PoolClientSupervisor>.Instance);
     }
 
     private static PoolClusterStores Stores() =>
@@ -74,7 +72,7 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
         SetPools(Hashes);
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddSingleton(_ => clients);
-        builder.Services.AddSingleton(services => new PoolClientSupervisor(services.GetRequiredService<PoolClients>(), Stores(), phase, generations, safeMode, clock, NullLogger<PoolClientSupervisor>.Instance));
+        builder.Services.AddSingleton(services => new PoolClientSupervisor(services.GetRequiredService<PoolClients>(), Stores(), phase, generations, clock, NullLogger<PoolClientSupervisor>.Instance));
         builder.Services.AddHostedService(services => services.GetRequiredService<PoolClientSupervisor>());
         using var host = builder.Build();
         var running = host.RunAsync();
@@ -104,18 +102,6 @@ public sealed class PoolClientSupervisorTests : IAsyncLifetime
         phase.Set(ReplicaPhase.Serving);
         await phase.Waiting;
         factory.Created.Should().HaveCount(2);
-    }
-
-    [Fact]
-    public async Task A_replica_in_safe_mode_creates_no_client_while_it_serves()
-    {
-        safeMode.IsActive.Returns(true);
-        phase.Set(ReplicaPhase.Serving);
-        SetPools(Hashes);
-        await supervisor.StartAsync(CancellationToken.None);
-        await phase.Waiting;
-
-        factory.Created.Should().BeEmpty();
     }
 
     [Fact]

@@ -11,15 +11,7 @@ public interface IDeviceHubConnection : IAsyncDisposable
 
     Task StartAsync(CancellationToken cancellationToken);
 
-    Task StopAsync(CancellationToken cancellationToken);
-
-    string? ConnectionId { get; }
-
     Task InvokeAsync(string methodName, object? argument, CancellationToken cancellationToken);
-
-    event Action? Reconnected;
-
-    event Action<Exception?>? Reconnecting;
 
     event Action<Exception?>? Closed;
 }

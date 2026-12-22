@@ -5,7 +5,6 @@ using Reeve.Infrastructure.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
@@ -149,7 +148,7 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
         var factory = new RecordingFactory("Pulse", "DeviceEvent");
         var engine = Substitute.For<IWorkflowEngine>();
         var runner = new TriggerSyncRunner(
-            scopes, new TriggerPluginRegistry(factory.PerType, []), engine, reloader, new SafeModeState(false, null),
+            scopes, new TriggerPluginRegistry(factory.PerType, []), engine, reloader,
             NullLogger<TriggerSyncRunner>.Instance, dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving());

@@ -1079,10 +1079,11 @@ minutes while it is active and unacknowledged.
 
 - A phone rings once per episode. The first alert it hears rings, even if it joined mid-episode. Later alerts are a
   quiet "nobody has answered yet" notification. The phone remembers the episode, so a restart does not ring again.
-- Only a detection rings: a new episode and the test alarm. Every failure is one quiet notification that follows
-  silent mode and Do Not Disturb, plus a status on the session screen. A problem sounds only the first time it
-  appears. If it comes back, it is shown silently until that room has been problem-free for ten minutes or the
-  session is restarted.
+- A new episode and the test alarm ring. Every failure is first one quiet notification that follows silent mode
+  and Do Not Disturb, plus a status on the session screen. Monitoring that stays broken for 5 minutes rings
+  once, for at most 20 seconds, and says what is wrong in which room; the phone's settings can turn that off. A
+  problem notification sounds only the first time it appears. If it comes back, it is shown silently until that
+  room has been problem-free for ten minutes or the session is restarted.
 - **OK** on a phone stops its ring and removes its notification, and tells the server, which stops the re-alerts.
   The episode itself continues.
 - A member can send a **test alarm** to their own phone. It is rate-limited, never reaches anyone else and is not
@@ -1108,10 +1109,11 @@ optional sound toggle, PTZ for members with device control, a status strip and r
   lock screen.
 - A readiness screen checks notifications, alarm volume, Do Not Disturb, battery optimisation and exact alarms. It
   never blocks Start.
-- Each phone chooses its alarm style, sound, alarm volume and an optional automatic stop time. It is told after
-  twelve hours that the monitor is still on. Alarm volume is 0 to 100 percent, 25 percent after install, set by a
-  slider or typed. It does not change the system alarm volume. At 0 percent the ring only vibrates and readiness
-  warns. The system alarm volume caps the level, and readiness warns when it is lower.
+- Each phone chooses its alarm style, sound, alarm volume, whether broken monitoring rings and an optional
+  automatic stop time. It is told after twelve hours that the monitor is still on. Alarm volume is 0 to 100
+  percent, 25 percent after install, set by a slider or typed. It does not change the system alarm volume. At 0
+  percent the ring only vibrates and readiness warns. The system alarm volume caps the level, and readiness
+  warns when it is lower.
 - If the app is killed or the phone restarts, the phone says once that the monitor stopped. It does not resume by
   itself. Signing out ends every session on the phone.
 - Managers see in the web app who is watching each profile.

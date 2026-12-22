@@ -85,8 +85,6 @@ public abstract record CallResult
 
     public sealed record NotStarted(NotStartedReason Reason) : CallResult;
 
-    public sealed record SkippedSafeMode : CallResult;
-
     public sealed record Stopped : CallResult;
 
     public sealed record FailedToStop(string Reason, string? Version) : CallResult;
