@@ -731,7 +731,7 @@ The sequence around it, a full stop, is in [upgrading](upgrading.md#rolling-back
 
 ### Object-storage backend switch
 
-An object-storage backend switch holds on any number of replicas. Every storage call reads the active backend and the migration state from the database, so a write on any replica is refused from the moment the switch is accepted, and every replica reads and writes the new backend from the moment the cutover commits. It is safe to purge the old backend as soon as the admin page shows the migration done. Do not switch backends during a rolling update, since a replica still on an older release does not take part. The provider list is a change-log aggregate (`object-storage`): adding, editing or removing a provider reaches every replica through the change log without polling.
+An object-storage backend switch holds on any number of replicas. Every storage call reads the active backend and the migration state from the database, so a write on any replica is refused from the moment the switch is accepted, and every replica reads and writes the new backend from the moment the cutover commits. It is safe to purge the old backend as soon as the admin page shows the migration done. Do not switch backends during a rolling update, since a replica still on an older release does not take part. The provider list is configuration that every replica keeps in memory: adding, editing or removing a provider reaches every replica within a moment of the save, and after a lost message with the next full reload, at most a minute later.
 
 - The claim takes write admission exclusively, then drains in-flight write leases. Cutover closes general admission and drains all leases. Each admission hold is capped at half `ObjectStorage:Gate:SharedWaitTimeout` (5 s with the 10 s default), and new calls wait or retry while it is held.
 - If a drain is postponed, the owner of `object-storage-migration` releases its locks and scans again after 3, 6, 12, 24, then 48 s, capped at 60 s. A completed attempt resets the delay to 3 s. A replica whose host is gone releases its share within about half a minute, unless a connection pooler sits between it and PostgreSQL.
@@ -746,6 +746,7 @@ Budget PostgreSQL `max_connections` for every replica's pools, at their caps:
 |---|---|
 | Application | `Database__Pool__MaxSize` |
 | Object-storage gate | `Database__ObjectStoragePool__MaxSize` (8) |
+| Configuration loads | 4 |
 | Cluster library | four pools capped at `Database__Pool__MaxSize`, a renewal pool of 8, a read-index pool of 16, and unpooled applier connections |
 
 Real use is a handful of connections, but a burst can reach the caps.
