@@ -127,12 +127,11 @@ refused.
 
 ### Motion is the camera's counted stretch at the motion gate
 
-The evaluator reads the motion gate's Redis key for each camera, once per tick and only while a profile with a camera is
-active: a counted stretch is motion; a masked stretch (a pan-tilt-zoom move), an absent key or a value the gate did not
-write is no motion. Motion does not require the camera to be available, because a counted stretch already proves that a
+The evaluator asks the motion grain of each camera, once per tick and only while a profile with a camera is active: a
+counted stretch is motion; a masked stretch (a pan-tilt-zoom move) or none is no motion. Motion does not require the camera to be available, because a counted stretch already proves that a
 source vouches for it. A stretch outlives the movement by the reporter's off-delay plus 4 to 6 seconds, so a new
-profile's default minimum motion duration is 25 seconds, about 15 seconds of real movement. While Redis does not answer,
-motion is unknown and the tick otherwise runs on database facts. The gate is described in
+profile's default minimum motion duration is 25 seconds, about 15 seconds of real movement. While the grain does not
+answer, motion is unknown and the tick otherwise runs on database facts. The gate is described in
 [camera-media.md](camera-media.md#motion).
 
 ### Sound is claimed once across replicas, and the claim degrades open

@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Infrastructure.Cameras.Motion;
 
-internal sealed class RedisOutageWarning(ILogger logger, string consequence)
+internal sealed class MotionOutageWarning(ILogger logger, string consequence)
 {
     private int warned;
 
@@ -10,7 +10,7 @@ internal sealed class RedisOutageWarning(ILogger logger, string consequence)
     {
         if (Interlocked.Exchange(ref warned, 1) == 0)
         {
-            logger.LogWarning(exception, "Redis did not answer the camera motion gate; {Consequence}", consequence);
+            logger.LogWarning(exception, "The camera motion grain did not answer; {Consequence}", consequence);
         }
     }
 
