@@ -421,16 +421,16 @@ automation-management permission, and defaults to debug mode so execution logs a
 
 The test clock follows the real time until a spec sets or advances it, and again after a reset. While it stands still
 the session-outage pass never marks a source: every `LastSeenAtUtc` equals the pass's read instant and the bound is
-strict. Each backend replica has its own clock, so while a spec holds the clock of the replica it reaches, the others
-keep the real time and refuse that replica's requests when the two differ by more than the allowed skew.
+strict. A spec tagged `@replicas` does not set or advance the test clock, because that moves one replica only.
 
 The workload gateway reads the same clock. Moving it forward past the 90-second heartbeat liveness window evicts the
 simulator's session from presence while its socket stays open. The next spec's plugin start asks that socket to
 reconnect, so that spec waits only for the simulator's reconnect.
 
 Workflow expressions read it too: `${now}` and its fields in a run and in the expression preview are the test clock,
-so a spec that depends on the hour sets the clock rather than reading the real time. A parked wait's condition is the
-exception: the waker evaluates it on the database's clock.
+so a spec that depends on the hour sets the clock rather than reading the real time, and one tagged `@replicas` builds
+its condition around the real time instead. A parked wait's condition is the exception: the waker evaluates it on the
+database's clock.
 
 ## Determinism
 
