@@ -112,7 +112,8 @@ Upgrading:
   `reeve_telemetry_dedup_store_failures_total` and the alert `ClusterTelemetryDedupStoreFailing` are gone.
 - **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
   stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
-- **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that
+- **Update the Frigate events plugin right after the backend**, to a release that reports `camera.listening`. That release
+  needs this backend, so it cannot be installed earlier. Until it runs, baby-monitor profiles with sound classes show that
   nobody listens, and phones ring once for it after 5 minutes. For fast sound alarms set Frigate's `max_not_heard` to 3
   to 5 seconds.
 - **A baby-monitor alarm that is open during the upgrade is lost.** A camera whose plugin is disabled now shows as
