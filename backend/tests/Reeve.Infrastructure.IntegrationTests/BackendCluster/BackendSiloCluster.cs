@@ -4,6 +4,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -38,6 +39,8 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
     }
 
     public string StoreConnectionString { get; }
+
+    public string ConnectionString => database.Database.GetConnectionString()!;
 
     public IReadOnlyList<ClusterSilo> Silos => [.. silos];
 
@@ -86,7 +89,7 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
             ca,
             main,
             main.GetServices<BackendSiloForward>().Select(forward => forward.ServiceType).ToList(),
-            NullLoggerFactory.Instance,
+            siloSetup.Loggers ?? NullLoggerFactory.Instance,
             siloSetup.GrainAssemblies,
             builder =>
             {
@@ -205,7 +208,8 @@ internal sealed class BackendSiloCluster : IAsyncDisposable
 internal sealed record SiloSetup(
     Action<IServiceCollection, string> Main,
     IReadOnlyCollection<Assembly> GrainAssemblies,
-    Action<ISiloBuilder>? Extend = null);
+    Action<ISiloBuilder>? Extend = null,
+    ILoggerFactory? Loggers = null);
 
 internal sealed class ClusterSilo(string name, IHost host, ServiceProvider main, X509Certificate2 certificate, X509Certificate2 ca, Task ended) : IDisposable
 {

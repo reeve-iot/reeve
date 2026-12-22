@@ -172,6 +172,42 @@ A change of a grain interface or of the Orleans package changes what two builds 
 ([overlap rule](constraints.md#a-change-is-measured-against-every-build-in-the-window)). Every grain interface, method and
 serializable type carries an `[Alias]`.
 
+### The workflow run grain
+
+`WorkflowRunGrain`, keyed by the execution id, drives one machine run with the workflow library's driver kernel. No start
+uses it: `AddWorkflowRunGrain` is called by tests only, the backend silo's allow-list does not include its assembly, and
+no program source for it is registered. The rest of this section is what it does where it is registered.
+
+**Threads.** The grain calls take in (`Run`, `Cancel`, `Deliver`, `HandBack`, a reminder) interleave with a running step:
+they only tell the kernel, which applies them between two instructions. A step runs off the grain's scheduler, so a block
+that blocks its thread does not stop the grain from taking a cancel. Each activation has its own kernel; its blocks share
+one application scope from one park to the next.
+
+**Schedule.** A run that is running holds the reminder `backstop`, due every retry interval (one minute), which
+brings it back when its silo is lost. A parked run holds none, unless it has a time to wake at: a durable wake is the
+reminder `wake`, a short one a timer of the activation. A run parked on a trigger alone does not keep its activation
+alive, and a delivery that finds none activates one.
+
+**Place.** Only a replica that is eligible ([fencing](#fencing)) starts a leaf, and only a leaf whose block is registered
+and, for a pooled block, whose pool serves the plugin type. A replica that was fenced finishes the leaf it is running and
+starts no other: the activation migrates to another silo. A block that stays unavailable for
+`Workflow:Engine:RefusedReplayGiveUpAfterSeconds` ends the run `machine_block_not_registered`.
+
+**Stop.** A silo that stops gives a running leaf 20 s and then cancels it. The activation sends what was queued for it,
+deliveries and a cancel, to the next activation (the hand-back), which starts on another silo. A run whose silo is lost
+instead is brought back by `backstop`, and a leaf that was running runs again only if its block is idempotent. An
+activation that loses its run to another writer hands back the same way; a delivery that was lost twice this way is
+dropped with a warning.
+
+**Sweep.** A silo that starts calls `Run` for every running and parked run, so that a run without a reminder is driven
+too.
+
+**Program.** A parked or handed-over run ends `Failed` as `run_image_program_mismatch` when the program it is linked from
+again differs from the one that wrote its image. A program changes with a linked version, a callee's owner, the shape of a
+block it uses, the resolved ports of the workflows it calls, the checked type of a helper an expression reads, the type
+vocabulary, the expression namespaces, the compiler version and the lowering. A run also ends that way when its version no
+longer compiles. Nothing handles this: the operator starts the workflow again.
+
 ### A stopping replica leaves the others' grains alone
 
 The backend silo runs Orleans' distributed grain directory (`AddDistributedGrainDirectory`), not the default local one.

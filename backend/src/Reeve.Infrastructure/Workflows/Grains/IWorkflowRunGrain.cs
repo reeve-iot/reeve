@@ -13,4 +13,13 @@ public interface IWorkflowRunGrain : IGrainWithGuidKey
     [AlwaysInterleave]
     [Alias("Cancel")]
     Task Cancel();
+
+    [AlwaysInterleave]
+    [Alias("Deliver")]
+    Task Deliver(WorkflowRunDelivery delivery);
+
+    [OneWay]
+    [AlwaysInterleave]
+    [Alias("HandBack")]
+    Task HandBack(WorkflowRunHandBack handBack);
 }
