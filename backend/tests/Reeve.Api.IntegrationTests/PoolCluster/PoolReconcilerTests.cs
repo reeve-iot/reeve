@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Files;
@@ -45,7 +46,7 @@ public sealed class PoolReconcilerTests : IAsyncLifetime
         var observed = await observations.FirstAsync(guard.Token);
 
         observed.PoolBuild.Should().NotBeNullOrEmpty();
-        observed.Generation.Should().Be(host.Services.GetRequiredService<IClusterGenerations>().Current!.Head);
+        observed.Generation.Should().Be(host.Services.GetRequiredService<Reeve.Application.Generations.IConfigView<PluginConfig>>().Current.Number);
     }
 
     private static async Task<StartedSilo> StartSiloAsync(PoolClusterRig.Pool pool)

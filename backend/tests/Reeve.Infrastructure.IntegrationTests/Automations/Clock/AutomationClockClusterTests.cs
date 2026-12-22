@@ -17,7 +17,7 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Clock;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Reconciling;
-using Reeve.Infrastructure.BackendCluster.Singletons;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Devices.Reconciling;
@@ -41,7 +41,6 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     private readonly ConcurrentQueue<Guid> evaluated = new();
     private readonly ChangeableAutomations automations = new();
     private readonly FakeGenerationStore generations = new();
-    private readonly Dictionary<ClusterSilo, HomeSingletonStarter> starters = [];
 
     private ReeveDbContext db = null!;
     private BackendTestCluster cluster = null!;
@@ -49,16 +48,11 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         db = await TestDbContextFactory.CreateAsync();
-        cluster = await BackendTestCluster.StartAsync(0, new SiloSetup(Compose, [typeof(AutomationClockGrain).Assembly]));
+        cluster = await BackendTestCluster.StartAsync(0, Compose);
     }
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var silo in starters.Keys.ToList())
-        {
-            await StopStarterAsync(silo);
-        }
-
         await cluster.DisposeAsync();
         await db.DisposeAsync();
     }
@@ -69,8 +63,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         var trigger = await ClockSeed.CronAsync(db, "5 12 * * *");
         await StartSilosAsync();
         var holder = await HolderAsync();
-        await StopStarterAsync(holder);
-        await cluster.StopGracefullyAsync(holder);
+        await cluster.StopAsync(holder);
 
         time.Advance(TimeSpan.FromMinutes(6));
         await Spin.UntilAsync(() => !fired.IsEmpty, Generous, "no silo started the automation");
@@ -111,15 +104,14 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         await Spin.UntilAsync(() => evaluated.Count == 1, Generous, "the start did not evaluate the helper");
         var holder = await HolderAsync();
         var leaving = cluster.Silos.First(silo => silo != holder);
-        await StopStarterAsync(leaving);
 
-        await cluster.StopGracefullyAsync(leaving);
+        await cluster.StopAsync(leaving);
 
         await Spin.UntilAsync(() => evaluated.Count == 2, Generous, "the replica that left did not evaluate the helper again");
         evaluated.Should().AllBeEquivalentTo(dependent);
     }
 
-    private void Compose(IServiceCollection services, string silo)
+    private void Compose(IServiceCollection services)
     {
         var connectionString = db.Database.GetConnectionString()!;
         var home = new HomeConfigProvider();
@@ -133,7 +125,7 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         services.AddSingleton<TimeProvider>(time);
         services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connectionString).UseTimescaleDb());
         services.AddTriggerMarks();
-        services.AddSingleton<IAutomationFires>(new RecordedFires(silo, fired));
+        services.AddSingleton<IAutomationFires>(provider => new RecordedFires(provider.GetRequiredService<BackendSiloName>().Format(), fired));
         services.AddSingleton(home);
         services.AddSingleton<IConfigView<AutomationState>>(automations);
         services.AddSingleton<IConfigActionRunner>(new InlineRunner());
@@ -154,20 +146,6 @@ public sealed class AutomationClockClusterTests : IAsyncLifetime
         {
             await cluster.AddSiloAsync();
         }
-
-        foreach (var silo in cluster.Silos)
-        {
-            var starter = ActivatorUtilities.CreateInstance<HomeSingletonStarter>(silo.Main, TimeProvider.System);
-            starters.Add(silo, starter);
-            await starter.StartAsync(CancellationToken.None);
-        }
-    }
-
-    private async Task StopStarterAsync(ClusterSilo silo)
-    {
-        starters.Remove(silo, out var starter);
-        await starter!.StopAsync(CancellationToken.None);
-        starter.Dispose();
     }
 
     private async Task<ClusterSilo> HolderAsync()

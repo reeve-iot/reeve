@@ -505,13 +505,13 @@ public sealed class MatterBridgeCrossReplicaTests
             Grants = MatterGenerationRig.GrantedTypes("Light", "Outlet"),
             Devices = [light, plug],
         };
-        var builtOn = new ConcurrentQueue<IGeneration?>();
+        var builtOn = new ConcurrentQueue<PluginConfig?>();
         var factory = Substitute.For<IPluginHostServicesFactory>();
         factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             var context = call.Arg<PluginHostServicesContext>();
             builtOn.Enqueue(context.BuiltOn);
-            var stored = context.BuiltOn!.Get<PluginGrantState>(PluginGrantConvergence.AggregateType)
+            var stored = context.BuiltOn!.Grants
                 .Lookup(context.RepositoryId, context.PluginTypeId);
             var scope = PluginEffectiveGrant.Resolve(context.RepositoryId, context.Requested, stored).DeviceTypes;
             var read = Substitute.For<IDeviceReadAccess>();

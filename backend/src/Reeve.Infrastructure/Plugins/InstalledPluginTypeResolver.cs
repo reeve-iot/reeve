@@ -26,7 +26,7 @@ internal sealed class InstalledPluginTypeResolver(
     ILogger<InstalledPluginTypeResolver> logger,
     Runtime.PluginRuntimeRecords runtimeRecords,
     IPluginTypeUpdateProbe updateProbe,
-    IConfigView<PluginTypeState>? typeStateView = null,
+    IConfigView<PluginConfig>? pluginConfig = null,
     TimeProvider? timeProvider = null) : IInstalledPluginTypeResolver, IDisposable
 {
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
@@ -43,7 +43,7 @@ internal sealed class InstalledPluginTypeResolver(
 
     public async Task<IPluginFactory> ResolveAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
-        var pinned = typeStateView?.TryGet();
+        var pinned = pluginConfig?.TryGet()?.Types;
         var entry = pinned?.Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));
         if (PluginTypeState.Uninstalled(entry))
             throw new PluginTypeNotFoundException(pluginTypeId);

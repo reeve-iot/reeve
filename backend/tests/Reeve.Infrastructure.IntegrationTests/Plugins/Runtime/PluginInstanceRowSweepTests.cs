@@ -11,6 +11,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.PluginAbstractions;
@@ -468,7 +469,7 @@ public sealed class PluginInstanceRowSweepTests : PluginInstanceManagerExitTestB
 
         public Task WaitForStartEntryAsync() => startReadHeld.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        public async Task<PluginInstanceRow?> LoadForStartAsync(Guid id, Reeve.Cluster.IGeneration? generation, CancellationToken ct)
+        public async Task<PluginInstanceRow?> LoadForStartAsync(Guid id, PluginConfig? generation, CancellationToken ct)
         {
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();

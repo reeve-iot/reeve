@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Xunit;
 
@@ -40,7 +41,7 @@ public sealed class PooledInstanceMoveAcrossPoolsTests(ClusterAcceptanceFactory 
             await rig.Probe.WaitForLineAsync("stopping");
             foreach (var replica in new[] { rig.B, rig.C })
             {
-                var head = replica.Services.GetRequiredService<IClusterGenerations>().Current!.Head;
+                var head = replica.Services.GetRequiredService<Reeve.Application.Generations.IConfigView<PluginConfig>>().Current.Number;
                 await PoolHostArrangement.Within(
                     replica.Services.GetRequiredService<PooledProxies>().WhenObservedAtAsync(to.Id, head, CancellationToken.None),
                     PoolHostBounds.Settled,
