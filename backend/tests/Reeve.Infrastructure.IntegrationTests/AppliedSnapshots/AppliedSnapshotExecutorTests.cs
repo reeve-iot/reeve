@@ -51,32 +51,11 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
     private static DeclaredSnapshotStatus Declares(string? sha, string? error = null, params UnresolvedSnapshotReference[] unresolved) =>
         new(Feature, sha, error, unresolved);
 
-    private static IReplicaRosterReader Roster(params (string Replica, ReplicaStatusReport? Report)[] replicas)
-    {
-        var roster = ReplicaRoster.Compose(
-            replicas[0].Replica, [], replicas.Select(item => new ReplicaMember(item.Replica, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
-            replicas.Where(item => item.Report is not null).ToDictionary(item => item.Replica, item => item.Report!), DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1));
-        var reader = Substitute.For<IReplicaRosterReader>();
-        reader.ReadAsync(Arg.Any<CancellationToken>()).Returns(roster);
-        return reader;
-    }
+    private static AppliedSnapshotPass PassOver(IFleetReports fleet, params IAppliedSnapshotExecution[] executions) =>
+        new(executions, fleet, owner => new DatabaseSnapshotFence(owner).BeginAsync, NullLogger<AppliedSnapshotPass>.Instance);
 
-    private static IReplicaRosterReader RosterWithLeases(string[] leaseLive, params (string Replica, ReplicaStatusReport? Report)[] replicas)
-    {
-        var roster = ReplicaRoster.Compose(
-            replicas[0].Replica, [], replicas.Select(item => new ReplicaMember(item.Replica, "8.13.0", DateTimeOffset.UnixEpoch)).ToArray(),
-            replicas.Where(item => item.Report is not null).ToDictionary(item => item.Replica, item => item.Report!), DateTimeOffset.UnixEpoch, TimeSpan.FromHours(1),
-            leaseLive: leaseLive.ToHashSet(StringComparer.Ordinal));
-        var reader = Substitute.For<IReplicaRosterReader>();
-        reader.ReadAsync(Arg.Any<CancellationToken>()).Returns(roster);
-        return reader;
-    }
-
-    private static AppliedSnapshotPass PassOver(IReplicaRosterReader roster, params IAppliedSnapshotExecution[] executions) =>
-        new(executions, roster, owner => new DatabaseSnapshotFence(owner).BeginAsync, NullLogger<AppliedSnapshotPass>.Instance);
-
-    private static AppliedSnapshotPass PassOverWithHook(IReplicaRosterReader roster, Func<Task> afterCommit, params IAppliedSnapshotExecution[] executions) =>
-        new(executions, roster, owner => new DatabaseSnapshotFence(owner, afterCommit).BeginAsync, NullLogger<AppliedSnapshotPass>.Instance);
+    private static AppliedSnapshotPass PassOverWithHook(IFleetReports fleet, Func<Task> afterCommit, params IAppliedSnapshotExecution[] executions) =>
+        new(executions, fleet, owner => new DatabaseSnapshotFence(owner, afterCommit).BeginAsync, NullLogger<AppliedSnapshotPass>.Instance);
 
     private AppliedSnapshotStore StoreOn(ReeveDbContext db) => new(db, changeLog, time);
 
@@ -96,7 +75,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var execution = new FakeExecution(Feature, candidate);
         var owner = await rig.Tenures.TakeOverAsync("r1");
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(candidate.Sha)])), ("r2", Report("r2", [Declares(candidate.Sha)]))), execution)
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(candidate.Sha)])), ("r2", Report("r2", [Declares(candidate.Sha)]))), execution)
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
@@ -113,14 +92,14 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var rig = await StartAsync(nameof(An_activation_and_a_declaration_that_starts_waiting_or_changes_its_reason_log_one_line_each));
         await using var db = rig.Db;
         var candidate = await world.CandidateAsync(("Name", "a"));
-        var roster = Roster(("r1", Report("r1", [Declares(candidate.Sha)])));
+        var fleet = FixedFleetReports.Of(("r1", Report("r1", [Declares(candidate.Sha)])));
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var log = new InformationLines();
         var inUse = new FakeExecution(Feature, candidate) { Verdict = AppliedSnapshotVerdict.Pending("provider_in_use", "An instance is bound.") };
         var target = new FakeExecution(Feature, candidate) { Verdict = AppliedSnapshotVerdict.Pending("target_not_configured", "Not configured.") };
 
         foreach (var execution in new[] { inUse, inUse, target, target, new FakeExecution(Feature, candidate) })
-            await new AppliedSnapshotPass([execution], roster, owner => new DatabaseSnapshotFence(owner).BeginAsync, log).RunAsync(owner, StoreOn(db), CancellationToken.None);
+            await new AppliedSnapshotPass([execution], fleet, owner => new DatabaseSnapshotFence(owner).BeginAsync, log).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         log.Lines.Should().Equal(
             $"The declaration {candidate.Sha} of {Feature} waits: provider_in_use.",
@@ -153,7 +132,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var execution = new FakeExecution(Feature, x);
         var owner = await rig.Tenures.TakeOverAsync("r1");
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)])), ("r3", Report("r3", [Declares(y.Sha)]))), execution)
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)])), ("r3", Report("r3", [Declares(y.Sha)]))), execution)
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
@@ -187,7 +166,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
             _ => Report("r2", [Declares(candidate.Sha, null, new UnresolvedSnapshotReference("Token", "vault:kv/app#token"))]),
         };
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(candidate.Sha)])), ("r2", other)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(candidate.Sha)])), ("r2", other)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(0);
@@ -204,7 +183,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var execution = new FakeExecution(Feature, candidate) { Verdict = AppliedSnapshotVerdict.Pending("provider_in_use", "A workload still runs on the provider.") };
         var owner = await rig.Tenures.TakeOverAsync("r1");
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(candidate.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(candidate.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(0);
@@ -221,7 +200,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var candidate = await world.CandidateAsync(("Name", "a"));
         var execution = new FakeExecution(Feature, candidate);
         var owner = await rig.Tenures.TakeOverAsync("r1");
-        var pass = PassOver(Roster(("r1", Report("r1", [Declares(candidate.Sha)]))), execution);
+        var pass = PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(candidate.Sha)]))), execution);
 
         await pass.RunAsync(owner, StoreOn(db), CancellationToken.None);
         await pass.RunAsync(owner, StoreOn(db), CancellationToken.None);
@@ -237,11 +216,11 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var rig = await StartAsync(nameof(A_crash_between_the_commit_and_the_effects_is_finished_once_by_the_next_owner_with_no_second_version));
         await using var db = rig.Db;
         var candidate = await world.CandidateAsync(("Name", "a"));
-        var roster = Roster(("r1", Report("r1", [Declares(candidate.Sha)])));
+        var fleet = FixedFleetReports.Of(("r1", Report("r1", [Declares(candidate.Sha)])));
         var crashing = new FakeExecution(Feature, candidate) { EffectsFail = true };
         var first = await rig.Tenures.TakeOverAsync("r1");
 
-        await PassOver(roster, crashing).RunAsync(first, StoreOn(db), CancellationToken.None);
+        await PassOver(fleet, crashing).RunAsync(first, StoreOn(db), CancellationToken.None);
 
         var afterCrash = await ReadAsync(rig.Database);
         afterCrash.Versions.Should().Be(1);
@@ -251,7 +230,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var next = await rig.Tenures.TakeOverAsync("r2");
         var recovered = new FakeExecution(Feature, candidate);
         await using var nextDb = await TestDbContextFactory.CreateAsync(rig.Database, ensureFresh: false);
-        await PassOver(roster, recovered).RunAsync(next, StoreOn(nextDb), CancellationToken.None);
+        await PassOver(fleet, recovered).RunAsync(next, StoreOn(nextDb), CancellationToken.None);
 
         var finished = await ReadAsync(rig.Database);
         finished.Versions.Should().Be(1);
@@ -266,12 +245,12 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var rig = await StartAsync(nameof(A_stale_owner_fails_its_fence_and_writes_nothing_while_the_new_owner_activates));
         await using var db = rig.Db;
         var candidate = await world.CandidateAsync(("Name", "a"));
-        var roster = Roster(("r1", Report("r1", [Declares(candidate.Sha)])));
+        var fleet = FixedFleetReports.Of(("r1", Report("r1", [Declares(candidate.Sha)])));
         var stale = await rig.Tenures.TakeOverAsync("r1");
         var current = await rig.Tenures.TakeOverAsync("r2");
         var staleExecution = new FakeExecution(Feature, candidate);
 
-        var staleRun = () => PassOver(roster, staleExecution).RunAsync(stale, StoreOn(db), CancellationToken.None);
+        var staleRun = () => PassOver(fleet, staleExecution).RunAsync(stale, StoreOn(db), CancellationToken.None);
 
         await staleRun.Should().ThrowAsync<OwnershipLostException>();
         var untouched = await ReadAsync(rig.Database);
@@ -281,7 +260,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         await changeLog.DidNotReceiveWithAnyArgs().AppendAsync(default!, default!, default);
 
         await using var freshDb = await TestDbContextFactory.CreateAsync(rig.Database, ensureFresh: false);
-        await PassOver(roster, new FakeExecution(Feature, candidate)).RunAsync(current, StoreOn(freshDb), CancellationToken.None);
+        await PassOver(fleet, new FakeExecution(Feature, candidate)).RunAsync(current, StoreOn(freshDb), CancellationToken.None);
         (await ReadAsync(rig.Database)).Versions.Should().Be(1);
     }
 
@@ -294,9 +273,9 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var y = await world.CandidateAsync(("Name", "y"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new FakeExecution(Feature, x);
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)])), ("r3", Report("r3", [Declares(y.Sha)]))), execution)
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)])), ("r3", Report("r3", [Declares(y.Sha)]))), execution)
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
@@ -313,35 +292,20 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var x = await world.CandidateAsync(("Name", "x"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new FakeExecution(Feature, x);
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), (replica, Report(replica, [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(rig.Db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), (replica, Report(replica, [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(rig.Db), CancellationToken.None);
         await new AppliedSnapshotUnmanager(world.UnmanageTargets((_, _, _) => Task.CompletedTask), time).RunAsync(rig.Db, changeLog, replica, CancellationToken.None);
         (await ReadAsync(rig.Database)).Head!.ActiveVersion.Should().BeNull();
         return (rig, x, owner);
     }
 
     [Fact]
-    public async Task A_released_feature_is_not_reactivated_while_the_replica_that_released_it_is_alive_and_not_in_the_roster()
+    public async Task A_released_feature_stays_blocked_by_the_replica_once_it_is_in_the_fleet_without_a_declaration()
     {
-        var (rig, x, owner) = await ReleasedByAsync(nameof(A_released_feature_is_not_reactivated_while_the_replica_that_released_it_is_alive_and_not_in_the_roster), "r2");
+        var (rig, x, owner) = await ReleasedByAsync(nameof(A_released_feature_stays_blocked_by_the_replica_once_it_is_in_the_fleet_without_a_declaration), "r2");
         await using var db = rig.Db;
         var execution = new FakeExecution(Feature, x);
 
-        await PassOver(RosterWithLeases(["r2"], ("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
-
-        var (head, versions) = await ReadAsync(rig.Database);
-        versions.Should().Be(1, "the replica that no longer declares the feature is alive and has not joined the roster, so it still blocks");
-        head!.ActiveVersion.Should().BeNull();
-        execution.JudgeCalls.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_released_feature_stays_blocked_by_the_replica_once_it_is_in_the_roster_without_a_declaration()
-    {
-        var (rig, x, owner) = await ReleasedByAsync(nameof(A_released_feature_stays_blocked_by_the_replica_once_it_is_in_the_roster_without_a_declaration), "r2");
-        await using var db = rig.Db;
-        var execution = new FakeExecution(Feature, x);
-
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", []))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", []))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(1);
@@ -355,7 +319,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         await using var db = rig.Db;
         var execution = new FakeExecution(Feature, x);
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(2);
@@ -371,10 +335,10 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         await using var db = rig.Db;
         var execution = new FakeExecution(Feature, x);
 
-        await PassOver(RosterWithLeases(["r2"], ("r1", Report("r1", [Declares(x.Sha)])), ("r2", null)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", null)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
-        versions.Should().Be(1, "the releaser holds a member lease and has not reported yet");
+        versions.Should().Be(1, "the releaser is active and has not answered");
         head!.ActiveVersion.Should().BeNull();
         execution.JudgeCalls.Should().Be(0);
     }
@@ -387,12 +351,12 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var x = await world.CandidateAsync(("Name", "x"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new FakeExecution(Feature, x);
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
         (await ReadAsync(rig.Database)).Head!.ActiveVersion.Should().NotBeNull();
-        var before = await RosterWithLeases([], ("r1", Report("r1", [Declares(x.Sha)]))).ReadAsync(CancellationToken.None);
-        var after = await RosterWithLeases(["r2"], ("r1", Report("r1", [Declares(x.Sha)]))).ReadAsync(CancellationToken.None);
+        var before = await FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))).ReadAsync(CancellationToken.None);
+        var after = await FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", null)).ReadAsync(CancellationToken.None);
         var reads = 0;
-        var reader = Substitute.For<IReplicaRosterReader>();
+        var reader = Substitute.For<IFleetReports>();
         reader.ReadAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
         {
             if (Interlocked.Increment(ref reads) > 1) return after;
@@ -404,19 +368,19 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         await PassOver(reader, judged).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
-        versions.Should().Be(1, "the releaser joined before it released, and its lease is read after the head that shows the release");
+        versions.Should().Be(1, "the releaser joined before it released, and the fleet is read after the head that shows the release");
         head!.ActiveVersion.Should().BeNull();
         judged.JudgeCalls.Should().Be(0);
     }
 
     [Fact]
-    public async Task A_released_feature_is_applied_at_once_when_the_lease_of_the_replica_that_released_it_has_expired()
+    public async Task A_released_feature_is_applied_at_once_when_the_replica_that_released_it_has_left_the_fleet()
     {
-        var (rig, x, owner) = await ReleasedByAsync(nameof(A_released_feature_is_applied_at_once_when_the_lease_of_the_replica_that_released_it_has_expired), "r2");
+        var (rig, x, owner) = await ReleasedByAsync(nameof(A_released_feature_is_applied_at_once_when_the_replica_that_released_it_has_left_the_fleet), "r2");
         await using var db = rig.Db;
         var execution = new FakeExecution(Feature, x);
 
-        await PassOver(RosterWithLeases([], ("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(2, "no process of the releaser exists any more, so the fleet's agreement on the re-managed declaration activates");
@@ -430,16 +394,16 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var (rig, x, owner) = await ReleasedByAsync(nameof(A_replica_that_released_the_head_and_died_mid_roll_lets_the_old_declaration_come_back_until_the_next_replica_without_the_section_releases_again), "r2");
         await using var db = rig.Db;
         var execution = new FakeExecution(Feature, x);
-        await PassOver(RosterWithLeases(["r2"], ("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", null)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
         (await ReadAsync(rig.Database)).Versions.Should().Be(1, "r2 is alive, so the release holds");
 
-        await PassOver(RosterWithLeases([], ("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
         var reactivated = await ReadAsync(rig.Database);
         reactivated.Versions.Should().Be(2, "r2 died, so its release no longer holds and the old declaration is applied again");
         reactivated.Head!.ActiveVersion.Should().Be(2);
 
         await new AppliedSnapshotUnmanager(world.UnmanageTargets((_, _, _) => Task.CompletedTask), time).RunAsync(rig.Db, changeLog, "r3", CancellationToken.None);
-        await PassOver(RosterWithLeases(["r3"], ("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r3", null)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(2, "the next replica without the section released again and its release holds while it lives");
@@ -453,17 +417,17 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var rig = await StartAsync(nameof(Failing_effects_are_recorded_as_failing_effects_and_cleared_when_they_succeed));
         await using var db = rig.Db;
         var x = await world.CandidateAsync(("Name", "x"));
-        var roster = Roster(("r1", Report("r1", [Declares(x.Sha)])));
+        var fleet = FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])));
         var owner = await rig.Tenures.TakeOverAsync("r1");
 
-        await PassOver(roster, new FakeExecution(Feature, x) { EffectsFail = true }).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(fleet, new FakeExecution(Feature, x) { EffectsFail = true }).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var failed = (await ReadAsync(rig.Database)).Head!;
         failed.EffectsError.Should().NotBeNullOrWhiteSpace();
         failed.EffectsFailingSince.Should().Be(time.GetUtcNow());
         failed.PendingSha.Should().BeNull("a declaration that is active is not pending");
 
-        await PassOver(roster, new FakeExecution(Feature, x)).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(fleet, new FakeExecution(Feature, x)).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var healed = (await ReadAsync(rig.Database)).Head!;
         healed.EffectsError.Should().BeNull();
@@ -480,7 +444,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var undeclared = new FakeExecution(Feature, null);
 
-        await PassOver(Roster(("r1", Report("r1", [])), ("r2", Report("r2", [Declares(x.Sha)])), ("r3", Report("r3", [Declares(x.Sha)]))), undeclared)
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [])), ("r2", Report("r2", [Declares(x.Sha)])), ("r3", Report("r3", [Declares(x.Sha)]))), undeclared)
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
@@ -525,23 +489,23 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
     }
 
     [Fact]
-    public async Task A_finished_un_manage_leaves_nothing_pending_once_the_replica_is_back_in_the_roster_and_raises_no_alert()
+    public async Task A_finished_un_manage_leaves_nothing_pending_once_the_replica_is_back_in_the_fleet_and_raises_no_alert()
     {
-        var (rig, _, owner) = await ReleasedByAsync(nameof(A_finished_un_manage_leaves_nothing_pending_once_the_replica_is_back_in_the_roster_and_raises_no_alert), "r2");
+        var (rig, _, owner) = await ReleasedByAsync(nameof(A_finished_un_manage_leaves_nothing_pending_once_the_replica_is_back_in_the_fleet_and_raises_no_alert), "r2");
         await using var db = rig.Db;
 
-        await PassOver(Roster(("r1", Report("r1", [])), ("r2", Report("r2", []))), new FakeExecution(Feature, null)).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [])), ("r2", Report("r2", []))), new FakeExecution(Feature, null)).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         await AssertNothingPendingAndQuietAsync(rig, StoreOn(db));
     }
 
     [Fact]
-    public async Task A_finished_un_manage_leaves_nothing_pending_when_the_lease_of_the_releaser_is_gone_and_raises_no_alert()
+    public async Task A_finished_un_manage_leaves_nothing_pending_when_the_releaser_has_left_the_fleet_and_raises_no_alert()
     {
-        var (rig, _, owner) = await ReleasedByAsync(nameof(A_finished_un_manage_leaves_nothing_pending_when_the_lease_of_the_releaser_is_gone_and_raises_no_alert), "r2");
+        var (rig, _, owner) = await ReleasedByAsync(nameof(A_finished_un_manage_leaves_nothing_pending_when_the_releaser_has_left_the_fleet_and_raises_no_alert), "r2");
         await using var db = rig.Db;
 
-        await PassOver(RosterWithLeases([], ("r1", Report("r1", []))), new FakeExecution(Feature, null)).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", []))), new FakeExecution(Feature, null)).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         await AssertNothingPendingAndQuietAsync(rig, StoreOn(db));
     }
@@ -552,11 +516,11 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var (rig, x, owner) = await ReleasedByAsync(nameof(A_release_that_blocks_for_fifteen_minutes_raises_the_alert_once_and_keeps_it_when_the_replica_rejoins_without_the_section), "r2");
         await using var db = rig.Db;
         var execution = new FakeExecution(Feature, x);
-        await PassOver(RosterWithLeases(["r2"], ("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", null)), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
         var began = (await ReadAsync(rig.Database)).Head!.PendingSince;
         time.Advance(TimeSpan.FromMinutes(20));
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", []))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", []))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var head = (await ReadAsync(rig.Database)).Head!;
         head.PendingSince.Should().Be(began, "the same declaration has been blocked the whole time, whoever blocks it");
@@ -589,10 +553,10 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var alpha = OfFeature("feature-alpha", 'a', like);
         var beta = OfFeature("feature-beta", 'b', like);
         var owner = await rig.Tenures.TakeOverAsync("r1");
-        var roster = Roster(("r1", Report("r1", [DeclaresFeature(alpha), DeclaresFeature(beta)])));
+        var fleet = FixedFleetReports.Of(("r1", Report("r1", [DeclaresFeature(alpha), DeclaresFeature(beta)])));
         var failing = new FakeExecution(alpha.Feature, alpha) { OnCandidateRead = () => throw new InvalidOperationException("The declaration cannot be read.") };
 
-        await PassOver(roster, failing, new FakeExecution(beta.Feature, beta)).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(fleet, failing, new FakeExecution(beta.Feature, beta)).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         (await HeadOfAsync(rig.Database, beta.Feature))!.ActiveSha.Should().Be(beta.Sha);
     }
@@ -606,7 +570,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new FakeExecution(Feature, x) { OnCandidateRead = () => throw new OwnershipLostException() };
 
-        var pass = () => PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        var pass = () => PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         await pass.Should().ThrowAsync<OwnershipLostException>();
     }
@@ -620,7 +584,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new FakeExecution(Feature, x) { OnCandidateRead = () => throw new NpgsqlException("The database is down.") };
 
-        var pass = () => PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        var pass = () => PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         await pass.Should().ThrowAsync<NpgsqlException>();
     }
@@ -642,7 +606,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
             },
         };
 
-        var pass = () => PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), cancelled.Token);
+        var pass = () => PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), cancelled.Token);
 
         await pass.Should().ThrowAsync<InvalidOperationException>();
     }
@@ -656,7 +620,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new FakeExecution(Feature, x) { EffectsThrow = () => new NpgsqlException("The database is down.") };
 
-        var pass = () => PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        var pass = () => PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         await pass.Should().ThrowAsync<NpgsqlException>();
     }
@@ -678,7 +642,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
             },
         };
 
-        var pass = () => PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), cancelled.Token);
+        var pass = () => PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), cancelled.Token);
 
         await pass.Should().ThrowAsync<InvalidOperationException>();
     }
@@ -689,7 +653,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var x = await world.CandidateAsync(("Name", "x"));
         var y = await world.CandidateAsync(("Name", "y"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, x) { EffectsFail = true }).RunAsync(owner, StoreOn(rig.Db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, x) { EffectsFail = true }).RunAsync(owner, StoreOn(rig.Db), CancellationToken.None);
         (await ReadAsync(rig.Database)).Head!.EffectsDoneVersion.Should().BeNull("the effects of the first version are owed");
         return (rig, owner, x, y);
     }
@@ -701,7 +665,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         await using var db = rig.Db;
         var next = new FakeExecution(Feature, y) { EffectsFail = true };
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(y.Sha)]))), next).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(y.Sha)]))), next).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(1, "nothing new is activated while the effects of the active version are owed");
@@ -719,7 +683,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         await using var db = rig.Db;
         var next = new FakeExecution(Feature, y);
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(y.Sha)]))), next).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(y.Sha)]))), next).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(2);
@@ -737,7 +701,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var revoked = new TestOwnedContext(AppliedSnapshotExecutor.Key);
         revoked.Revoke();
 
-        var pass = () => PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), next).RunAsync(revoked, StoreOn(db), CancellationToken.None);
+        var pass = () => PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), next).RunAsync(revoked, StoreOn(db), CancellationToken.None);
 
         await pass.Should().ThrowAsync<OwnershipLostException>();
         next.EffectsRun.Should().Be(0);
@@ -752,7 +716,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new FakeExecution(Feature, x) { EffectsThrow = () => new InvalidOperationException("password=hunter2 in the connection string") };
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var head = (await ReadAsync(rig.Database)).Head!;
         head.EffectsError.Should().NotBeNullOrWhiteSpace().And.NotContain("hunter2");
@@ -768,7 +732,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new FakeExecution(Feature, x) { EffectsThrow = () => new AppliedSnapshotEffectsException("Token (vault:kv/app#token) cannot be resolved on this replica.") };
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         (await ReadAsync(rig.Database)).Head!.EffectsError.Should().Contain("vault:kv/app#token");
     }
@@ -781,10 +745,10 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var x = await world.CandidateAsync(("Name", "x"));
         var y = await world.CandidateAsync(("Name", "y"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)]))), new FakeExecution(Feature, x))
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)]))), new FakeExecution(Feature, x))
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
-        await PassOver(Roster(("r1", Report("r1", [])), ("r2", Report("r2", [Declares(y.Sha)]))), new FakeExecution(Feature, null))
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [])), ("r2", Report("r2", [Declares(y.Sha)]))), new FakeExecution(Feature, null))
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
@@ -808,7 +772,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
             await using var db = rig.Db;
             var owner = await rig.Tenures.TakeOverAsync("r1");
 
-            await PassOver(Roster(("r1", Report("r1", [Declares(y.Sha)])), ("r2", Report("r2", [Declares(z.Sha)]))), new FakeExecution(Feature, owned))
+            await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(y.Sha)])), ("r2", Report("r2", [Declares(z.Sha)]))), new FakeExecution(Feature, owned))
                 .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
             (await ReadAsync(rig.Database)).Head!.PendingSha.Should().Be(smallest, $"owner declaring {name}");
@@ -824,7 +788,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var y = await world.CandidateAsync(("Name", "y"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(y.Sha)])), ("r2", Report("r2", [Declares(x.Sha)])), ("r3", Report("r3", [Declares(x.Sha)]))), new FakeExecution(Feature, y))
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(y.Sha)])), ("r2", Report("r2", [Declares(x.Sha)])), ("r3", Report("r3", [Declares(x.Sha)]))), new FakeExecution(Feature, y))
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         (await ReadAsync(rig.Database)).Head!.PendingSha.Should().Be(x.Sha);
@@ -839,11 +803,11 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var y = await world.CandidateAsync(("Name", "y"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new FakeExecution(Feature, x);
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(y.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(y.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
         (await ReadAsync(rig.Database)).Head!.PendingSha.Should().Be(y.Sha);
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var head = (await ReadAsync(rig.Database)).Head!;
         head.PendingSha.Should().BeNull();
@@ -859,7 +823,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var x = await world.CandidateAsync(("Name", "x"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
 
-        await PassOver(Roster(("r1", Report("r1", [])), ("r2", Report("r2", [Declares(x.Sha)]))), new FakeExecution(Feature, null))
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [])), ("r2", Report("r2", [Declares(x.Sha)]))), new FakeExecution(Feature, null))
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var head = (await ReadAsync(rig.Database)).Head!;
@@ -876,7 +840,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var x = await world.CandidateAsync(("Name", "x"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, null)).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, null)).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(0);
@@ -891,7 +855,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var x = await world.CandidateAsync(("Name", "x"));
         var y = await world.CandidateAsync(("Name", "y"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, x)).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, x)).RunAsync(owner, StoreOn(db), CancellationToken.None);
         var judging = new FakeExecution(Feature, y)
         {
             OnJudge = async () =>
@@ -902,7 +866,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
             }
         };
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(y.Sha)]))), judging).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(y.Sha)]))), judging).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(1, "the head changed after the fleet was evaluated, so nothing is activated on that evaluation");
@@ -920,7 +884,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var y = await world.CandidateAsync(("Name", "y"));
         var z = await world.CandidateAsync(("Name", "z"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, x)).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, x)).RunAsync(owner, StoreOn(db), CancellationToken.None);
         var judging = new FakeExecution(Feature, y)
         {
             OnJudge = async () =>
@@ -930,7 +894,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
             }
         };
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(y.Sha)]))), judging).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(y.Sha)]))), judging).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(2);
@@ -947,7 +911,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var owner = await rig.Tenures.TakeOverAsync("r1");
         var execution = new FakeExecution(Feature, y);
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), execution).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
         versions.Should().Be(0);
@@ -961,7 +925,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var (rig, owner, x, y) = await EffectsOwedAsync(nameof(Failing_effects_do_not_hold_back_the_record_of_a_fleet_that_does_not_agree));
         await using var db = rig.Db;
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(y.Sha)]))), new FakeExecution(Feature, x) { EffectsFail = true })
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(y.Sha)]))), new FakeExecution(Feature, x) { EffectsFail = true })
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var head = (await ReadAsync(rig.Database)).Head!;
@@ -976,7 +940,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var (rig, owner, x, _) = await EffectsOwedAsync(nameof(A_fleet_that_agrees_on_the_active_declaration_leaves_failing_effects_recorded));
         await using var db = rig.Db;
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, x) { EffectsFail = true })
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)]))), new FakeExecution(Feature, x) { EffectsFail = true })
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var head = (await ReadAsync(rig.Database)).Head!;
@@ -989,9 +953,9 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
     {
         var (rig, owner, x, y) = await EffectsOwedAsync(nameof(Succeeding_effects_clear_the_failing_effects_and_leave_a_refusal_of_another_declaration_in_place));
         await using var db = rig.Db;
-        var roster = Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(y.Sha)])));
+        var fleet = FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(y.Sha)])));
 
-        await PassOver(roster, new FakeExecution(Feature, x)).RunAsync(owner, StoreOn(db), CancellationToken.None);
+        await PassOver(fleet, new FakeExecution(Feature, x)).RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var head = (await ReadAsync(rig.Database)).Head!;
         head.EffectsError.Should().BeNull();
@@ -1007,7 +971,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         var x = await world.CandidateAsync(("Name", "x"));
         var owner = await rig.Tenures.TakeOverAsync("r1");
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)]))))
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(x.Sha)])), ("r2", Report("r2", [Declares(x.Sha)]))))
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var (head, versions) = await ReadAsync(rig.Database);
@@ -1027,7 +991,7 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
         await store.ActivateAsync(x);
         var owner = await rig.Tenures.TakeOverAsync("r1");
 
-        await PassOver(Roster(("r1", Report("r1", [Declares(y.Sha)]))))
+        await PassOver(FixedFleetReports.Of(("r1", Report("r1", [Declares(y.Sha)]))))
             .RunAsync(owner, StoreOn(db), CancellationToken.None);
 
         var head = (await ReadAsync(rig.Database)).Head!;

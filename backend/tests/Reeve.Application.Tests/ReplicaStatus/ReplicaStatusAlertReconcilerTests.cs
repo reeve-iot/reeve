@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Domain.Alerts;
@@ -19,7 +18,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
     private static readonly Guid Matter = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid Esphome = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
 
-    private readonly FakeReports reports = new();
+    private readonly FixedFleetReports reports = FixedFleetReports.Of((Own, null));
     private readonly FixedPoolAlertFacts poolFacts = new();
     private readonly FakeAlertStore alerts = new();
     private readonly Dictionary<Guid, string> names = new() { [Matter] = "Matter", [Esphome] = "ESPHome" };
@@ -33,19 +32,17 @@ public sealed class ReplicaStatusAlertReconcilerTests
         instanceNames.ResolveAsync(default!, default).ReturnsForAnyArgs(call =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(call.Arg<IReadOnlyCollection<Guid>>()
                 .Where(names.ContainsKey).ToDictionary(id => id, id => names[id])));
-        var roster = Substitute.For<IReplicaRosterReader>();
-        roster.ReadAsync(default).ReturnsForAnyArgs(_ => Task.FromResult(reports.Roster(alerts.Now)));
-        reconciler = new ReplicaStatusAlertReconciler(roster, instanceNames, alerts, alerts, poolFacts,
+        reconciler = new ReplicaStatusAlertReconciler(reports, instanceNames, alerts, alerts, poolFacts,
             clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
     }
 
-    private static ReplicaStatusReport Report(string replica, bool safeMode = false, string? safeReason = null,
+    private static ReplicaStatusReport Report(string replica,
         FaultedPluginStatus[]? faulted = null, SecretWaitStatus[]? waiting = null, SecretProviderStatus[]? providers = null,
         int? unresolved = 0, bool pluginsKnown = true, bool providersKnown = true, DateTimeOffset? scannedAt = null,
         ManagedConfigurationError[]? configuration = null, bool configurationKnown = true,
         ManagedConfigurationError[]? awaitingRestart = null, bool awaitingRestartKnown = true,
         PoolClientFaultStatus[]? clientFaults = null, bool clientFaultsKnown = true) =>
-        new(replica, "1.0.0", T0, safeMode, safeReason, pluginsKnown, faulted ?? [], waiting ?? [], providersKnown, providers ?? [],
+        new(replica, "1.0.0", T0, false, null, pluginsKnown, faulted ?? [], waiting ?? [], providersKnown, providers ?? [],
             unresolved, scannedAt ?? T0, T0, [], null, null, configurationKnown ? configuration ?? [] : null,
             ManagedConfigurationAwaitingRestart: awaitingRestartKnown ? awaitingRestart ?? [] : null,
             PoolClientFaults: clientFaultsKnown ? clientFaults ?? [] : null);
@@ -121,7 +118,6 @@ public sealed class ReplicaStatusAlertReconcilerTests
         ConfigurationAlert("egress", "reeve-1")!.State.Should().Be(AlertState.Open);
 
         reports.Leave("reeve-1");
-        alerts.Now += TimeSpan.FromHours(25);
         await Pass();
 
         ConfigurationAlert("egress", "reeve-1")!.State.Should().Be(AlertState.Resolved);
@@ -303,38 +299,37 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
-    public async Task A_replica_whose_report_expired_no_longer_holds_an_alert_open_but_the_others_still_do()
+    public async Task A_replica_that_does_not_answer_is_no_longer_named_and_holds_the_clear_until_it_leaves()
     {
         reports.Set(Report(Own));
         reports.Set(Report("reeve-1", faulted: [Fault(Matter)]));
         reports.Set(Report("reeve-2", faulted: [Fault(Matter)]));
         await Pass();
 
-        reports.Expire("reeve-2");
+        reports.Silence("reeve-2");
         await Pass();
         LoadFault(Matter)!.State.Should().Be(AlertState.Open);
         LoadFault(Matter)!.Payload.Message.Should().Contain("on reeve-1:").And.NotContain("reeve-2");
 
-        reports.Expire("reeve-1");
+        reports.Silence("reeve-1");
         await PassFor(TimeSpan.FromMinutes(10));
         LoadFault(Matter)!.State.Should().Be(AlertState.Open);
 
         reports.Leave("reeve-1");
         reports.Leave("reeve-2");
-        alerts.Now += TimeSpan.FromHours(25);
         await Pass();
         LoadFault(Matter)!.State.Should().Be(AlertState.Resolved);
     }
 
     [Fact]
-    public async Task A_pass_that_cannot_read_the_store_changes_nothing()
+    public async Task A_pass_that_cannot_read_the_fleet_changes_nothing()
     {
         reports.Set(Report(Own, faulted: [Fault(Matter)]));
         await Pass();
         var before = LoadFault(Matter)!;
 
-        reports.Unreachable = true;
         reports.Set(Report(Own, faulted: [Fault(Esphome)]));
+        reports.Failure = new InvalidOperationException("the fleet is unreadable");
         var result = await Pass();
 
         result.Skipped.Should().BeTrue();
@@ -343,12 +338,12 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
-    public async Task A_pass_that_cannot_find_the_reading_replicas_own_report_clears_nothing_but_still_raises_what_peers_show()
+    public async Task A_pass_in_which_one_replica_does_not_answer_clears_nothing_but_still_raises_what_the_others_show()
     {
         reports.Set(Report(Own, faulted: [Fault(Matter)]));
         await Pass();
 
-        reports.Expire(Own);
+        reports.Silence(Own);
         reports.Set(Report("reeve-1", faulted: [Fault(Esphome)]));
         await Pass();
         alerts.Now += TimeSpan.FromHours(30);
@@ -357,19 +352,6 @@ public sealed class ReplicaStatusAlertReconcilerTests
         result.Skipped.Should().BeFalse();
         LoadFault(Matter)!.State.Should().Be(AlertState.Open);
         LoadFault(Esphome)!.State.Should().Be(AlertState.Open);
-    }
-
-    [Fact]
-    public async Task The_reading_replica_is_never_given_up_however_long_its_own_report_stays_missing()
-    {
-        reports.Set(Report(Own, faulted: [Fault(Matter)]));
-        reports.Set(Report("reeve-1"));
-        await Pass();
-
-        reports.Expire(Own);
-        await PassFor(TimeSpan.FromHours(30));
-
-        LoadFault(Matter)!.State.Should().Be(AlertState.Open);
     }
 
     [Fact]
@@ -449,31 +431,12 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
-    public async Task A_replica_in_safe_mode_raises_a_critical_alert_for_that_replica_only()
-    {
-        reports.Set(Report(Own));
-        reports.Set(Report("reeve-1", safeMode: true, safeReason: "3 consecutive boot failures"));
-
-        await Pass();
-
-        alerts.OpenCount("cluster.safe_mode").Should().Be(1);
-        var alert = Alert("cluster.safe_mode", ("replica", "reeve-1"))!;
-        alert.Severity.Should().Be(IssueSeverity.Critical);
-        alert.Payload.Message.Should().Be("Replica reeve-1 is in safe mode: 3 consecutive boot failures.");
-
-        reports.Set(Report("reeve-1"));
-        await Pass();
-        Alert("cluster.safe_mode", ("replica", "reeve-1"))!.State.Should().Be(AlertState.Resolved);
-    }
-
-    [Fact]
     public async Task An_alert_stores_the_replicas_it_concerns_and_what_else_its_kind_records_as_one_json_object()
     {
-        reports.Set(Report(Own, faulted: [Fault(Matter)], safeMode: true, safeReason: "bad disk",
+        reports.Set(Report(Own, faulted: [Fault(Matter)],
             providers: [new SecretProviderStatus("vault", "degraded", "timed out", T0)],
             awaitingRestart: [new ManagedConfigurationError("egress", "restart to apply", T0)], unresolved: 2));
         reports.Set(Report("reeve-1", providers: [new SecretProviderStatus("vault", "degraded", "refused", T0)]));
-        reports.Record("reeve-2", alerts.Now - TimeSpan.FromMinutes(1), BootRefusal.ReasonPrefix + Refusal);
 
         await Pass();
 
@@ -483,12 +446,8 @@ public sealed class ReplicaStatusAlertReconcilerTests
             .Should().Be("""{"replicas":["reeve-0","reeve-1"]}""");
         Alert("secrets.references_unresolved")!.Payload.MetadataJson
             .Should().Be("""{"replicas":["reeve-0"],"raisedAtUtc":"2026-10-09T08:00:00+00:00"}""");
-        Alert("cluster.safe_mode", ("replica", Own))!.Payload.MetadataJson
-            .Should().Be("""{"replicas":["reeve-0"]}""");
         Alert("configuration.pending", ("feature", "egress"), ("replica", Own))!.Payload.MetadataJson
             .Should().Be("""{"replicas":["reeve-0"]}""");
-        Alert("cluster.start_refused", ("replica", "reeve-2"))!.Payload.MetadataJson
-            .Should().Be("""{"replicas":["reeve-2"],"refusedAtUtc":"2026-10-09T07:59:00+00:00"}""");
     }
 
     [Fact]
@@ -499,100 +458,6 @@ public sealed class ReplicaStatusAlertReconcilerTests
         await Pass();
 
         ConfigurationAlert("egress", Own)!.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0"]}""");
-    }
-
-    private const string Refusal = "Replica 'reeve-0' runs 1.0.0 (active) and holds a lease; this build, 2.0.0, runs beside itself only.";
-
-    private AlertRecord? Refused(string replica) => Alert("cluster.start_refused", ("replica", replica));
-
-    [Fact]
-    public async Task A_recent_refusal_raises_one_warning_naming_the_replica_and_the_reason_without_the_prefix()
-    {
-        reports.Set(Report(Own));
-        reports.Record("reeve-1", alerts.Now - TimeSpan.FromMinutes(1), BootRefusal.ReasonPrefix + Refusal);
-
-        await Pass();
-        await Pass();
-
-        alerts.OpenCount("cluster.start_refused").Should().Be(1);
-        var alert = Refused("reeve-1")!;
-        alert.Severity.Should().Be(IssueSeverity.Warning);
-        alert.Payload.Message.Should().Be($"Replica reeve-1 was refused at start-up: {Refusal.TrimEnd('.')}.").And.NotContain(BootRefusal.ReasonPrefix);
-    }
-
-    [Fact]
-    public async Task A_refusal_recorded_for_a_replica_that_is_running_raises_nothing()
-    {
-        reports.Set(Report(Own));
-        reports.Set(Report("reeve-1"));
-        reports.Record("reeve-1", alerts.Now - TimeSpan.FromMinutes(1), BootRefusal.ReasonPrefix + Refusal);
-
-        await Pass();
-
-        alerts.OpenCount("cluster.start_refused").Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_refusal_older_than_the_recent_bound_raises_nothing()
-    {
-        reports.Set(Report(Own));
-        reports.Record("reeve-1", alerts.Now - BootRefusal.RecentFor - TimeSpan.FromMinutes(1), BootRefusal.ReasonPrefix + Refusal);
-
-        await Pass();
-
-        alerts.OpenCount("cluster.start_refused").Should().Be(0);
-    }
-
-    [Fact]
-    public async Task A_refusal_alert_clears_when_the_refused_replica_serves_even_before_it_reports()
-    {
-        reports.Set(Report(Own));
-        reports.Record("reeve-1", alerts.Now - TimeSpan.FromMinutes(1), BootRefusal.ReasonPrefix + Refusal);
-        await Pass();
-        Refused("reeve-1")!.State.Should().Be(AlertState.Open);
-
-        alerts.Now += TimeSpan.FromSeconds(30);
-        reports.Serve("reeve-1", alerts.Now);
-        await Pass();
-
-        Refused("reeve-1")!.State.Should().Be(AlertState.Resolved);
-    }
-
-    [Fact]
-    public async Task A_refusal_alert_clears_once_retries_stop_while_the_refused_replica_is_still_silent()
-    {
-        reports.Set(Report(Own));
-        reports.Record("reeve-1", alerts.Now, BootRefusal.ReasonPrefix + Refusal);
-        await Pass();
-
-        await PassFor(BootRefusal.RecentFor + TimeSpan.FromMinutes(1));
-
-        Refused("reeve-1")!.State.Should().Be(AlertState.Resolved);
-    }
-
-    [Fact]
-    public async Task A_boot_failure_after_a_refusal_replaces_the_refusal_alert()
-    {
-        reports.Set(Report(Own));
-        reports.Record("reeve-1", alerts.Now - TimeSpan.FromMinutes(2), BootRefusal.ReasonPrefix + Refusal);
-        await Pass();
-
-        reports.Record("reeve-1", alerts.Now - TimeSpan.FromMinutes(1), "InvalidOperationException: database unavailable");
-        await Pass();
-
-        Refused("reeve-1")!.State.Should().Be(AlertState.Resolved);
-    }
-
-    [Fact]
-    public async Task Each_refused_replica_has_its_own_alert()
-    {
-        reports.Set(Report(Own));
-        reports.Record("reeve-1", alerts.Now - TimeSpan.FromMinutes(1), BootRefusal.ReasonPrefix + Refusal);
-        reports.Record("reeve-2", alerts.Now - TimeSpan.FromMinutes(1), BootRefusal.ReasonPrefix + Refusal);
-
-        await Pass();
-
-        alerts.OpenCount("cluster.start_refused").Should().Be(2);
     }
 
     [Fact]
@@ -681,7 +546,6 @@ public sealed class ReplicaStatusAlertReconcilerTests
         Alert("secrets.references_unresolved")!.State.Should().Be(AlertState.Open);
         Alert("secrets.references_unresolved")!.Occurrence.Should().Be(1);
 
-        alerts.Now += TimeSpan.FromHours(25);
         reports.Set(Report(Own, unresolved: 0, scannedAt: alerts.Now));
         await Pass();
         Alert("secrets.references_unresolved")!.State.Should().Be(AlertState.Resolved);
@@ -740,20 +604,19 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
-    public async Task A_peer_that_has_not_reported_again_after_a_status_gap_keeps_its_alerts_open()
+    public async Task A_peer_that_does_not_answer_keeps_its_alerts_open()
     {
         reports.Set(Report(Own));
-        reports.Set(Report("reeve-1", faulted: [Fault(Matter)], safeMode: true, safeReason: "boot failures"));
+        reports.Set(Report("reeve-1", faulted: [Fault(Matter)]));
         await Pass();
 
-        reports.Expire("reeve-1");
+        reports.Silence("reeve-1");
         alerts.Now += TimeSpan.FromSeconds(30);
         await Pass();
         alerts.Now += TimeSpan.FromSeconds(30);
         await Pass();
 
         LoadFault(Matter)!.State.Should().Be(AlertState.Open);
-        Alert("cluster.safe_mode", ("replica", "reeve-1"))!.State.Should().Be(AlertState.Open);
     }
 
     [Fact]
@@ -762,7 +625,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
         reports.Set(Report(Own));
         reports.Set(Report("reeve-1", faulted: [Fault(Matter)]));
         await Pass();
-        reports.Expire("reeve-1");
+        reports.Silence("reeve-1");
         alerts.Now += TimeSpan.FromSeconds(30);
         await Pass();
 
@@ -774,12 +637,12 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
-    public async Task A_replica_silent_for_ten_minutes_is_still_expected_and_keeps_holding_the_clear()
+    public async Task A_replica_that_does_not_answer_for_ten_minutes_keeps_holding_the_clear()
     {
         reports.Set(Report(Own));
         reports.Set(Report("reeve-1", faulted: [Fault(Matter)]));
         await Pass();
-        reports.Expire("reeve-1");
+        reports.Silence("reeve-1");
         reports.Set(Report(Own));
 
         await PassFor(TimeSpan.FromMinutes(10));
@@ -788,54 +651,21 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
-    public async Task A_replica_that_drains_for_a_restart_does_not_get_its_alerts_cleared_and_raised_again()
+    public async Task A_replica_that_has_left_the_fleet_does_not_hold_back_the_clearing_of_an_alert()
     {
         reports.Set(Report(Own));
-        reports.Set(Report("reeve-1", faulted: [Fault(Matter)], safeMode: true, safeReason: "boot failures"));
+        reports.Set(Report("reeve-1", faulted: [Fault(Matter)],
+            providers: [new SecretProviderStatus("vault", "degraded", "timed out", T0)]));
         await Pass();
-        var fault = LoadFault(Matter)!;
-        var safe = Alert("cluster.safe_mode", ("replica", "reeve-1"))!;
-
-        reports.Leave("reeve-1");
-        await PassFor(TimeSpan.FromMinutes(5));
-        LoadFault(Matter)!.State.Should().Be(AlertState.Open);
-        Alert("cluster.safe_mode", ("replica", "reeve-1"))!.State.Should().Be(AlertState.Open);
-
-        reports.Set(Report("reeve-1", faulted: [Fault(Matter)], safeMode: true, safeReason: "boot failures"));
-        await Pass();
-        LoadFault(Matter)!.Occurrence.Should().Be(fault.Occurrence);
-        Alert("cluster.safe_mode", ("replica", "reeve-1"))!.Occurrence.Should().Be(safe.Occurrence);
-    }
-
-    [Fact]
-    public async Task A_replica_last_seen_live_twenty_five_hours_ago_is_history_and_stops_holding_clears_back()
-    {
-        reports.Set(Report(Own));
-        reports.Set(Report("reeve-1", faulted: [Fault(Matter)]));
-        await Pass();
-        reports.Leave("reeve-1");
-        reports.Set(Report(Own));
+        reports.Silence("reeve-1");
         await Pass();
         LoadFault(Matter)!.State.Should().Be(AlertState.Open);
 
-        alerts.Now += TimeSpan.FromHours(25);
+        reports.Leave("reeve-1");
         await Pass();
 
         LoadFault(Matter)!.State.Should().Be(AlertState.Resolved);
-    }
-
-    [Fact]
-    public async Task A_boot_state_row_of_a_replica_that_left_never_holds_a_clear_back()
-    {
-        reports.HistoryIds.Add("reeve-backend-57bc65cf7-rfpdw");
-        reports.Set(Report(Own, faulted: [Fault(Matter)]));
-        await Pass();
-        LoadFault(Matter)!.State.Should().Be(AlertState.Open);
-
-        reports.Set(Report(Own));
-        await Pass();
-
-        LoadFault(Matter)!.State.Should().Be(AlertState.Resolved);
+        Alert("secrets.provider_unhealthy", ("providerId", "vault"))!.State.Should().Be(AlertState.Resolved);
     }
 
     [Fact]
@@ -1151,75 +981,18 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
-    public async Task A_replica_that_has_not_reported_does_not_hold_the_degraded_alert_open()
+    public async Task A_replica_that_does_not_answer_does_not_hold_the_degraded_alert_open()
     {
         poolFacts.Pools.Add(ConnectingPool("garage", replicas: 3, active: 1));
         reports.Set(Report(Own));
         await PassAtOffset(TimeSpan.Zero);
         await PassAtOffset(TimeSpan.FromMinutes(3));
-        reports.Set(Report("reeve-1"));
-        reports.Expire("reeve-1");
+        reports.Silence("reeve-1");
         PoolRuns(active: 3);
 
         await PassAtOffset(TimeSpan.FromMinutes(4));
 
         alerts.OpenCount("plugin.pool_degraded").Should().Be(0);
-    }
-
-    private sealed class FakeReports
-    {
-        private readonly Dictionary<string, ReplicaStatusReport> live = new(StringComparer.Ordinal);
-        private readonly HashSet<string> members = new(StringComparer.Ordinal) { Own };
-        private readonly Dictionary<string, DateTimeOffset> lastLive = new(StringComparer.Ordinal);
-        private readonly HashSet<string> rows = new(StringComparer.Ordinal) { Own };
-
-        private readonly Dictionary<string, (DateTimeOffset At, string Reason)> failures = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, DateTimeOffset> served = new(StringComparer.Ordinal);
-
-        public bool Unreachable { get; set; }
-        public HashSet<string> Counted { get; } = new(StringComparer.Ordinal);
-        public HashSet<string> HistoryIds { get; } = new(StringComparer.Ordinal);
-
-        public void Set(ReplicaStatusReport report)
-        {
-            if (Unreachable) return;
-            live[report.ReplicaId] = report;
-            members.Add(report.ReplicaId);
-            rows.Add(report.ReplicaId);
-        }
-
-        public void Expire(string replicaId) => live.Remove(replicaId);
-
-        public void Leave(string replicaId)
-        {
-            live.Remove(replicaId);
-            members.Remove(replicaId);
-        }
-
-        public void Record(string replicaId, DateTimeOffset at, string storedReason)
-        {
-            failures[replicaId] = (at, storedReason);
-            rows.Add(replicaId);
-            lastLive[replicaId] = at;
-        }
-
-        public void Serve(string replicaId, DateTimeOffset at)
-        {
-            served[replicaId] = at;
-            members.Add(replicaId);
-        }
-
-        public ReplicaRoster Roster(DateTimeOffset now)
-        {
-            if (Unreachable) throw new InvalidOperationException("the cluster status is unreadable");
-            foreach (var id in members) lastLive[id] = now;
-            var bootRows = rows.Select(id => new ReplicaBootStateRow(id, 0, served.TryGetValue(id, out var boot) ? boot : T0.AddDays(-99),
-                    failures.TryGetValue(id, out var failure) ? failure.At : null, failures.TryGetValue(id, out failure) ? failure.Reason : null,
-                    lastLive.TryGetValue(id, out var seen) ? seen : null))
-                .Concat(HistoryIds.Select(id => new ReplicaBootStateRow(id, 0, T0.AddDays(-99), null, null))).ToArray();
-            return ReplicaRoster.Compose(Own, bootRows, members.Select(id => new ReplicaMember(id, "1.0.0", now)).ToArray(),
-                live, now, TimeSpan.FromHours(24));
-        }
     }
 
     private sealed class FakeAlertStore : IAlertRegistry, IOpenAlertReader
