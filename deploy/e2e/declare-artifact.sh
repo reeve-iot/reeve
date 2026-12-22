@@ -74,15 +74,15 @@ mkdir -p "${ARTIFACT_DIR}"
 tar -xf "${WORK}/layer.tar" -C "${ARTIFACT_DIR}"
 cp "${WORK}/config.json" "${ARTIFACT_DIR}/reeve-plugin.json"
 
-SDK_VERSION="$(sed -n 's:.*<ReeveSdkVersion>\(.*\)</ReeveSdkVersion>.*:\1:p' "${SCRIPT_DIR}/../../Directory.Packages.props")"
-[[ -n "${SDK_VERSION}" ]] || fail "ReeveSdkVersion is not set in Directory.Packages.props"
-dotnet tool install Reeve.PluginDev --version "${SDK_VERSION}" --tool-path "${WORK}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${WORK}/tool-install.log" 2>&1 \
-  || { tail -30 "${WORK}/tool-install.log" >&2; fail "Reeve.PluginDev ${SDK_VERSION} did not install"; }
-BEFORE_DECLARE="$(jq -cS . "${ARTIFACT_DIR}/reeve-plugin.json")"
-"${WORK}/plugindev/reeve-plugindev" declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json"
-if [[ "$(jq -cS . "${ARTIFACT_DIR}/reeve-plugin.json")" != "${BEFORE_DECLARE}" ]] \
-  && jq -e '[.. | objects | .signature? | strings] | length > 0' "${ARTIFACT_DIR}/reeve-plugin.json" >/dev/null; then
-  fail "declare changed the signed manifest of ${SOURCE}; the signature covers the manifest, so the release must already carry its declared block"
+# A release that already carries its declared block is served as released: its signature covers the manifest.
+if ! jq -e '.declared.schemaVersion' "${ARTIFACT_DIR}/reeve-plugin.json" >/dev/null; then
+  jq -e '[.. | objects | .signature? | strings] | length > 0' "${ARTIFACT_DIR}/reeve-plugin.json" >/dev/null \
+    && fail "the signed manifest of ${SOURCE} carries no declared block"
+  SDK_VERSION="$(sed -n 's:.*<ReeveSdkVersion>\(.*\)</ReeveSdkVersion>.*:\1:p' "${SCRIPT_DIR}/../../Directory.Packages.props")"
+  [[ -n "${SDK_VERSION}" ]] || fail "ReeveSdkVersion is not set in Directory.Packages.props"
+  dotnet tool install Reeve.PluginDev --version "${SDK_VERSION}" --tool-path "${WORK}/plugindev" --add-source https://api.nuget.org/v3/index.json >"${WORK}/tool-install.log" 2>&1 \
+    || { tail -30 "${WORK}/tool-install.log" >&2; fail "Reeve.PluginDev ${SDK_VERSION} did not install"; }
+  "${WORK}/plugindev/reeve-plugindev" declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json"
 fi
 
 NEW_CONFIG="${ARTIFACT_DIR}/reeve-plugin.json"
