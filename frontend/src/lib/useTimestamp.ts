@@ -33,3 +33,7 @@ export function useTimestamp(value: string | number | Date | null | undefined, o
   const instant = value instanceof Date ? value.getTime() : value
   return useSyncExternalStore(subscribe, () => formatTimestamp(instant, options))
 }
+
+export function useHasPassed(value: string | null | undefined): boolean {
+  return useSyncExternalStore(subscribe, () => Boolean(value) && Date.parse(value as string) <= Date.now())
+}

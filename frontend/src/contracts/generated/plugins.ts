@@ -703,6 +703,8 @@ export const pluginPoolDetailInstanceResponseSchema = z.object({
   faultCode: z.string().nullable(),
   faultMessage: z.string().nullable(),
   replicaKey: z.string().nullable(),
+  failedStarts: z.number().int().nullable(),
+  nextStartAt: z.iso.datetime({ offset: true }).nullable(),
 })
 export type PluginPoolDetailInstanceResponse = z.infer<typeof pluginPoolDetailInstanceResponseSchema>
 

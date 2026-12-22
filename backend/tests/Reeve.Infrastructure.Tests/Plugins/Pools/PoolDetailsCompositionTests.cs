@@ -140,6 +140,21 @@ public sealed class PoolDetailsCompositionTests
     }
 
     [Fact]
+    public void An_instance_carries_the_failed_starts_the_pool_reports_and_none_when_it_reports_none()
+    {
+        var at = new DateTimeOffset(Now);
+        var observed = Observed(new InstanceState.Starting(), new StartFailures(3, at));
+
+        var failing = Compose(Pool(1), [], states: observed).Instances.Single();
+        var fine = Compose(Pool(1), [], states: Observed(new InstanceState.Starting())).Instances.Single();
+
+        failing.FailedStarts.Should().Be(3);
+        failing.NextStartAt.Should().Be(at);
+        fine.FailedStarts.Should().BeNull();
+        fine.NextStartAt.Should().BeNull();
+    }
+
+    [Fact]
     public void Unreadable_states_leave_the_placement_and_unreadable_placement_leaves_the_states()
     {
         var active = Member(1, SiloStatus.Active, TimeSpan.Zero);
@@ -181,8 +196,8 @@ public sealed class PoolDetailsCompositionTests
 
     private static Dictionary<Guid, IReadOnlyList<SiloAddress>> On(params SiloAddress[] silos) => new() { [InstanceId] = silos };
 
-    private static PoolObserved Observed(InstanceState state) =>
-        new(1, "1.0.0", [new ObservedInstance(InstanceId, 1, state)], new ObservationStamp(Guid.NewGuid(), 1, 1));
+    private static PoolObserved Observed(InstanceState state, StartFailures? failures = null) =>
+        new(1, "1.0.0", [new ObservedInstance(InstanceId, 1, state, failures)], new ObservationStamp(Guid.NewGuid(), 1, 1));
 
     private static MembershipEntry Member(int number, SiloStatus status, TimeSpan age) => new()
     {
