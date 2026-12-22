@@ -195,30 +195,6 @@ public sealed class VirtualDevicesFirstRunInstallTests
     }
 
     [Fact]
-    public async Task SeedAsync_reports_an_install_that_needs_a_restart_as_an_install_failure()
-    {
-        using var dbContext = TestDbContextFactory.Create(nameof(SeedAsync_reports_an_install_that_needs_a_restart_as_an_install_failure), ensureCreated: false);
-        TestDbContextFactory.MigrateEveryChain(dbContext);
-        SeedAdminAndIndexWithVirtualDevicesRepo(dbContext, out _, out _);
-
-        var pluginManagement = Substitute.For<IPluginManagementService>();
-        var seeder = CreateSeeder(
-            dbContext,
-            Substitute.For<IResourceIndexService>(),
-            InstallReturning(new InstallPluginFromRepositoryResponse(
-                "virtual-devices", "0.1.0", "/app/plugins/virtual-devices.dll", RequiresRestart: true)),
-            pluginManagement: pluginManagement);
-
-        var result = await seeder.SeedAsync(DemoTarget(), CancellationToken.None);
-
-        result.Outcome.Should().Be(DemoSeedOutcome.PluginInstallFailed);
-        result.Detail.Should().Contain("restart");
-        await pluginManagement.DidNotReceive().CreateInstanceAsync(
-            Arg.Any<Guid>(), Arg.Any<CreatePluginInstanceRequest>(), Arg.Any<CancellationToken>(),
-            Arg.Any<IReadOnlyCollection<string>?>(), Reeve.Application.Configuration.CapabilityCaller.System);
-    }
-
-    [Fact]
     public async Task SeedAsync_surfaces_an_explicit_install_failed_reason_when_the_index_does_not_advertise_the_plugin()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(SeedAsync_surfaces_an_explicit_install_failed_reason_when_the_index_does_not_advertise_the_plugin), ensureCreated: false);

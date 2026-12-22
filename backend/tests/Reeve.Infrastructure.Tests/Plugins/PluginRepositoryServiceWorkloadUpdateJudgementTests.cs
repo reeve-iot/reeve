@@ -460,48 +460,6 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
-    [Fact]
-    public async Task A_held_update_start_key_refuses_as_retryable_and_does_not_claim_nothing_changed()
-    {
-        db.PluginInstances.Add(instance);
-        await db.SaveChangesAsync();
-        locks.TryAcquireAsync("plugin-update-start:acme.zwave", Arg.Any<CancellationToken>()).Returns((IClusterMutex?)null);
-
-        var act = () => Repository().InstallLocks.HoldUpdateStartAsync(PluginTypeId, instance.Id, isAutoUpdate: true, default);
-
-        var refusal = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
-        refusal.Reason.Should().Be(PluginInstallFailedException.InstallInProgressReason);
-        refusal.Message.Should().Contain("being deleted").And.Contain("grant was saved").And.NotContain("Nothing was changed");
-    }
-
-    [Fact]
-    public async Task An_instance_deleted_before_the_update_start_refuses_and_releases_the_key()
-    {
-        var handle = Substitute.For<IClusterMutex>();
-        locks.TryAcquireAsync("plugin-update-start:acme.zwave", Arg.Any<CancellationToken>()).Returns(handle);
-
-        var act = () => Repository().InstallLocks.HoldUpdateStartAsync(PluginTypeId, instance.Id, isAutoUpdate: false, default);
-
-        var refusal = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
-        refusal.Reason.Should().Be(PluginInstallFailedException.InstanceDeletedReason);
-        refusal.Message.Should().Contain(instance.Id.ToString()).And.Contain("grant was saved").And.Contain("no update was started");
-        await handle.Received(1).DisposeAsync();
-    }
-
-    [Fact]
-    public async Task An_instance_still_there_keeps_the_update_start_key_held()
-    {
-        db.PluginInstances.Add(instance);
-        await db.SaveChangesAsync();
-        var handle = Substitute.For<IClusterMutex>();
-        locks.TryAcquireAsync("plugin-update-start:acme.zwave", Arg.Any<CancellationToken>()).Returns(handle);
-
-        var held = await Repository().InstallLocks.HoldUpdateStartAsync(PluginTypeId, instance.Id, isAutoUpdate: false, default);
-
-        held.Should().BeSameAs(handle);
-        await handle.DidNotReceive().DisposeAsync();
-    }
-
     private const string ManifestJson = """
     {
       "pluginTypeId": "acme.zwave",
@@ -675,6 +633,8 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
             consentEnforcer: null,
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),

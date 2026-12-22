@@ -52,7 +52,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
 
     internal const string ComponentImageRefusal = "image.component is not accepted; pin the image with image.ref and image.digest.";
 
-    private readonly PluginInstallLocks locks;
     private readonly PluginUpdateSnapshots snapshots;
     private readonly PluginWorkloadUpdateStager stager;
     private readonly PluginReleaseInstaller installer;
@@ -107,6 +106,8 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         RejectedOciTagMemo rejectedOciTags,
         Runtime.PluginRuntimeRecords runtimeRecords,
         IPluginInstallGate pluginInstallGate,
+        Operations.IPluginOperations operations,
+        PluginPoolCheck poolCheck,
         Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
         ITrustedKeysRevalidationSignal trustedKeysRevalidation,
         Reeve.Cluster.IReplicaPhase replicaPhase,
@@ -129,17 +130,15 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         InstallGate = pluginInstallGate;
         var downloader = new PluginArtifactDownloader(
             gitHubProvider, gitLabProvider, ociClient, artifactStore, options, logger);
-        locks = new PluginInstallLocks(
-            db, lockProvider, logger, options);
         var workloadGates = new PluginInstallWorkloadGates(
             db, consentStore, auditWriter, workloadInstanceRepository, logger, networkAttachmentEvaluator, networkAttachmentEnumeration, providerRegistry, workloadOrchestratorSettings);
         snapshots = new PluginUpdateSnapshots(
             db, trustedKeysSource, logger, options);
         stager = new PluginWorkloadUpdateStager(
-            db, consentStore, auditWriter, clock, workloadUpdateInitiator, workloadInstanceRepository, workloadParameterSecretCodec, logger, attachmentPins, activeUpdates, workloadRequirements, updateReview, autoUpdatePark, locks);
+            db, consentStore, auditWriter, clock, workloadUpdateInitiator, workloadInstanceRepository, workloadParameterSecretCodec, logger, attachmentPins, activeUpdates, workloadRequirements, updateReview, autoUpdatePark);
         installCounts = new PluginInstallCounts(db, logger);
         installer = new PluginReleaseInstaller(
-            db, authorizationService, auditWriter, logger, typeActivationGate, capabilities, versionPruner, artifactRetention, options, installGate, downloader, locks,
+            db, authorizationService, auditWriter, logger, typeActivationGate, capabilities, versionPruner, artifactRetention, options, installGate, operations, poolCheck, time, downloader,
             new PluginInstallAdmission(
                 db, authorizationService, auditWriter, hostPolicy, secretProviderRegistry, workloadInstanceRepository, workloadParameterSecretCodec, hostRuntime, providerSwitchGate, capabilities, secretReferenceOptions, logger, options, downloader, workloadGates),
             new PluginArtifactStaging(
@@ -168,8 +167,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
     internal IPluginInstallGate InstallGate { get; }
 
     internal PluginWorkloadUpdateStager WorkloadUpdates => stager;
-
-    internal PluginInstallLocks InstallLocks => locks;
 
     public static string ResolveInstallRoot(PluginsOptions options) => PluginInstalledArtifacts.ResolveInstallRoot(options);
 

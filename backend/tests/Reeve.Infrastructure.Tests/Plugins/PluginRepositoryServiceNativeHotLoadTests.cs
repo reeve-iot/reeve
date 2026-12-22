@@ -387,16 +387,15 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Theory]
-    [InlineData(Rt.ActivationRemedy.None, false, false, false)]
-    [InlineData(Rt.ActivationRemedy.Restart, true, false, false)]
-    [InlineData(Rt.ActivationRemedy.UpgradeHost, false, true, false)]
-    [InlineData(Rt.ActivationRemedy.ReplaceArtifact, false, false, true)]
-    public void The_response_carries_exactly_one_blocked_outcome(
-        Rt.ActivationRemedy remedy, bool requiresRestart, bool hostUpgrade, bool rejected)
+    [InlineData(Rt.ActivationRemedy.None, false, false)]
+    [InlineData(Rt.ActivationRemedy.Restart, false, false)]
+    [InlineData(Rt.ActivationRemedy.UpgradeHost, true, false)]
+    [InlineData(Rt.ActivationRemedy.ReplaceArtifact, false, true)]
+    public void The_response_carries_at_most_one_blocked_outcome(
+        Rt.ActivationRemedy remedy, bool hostUpgrade, bool rejected)
     {
         var fields = PluginHotActivation.ResponseFields(new NativeHotLoadResult(remedy, "the reason"));
 
-        fields.RequiresRestart.Should().Be(requiresRestart);
         fields.HostUpgradeReason.Should().Be(hostUpgrade ? "the reason" : null, "the reason travels with its own field");
         fields.ArtifactRejectedReason.Should().Be(rejected ? "the reason" : null);
     }

@@ -134,10 +134,9 @@ deployment section cannot escalate host privileges and needs only `integrations.
 ### What an install request answers while an update of that type may be running
 
 An install of a deployment-bearing update stages a durable intent, and the version commits while
-the intent stays active. The 201 carries no outcome and the install does not judge the code in the pool: a release
-the pool refuses reads as the instances' fault, after the workload has moved and the version is committed. The
-operator installs the previous version. Under the type's
-update-start lock the answer is decided from the recorded version of the requested repository, the active intent and its
+the intent stays active. The 201 carries no outcome of the rollout. The pool judges the release before the intent is
+staged. A build that a replica cannot load after the commit reads as the instances' fault; the operator installs the
+previous version. The answer is decided from the recorded version of the requested repository, the active intent and its
 target, and whether the request carries deployment parameters or adopted resources:
 
 | Recorded version (this repository) | Active intent | Request | Answer |
@@ -202,8 +201,7 @@ resets it. An install that fails before staging is not counted, but a rollout th
 so that a repeating fault cannot stage a new one on every pass. An operator's in-flight update to the same version is
 part of the attempt, so a candidate that joins it counts it. A fault while settling one subscription skips only that subscription for the pass.
 
-The walk does not bound every phase: parameter staging, operator redeploy, the commit barrier and the plugin
-roll's wait for the fleet have no timer, so the expected time is a reporting threshold, not a point at which
+The walk does not bound every phase: parameter staging and operator redeploy have no timer, so the expected time is a reporting threshold, not a point at which
 the walk gives up. The stage journal is not consulted, and the comparison uses the sweeping replica's clock
 against the leader's stamps, so clock skew moves the warning by the skew.
 
@@ -214,10 +212,6 @@ and the shared plugin version commits only after every member passes. The host r
 type while the cohort is open, and refuses to start a cohort while any replica is on a build that cannot walk
 cohorts safely. Abandoning before the version commit rolls back all cohort members. The update view shows a
 waiting member's `stage.params` Working detail, and its confirmation says the whole cohort will be rolled back.
-
-A halted roll never finishes, and an update at its roll cannot be abandoned, so while a roll is halted every refusal
-above that says to wait or retry once the update finishes holds until the roll is retried or given up, and after
-that until the update ends: a Retry lets the walk go on, and a give-up ends the update at the walk's next call.
 
 ### How the signature verdict survives an orchestrated update
 
@@ -263,7 +257,7 @@ these ways:
   no rollout of that version exists since the staging, the install puts the grant and the previous restore point
   back before it returns, and audits `plugin.permissions.restored` with outcome `not_staged`. When a rollout did
   start (the failure came after it, or another cohort member's intent runs), the restore point stays for the
-  settle. A lost install lock is the exception: another install may own the grant by then, so it is left alone.
+  settle.
 - Ended without committing. The workload library has no completion callback, so the
   [plugin upkeep](#the-plugin-upkeep) settles every restore point every 15 seconds, independent of repository
   syncs. While any rollout of the plugin type is open, whatever its version, the restore point waits. Otherwise a
@@ -324,6 +318,21 @@ the object's metadata back — a write that reports success and stored nothing i
 It runs in a dependency-injection scope of its own, so storing an artifact can never commit database
 work its caller had staged and not yet saved.
 
+### One operation per install
+
+An install or update opens a row in `integration.plugin_operations` and runs its steps in this order: the admission
+checks, the download and verification, the put into object storage, the check in the pool, and one commit. The pool that
+runs the type, or the pool a first install is placed in, describes the build before anything is recorded. A build the
+pool refuses fails the operation with the pool's text. A pool that does not answer fails an update, and lets a first
+install continue. A release whose manifest names no build for this runtime is not asked about.
+
+The commit writes the submitted settings, the grant, the installation record and the phase of the operation together. An
+operation that was closed in the meantime makes the commit fail, and nothing is written. The steps before the commit
+have 10 minutes. They do not stop when the client disconnects.
+
+An update that changes containers leaves its operation open in the phase `UpdatingContainers`, with the id of the
+rollout. Every other install ends its operation as done, or as failed with the reason code of the error it answers.
+
 The artifact is stored before the install is recorded. A `PluginInstallation` record exists only if its artifact
 is in object storage, so a failed put or a failed read-back leaves no record and no install.
 
@@ -338,8 +347,10 @@ endpoints.
 | `artifact_digest_mismatch` | 422 | The bytes handed to the store do not hash to the digest the release declared | Install again. This compares only the downloaded bytes against the key they would be stored under; it says nothing about whether the backend keeps them intact |
 | `artifact_not_stored` | 422 | The write returned successfully, but reading the object back found nothing, or the wrong size | Check the object-storage backend's health, then install again |
 | `artifact_store_migrating` | 503 | An object-storage backend migration is running, and a migration blocks writes for as long as it runs | Wait for the migration to finish, then install again. Nothing is wrong with the plugin |
-| `host_builds_mixed` | 409 | A workload update was requested while live replicas report different host builds | Wait for the host rollout to finish, then install again |
-| `host_membership_unconfirmed` | 503 | Live membership does not contain this replica, so install safety cannot be confirmed | Check cluster membership and retry after this replica appears |
+| `install_in_progress` | 409 | An install, update or uninstall of the type is running | Wait until it ends, then install again |
+| `install_pool_not_answering` | 503 | The plugin pool did not describe the new build of an update. Nothing was changed | Check the pool in Settings > Plugins > Pools, then install again |
+| `install_timed_out` | 503 | The install did not reach its commit within 10 minutes. Nothing was changed | Check the plugin's repository and object storage, then install again |
+| `operation_ended` | 409 | The install was closed while it ran, for example after a restart of the backend | Read the installed version, then install again if it did not change |
 | `no_plugin_pool` | 409 | No plugin pool exists, so no plugin can be installed or updated | Deploy a pool in Settings > Plugins > Pools and make it the default, then install again |
 | `install_pool_required` | 409 | A native type with no placement was installed and no pool is the default, and the request names none | Name a pool in `poolId`, or make a pool the default in Settings > Plugins > Pools |
 | `install_pool_differs` | 409 | The request names a pool other than the one the native type already runs in | Leave `poolId` out: an update keeps the pool of the type. Move the type in Settings > Plugins > Pools |
@@ -351,9 +362,8 @@ clears when the switch finishes, and storage availability can recover when pool 
 The pool refusals above (`no_plugin_pool`, `install_pool_required`, `install_pool_differs`, `install_pool_unknown`) apply to
 an install and to an update, manual or automatic, and are decided before anything is installed. The request's optional
 `poolId` names the pool a type is placed in when it has no placement; without it the default pool takes the type.
-A type that already runs in a pool keeps it. The artifact-installation errors above are separate from workload update refusals: `host_builds_mixed`
-and `host_membership_unconfirmed` refuse before installation begins because the host state is
-uncertain or unconfigured.
+A type that already runs in a pool keeps it.
+When the pool refuses the build, the install answers 422 with the pool's own code and text, such as `type_not_found`.
 
 ### Two size caps, and they are not the same setting
 
@@ -454,8 +464,7 @@ gone, and the boot re-pull finishes before any pass can start; neither changes w
 
 A disk pass runs once per completed update per replica, and it waits for the writers of its own root:
 
-1. It waits for the sweep side of the type's in-process install gate, polled for up to `Plugins:RetentionLockWaitSeconds`
-   (120). A pass still blocked when that runs out logs a Warning and deletes nothing; a skip is never silent. Waiting,
+1. It waits for the sweep side of the type's in-process install gate, polled for up to 2 minutes. A pass still blocked when that runs out logs a Warning and deletes nothing; a skip is never silent. Waiting,
    not skipping, is what keeps one update's pass from being lost to an install of the same type. No cluster lock is taken.
 2. It reads the installation record and the open update only once it holds the gate. A pass acts only when the record
    names the target and no update to another version is open; an unreadable record or update state deletes nothing.
@@ -469,17 +478,14 @@ A disk pass runs once per completed update per replica, and it waits for the wri
 
 - The install root, after this replica has finished its own update. Each replica prunes its own root after
   its generation's apply of an install or of a finished workload update, or after an in-place
-  install it served itself, detached from the request; an update that needs a restart counts, as its record is committed
+  install it served itself, as the last step of its operation; an update that needs a restart counts, as its record is committed
   and the replaced version is kept. Only the directories under the record's repository whose manifest names the type are
   considered, so a type that moved to another repository leaves the old repository's directories until it is uninstalled.
 - The shared object store, once per update. The stage that commits the plugin version reclaims right after the commit,
-  detached so that the walk and its group gate never wait for it; an in-place install reclaims right after its record
-  commits, also detached. The store is shared, so this pass takes the cluster-wide install lock of the type's identity
-  and then its update-start lock, polled for up to `Plugins:RetentionLockWaitSeconds` altogether; a pass still blocked
-  logs a Warning and deletes nothing. A pass gives up after 10 minutes, so a storage endpoint that stops answering
-  does not keep the locks. The slow scan of the store (one request per release) runs before the locks; the
-  locks are held only for the decision and the deletes, which are decided again from rows read under them, so an
-  instance create or delete and an auto-update are delayed by a few reads, not by the scan. No peer is asked: no running
+  detached so that the walk and its group gate never wait for it; an in-place install reclaims as the last step of its
+  operation. No lock is taken: a pass deletes nothing while an operation of the type to another version is open, and it
+  decides from the rows it reads after the slow scan of the store (one request per release). A pass gives up after
+  2 minutes, so a storage endpoint that stops answering does not keep the operation open. No peer is asked: no running
   code reads a stored object, and a replica that restarts downloads the version its record names, which the record
   protects. An artifact's digest comes from the release row of the version, so a version whose release row was pruned
   from the repository's history is not reclaimed. The rule is applied to the versions that still have a stored object,

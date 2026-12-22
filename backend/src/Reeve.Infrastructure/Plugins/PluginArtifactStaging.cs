@@ -28,8 +28,6 @@ internal sealed class PluginArtifactStaging(
         var inspectedPath = await ResolveInspectedEntryAsync(attempt, layerStaging, stagedPath, cancellationToken);
         var signature = await JudgeSignatureAsync(attempt, verified, stagedPath, signingCandidates, cancellationToken);
 
-        PluginOperationAbandonedException.ThrowIfLost("writing its manifest and configuration", attempt.InstallLockLost);
-
         await File.WriteAllTextAsync(
             Path.Combine(layerStaging.Directory, InstalledPluginManifest.FileName),
             release.ManifestJson,

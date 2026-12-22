@@ -205,6 +205,8 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
             secretReferenceOptions: SecretReferenceOptions(requireReferences),
             pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
@@ -554,7 +556,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
 
         response.ArtifactRejectedReason.Should().Be("reserved_plugin_type_id",
             "a repeats-on-boot registration refusal must be reported even with no instance to badge");
-        response.RequiresRestart.Should().BeFalse();
     }
 
     [Theory]
@@ -579,9 +580,8 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
                 });
         }
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        response.RequiresRestart.Should().BeTrue();
         instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Any<string>());
     }
 
@@ -597,9 +597,8 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
                 Result = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion),
             });
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        response.RequiresRestart.Should().BeFalse();
         instanceManager.DidNotReceive().MarkRequiresRestart(Arg.Any<Guid>(), Arg.Any<string>());
     }
 
@@ -624,9 +623,8 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         nativeTypeRegistrar.RegisterFromDirectoryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(registration);
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        response.RequiresRestart.Should().BeTrue();
         instanceManager.Received(1).MarkRequiresRestart(
             instanceId, Arg.Is<string?>(reason => reason!.Contains("alert subscribers after restart") && reason.Contains("boom")));
     }
@@ -636,9 +634,8 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
     {
         SeedRunningInstanceAwaitingUpdate();
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        response.RequiresRestart.Should().BeFalse();
         instanceManager.DidNotReceive().MarkRequiresRestart(Arg.Any<Guid>(), Arg.Any<string>());
     }
 
@@ -650,9 +647,9 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         instanceManager.StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("The pool process that ran this plugin is not running.", null));
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        response.RequiresRestart.Should().BeTrue();
+        instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Any<string>());
     }
 
     [Fact]
@@ -662,9 +659,9 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         instanceManager.ReloadPluginInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed("The pool process that ran this plugin is not running.", null));
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        response.RequiresRestart.Should().BeTrue();
+        instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Any<string>());
     }
 
     [Fact]
@@ -682,9 +679,9 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
             new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()), Substitute.For<ISystemClock>(), lifetime);
         records.IsStopping.Should().BeTrue();
 
-        var response = await CreateService(records).InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+        await CreateService(records).InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        response.RequiresRestart.Should().BeTrue();
+        instanceManager.Received(1).MarkRequiresRestart(instanceId, Arg.Any<string>());
     }
 
     private const string DoorBlock = "zigbee2mqtt.block";
@@ -703,11 +700,10 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
                 return new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(NewVersion);
             });
 
-        var response = await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
         atReload.Should().BeSameAs(booted, "the blocks are written after the reload");
         blocks.Find(DoorBlock).Should().BeSameAs(incoming);
-        response.RequiresRestart.Should().BeFalse();
         instanceManager.DidNotReceive().MarkRequiresRestart(Arg.Any<Guid>(), Arg.Any<string>());
     }
 
@@ -729,7 +725,6 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         var response = await CreateService(logger: log).InstallAsync(actorId, repoId, UpdateRequest() with { InstanceId = null }, cancellationToken: CancellationToken.None);
 
         blocks.Find(DoorBlock).Should().BeSameAs(incoming);
-        response.RequiresRestart.Should().BeFalse();
         response.ArtifactRejectedReason.Should().BeNull();
         log.Entries.Should().NotContain(entry => entry.Message.Contains("was not hot-registered"));
     }

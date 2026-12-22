@@ -160,7 +160,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
 
         var priorVersion = PluginInstallationPrecedence.Pick(pass.Installations, sub.PluginTypeId)?.InstalledVersion
             ?? sub.LastAppliedVersion ?? sub.BaselineVersion;
-        var installed = await installer.InstallWithLockAsync(
+        var installed = await installer.InstallReleaseAsync(
             actorUserId: await SystemAdminUserResolver.ResolveAsync(db, cancellationToken),
             repositoryId: pass.RepositoryId,
             request: request,

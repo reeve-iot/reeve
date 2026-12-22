@@ -26,7 +26,7 @@ internal sealed class PluginInstallWorkloadUpdate(
         {
             staged = await StageInterceptedUpdateAsync(attempt, committed.Grant, cancellationToken);
         }
-        catch (Exception ex) when (committed.BeforeStagedUpdate is not null && ex is not PluginOperationAbandonedException)
+        catch when (committed.BeforeStagedUpdate is not null)
         {
             await UndoStagedGrantAsync(attempt, committed.Grant, committed.BeforeStagedUpdate);
             throw;
@@ -115,7 +115,7 @@ internal sealed class PluginInstallWorkloadUpdate(
 
         var staging = await stager.InitiateWorkloadUpdateAsync(
             attempt.ActorUserId, repo.Id, manifest.PluginTypeId, release.Version, request.UpdatedInstance.Id, judged,
-            request.OperatorParameters, request.AdoptedResourceWorkloadIds, attempt.IsAutoUpdate,
+            request.OperatorParameters, request.AdoptedResourceWorkloadIds,
             attempt.InstancesWithWorkloads.Select(instance => instance.Id).ToArray(), cancellationToken);
         return (judged, staging);
     }

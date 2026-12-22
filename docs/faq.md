@@ -152,8 +152,8 @@ detail, check the backend and ingress health.
   networking, a network attachment) and the caller lacks `workloads.approve`.
 - 422: the caller holds it but did not acknowledge the consent panel, or required new parameters are missing. A
   refusal for a protocol-floor raise means the update cannot keep its session and has to be run another way.
-- 409: another replica holds the install lock for that identity, an update with different parameters is already
-  running, or the pass was abandoned because the cluster lock was lost. Retry on a serving replica.
+- 409: an install, update or uninstall of the plugin is running, or the install was closed while it ran. Wait until
+  it ends, then retry.
 
 An unattended auto-update that escalates privileges is parked for an operator to approve, not failed. A parked
 version that needs a newer Reeve (a higher SDK floor) is skipped quietly, because approving cannot fix it.

@@ -40,8 +40,7 @@ internal sealed partial class PluginWorkloadUpdateStager(
     IActivePluginUpdates activeUpdates,
     Reeve.Workloads.Abstractions.IWorkloadRequirementsService? workloadRequirements,
     Reeve.Infrastructure.Workloads.Update.IWorkloadUpdateReviewService? updateReview,
-    Reeve.Infrastructure.Workloads.Update.IWorkloadAutoUpdateParkStore? autoUpdatePark,
-    PluginInstallLocks locks)
+    Reeve.Infrastructure.Workloads.Update.IWorkloadAutoUpdateParkStore? autoUpdatePark)
 {
     internal async Task<JudgedWorkloadUpdate?> JudgeWorkloadUpdateAsync(
         Guid actorUserId,
@@ -234,6 +233,16 @@ internal sealed partial class PluginWorkloadUpdateStager(
         }
     }
 
+    private async Task RefuseDeletedInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        if (!await db.PluginInstances.AsNoTracking().AnyAsync(instance => instance.Id == instanceId, cancellationToken))
+        {
+            throw new PluginInstallFailedException(
+                PluginRepositoryService.InstanceDeletedReason,
+                $"Plugin instance '{instanceId}' was deleted while its update was being prepared. The permission grant was saved; no update was started.");
+        }
+    }
+
     private async Task EnsurePreparedWorkloadMembersUnchangedAsync(
         string pluginTypeId,
         IReadOnlyCollection<Guid> preparedMemberIds,
@@ -287,13 +296,11 @@ internal sealed partial class PluginWorkloadUpdateStager(
         JudgedWorkloadUpdate judged,
         IReadOnlyDictionary<string, string?>? operatorParameters,
         IReadOnlyList<string>? adoptedResourceWorkloadIds,
-        bool isAutoUpdate,
         IReadOnlyCollection<Guid> preparedWorkloadMemberIds,
         CancellationToken cancellationToken)
     {
-        await using var updateStart = await locks.HoldUpdateStartAsync(pluginTypeId, pluginInstanceId, isAutoUpdate, cancellationToken);
+        await RefuseDeletedInstanceAsync(pluginInstanceId, cancellationToken);
         await EnsurePreparedWorkloadMembersUnchangedAsync(pluginTypeId, preparedWorkloadMemberIds, cancellationToken);
-        PluginOperationAbandonedException.ThrowIfLost("starting the update", updateStart.Lost);
 
         var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
             await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId);
@@ -351,7 +358,7 @@ internal sealed partial class PluginWorkloadUpdateStager(
         bool isAutoUpdate,
         CancellationToken cancellationToken)
     {
-        await using var updateStart = await locks.HoldUpdateStartAsync(pluginTypeId, clickedInstanceId, isAutoUpdate, cancellationToken);
+        await RefuseDeletedInstanceAsync(clickedInstanceId, cancellationToken);
         await EnsurePreparedWorkloadMembersUnchangedAsync(
             pluginTypeId, members.Select(member => member.Instance.Id).ToArray(), cancellationToken);
 
@@ -359,8 +366,6 @@ internal sealed partial class PluginWorkloadUpdateStager(
                 repositoryId, pluginTypeId, version, clickedInstanceId, members.Select(member => member.Instance.Id).ToArray(),
                 operatorParameters, adoptedResourceWorkloadIds, cancellationToken) is { } landed)
             return landed;
-
-        PluginOperationAbandonedException.ThrowIfLost("starting the update cohort", updateStart.Lost);
 
         var cohortInitiator = workloadUpdateInitiator as Reeve.Workloads.Abstractions.Update.IWorkloadUpdateCohortInitiator
             ?? throw new PluginInstallFailedException(

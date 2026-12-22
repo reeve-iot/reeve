@@ -50,6 +50,10 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 
     public const string InstallPoolUnknownReason = "install_pool_unknown";
 
+    public const string InstallPoolNotAnsweringReason = "install_pool_not_answering";
+
+    public const string InstallTimedOutReason = "install_timed_out";
+
     public const string InstanceDeletedReason = "instance_deleted";
 
     public const string InstanceNotNamedReason = "instance_not_named";

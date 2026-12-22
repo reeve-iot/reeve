@@ -118,7 +118,6 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.ActiveTrustedKeyCount)).Optional(MayBeAbsent)
             .Member<TrustedSigningKeyDto>(nameof(TrustedSigningKeyDto.RevokedAtUtc)).Optional(MayBeAbsent)
             .Member<TrustedSigningKeyDto>(nameof(TrustedSigningKeyDto.RevokedByUserId)).Optional(MayBeAbsent)
-            .Member<InstallPluginFromRepositoryResponse>(nameof(InstallPluginFromRepositoryResponse.RequiresRestart)).Optional(MayBeAbsent)
             .Member<InstallPluginFromRepositoryResponse>(nameof(InstallPluginFromRepositoryResponse.WorkloadUpdateIntentId)).Optional(MayBeAbsent)
             .Member<InstallPluginFromRepositoryResponse>(nameof(InstallPluginFromRepositoryResponse.HostUpgradeReason)).Optional(MayBeAbsent)
             .Member<InstallPluginFromRepositoryResponse>(nameof(InstallPluginFromRepositoryResponse.ArtifactRejectedReason)).Optional(MayBeAbsent)

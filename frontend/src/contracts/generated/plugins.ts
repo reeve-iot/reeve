@@ -159,7 +159,6 @@ export const installPluginFromRepositoryResponseSchema = z.object({
   pluginTypeId: z.string(),
   version: z.string(),
   assemblyPath: z.string(),
-  requiresRestart: z.boolean().optional(),
   workloadUpdateIntentId: guidSchema.nullable().optional(),
   hostUpgradeReason: z.string().nullable().optional(),
   artifactRejectedReason: z.string().nullable().optional(),

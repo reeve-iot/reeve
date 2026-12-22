@@ -20,6 +20,10 @@ internal sealed partial class PluginVersionPruner(
     ILogger<PluginVersionPruner> logger,
     InstalledPluginManifestCache? manifestCache = null) : IPluginVersionPruner
 {
+    private static readonly TimeSpan WriterWait = TimeSpan.FromMinutes(2);
+
+    private static readonly TimeSpan WriterPollInterval = TimeSpan.FromMilliseconds(250);
+
     public async Task PruneAsync(
         Guid repositoryId, string pluginTypeId, string target, string? replaced, CancellationToken cancellationToken)
     {
@@ -45,14 +49,13 @@ internal sealed partial class PluginVersionPruner(
     {
         var settings = options.Value;
         var installRoot = Path.GetFullPath(PluginRepositoryService.ResolveInstallRoot(settings));
-        var budget = PluginRetentionHold.BudgetOf(settings);
 
-        using var gate = await WaitForWritersAsync(pluginTypeId, budget, cancellationToken).ConfigureAwait(false);
+        using var gate = await WaitForWritersAsync(pluginTypeId, cancellationToken).ConfigureAwait(false);
         if (gate is null)
         {
             logger.LogWarning(
                 "Plugin retention: an install of '{PluginTypeId}' in this process still runs after {Budget}; superseded versions of {Target} stay.",
-                pluginTypeId, budget, target);
+                pluginTypeId, WriterWait, target);
             return;
         }
 
@@ -92,7 +95,7 @@ internal sealed partial class PluginVersionPruner(
         }
     }
 
-    private async Task<IDisposable?> WaitForWritersAsync(string pluginTypeId, TimeSpan budget, CancellationToken cancellationToken)
+    private async Task<IDisposable?> WaitForWritersAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
         var elapsed = Stopwatch.StartNew();
         while (true)
@@ -102,12 +105,12 @@ internal sealed partial class PluginVersionPruner(
                 return lease;
             }
 
-            if (elapsed.Elapsed >= budget)
+            if (elapsed.Elapsed >= WriterWait)
             {
                 return null;
             }
 
-            await Task.Delay(PluginRetentionHold.PollInterval, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(WriterPollInterval, cancellationToken).ConfigureAwait(false);
         }
     }
 

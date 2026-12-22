@@ -4,6 +4,7 @@ using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Operations;
 
 namespace Reeve.Api.Controllers;
 
@@ -232,6 +233,9 @@ public sealed class PluginAutoUpdateController(
         "nothing_pending"        => StatusCodes.Status409Conflict,
         PluginInstallFailedException.PendingVersionChangedReason => StatusCodes.Status409Conflict,
         PluginInstallFailedException.InstallInProgressReason => StatusCodes.Status409Conflict,
+        PluginOperationEndedException.OperationEndedReason => StatusCodes.Status409Conflict,
+        PluginInstallFailedException.InstallPoolNotAnsweringReason => StatusCodes.Status503ServiceUnavailable,
+        PluginInstallFailedException.InstallTimedOutReason => StatusCodes.Status503ServiceUnavailable,
         PluginInstallFailedException.InstanceDeletedReason => StatusCodes.Status409Conflict,
         PluginArtifactStoreMigratingException.ArtifactStoreMigratingReason => StatusCodes.Status503ServiceUnavailable,
         _                        => StatusCodes.Status422UnprocessableEntity,
