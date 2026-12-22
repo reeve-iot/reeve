@@ -116,7 +116,7 @@ reason. When the plugin instance already exists, readiness is its workloads' hea
 instance with no workload yet (they materialize after its commit) is not ready. A person without `home.manage` gets
 403, and the wizard then does not offer demo content and says why.
 
-A demo run can be resumed at any step. A plugin that is installed without an instance (a run interrupted between
+A new demo run reuses what an interrupted one left. A plugin that is installed without an instance (a run interrupted between
 install and create) only gets its instance created and is not installed again. When that create fails because this
 replica refused the installed artifact or has not loaded the plugin, the run names the refusal or asks for a restart,
 as an install does. The run waits up to 3 minutes for the instance's workloads before it calls the simulator, so a

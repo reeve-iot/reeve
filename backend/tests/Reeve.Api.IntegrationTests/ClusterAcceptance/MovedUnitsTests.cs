@@ -58,7 +58,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         WorkloadStorageClassSeedJob.Key,
         PluginGrantRestoreJob.Key,
         TrustedKeysRevalidationJob.Key,
-        DemoContentSeedRuns.Kind,
     ];
 
     [Fact]

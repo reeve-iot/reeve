@@ -793,15 +793,15 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Bootstrap:DemoMode:Enabled` | `false` | Seeds demo content on start: exactly one replica seeds, under a boot lock, retrying with backoff so a slow simulator does not leave the home empty. Demo workflows are owned by the built-in administrator |
+| `Bootstrap:DemoMode:Enabled` | `false` | Starts one demo-content run for the installation when a replica starts and the last run did not succeed. A run that fails is started again by the next start of a replica or in the Home settings. Demo workflows are owned by the built-in administrator |
 | `VIRTUAL_DEVICES_BASE_URL` | unset | Address of the virtual-devices simulator. Unset, the seeder uses the installed workload's Service name, else reports the simulator unavailable |
 | `VIRTUAL_DEVICES_API_KEY` | unset | Key the seeder sends to the simulator |
 
 First-run onboarding can install the virtual-devices plugin and seed demo content. The seeder runs as the built-in
 administrator, installs the latest non-yanked release, and runs the provider's workload preflight first, so a
 workload that cannot come up (a missing StorageClass whose volume would never bind, for example) is refused with a
-reason instead of being left Pending. Every step can be resumed: demo runs are durable cluster commands that
-survive the request and a change of owner. A simulator call is bounded, so a network policy that drops traffic
+reason instead of being left Pending. The run goes on after the request that started it. The stop of its replica
+fails it, and a new run reuses what the last one left. A simulator call is bounded, so a network policy that drops traffic
 fails the step instead of holding it, and a failure returns a reason and never crashes start-up.
 
 ## Workloads

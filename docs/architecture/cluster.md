@@ -256,8 +256,8 @@ placement pass after it serves. The kinds a replica holds are in its `reeve` sta
 list is advisory, because a kind can show on two replicas for a moment while it moves.
 
 Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed
-triggers only), the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the
-workload presence, orphan and observation sweeps and the demo content runs.
+triggers only), the Matter bridge link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator and the
+workload presence, orphan and observation sweeps.
 
 ### Each single-runner job is a unit kind of its own
 
