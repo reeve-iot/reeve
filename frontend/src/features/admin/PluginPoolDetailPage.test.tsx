@@ -44,8 +44,8 @@ const healthy: PluginPoolDetailsResponse = {
     { key: 'two', hostName: 'pool-b', state: 'Active', build: '1.0.0', startedAt: '2026-05-21T08:00:00Z', lastSeenAt: '2026-05-21T09:00:00Z' },
   ],
   instances: [
-    { instanceId: lampId, name: 'Lamp bridge', pluginTypeId: 'zigbee', enabled: true, state: 'Running', healthStatus: 'Healthy', healthMessage: null, faultCode: null, faultMessage: null, replicaKey: 'one' },
-    { instanceId: bellId, name: 'Bell bridge', pluginTypeId: 'zigbee', enabled: true, state: 'Failed', healthStatus: null, healthMessage: null, faultCode: 'start_failed', faultMessage: 'No port', replicaKey: 'one' },
+    { instanceId: lampId, name: 'Lamp bridge', pluginTypeId: 'zigbee', enabled: true, state: 'Running', healthStatus: 'Healthy', healthMessage: null, faultCode: null, faultMessage: null, replicaKey: 'one', failedStarts: null, nextStartAt: null },
+    { instanceId: bellId, name: 'Bell bridge', pluginTypeId: 'zigbee', enabled: true, state: 'Failed', healthStatus: null, healthMessage: null, faultCode: 'start_failed', faultMessage: 'No port', replicaKey: 'one', failedStarts: null, nextStartAt: null },
   ],
   statesReadable: true,
   placementReadable: true,
@@ -208,6 +208,27 @@ describe('PluginPoolDetailPage', () => {
 
     expect(await screen.findByText(/The state of the deployment could not be read/)).toBeInTheDocument()
     expect(screen.getByLabelText(/Label/)).toHaveValue('north wall')
+  })
+
+  it.each([
+    ['one failed start whose next try is ahead', { state: 'Failed', failedStarts: 1, nextStartAt: '2099-05-21T08:00:00Z' }, /^1 failed start\. Next try May 21, 2099.*\.$/],
+    ['failed starts whose next try has passed', { state: 'Failed', failedStarts: 3, nextStartAt: '2026-05-21T08:00:00Z' }, /^3 failed starts\. The next try is due\.$/],
+    ['failed starts while it starts again', { state: 'Starting', failedStarts: 3, nextStartAt: null }, /^Starting again after 3 failed starts\.$/],
+  ] as const)('says %s', async (_, failures, line) => {
+    serve({ ...healthy, instances: [{ ...healthy.instances[0], ...failures }] })
+
+    await render()
+
+    const row = await screen.findByTestId(`instance-${lampId}`)
+    expect(within(row).getByText((_text, element) => element?.tagName === 'P' && line.test(element.textContent ?? ''))).toBeInTheDocument()
+  })
+
+  it('says nothing about starts for an instance without a failed one', async () => {
+    serve(healthy)
+
+    await render()
+
+    expect(await screen.findByTestId(`instance-${lampId}`)).not.toHaveTextContent(/failed start|next try/i)
   })
 
   it('counts a disabled instance without a state as disabled', async () => {

@@ -127,7 +127,9 @@ public enum PluginPoolInstanceState
 /// <summary>An instance of a type placed in a pool. <c>State</c> is absent when the pool reports none for it.
 /// <c>HealthStatus</c> and <c>HealthMessage</c> are given for a running instance, <c>FaultCode</c> and
 /// <c>FaultMessage</c> for a failed one. <c>ReplicaKey</c> is the key of the replica the instance is placed on, and is
-/// absent when it is placed on none of the listed replicas or the placement could not be read.</summary>
+/// absent when it is placed on none of the listed replicas or the placement could not be read. <c>FailedStarts</c> is the
+/// number of starts that failed since the last one that succeeded and is absent when none did, and <c>NextStartAt</c> is
+/// when the pool tries again, absent while a start is under way.</summary>
 public sealed record PluginPoolDetailInstanceResponse(
     Guid InstanceId,
     string Name,
@@ -138,4 +140,6 @@ public sealed record PluginPoolDetailInstanceResponse(
     string? HealthMessage,
     string? FaultCode,
     string? FaultMessage,
-    string? ReplicaKey);
+    string? ReplicaKey,
+    int? FailedStarts = null,
+    DateTimeOffset? NextStartAt = null);

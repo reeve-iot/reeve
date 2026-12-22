@@ -6,6 +6,7 @@ import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { Timestamp } from '../../lib/Timestamp'
+import { useHasPassed } from '../../lib/useTimestamp'
 import type {
   PluginPoolDetailInstanceResponse,
   PluginPoolDetailsResponse,
@@ -36,6 +37,21 @@ function typeNames(details: PluginPoolDetailsResponse): Map<string, string> {
   return new Map((details.pool.types ?? []).map((type) => [type.pluginTypeId, type.displayName ?? type.pluginTypeId]))
 }
 
+function StartFailures({ instance }: { instance: PluginPoolDetailInstanceResponse }) {
+  const { failedStarts, nextStartAt, state } = instance
+  const due = useHasPassed(nextStartAt)
+  if (!failedStarts) return null
+  const count = `${failedStarts} failed ${failedStarts === 1 ? 'start' : 'starts'}`
+  if (!nextStartAt) {
+    return state === 'Starting' ? <Typography variant="body2" color="textSecondary">Starting again after {count}.</Typography> : null
+  }
+  return (
+    <Typography variant="body2" color="textSecondary">
+      {count}. {due ? 'The next try is due.' : <>Next try <Timestamp value={nextStartAt} variant="absolute" />.</>}
+    </Typography>
+  )
+}
+
 function InstanceRow({ instance, typeName }: { instance: PluginPoolDetailInstanceResponse; typeName: string }) {
   return (
     <Box component="li" data-testid={`instance-${instance.instanceId}`} sx={{ overflowWrap: 'anywhere' }}>
@@ -56,6 +72,7 @@ function InstanceRow({ instance, typeName }: { instance: PluginPoolDetailInstanc
           {instance.faultMessage ? `${instance.faultMessage} (${instance.faultCode})` : instance.faultCode}
         </Typography>
       )}
+      <StartFailures instance={instance} />
     </Box>
   )
 }

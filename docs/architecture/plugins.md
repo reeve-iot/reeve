@@ -3820,7 +3820,9 @@ result leads to. A running instance whose loaded build differs from the desired 
 **The start back-off** is `StartBackoff`: after the nth failed start the
 retry waits `(2^(n-1) - 1)` intervals, at most 15 minutes, and the interval is the ensure interval. The first retry is the next sweep, except after an unconfirmed call (see [the supervisor follows the membership](#the-supervisor-follows-the-membership)), which is retried at once. A sweep
 with the same generation retries a start that is due. A desired configuration version newer than the one the failed start
-ran on ends the back-off at once and resets the attempts. A started instance resets it.
+ran on ends the back-off at once and resets the attempts. A started instance resets it. An observation of an instance
+carries, beside its state, the number of starts that failed since the last success and the time of the next try; while
+a start is under way it carries the number alone, and a refused instance carries neither.
 
 **Operator operations.** `Operate(instanceId, Stop | Start | Reload, generation)` takes the generation the calling replica read. An operation older than the held generation answers `Stale(held generation)` and changes nothing. Otherwise it answers `Accepted` when the operation has taken effect
 and `Refused(code, message)` otherwise, with today's refusals: a start or a reload of an instance that is not in the desired

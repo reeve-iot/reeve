@@ -49,7 +49,7 @@ public sealed class PluginPoolsControllerTests
         service.GetDetailsAsync(ActorId, "garage", Arg.Any<CancellationToken>()).Returns(new PluginPoolDetailsView(
             new PluginPoolView("garage", "Garage", true, null, null, []),
             [new PluginPoolReplicaView("abc", "host-1", PluginPoolReplicaState.Active, "1.2.3", at, at)],
-            [new PluginPoolDetailInstanceView(instanceId, "Hall", "acme", true, PluginPoolInstanceState.Failed, null, null, "start_failed", "No port", "abc")],
+            [new PluginPoolDetailInstanceView(instanceId, "Hall", "acme", true, PluginPoolInstanceState.Failed, null, null, "start_failed", "No port", "abc", 3, at)],
             StatesReadable: true,
             PlacementReadable: false));
 
@@ -58,7 +58,7 @@ public sealed class PluginPoolsControllerTests
         result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeEquivalentTo(new PluginPoolDetailsResponse(
             new PluginPoolResponse("garage", "Garage", true, null, null, []),
             [new PluginPoolReplicaResponse("abc", "host-1", PluginPoolReplicaState.Active, "1.2.3", at, at)],
-            [new PluginPoolDetailInstanceResponse(instanceId, "Hall", "acme", true, PluginPoolInstanceState.Failed, null, null, "start_failed", "No port", "abc")],
+            [new PluginPoolDetailInstanceResponse(instanceId, "Hall", "acme", true, PluginPoolInstanceState.Failed, null, null, "start_failed", "No port", "abc", 3, at)],
             true,
             false));
     }
