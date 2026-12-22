@@ -48,7 +48,7 @@ public sealed class S3BackendConfigReaderTests
         Name = "cold", Kind = ObjectStorageProviderKind.S3, Bucket = bucket, AccessKey = "ak", SecretKey = "sk",
     };
 
-    private static ObjectStorageProviderCatalog EmptyCatalog() => new();
+    private static ObjectStorageProviderCatalog EmptyCatalog() => new(new SettableConfigView<ObjectStorageConfig>(), Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None);
 
     private static S3ConnectionConfig BuildConfig(string prefix, string bucket) => new(
         Endpoint: null,

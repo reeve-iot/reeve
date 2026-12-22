@@ -21,7 +21,7 @@ public sealed class ConfigView<TState>(IClusterScopeAccessor scopes, IClusterGen
     void IGenerationView.Observe(IGeneration generation)
     {
         var state = generation.Get(aggregateType);
-        if (state is null || ReferenceEquals(state, observed)) return;
+        if (state is null || ReferenceEquals(state, observed) || TryGet() is null) return;
         observed = state;
         Changed?.Invoke();
     }

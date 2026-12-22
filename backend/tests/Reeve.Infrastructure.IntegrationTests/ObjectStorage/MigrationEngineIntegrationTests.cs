@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -52,7 +53,7 @@ public sealed class MigrationEngineIntegrationTests
 
         if (providers is not null)
         {
-            var catalog = new ObjectStorageProviderCatalog();
+            var catalog = new ObjectStorageProviderCatalog(new SettableConfigView<ObjectStorageConfig>(), ManagedFeatureSet.None);
             catalog.Install(new ObjectStorageConfig([ObjectStorageProviderDefinition.BuiltInDatabase, .. providers]));
             services.AddSingleton(catalog);
         }

@@ -31,8 +31,13 @@ internal sealed record MatterDeviceExposure(string? ExportedName, string? OnOffK
 internal sealed record MatterSceneExposure(string Name, bool IsEnabled);
 
 internal sealed record MatterBridgeRows(
-    MatterBridgeOptions? Options, IReadOnlyList<MatterDeviceRow> Devices, IReadOnlyList<MatterSceneRow> Scenes);
+    MatterBridgeOptions? Options, IReadOnlyList<MatterDeviceRow> Devices, IReadOnlyList<MatterSceneRow> Scenes)
+{
+    public IReadOnlyList<MatterAreaLabelRow> AreaLabels { get; init; } = [];
+}
 
 internal sealed record MatterDeviceRow(Guid LogicalDeviceId, MatterDeviceExposure Exposure);
+
+internal sealed record MatterAreaLabelRow(Guid LogicalDeviceId, string AreaId, string Label);
 
 internal sealed record MatterSceneRow(Guid Id, string Name, bool IsEnabled);

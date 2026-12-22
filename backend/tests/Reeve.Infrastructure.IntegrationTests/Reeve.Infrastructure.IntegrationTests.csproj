@@ -90,6 +90,7 @@
     <Compile Include="..\Shared\FakeClusterBus.cs" Link="Shared\FakeClusterBus.cs" />
     <Compile Include="..\Shared\FakeRedisClaims.cs" Link="Shared\FakeRedisClaims.cs" />
     <Compile Include="..\Shared\WindowClaimRig.cs" Link="Shared\WindowClaimRig.cs" />
+    <Compile Include="..\Shared\SettableConfigView.cs" Link="Shared\SettableConfigView.cs" />
     <Compile Include="..\Shared\IngestViewCaching.cs" Link="Shared\IngestViewCaching.cs" />
     <Compile Include="..\Shared\GateAnnouncementFakes.cs" Link="Shared\GateAnnouncementFakes.cs" />
     <Compile Include="..\Shared\NoAlertSubscriberGrants.cs" Link="Shared\NoAlertSubscriberGrants.cs" />

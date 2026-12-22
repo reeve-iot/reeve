@@ -344,6 +344,7 @@ public sealed class NativePluginBootTests : IDisposable
         services.AddSingleton<ILoggerProvider>(logs);
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddEmptyDatabaseConfigViews();
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
         services.RemoveAll<IConnectionMultiplexer>();

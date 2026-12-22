@@ -4,7 +4,7 @@ using Reeve.Infrastructure.Cluster.Generations;
 
 namespace Reeve.Infrastructure.Utility.Reconciling;
 
-public sealed class UtilityMeterReconciler(ReconcileDbContextFactory contexts, DeltaUsageMeterIndex index) : IReconciler
+public sealed class UtilityMeterReconciler(ReconcileDbContextFactory contexts) : IReconciler
 {
     public const string Type = "utility_meter";
     public string AggregateType => Type;
@@ -13,16 +13,6 @@ public sealed class UtilityMeterReconciler(ReconcileDbContextFactory contexts, D
     {
         using var db = contexts.Create(context);
         var rows = await UtilityMeterStateLoader.LoadAsync(db, cancellationToken);
-        var state = new UtilityMeterState(rows.ToFrozenSet());
-        return ResultOf(state);
+        return new ReconcileResult(new UtilityMeterState(rows.ToFrozenSet()));
     }
-
-    internal ReconcileResult ResultOf(UtilityMeterState state) => new(state)
-        {
-            Deferred = (generation, _) =>
-            {
-                generation.TryActivate(Type, () => index.Install(state));
-                return Task.CompletedTask;
-            },
-        };
 }

@@ -32,6 +32,7 @@ using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Utility.Reconciling;
 
 namespace Reeve.Api.ClusterHost;
 
@@ -67,6 +68,7 @@ internal static class ClusterHostRegistration
         services.AddConfigView<AccessState>(AccessReconciler.Type);
         services.AddConfigView<AutomationState>(AutomationReconciler.Type);
         services.AddConfigView<WorkflowState>(WorkflowReconciler.Type);
+        services.AddConfigView<UtilityMeterState>(UtilityMeterReconciler.Type);
         services.AddConfigView<OidcConfig>(OidcReconciler.Type);
         services.AddOidcFeatureConfig(configuration);
         services.AddConfigView<StoredMediaPlaneSwitches>(MediaPlaneReconciler.Type);

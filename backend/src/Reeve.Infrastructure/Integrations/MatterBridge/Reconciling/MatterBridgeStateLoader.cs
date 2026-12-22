@@ -16,7 +16,7 @@ internal static class MatterBridgeStateLoader
                 cancellationToken).ConfigureAwait(false);
         var options = optionsRow is null ? null : JsonSerializer.Deserialize<MatterBridgeOptions>(optionsRow.ValueJson, SerializerOptions);
 
-        var blobs = await db.DeviceCloudExposures.AsNoTracking()
+        var blobs = await db.DeviceCloudExposures.AsNoTracking().OrderBy(exposure => exposure.LogicalDeviceId)
             .Select(exposure => new { exposure.LogicalDeviceId, exposure.MetadataJson })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var devices = new List<MatterDeviceRow>();
@@ -26,14 +26,19 @@ internal static class MatterBridgeStateLoader
             if (ExposureOf(document) is { } exposure) devices.Add(new MatterDeviceRow(blob.LogicalDeviceId, exposure));
         }
 
-        var scenes = await db.Scenes.AsNoTracking()
+        var scenes = await db.Scenes.AsNoTracking().OrderBy(scene => scene.Id)
             .Join(
                 db.SceneBridgeExposures.AsNoTracking().Where(exposure => exposure.IsExposed),
                 scene => scene.Id, exposure => exposure.SceneId,
                 (scene, _) => new MatterSceneRow(scene.Id, scene.Name, scene.IsEnabled))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return new MatterBridgeRows(options, devices, scenes);
+        var areaLabels = await db.DeviceAreaLabels.AsNoTracking()
+            .OrderBy(label => label.LogicalDeviceId).ThenBy(label => label.AreaId)
+            .Select(label => new MatterAreaLabelRow(label.LogicalDeviceId, label.AreaId, label.Label))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return new MatterBridgeRows(options, devices, scenes) { AreaLabels = areaLabels };
     }
 
     internal static MatterDeviceExposure? ExposureOf(JsonDocument? document)

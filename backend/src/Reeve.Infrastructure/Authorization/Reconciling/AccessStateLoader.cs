@@ -7,20 +7,23 @@ internal static class AccessStateLoader
 {
     internal static async Task<AccessRows> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken)
     {
-        var users = await db.Users.AsNoTracking()
+        var users = await db.Users.AsNoTracking().OrderBy(user => user.Id)
             .Select(user => new { user.Id, user.Status })
             .ToListAsync(cancellationToken);
         var codes = await db.UserRoles.AsNoTracking()
             .SelectMany(userRole => userRole.Role.RolePermissions, (userRole, mapping) => new { userRole.UserId, mapping.Permission.Code })
+            .OrderBy(row => row.UserId).ThenBy(row => row.Code)
             .ToListAsync(cancellationToken);
-        var overrides = await db.DeviceAccessOverrides.AsNoTracking()
+        var overrides = await db.DeviceAccessOverrides.AsNoTracking().OrderBy(row => row.UserId).ThenBy(row => row.LogicalDeviceId)
             .Select(row => new { row.UserId, row.LogicalDeviceId, row.Mode })
             .ToListAsync(cancellationToken);
         var windows = await db.DeviceAccessTimeWindows.AsNoTracking()
+            .OrderBy(row => row.UserId).ThenBy(row => row.LogicalDeviceId).ThenBy(row => row.DayOfWeek)
+            .ThenBy(row => row.StartTime).ThenBy(row => row.EndTime)
             .Select(row => new { row.UserId, row.LogicalDeviceId, row.DayOfWeek, row.StartTime, row.EndTime })
             .ToListAsync(cancellationToken);
 
-        var presenceDevices = await db.UserPresenceDevices.AsNoTracking()
+        var presenceDevices = await db.UserPresenceDevices.AsNoTracking().OrderBy(row => row.LogicalDeviceId)
             .Select(row => new { row.LogicalDeviceId, row.UserId })
             .ToListAsync(cancellationToken);
 

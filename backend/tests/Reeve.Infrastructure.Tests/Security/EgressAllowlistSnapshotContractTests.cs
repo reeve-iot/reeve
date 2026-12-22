@@ -52,8 +52,7 @@ public sealed class EgressAllowlistSnapshotContractTests
     [Fact]
     public void A_database_snapshot_carries_no_configured_entries()
     {
-        var row = new EgressAllowlistEntry(Guid.NewGuid(), EgressAllowlistEntryKind.Host,
-            "row.example", true, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var row = new EgressRow(Guid.NewGuid(), EgressAllowlistEntryKind.Host, "row.example");
 
         var snapshot = EgressAllowlistSnapshot.Build([row], Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
 
@@ -61,8 +60,7 @@ public sealed class EgressAllowlistSnapshotContractTests
         snapshot.AllowedHostPatterns.Should().ContainSingle(p => p.MatchesHost("row.example"));
     }
 
-    private static EgressAllowlistEntry Row(EgressAllowlistEntryKind kind, string pattern) =>
-        new(Guid.NewGuid(), kind, pattern, true, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+    private static EgressRow Row(EgressAllowlistEntryKind kind, string pattern) => new(Guid.NewGuid(), kind, pattern);
 
     private static SsrfGuard GuardOver(EgressAllowlistSnapshot snapshot) =>
         new(Microsoft.Extensions.Options.Options.Create(new SsrfGuardOptions()),
