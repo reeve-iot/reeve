@@ -13,6 +13,9 @@ public sealed record BabyMonitorCameraTargets(
             ? profiles.Where(profile => profile.SoundClasses.Contains(soundClass, StringComparer.OrdinalIgnoreCase))
                 .Select(profile => profile.ProfileId).ToArray()
             : Array.Empty<Guid>();
+
+    public IReadOnlyList<Guid> ProfilesListeningTo(Guid cameraId)
+        => ByCamera.TryGetValue(cameraId, out var profiles) ? profiles.Select(profile => profile.ProfileId).ToArray() : Array.Empty<Guid>();
 }
 
 public interface IBabyMonitorCameraIndex

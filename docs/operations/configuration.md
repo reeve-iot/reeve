@@ -1039,11 +1039,9 @@ they worked.
 | `BabyMonitor:Enabled` | `false` | Turns the baby monitor on. Off, every `/api/baby-monitor` route answers `409 baby-monitor-disabled`, the web and phone entries are hidden and profiles are kept for when it is turned on again |
 | `BabyMonitor:SessionTtlSeconds` | `90` | 3-600. How long a phone's session lives without a heartbeat before it lapses |
 | `BabyMonitor:HeartbeatIntervalSeconds` | `30` | 1-300. The cadence a starting phone is told to heartbeat at |
-| `BabyMonitor:EvaluatorTickMilliseconds` | `1000` | 200-2000. How often the owning replica evaluates every profile |
-| `BabyMonitor:ProfileRefreshSeconds` | `5` | 1-300. How often the evaluator reloads profiles from the database; a profile edit takes effect within this |
 | `BabyMonitor:HealthFailingSeconds` | `60` | 2-600. How long a camera must fail before the profile lists a fault in `State.Health`; clearing takes half of it. Lowering it trades false alarms for speed |
-| `BabyMonitor:PictureProbeIntervalSeconds` | `30` | 5-300. How often the owning replica checks each watched camera's picture; a picture run is broken by a silence of 2.5 times this |
-| `BabyMonitor:PictureProbeWarmupSeconds` | `180` | 0-86400. How long after the probe starts, or after a camera's plugin is re-enabled, a plugin that is not running is not counted as a fault |
+| `BabyMonitor:PictureProbeIntervalSeconds` | `30` | 5-300. How often each watched camera's picture is checked; a picture run is broken by a silence of 2.5 times this |
+| `BabyMonitor:PictureProbeWarmupSeconds` | `180` | 0-86400. How long after a replica starts, or after a camera's plugin is re-enabled, a plugin that is not running is not counted as a fault |
 | `BabyMonitor:CameraIndexRefreshSeconds` | `10` | 1-300. How long a replica's camera-to-profile index serves sound detections before reloading; a new profile, camera or sound class starts receiving sounds within this |
 | `BabyMonitor:TestAlertCooldownSeconds` | `30` | 1-3600. Minimum gap between test alarms from one session |
 | `BabyMonitor:MaxSessionsPerProfile` | `16` | 1-64. A start beyond it answers 409 |

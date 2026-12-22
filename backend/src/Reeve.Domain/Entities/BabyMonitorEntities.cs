@@ -9,9 +9,9 @@ public enum BabyMonitorSoundSensitivity
 
 public sealed record BabyMonitorSoundOverrideSettings(int Count, int WindowSeconds, double MinConfidence);
 
-public static class BabyMonitorSoundClaimLimits
+public static class BabyMonitorSoundLimits
 {
-    public const int IdentitylessClaimWindowSeconds = 2;
+    public const int RepeatWindowSeconds = 2;
 }
 
 public sealed record BabyMonitorProfileSettings(
@@ -124,10 +124,10 @@ public sealed class BabyMonitorProfile
         {
             RequireRange(soundOverride.Count, 1, 20, "Detections");
             RequireRange(soundOverride.WindowSeconds, 1, 300, "Window (seconds)");
-            var maxIdentitylessCount = (soundOverride.WindowSeconds + BabyMonitorSoundClaimLimits.IdentitylessClaimWindowSeconds - 1) / BabyMonitorSoundClaimLimits.IdentitylessClaimWindowSeconds;
-            if (soundOverride.Count > maxIdentitylessCount)
+            var maxCount = (soundOverride.WindowSeconds + BabyMonitorSoundLimits.RepeatWindowSeconds - 1) / BabyMonitorSoundLimits.RepeatWindowSeconds;
+            if (soundOverride.Count > maxCount)
             {
-                throw new ArgumentException($"Detections cannot exceed {maxIdentitylessCount} for this window.", nameof(settings));
+                throw new ArgumentException($"Detections cannot exceed {maxCount} for this window.", nameof(settings));
             }
 
             if (!double.IsFinite(soundOverride.MinConfidence) || soundOverride.MinConfidence is < 0 or > 1)

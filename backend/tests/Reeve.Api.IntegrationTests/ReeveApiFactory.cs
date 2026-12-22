@@ -117,12 +117,29 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public string RedisConnectionString => $"{EffectiveRedisHost}:{EffectiveRedisPort}";
 
+    private sealed class LoggedFatalErrors : Orleans.Runtime.IFatalErrorHandler
+    {
+        public bool IsUnexpected(Exception exception) => false;
+
+        public void OnFatalException(object? sender, string? context, Exception? exception) =>
+            Console.Error.WriteLine($"A silo of the test host stopped: {context} {exception}");
+    }
+
+    private static int FreeTcpPort()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("Bootstrap:WatchdogEnabled", "false");
         builder.UseSetting("BootstrapAdmin:InitialPassword", "TestPassword123!");
         builder.UseSetting("BabyMonitor:Enabled", "true");
+        builder.UseSetting("BackendCluster:AdvertisedAddress", "127.0.0.1");
+        builder.UseSetting("BackendCluster:SiloPort", FreeTcpPort().ToString(CultureInfo.InvariantCulture));
         builder.UseSetting("Authentication:Jwt:SigningKey", "SuperSecretSigningKeyForIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("Authentication:Oidc:StateSigningKey", "VerySecretStateSigningKeyForOidcFlowInIntegrationTestsAndItMustBeAtLeast32CharsLong");
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", PostgresConnectionString);
@@ -148,7 +165,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Authentication:WebAuthn:AllowedOrigins:1", "https://localhost");
         builder.UseSetting("Authentication:WebAuthn:SignCountStrictness", "Strict");
         builder.UseSetting("Authentication:WebAuthn:ChallengeTtlSeconds", "300");
-        builder.UseSetting("BabyMonitor:ProfileRefreshSeconds", "1");
         builder.UseSetting("BabyMonitor:HealthFailingSeconds", "3");
         builder.UseSetting("BabyMonitor:PictureProbeWarmupSeconds", "86400");
 
@@ -211,21 +227,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 services.Remove(mdnsProvider);
             }
 
-            foreach (var siloHost in services
-                .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                    && descriptor.ImplementationType == typeof(Reeve.Infrastructure.BackendCluster.BackendSiloHost))
-                .ToList())
-            {
-                services.Remove(siloHost);
-            }
-
-            services.Configure<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckServiceOptions>(options =>
-            {
-                foreach (var siloCheck in options.Registrations.Where(registration => registration.Name == "backend-silo").ToList())
-                {
-                    options.Registrations.Remove(siloCheck);
-                }
-            });
+            services.AddSingleton(new Reeve.Infrastructure.BackendCluster.BackendSiloExtension(
+                silo => silo.Services.AddSingleton<Orleans.Runtime.IFatalErrorHandler>(new LoggedFatalErrors())));
 
             UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
 
@@ -399,11 +402,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             await mediaPlane.DisposeAsync();
         }
 
-        if (!UseCiServices)
-        {
-            await StopContainerAsync(redisContainerName);
-            await StopContainerAsync(postgresContainerName);
-        }
         try
         {
             await base.DisposeAsync();
@@ -413,6 +411,12 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         }
         catch (ObjectDisposedException)
         {
+        }
+
+        if (!UseCiServices)
+        {
+            await StopContainerAsync(redisContainerName);
+            await StopContainerAsync(postgresContainerName);
         }
     }
 
@@ -765,8 +769,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         }
     }
 
-    protected virtual bool KeepsPoolAuthorityAcrossResets => false;
-
     private async Task DeleteRateLimitCountersAsync()
     {
         var redis = Services.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>();
@@ -902,7 +904,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                   -- The host's data-protection ring is cached in memory and never follows a key made later, so wiping
                   -- the keys under it leaves ciphertext written with the old key unreadable after the next reload.
                   AND {{TestResetTablePolicy.ExclusionPredicate}}
-                  {{(KeepsPoolAuthorityAcrossResets ? "AND format('%I.%I', schemaname, tablename) <> 'integration.integration_settings'" : "")}};
+                  AND format('%I.%I', schemaname, tablename) <> 'integration.integration_settings';
                 """,
                 connection))
             await using (var reader = await list.ExecuteReaderAsync())
@@ -922,9 +924,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             truncateStatement =
                 $"TRUNCATE TABLE {string.Join(", ", tables)} RESTART IDENTITY CASCADE;"
-                + (KeepsPoolAuthorityAcrossResets
-                    ? $" DELETE FROM integration.integration_settings WHERE \"IntegrationKey\" <> '{Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey}';"
-                    : "");
+                + $" DELETE FROM integration.integration_settings WHERE \"IntegrationKey\" <> '{Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolCaStore.IntegrationKey}';";
         }
 
         await using (var lockTimeout = new NpgsqlCommand("SET lock_timeout = '15s';", connection))

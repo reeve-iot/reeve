@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Alerts;
-using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Bootstrap;
 using Reeve.Infrastructure.Blueprints;
 using Reeve.Infrastructure.Cameras.MediaPlane;
@@ -37,7 +36,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         BlueprintRepositorySyncOwnedUnit.Key,
         WidgetRepositorySyncOwnedUnit.Key,
         TriggerHostOwnedUnit.Key,
-        BabyMonitorEvaluatorOwnedUnit.Key,
         OAuthTokenRefreshOwnedUnit.Key,
         MatterBridgeLinkOwnedUnit.Key,
         ReplicaIdConflictAlertJob.Key,

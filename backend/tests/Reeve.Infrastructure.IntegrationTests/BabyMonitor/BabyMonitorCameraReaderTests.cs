@@ -1,21 +1,16 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.BabyMonitor;
 
 [Collection("InfrastructureIntegration")]
-public sealed class BabyMonitorMotionReaderTests
+public sealed class BabyMonitorCameraReaderTests
 {
     [Fact]
-    public async Task Readings_include_active_route_and_classify_disabled_or_missing_instances_as_operator_stopped()
+    public async Task A_reading_names_the_active_route_and_a_disabled_or_missing_instance_is_operator_stopped()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var now = DateTimeOffset.UtcNow;
@@ -35,11 +30,7 @@ public sealed class BabyMonitorMotionReaderTests
         db.PluginInstances.Remove(db.PluginInstances.Single(item => item.Id == missing.Sources.Single().PluginInstanceId));
         await db.SaveChangesAsync();
 
-        var services = new ServiceCollection();
-        services.AddScoped(_ => db);
-        await using var provider = services.BuildServiceProvider();
-        var result = await NewReader(provider)
-            .ReadAsync([onlineId, offlineId, disabledId, missingId, onlineDisabledId], CancellationToken.None);
+        var result = await ReadAsync(db, onlineId, offlineId, disabledId, missingId, onlineDisabledId);
 
         result[onlineId].Available.Should().BeTrue();
         result[onlineId].OperatorStopped.Should().BeFalse();
@@ -53,25 +44,23 @@ public sealed class BabyMonitorMotionReaderTests
     }
 
     [Fact]
-    public async Task A_retired_camera_has_no_reading()
+    public async Task A_retired_or_unknown_camera_reads_as_gone()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var now = DateTimeOffset.UtcNow;
         var liveId = Guid.NewGuid();
         var retiredId = Guid.NewGuid();
+        var unknownId = Guid.NewGuid();
         LogicalDeviceTestBuilder.AddLogicalDevice(db, liveId, "live-camera", "Live", "Camera", null, DeviceAvailability.Online, now);
         var old = LogicalDeviceTestBuilder.AddLogicalDevice(db, retiredId, "retired-camera", "Retired", "Camera", null, DeviceAvailability.Online, now);
         db.LogicalDevices.Add(LogicalDevice.RehomeSource(old, old.Sources.Single().Id, "Sensor", null, Guid.NewGuid(), now.AddSeconds(1)).Target);
         await db.SaveChangesAsync();
 
-        var services = new ServiceCollection();
-        services.AddScoped(_ => db);
-        await using var provider = services.BuildServiceProvider();
-        var result = await NewReader(provider)
-            .ReadAsync([liveId, retiredId], CancellationToken.None);
+        var result = await ReadAsync(db, liveId, retiredId, unknownId);
 
-        result.Should().ContainKey(liveId);
-        result.Should().NotContainKey(retiredId, "a retired camera is nothing to read, not a camera that is failing");
+        result[liveId].Available.Should().BeTrue();
+        result[retiredId].Should().Be(BabyMonitorCameraReading.Gone);
+        result[unknownId].Should().Be(BabyMonitorCameraReading.Gone);
     }
 
     [Fact]
@@ -88,68 +77,23 @@ public sealed class BabyMonitorMotionReaderTests
             db.PluginInstances.Single(item => item.Id == source.PluginInstanceId).SetEnabled(false, now);
         await db.SaveChangesAsync();
 
-        var services = new ServiceCollection();
-        services.AddScoped(_ => db);
-        await using var provider = services.BuildServiceProvider();
-        var result = await NewReader(provider)
-            .ReadAsync([mixedId, allDisabledId], CancellationToken.None);
+        var result = await ReadAsync(db, mixedId, allDisabledId);
 
         result[mixedId].OperatorStopped.Should().BeFalse("one source still has an enabled plugin, so its being offline is a fault");
         result[mixedId].Route.Should().BeNull();
         result[allDisabledId].OperatorStopped.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task Motion_is_the_gates_counted_stretch_whatever_the_cameras_availability_or_stored_state()
+    private static async Task<IReadOnlyDictionary<Guid, BabyMonitorCameraReading>> ReadAsync(ReeveDbContext db, params Guid[] cameras)
     {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var now = DateTimeOffset.UtcNow;
-        var countedOnline = Guid.NewGuid();
-        var countedOffline = Guid.NewGuid();
-        var maskedOrAbsent = Guid.NewGuid();
-        LogicalDeviceTestBuilder.AddLogicalDevice(db, countedOnline, "counted-online", "A", "Camera", null, DeviceAvailability.Online, now);
-        LogicalDeviceTestBuilder.AddLogicalDevice(db, countedOffline, "counted-offline", "B", "Camera", null, DeviceAvailability.Offline, now);
-        LogicalDeviceTestBuilder.AddLogicalDevice(db, maskedOrAbsent, "quiet", "C", "Camera", null, DeviceAvailability.Online, now);
-        await db.SaveChangesAsync();
-        var gate = Substitute.For<ICameraMotionReader>();
-        gate.ReadCountedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(new HashSet<Guid> { countedOnline, countedOffline });
+        var reader = new BabyMonitorCameraReader(ScopeFactoryForTests.Handing(db));
+        var readings = new Dictionary<Guid, BabyMonitorCameraReading>();
+        foreach (var camera in cameras)
+        {
+            readings[camera] = await reader.ReadAsync(camera, CancellationToken.None);
+        }
 
-        var result = await ReadAsync(db, gate, [countedOnline, countedOffline, maskedOrAbsent]);
-
-        result[countedOnline].Motion.Should().BeTrue();
-        result[countedOffline].Motion.Should().BeTrue("an offline owner does not veto another source's counted motion");
-        result[countedOffline].Available.Should().BeFalse("availability still comes from the database");
-        result[maskedOrAbsent].Motion.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_motion_read_that_fails_leaves_motion_unknown_and_keeps_the_database_facts()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var cameraId = Guid.NewGuid();
-        var camera = LogicalDeviceTestBuilder.AddLogicalDevice(db, cameraId, "camera", "A", "Camera", null, DeviceAvailability.Online, DateTimeOffset.UtcNow);
-        await db.SaveChangesAsync();
-        var gate = Substitute.For<ICameraMotionReader>();
-        gate.ReadCountedAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new TimeoutException());
-
-        var result = await ReadAsync(db, gate, [cameraId]);
-
-        result[cameraId].Motion.Should().BeNull();
-        result[cameraId].Available.Should().BeTrue();
-        result[cameraId].Route.Should().Be(new BabyMonitorCameraRoute(camera.PluginInstanceId!.Value, "camera"));
-    }
-
-    private static BabyMonitorMotionReader NewReader(ServiceProvider provider, ICameraMotionReader? gate = null) =>
-        new(provider.GetRequiredService<IServiceScopeFactory>(), gate ?? Substitute.For<ICameraMotionReader>(), NullLogger<BabyMonitorMotionReader>.Instance);
-
-    private static async Task<IReadOnlyDictionary<Guid, BabyMonitorMotionReading>> ReadAsync(ReeveDbContext db, ICameraMotionReader gate, Guid[] cameras)
-    {
-        var services = new ServiceCollection();
-        services.AddScoped(_ => db);
-        await using var provider = services.BuildServiceProvider();
-        return await NewReader(provider, gate).ReadAsync(cameras, CancellationToken.None);
+        return readings;
     }
 
     private static LogicalDevice AddTwoOfflineSources(ReeveDbContext db, Guid id, string externalId, DateTimeOffset now)
