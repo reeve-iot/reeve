@@ -43,7 +43,6 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
 
     private readonly Guid actorId = Guid.NewGuid();
     private readonly Guid repoId = Guid.NewGuid();
-    private readonly string root = Path.Combine(Path.GetTempPath(), "reeve-install-operation-" + Guid.NewGuid().ToString("N"));
     private readonly Dictionary<string, byte[]> layers = [];
     private readonly List<IDisposable> disposables = [];
     private readonly FakeTimeProvider time = new(new DateTimeOffset(2026, 12, 1, 12, 30, 0, TimeSpan.Zero));
@@ -56,7 +55,6 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
     {
         foreach (var disposable in disposables)
             disposable.Dispose();
-        try { Directory.Delete(root, recursive: true); } catch (IOException) { }
     }
 
     [Fact]
@@ -301,10 +299,7 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
                 await onDownload(call.ArgAt<CancellationToken>(4));
                 return layers.Single(pair => call.ArgAt<string>(1).Contains(pair.Key, StringComparison.OrdinalIgnoreCase)).Value;
             });
-        var pluginsOptions = Options.Create(new PluginsOptions
-        {
-            CustomPluginsDirectory = Path.Combine(root, Guid.NewGuid().ToString("N")),
-        });
+        var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = [OciHost] }));
         var httpFactory = Substitute.For<IHttpClientFactory>();
         var settingsStore = Settings(db);
@@ -340,18 +335,15 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
-            typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: new EfInstanceConfigWriteCoordinator(db),
             rejectedOciTags: new RejectedOciTagMemo(),
-            pluginInstallGate: new PluginInstallInFlight(),
             operations: operations,
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Over(pool),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: Substitute.For<ITrustedKeysRevalidationSignal>(),
             indexesConfig: Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: Substitute.For<Reeve.Cluster.IReplicaPhase>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,

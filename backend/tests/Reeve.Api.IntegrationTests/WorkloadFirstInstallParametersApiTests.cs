@@ -170,13 +170,6 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
             .Should().BeEquivalentTo(beforeConfig);
         (await afterDb.PluginInstallations.AsNoTracking().SingleAsync(row => row.PluginTypeId == pluginTypeId))
             .InstalledVersion.Should().Be("1.0.0");
-        var options = afterScope.ServiceProvider.GetRequiredService<IOptions<PluginsOptions>>().Value;
-        var candidateVersionDirectory = Path.Combine(
-            PluginRepositoryService.ResolveInstallRoot(options), repoId.ToString("D"), "1.1.0");
-        File.Exists(Path.Combine(candidateVersionDirectory, "reeve-plugin.json")).Should().BeFalse(
-            "the denied update must not write the candidate manifest before the secret-binding gate");
-        Directory.Exists(candidateVersionDirectory).Should().BeFalse(
-            "the denied update must not create the candidate version directory");
     }
 
     private async Task<Guid> CreateUserWithInstallPermissionsButNoSecretsBindAsync(string userName)

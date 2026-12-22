@@ -265,7 +265,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
     private PluginRepositoryService Repository()
     {
-        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = Path.GetTempPath() });
+        var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["registry.example"] }));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
         var clock = Substitute.For<ISystemClock>();
@@ -307,13 +307,10 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
             activeUpdates: activeUpdates,
-            typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
             consentEnforcer: null,
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());

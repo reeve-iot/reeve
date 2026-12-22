@@ -412,8 +412,7 @@ on the remote cluster, bound to the kubeconfig identity.
 ### Installed plugin artifacts
 
 Installed plugins live in the cluster's object storage, and the database records what is installed. No plugin ships inside
-the image, and none needs a volume. Each backend pod gets an empty directory at `/var/lib/reeve/plugins` for downloads and
-copies; a pod that starts with an empty one offers every installed plugin
+the image, and none needs a volume: a pod that starts with an empty disk offers every installed plugin
 ([where an installed artifact lives](../reference/plugin-installs.md#where-an-installed-artifact-lives)).
 
 ### Node preparation

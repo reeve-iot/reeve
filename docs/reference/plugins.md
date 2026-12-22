@@ -497,7 +497,7 @@ refusal and the floor it names are the selected ones. A `targetFramework` is `ne
 
 A development build is a plugin directory below `Plugins:PluginsDirectory` with a manifest that carries its `declared`
 section. The option is empty by default. A build found there wins over the installed type of the same id until it is
-removed. A `Reeve.Plugins.*.dll` with no manifest beside it is not found. Nothing is loaded from the install directory (`Plugins:CustomPluginsDirectory`).
+removed. A `Reeve.Plugins.*.dll` with no manifest beside it is not found.
 
 ## Reload
 

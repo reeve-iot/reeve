@@ -77,7 +77,6 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         (await open.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         scopeHost.Closed.Should().ContainSingle();
         bindings.Find(scopeHost.Closed.Single()).Should().BeNull();
-        scopes.OpenAssemblyPaths().Should().BeEmpty();
     }
 
     [Fact]
@@ -108,7 +107,6 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         (await open.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
         judge.Received(1).Refuse(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Is<DescribeRefusal>(refusal => refusal.Code == PluginCallCodes.AssemblyNotLoadable));
         scopeHost.Closed.Should().BeEmpty("a refused open left nothing open in the pool");
-        scopes.OpenAssemblyPaths().Should().BeEmpty();
     }
 
     [Fact]
@@ -177,22 +175,6 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         raised.Should().NotBeNull();
         scopeHost.Closed.Should().OnlyContain(closed => closed == binding).And.HaveCount(2, "the close that met the open in flight, and the close of the guard when the open finished");
         scopeHost.Events.Should().Equal("closed:" + binding.ToString("N"), "opened", "closed:" + binding.ToString("N"));
-        scopes.OpenAssemblyPaths().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task An_open_scope_holds_its_assembly_path_until_it_is_disposed()
-    {
-        var scopes = Scopes();
-        judge.Judge(EnvelopeCluster.PoolId, Arg.Any<PooledTypeSource>(), Arg.Any<PluginTypeDescriptor>()).Returns((PooledTypeRefusal?)null);
-        var request = Request();
-
-        var scope = await scopes.OpenAsync(request, CancellationToken.None).WaitAsync(Guard);
-        var whileOpen = scopes.OpenAssemblyPaths().ToArray();
-        await scope.DisposeAsync();
-
-        whileOpen.Should().Equal(((PluginBuildRef.InDirectory)request.Build).EntryPath);
-        scopes.OpenAssemblyPaths().Should().BeEmpty();
     }
 
     [Fact]

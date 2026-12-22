@@ -53,8 +53,6 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
         ["PluginInstallation"] = Adds(
             w => new PluginInstallation(Guid.NewGuid(), "added-installation-type", "1.0.0", w.UserId, Later),
             "plugin_type", _ => "added-installation-type"),
-        ["PluginUninstallTombstone"] = Adds(
-            _ => new PluginUninstallTombstone("added-tombstone-type"), "plugin_type", _ => "added-tombstone-type"),
         ["PluginInstance"] = Adds(
             _ => new PluginInstance(AddedInstanceId, "added-plugin", "Added", true, Later), "plugin_instance", _ => AddedInstanceId.ToString()),
         ["PluginGrant"] = Adds(

@@ -469,10 +469,10 @@ again, checks it and puts the object back. That works only while the repository 
 version with that digest. Otherwise the build's files are not available, and its instances cannot start: "The files of
 the plugin '…' … are not available: … Install the plugin again if this stays."
 
-The replica that serves an install downloads and checks the release in the `.staging/` directory of its install
-directory, `Plugins:CustomPluginsDirectory`, and leaves a copy of the installed version there; each replica fetches
-those copies again when it starts. The directory has to be writable, but no plugin is offered or run from it, so it can
-start empty.
+The replica that serves an install downloads and checks the release in a directory of its own below the system's
+temporary directory (`reeve-plugin-install-*`), which goes when the install ends, whether it succeeds or not. The
+temporary directory is the only place the backend writes plugin files to, so it needs no volume for them and can run on a
+read-only root filesystem.
 
 ### The record names its own artifact
 
@@ -551,15 +551,11 @@ version, or a release of another repository or type names its digest. A version 
 history is not reclaimed until the type is uninstalled. Reclaiming needs no other replica's word, because no running
 code reads a stored object, and a replica that restarts reads the version its record names.
 
-An update without containers also removes the directories of the older versions from the install directory of the
-replica that served it, except those the process still uses.
-
 ## When a backend starts
 
 A replica reads the installation records before it starts anything that needs a plugin type. A start that cannot read
-them fails, like one with an unreadable database. It needs no file of a plugin for that. A directory in the install
-directory that belongs to no installation record is named in the log and never loaded or deleted. To run a development
-build, keep it below `Plugins:PluginsDirectory` ([which entry file loads](plugins.md#which-entry-file-loads)).
+them fails, like one with an unreadable database. It needs no file of a plugin for that. To run a development build,
+keep it below `Plugins:PluginsDirectory` ([which entry file loads](plugins.md#which-entry-file-loads)).
 
 The pools' supervisors start the instances when a serving replica sends them the set. An instance that cannot start at the
 installed version reads *Faulted* with the failure's reason, and the supervisor tries it again with back-off. The start

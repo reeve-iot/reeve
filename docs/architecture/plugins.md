@@ -278,8 +278,7 @@ affected. A type whose application fails is logged and tried again at the next r
 
 `Plugins:PluginsDirectory` names a directory of development builds. It is empty by default. The same refresh reads the
 manifests in it, and a development build wins over the installed type of the same id for as long as it lies there. A
-registered type that has no installation record is therefore a development build. The option is refused at start-up when
-the directory contains the install root.
+registered type that has no installation record is therefore a development build.
 
 ### The artifact is stored in the cluster before the installation is recorded
 

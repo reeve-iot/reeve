@@ -76,9 +76,7 @@ internal sealed class PluginInstallAttempt(
 
     public IReadOnlyList<string> GrantedHosts { get; set; } = [];
 
-    public string TargetDir { get; set; } = string.Empty;
-
-    public string TargetPath { get; set; } = string.Empty;
+    public string EntryFileName { get; set; } = string.Empty;
 
     public object Refusal(string reason) => new { repo.Slug, release.Version, reason };
 
@@ -90,7 +88,7 @@ internal sealed class PluginInstallAttempt(
     public InstallPluginFromRepositoryResponse Response(
         Guid? workloadUpdateIntentId = null, string? hostUpgradeReason = null, string? artifactRejectedReason = null)
         => new(
-            manifest.PluginTypeId, release.Version, TargetPath,
+            manifest.PluginTypeId, release.Version,
             WorkloadUpdateIntentId: workloadUpdateIntentId,
             HostUpgradeReason: hostUpgradeReason,
             ArtifactRejectedReason: artifactRejectedReason);

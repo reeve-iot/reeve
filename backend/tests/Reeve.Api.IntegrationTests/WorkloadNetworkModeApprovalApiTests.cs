@@ -308,10 +308,6 @@ public sealed class WorkloadNetworkModeApprovalApiTests : IDisposable
         (await db.PluginInstances.CountAsync(i => i.PluginTypeId == pluginTypeId))
             .Should().Be(0, "no plugin instance — GET /api/workloads therefore shows nothing for it");
         (await db.Workloads().WorkloadInstances.CountAsync()).Should().Be(0, "no workload row");
-
-        var options = scope.ServiceProvider.GetRequiredService<IOptions<PluginsOptions>>().Value;
-        var repoDir = Path.Combine(PluginRepositoryService.ResolveInstallRoot(options), repoId.ToString("D"));
-        Directory.Exists(repoDir).Should().BeFalse("the refusal precedes any on-disk write");
     }
 
     private async Task AssertForbiddenAuditedAsync(string reason)

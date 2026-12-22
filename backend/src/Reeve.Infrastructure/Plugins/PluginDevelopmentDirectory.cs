@@ -14,17 +14,22 @@ internal sealed class PluginDevelopmentDirectory(IOptions<PluginsOptions> option
 
     public IReadOnlyList<DevelopmentBuild> Read()
     {
-        if (PluginInstalledArtifacts.ResolveDevelopmentDirectory(options.Value) is not { } root)
+        if (ResolveRoot(options.Value.PluginsDirectory) is not { } root)
             return [];
 
         return
         [
-            .. InstalledPluginManifest.ScanInstallRoot(root, path => logger.LogWarning("The plugin manifest '{Path}' cannot be read; its development build is not offered.", path))
+            .. InstalledPluginManifest.ScanDirectory(root, path => logger.LogWarning("The plugin manifest '{Path}' cannot be read; its development build is not offered.", path))
                 .GroupBy(manifest => manifest.PluginTypeId, StringComparer.OrdinalIgnoreCase)
                 .Select(ofType => ofType.MaxBy(manifest => manifest.Version, ByVersion)!)
                 .Select(manifest => new DevelopmentBuild(manifest, BuiltUtcOf(manifest.DirectoryPath))),
         ];
     }
+
+    private static string? ResolveRoot(string directory) =>
+        string.IsNullOrWhiteSpace(directory) ? null
+        : Path.IsPathRooted(directory) ? directory
+        : Path.Combine(AppContext.BaseDirectory, directory);
 
     private static DateTime BuiltUtcOf(string directory) =>
         Directory.EnumerateFiles(directory, "*.dll", SearchOption.AllDirectories).Select(File.GetLastWriteTimeUtc).DefaultIfEmpty().Max();

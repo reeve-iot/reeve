@@ -99,7 +99,7 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
-    public async Task The_container_builds_the_registry_the_manager_the_pruner_the_verification_and_the_registrar()
+    public async Task The_container_builds_the_registry_the_manager_the_verification_and_the_registrar()
     {
         using var build = new WiredBuild();
         var wiredAssemblyPath = build.AssemblyPath;
@@ -127,8 +127,6 @@ public sealed class PoolRegistrationTests
 
         _ = provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
         var manager = provider.GetRequiredService<PluginInstanceManager>();
-        _ = provider.GetRequiredService<IPluginVersionPruner>();
-        var directoriesInUse = provider.GetRequiredService<PluginDirectoriesInUse>();
         provider.GetRequiredService<IPluginAssemblyHashes>().Should().BeSameAs(provider.GetRequiredService<PluginAssemblyHashes>());
         var verification = provider.GetRequiredService<IPooledTypeVerification>();
         var registrar = provider.GetRequiredService<PooledPartsRegistrar>();
@@ -138,7 +136,6 @@ public sealed class PoolRegistrationTests
         var declared = PooledFactories.MinimalDeclaration with { Parts = new PluginPartsDescriptor([PooledPartsRig.FixtureBlock("pool-fixture.echo")], [], []) };
         var owner = new PooledPartsOwner(WiredTypeId, new PluginBuildRef.InDirectory(wiredAssemblyPath), "1.0.0", PluginManifestPermissions.Empty, declared);
         await registrar.RegisterAsync(owner, CancellationToken.None);
-        directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(wiredAssemblyPath))!));
         var described = new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts);
         var source = new PooledTypeSource(WiredTypeId, "1.0.0", new PluginBuildRef.InDirectory(wiredAssemblyPath), "a1b2c3", declared);
         var refusal = provider.GetRequiredService<IPooledTypeJudge>().Judge(PoolIds.Default, source, described);
@@ -231,7 +228,6 @@ public sealed class PoolRegistrationTests
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
             ["Redis:ConnectionString"] = "127.0.0.1:1",
             ["Plugins:Pools:Default:HostPath"] = hostPath,
-            ["Plugins:CustomPluginsDirectory"] = hostPath is null ? null : Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")),
         }.Concat(settings ?? new Dictionary<string, string?>()).ToDictionary()).Build();
         var services = new ServiceCollection();
         services.AddLogging();

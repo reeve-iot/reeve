@@ -28,7 +28,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
     private static readonly TimeSpan Convergence = TimeSpan.FromSeconds(10);
 
     private readonly MultiReplicaTotpTestFixture fixture = new();
-    private readonly string pluginRoots = Path.Combine(Path.GetTempPath(), $"reeve-xreplica-plugins-{Guid.NewGuid():N}");
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private TotpReplicaApiFactory origin = null!;
     private TotpReplicaApiFactory peer = null!;
@@ -64,11 +63,10 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         try { await origin.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
         try { await peer.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
         await fixture.DisposeAsync();
-        try { Directory.Delete(pluginRoots, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     [Fact]
-    public async Task A_type_installed_on_one_replica_can_be_used_on_a_peer_that_has_no_file_of_it()
+    public async Task A_type_installed_on_one_replica_can_be_used_on_its_peer()
     {
         await InstallOnOriginAsync();
 
@@ -76,7 +74,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
 
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         Registry(peer).IsLoaded(PluginTypeId).Should().BeTrue();
-        Directory.EnumerateFiles(Path.Combine(pluginRoots, "peer"), "*", SearchOption.AllDirectories).Should().BeEmpty();
     }
 
     [Fact]
@@ -106,7 +103,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         var replica = new TotpReplicaApiFactory(fixture);
         replica.GitHubHttpResponder = (request, _) => Task.FromResult(ArtifactResponse(request));
         replica.Settings["Workflow:Engine:ReplicaId"] = $"{name}-{Guid.NewGuid():N}";
-        replica.Settings["Plugins:CustomPluginsDirectory"] = Directory.CreateDirectory(Path.Combine(pluginRoots, name, "installed")).FullName;
         return replica;
     }
 

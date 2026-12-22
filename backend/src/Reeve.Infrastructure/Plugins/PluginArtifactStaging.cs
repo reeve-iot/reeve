@@ -20,7 +20,7 @@ internal sealed class PluginArtifactStaging(
         PluginInstallAttempt attempt, PluginLayerStaging layerStaging, CancellationToken cancellationToken)
     {
         var release = attempt.Release;
-        var stagedPath = attempt.IsList ? layerStaging.Directory : Path.Combine(layerStaging.Directory, Path.GetFileName(attempt.TargetPath));
+        var stagedPath = attempt.IsList ? layerStaging.Directory : Path.Combine(layerStaging.Directory, attempt.EntryFileName);
         var ociLayerBlob = await DownloadAsync(attempt, layerStaging, stagedPath, cancellationToken);
 
         var signingCandidates = PluginSigningKeyResolver.ResolveForRepository(attempt.Repo, await trustedKeysSource.ReadAsync(cancellationToken));
@@ -32,7 +32,6 @@ internal sealed class PluginArtifactStaging(
             Path.Combine(layerStaging.Directory, InstalledPluginManifest.FileName),
             release.ManifestJson,
             cancellationToken);
-        await PluginArtifactDigestMarker.WriteAsync(layerStaging.Directory, release.Sha256, cancellationToken);
 
         var anomalies = await JudgeAnomaliesAsync(attempt, signature, cancellationToken);
         await RefuseHostFaultsAsync(attempt, inspectedPath, cancellationToken);

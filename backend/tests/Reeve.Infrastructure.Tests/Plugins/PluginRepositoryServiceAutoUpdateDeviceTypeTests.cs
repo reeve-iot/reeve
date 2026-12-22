@@ -45,7 +45,6 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
     private readonly Guid actorId = Guid.NewGuid();
     private readonly Guid repoId = Guid.NewGuid();
-    private readonly DirectoryInfo pluginsRoot = Directory.CreateTempSubdirectory("reeve-device-type-carry-");
 
     public PluginRepositoryServiceAutoUpdateDeviceTypeTests()
     {
@@ -61,7 +60,6 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
     public void Dispose()
     {
         db.Dispose();
-        pluginsRoot.Delete(recursive: true);
     }
 
     private Reeve.Application.Configuration.IDeploymentCapabilities capabilities =
@@ -323,7 +321,6 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
     {
         var pluginsOptions = Options.Create(new PluginsOptions
         {
-            CustomPluginsDirectory = pluginsRoot.FullName,
             RequireSignature = false,
         });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
@@ -365,18 +362,15 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
             new Reeve.Plugins.Testing.TestPluginArtifactStore(),
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
-            typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
-            pluginInstallGate: new PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: poolCheck,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: Substitute.For<Reeve.Cluster.IReplicaPhase>(),
             capabilities: capabilities, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());

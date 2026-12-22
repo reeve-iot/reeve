@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Plugins;
 using Reeve.Application.Repositories;
@@ -21,8 +20,7 @@ internal sealed class RecordedRelease(
     GitLabPluginProvider gitLab,
     IOciArtifactClient oci,
     IPluginArtifactStore store,
-    IOptions<PluginsOptions> options,
-    ILogger<RecordedRelease> logger) : IRecordedRelease
+    IOptions<PluginsOptions> options) : IRecordedRelease
 {
     public async Task<byte[]> DownloadAsync(PluginBuildRef.Artifact artifact, CancellationToken cancellationToken)
     {
@@ -45,7 +43,7 @@ internal sealed class RecordedRelease(
         var token = repository.CredentialId is { } credentialId
             ? await credentials.GetTokenAsync(credentialId, cancellationToken).ConfigureAwait(false)
             : null;
-        var downloader = new PluginArtifactDownloader(gitHub, gitLab, oci, store, options.Value, logger);
+        var downloader = new PluginArtifactDownloader(gitHub, gitLab, oci, store, options.Value);
         if (repository.Provider == PluginRepositoryProvider.Oci)
         {
             return await downloader.PullLayerAsync(release.AssetDownloadUrl, digest, token, cancellationToken).ConfigureAwait(false);

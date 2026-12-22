@@ -904,8 +904,8 @@ it.
 ## The chart and plugin artifact storage
 
 The chart is restricted by default (non-root, read-only root filesystem, default seccomp, no capabilities).
-Built-in plugins ship inside the image. Marketplace installs need a writable directory: the chart gives every backend pod
-an empty one, which heals itself at boot by pulling the recorded installed set again.
+No plugin ships inside the image. An installed plugin's artifact is in object storage, and a backend pod unpacks it below
+`/tmp`, so the chart mounts no volume for plugins.
 
 ## The container provider
 

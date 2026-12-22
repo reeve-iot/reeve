@@ -46,14 +46,12 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
     private readonly IOciArtifactClient ociClient = Substitute.For<IOciArtifactClient>();
     private readonly Guid actorId = Guid.NewGuid();
     private readonly Guid repoId = Guid.NewGuid();
-    private readonly string pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-abandon-" + Guid.NewGuid().ToString("N"));
     private readonly Reeve.Plugins.Testing.TestPluginArtifactStore store = new();
     private readonly IPluginTypeView types = Substitute.For<IPluginTypeView>();
     private int pulls;
 
     public PluginInstallAbandonContractTests()
     {
-        Directory.CreateDirectory(pluginsRoot);
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         ociClient.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -90,7 +88,6 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
         }
 
         await rig.DisposeAsync();
-        try { Directory.Delete(pluginsRoot, recursive: true); } catch (IOException) { }
     }
 
     [Fact]
@@ -230,7 +227,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
     private PluginRepositoryService Service(IClusterMutexProvider mutexes, ReeveDbContext db, IAuditWriter audit)
     {
         var pluginsOptions = Microsoft.Extensions.Options.Options.Create(
-            new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
+            new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Microsoft.Extensions.Options.Options.Create(
             new RepositoryHostPolicyOptions { AllowedHosts = [OciHost] }));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
@@ -265,18 +262,15 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             store,
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
-            typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,
             workloadRequirements: null,
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: Substitute.For<IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
-            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
             operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());

@@ -46,13 +46,11 @@ public static partial class ManagedTrustedKeys
         Validate,
         Build,
         Changed,
-        (section, _) => section.Get<ManagedTrustedKeysOptions>() ?? new ManagedTrustedKeysOptions(),
-        applied: Applied);
+        (section, _) => section.Get<ManagedTrustedKeysOptions>() ?? new ManagedTrustedKeysOptions());
 
     public static IServiceCollection AddTrustedKeys(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSingleton<ITrustedKeysRevalidationLedger, RuntimeSettingsTrustedKeysRevalidationLedger>();
-        services.AddSingleton<ITrustedKeysRevalidationSignal>(sp => new TrustedKeysRevalidationSignal(sp.GetRequiredService<IClusterBus>()));
         if (services.AddManagedSection(configuration, FeatureKeys.TrustedKeys, ManagedTrustedKeysOptions.SectionName))
         {
             services.AddManagedFeatureConfig(FeatureKeys.TrustedKeys, configuration, Binding);
@@ -149,9 +147,6 @@ public static partial class ManagedTrustedKeys
             }
         };
     };
-
-    private static Func<IServiceProvider, Action> Applied => services =>
-        () => services.GetRequiredService<ITrustedKeysRevalidationSignal>().KeysChanged();
 
     private static string? KeyProblem(string name, string? key, List<string> problems)
     {

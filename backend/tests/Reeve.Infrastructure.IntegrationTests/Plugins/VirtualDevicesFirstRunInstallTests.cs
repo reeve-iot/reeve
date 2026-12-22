@@ -47,7 +47,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
             .Returns(call =>
             {
                 capturedRequest = call.Arg<InstallPluginFromRepositoryRequest>();
-                return Task.FromResult(new InstallPluginFromRepositoryResponse("virtual-devices", "0.1.0", "/app/plugins/virtual-devices.dll"));
+                return Task.FromResult(new InstallPluginFromRepositoryResponse("virtual-devices", "0.1.0"));
             });
 
         var pluginManagement = Substitute.For<IPluginManagementService>();
@@ -112,7 +112,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
             .Returns(call =>
             {
                 switchedOff.Ensure(Reeve.Application.Configuration.CapabilitySwitches.PluginInstall, call.Arg<Reeve.Application.Configuration.CapabilityCaller>(), "Installing is refused.");
-                return Task.FromResult(new InstallPluginFromRepositoryResponse("virtual-devices", "0.1.0", "/app/plugins/virtual-devices.dll"));
+                return Task.FromResult(new InstallPluginFromRepositoryResponse("virtual-devices", "0.1.0"));
             });
 
         var pluginManagement = Substitute.For<IPluginManagementService>();
@@ -159,7 +159,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
             dbContext,
             Substitute.For<IResourceIndexService>(),
             InstallReturning(new InstallPluginFromRepositoryResponse(
-                "virtual-devices", "0.1.0", "/app/plugins/virtual-devices.dll")),
+                "virtual-devices", "0.1.0")),
             pluginManagement: pluginManagement);
 
         var result = await seeder.SeedAsync(DemoTarget(), CancellationToken.None);
@@ -181,7 +181,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
             dbContext,
             Substitute.For<IResourceIndexService>(),
             InstallReturning(new InstallPluginFromRepositoryResponse(
-                "virtual-devices", "0.1.0", "/app/plugins/virtual-devices.dll",
+                "virtual-devices", "0.1.0",
                 ArtifactRejectedReason: "echo_mismatch")),
             pluginManagement: pluginManagement);
 

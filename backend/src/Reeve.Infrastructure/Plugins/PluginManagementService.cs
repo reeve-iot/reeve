@@ -66,7 +66,6 @@ public sealed partial class PluginManagementService(
     Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
     IDeploymentCapabilities capabilities,
     Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
-    IPluginInstalledArtifactDeleter? artifactDeleter = null,
     ILogger<PluginManagementService>? logger = null,
     Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle = null,
     Reeve.Workloads.Abstractions.IWorkloadDeploymentContextSource? workloadDeploymentContextSource = null,
@@ -1138,7 +1137,6 @@ public sealed partial class PluginManagementService(
             await RemoveTypeRowsAsync(actorUserId, pluginTypeId, installations, deadline.Token);
             await pluginTypes.RefreshAsync(deadline.Token);
             retirement = pluginRegistry.IsLoaded(pluginTypeId) || pluginRegistry.IsInstanceless(pluginTypeId) ? null : blockRetirements?.Begin(pluginTypeId);
-            artifactDeleter?.TryDeleteInstalledArtifact(pluginTypeId);
             await ReclaimFreedArtifactsAsync(actorUserId, pluginTypeId, freedArtifacts, deadline.Token);
             await operations.DoneAsync(operation.Id, CancellationToken.None);
         }
