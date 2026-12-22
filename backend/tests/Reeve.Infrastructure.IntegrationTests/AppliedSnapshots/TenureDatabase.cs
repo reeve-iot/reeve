@@ -1,33 +1,11 @@
-using System.Diagnostics;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Npgsql;
 using Reeve.Cluster;
-using Reeve.Infrastructure.ObjectStorage.Migration;
 
-namespace Reeve.Infrastructure.IntegrationTests.ObjectStorage;
-
-internal sealed class PlainMigrationFence : IMigrationFence
-{
-    public async Task<IMigrationTransaction> BeginAsync(OwnedContext owner, DbContext db, CancellationToken ct)
-    {
-        owner.EnsureOwner();
-        return new Plain(await db.Database.BeginTransactionAsync(ct));
-    }
-
-    private sealed class Plain(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction inner) : IMigrationTransaction
-    {
-        public Task CommitAsync(CancellationToken ct) => inner.CommitAsync(ct);
-
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
-    }
-}
+namespace Reeve.Infrastructure.IntegrationTests.AppliedSnapshots;
 
 internal sealed class TenureDatabase
 {
-    public const string Kind = ObjectStorageMigrationJob.Key;
-
     private readonly string connectionString;
 
     private TenureDatabase(string connectionString, long timeline, string kind)
@@ -41,7 +19,7 @@ internal sealed class TenureDatabase
 
     public long Timeline { get; }
 
-    public static async Task<TenureDatabase> CreateAsync(string connectionString, string kind = Kind)
+    public static async Task<TenureDatabase> CreateAsync(string connectionString, string kind)
     {
         var services = new ServiceCollection();
         services.AddReeveClusterMigrations(options => options.ConnectionString = connectionString);
@@ -153,85 +131,4 @@ internal sealed class Tenure(string kind, long token, long timeline) : OwnedCont
     }
 
     public override Task EndAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-}
-
-internal sealed class DatabaseMigrationFence : IMigrationFence
-{
-    private readonly List<TimeSpan> durations = [];
-    private int begins;
-    private int hookDepth;
-
-    public Func<int, Task>? BeforeBegin { get; set; }
-
-    public Func<int, Task>? AfterCommit { get; set; }
-
-    public IReadOnlyList<TimeSpan> Durations
-    {
-        get
-        {
-            lock (durations)
-            {
-                return [.. durations];
-            }
-        }
-    }
-
-    public async Task<IMigrationTransaction> BeginAsync(OwnedContext owner, DbContext db, CancellationToken ct)
-    {
-        var number = hookDepth == 0 ? Interlocked.Increment(ref begins) : 0;
-        if (number > 0 && BeforeBegin is { } hook)
-        {
-            await RunHookAsync(hook, number);
-        }
-
-        owner.EnsureOwner();
-        var tenure = (Tenure)owner;
-        var started = Stopwatch.StartNew();
-        var transaction = await db.Database.BeginTransactionAsync(ct);
-        try
-        {
-            await db.Database.ExecuteSqlRawAsync("SET LOCAL transaction_timeout = '5s'", ct);
-            await db.Database.ExecuteSqlRawAsync(
-                "SELECT reeve_cluster.assert_owner({0}, {1}, {2}, {3})", [tenure.Kind, tenure.Key, tenure.Token, tenure.Timeline], ct);
-        }
-        catch (PostgresException exception) when (exception.SqlState == "RC001")
-        {
-            await transaction.DisposeAsync();
-            throw new OwnershipLostException("The database refused the tenure.", exception);
-        }
-
-        return new Fenced(this, number, transaction, started);
-    }
-
-    private async Task RunHookAsync(Func<int, Task> hook, int number)
-    {
-        hookDepth++;
-        try
-        {
-            await hook(number);
-        }
-        finally
-        {
-            hookDepth--;
-        }
-    }
-
-    private sealed class Fenced(DatabaseMigrationFence fence, int number, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction inner, Stopwatch started) : IMigrationTransaction
-    {
-        public async Task CommitAsync(CancellationToken ct)
-        {
-            await inner.CommitAsync(ct);
-            lock (fence.durations)
-            {
-                fence.durations.Add(started.Elapsed);
-            }
-
-            if (number > 0 && fence.AfterCommit is { } hook)
-            {
-                await fence.RunHookAsync(hook, number);
-            }
-        }
-
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
-    }
 }

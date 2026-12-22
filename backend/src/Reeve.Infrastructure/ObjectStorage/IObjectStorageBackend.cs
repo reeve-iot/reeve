@@ -1,4 +1,3 @@
-using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Infrastructure.ObjectStorage;
@@ -18,9 +17,4 @@ internal interface IObjectStorageBackend
     Task<bool> DeleteAsync(string ns, string key, CancellationToken ct);
 
     IAsyncEnumerable<(string Namespace, string Key, long Size, bool Sensitive)> EnumerateAsync(string? ns = null, CancellationToken ct = default);
-}
-
-internal interface IDatabaseResidentObjectStorageBackend : IObjectStorageBackend
-{
-    IObjectStorageBackend BindTo(ReeveDbContext db);
 }

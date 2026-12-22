@@ -438,7 +438,7 @@ replica as soon as it reloads the file, with no change entry.
 
 ### Saves are captured where they commit
 
-`ReeveDbContext`, `ObjectStorageGateDbContext` and `WorkflowDbContext` carry the cluster capture, added after their DI
+`ReeveDbContext` and `WorkflowDbContext` carry the cluster capture, added after their DI
 interceptors ([constraint](constraints.md#configuration-saves-are-captured-into-the-change-log)), so the entries land in the
 transaction that commits. The workloads context has no capture. The host registers the cluster library and the capture
 mapping itself, not through `AddInfrastructure`. A context built without them throws, so a hand-built test container that

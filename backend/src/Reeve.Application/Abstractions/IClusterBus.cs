@@ -19,7 +19,7 @@ public static class ClusterChannels
     public const string WorkflowDebugCommandAcks = "workflow_debug_command_acks";
     public const string WorkflowWatchersChanged = "workflow_watchers_changed";
 
-    public const string ObjectStorageMigrationTriggered = "object_storage_migration_triggered";
+    public const string ObjectStorageStateChanged = "object_storage_state_changed";
 
     public const string MatterBridgeInboundFrame = "matter_bridge_inbound_frame";
 
@@ -62,7 +62,7 @@ public static class ClusterChannels
         WorkflowDebugBreakpoints,
         WorkflowDebugCommandAcks,
         WorkflowWatchersChanged,
-        ObjectStorageMigrationTriggered,
+        ObjectStorageStateChanged,
         MatterBridgeInboundFrame,
         MatterBridgeLiveState,
         GatewayPresenceEvents,

@@ -283,7 +283,6 @@ at render time for this reason; a value passed through `backend.extraEnv` goes a
 | `Database:Pool:MaxSize` | `20` | Connection pool size per replica |
 | `Database:Pool:ConnectionTimeoutSeconds` | `15` | How long a caller waits for a pool slot before Npgsql throws. The [concurrency limiter](#redis-rate-limiting-and-shedding) should shed load before this triggers |
 | `Database:ReplicaPool:MaxSize` | `Database:Pool:MaxSize` | Pool of the read-replica context, its own pool against the replica host. Used only when `ConnectionStrings:ReplicaDatabase` is set |
-| `Database:ObjectStoragePool:MaxSize` | `8` | Connections reserved for object-storage calls, which hold one for the length of a transfer |
 | `Database:Provider`, `Database:TimeseriesSchema` | `postgresql`, `telemetry` | Fixed; do not change |
 | `Max Auto Prepare` (in the connection string) | `0` | Npgsql's automatic statement preparation, off unless set in `ConnectionStrings__PrimaryDatabase` (with `Auto Prepare Min Usages`, default 5, if wanted; on Helm through `backend.extraEnv`). |
 | `REEVE_PRIMARY_DB_CONNECTION` | unset | Design-time only: the connection string the EF tooling's context factory uses. The running host never reads it |

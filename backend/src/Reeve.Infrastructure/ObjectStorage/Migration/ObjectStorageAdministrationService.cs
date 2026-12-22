@@ -20,23 +20,28 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 {
     private const string ProbeSubsystem = "admin-probe";
     private const string ProbeKey = "probe";
+    private const string AbortError = "Stopped by a person.";
+    private const string AbortAuditAction = "storage.migration.aborted";
     private static readonly byte[] ProbePayload = Encoding.UTF8.GetBytes("ok");
 
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly MigrationStatusCache _statusCache;
+    private readonly ObjectStorageStateFollower _follower;
+    private readonly IStorageSwitchStarter _starter;
     private readonly IDeploymentCapabilities _capabilities;
     private readonly ILogger<ObjectStorageAdministrationService> _logger;
     private readonly TimeProvider _timeProvider;
 
     public ObjectStorageAdministrationService(
         IServiceScopeFactory scopeFactory,
-        MigrationStatusCache statusCache,
+        ObjectStorageStateFollower follower,
+        IStorageSwitchStarter starter,
         IDeploymentCapabilities capabilities,
         ILogger<ObjectStorageAdministrationService> logger,
         TimeProvider? timeProvider = null)
     {
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
-        _statusCache = statusCache ?? throw new ArgumentNullException(nameof(statusCache));
+        _follower = follower ?? throw new ArgumentNullException(nameof(follower));
+        _starter = starter ?? throw new ArgumentNullException(nameof(starter));
         _capabilities = capabilities ?? throw new ArgumentNullException(nameof(capabilities));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -49,8 +54,7 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         var state = await ObjectStorageAuthority.ReadAsync(db, ct).ConfigureAwait(false);
         var providers = await LoadProvidersAsync(scope.ServiceProvider, db, ct).ConfigureAwait(false);
-        var probe = await ProbeAsync(
-            scope.ServiceProvider.GetRequiredService<IObjectStorageProvider>(), db, ct).ConfigureAwait(false);
+        var probe = await ProbeAsync(scope.ServiceProvider.GetRequiredService<IObjectStorageProvider>(), ct).ConfigureAwait(false);
 
         return new ObjectStorageBackendStateDto(
             ActiveBackend: state.ActiveBackend,
@@ -106,7 +110,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await using var tx = await BeginExclusiveAsync(db, ct).ConfigureAwait(false);
-        await RefuseInMixedFleetAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
         var context = await ReadContextAsync(scope.ServiceProvider, db, ct).ConfigureAwait(false);
         Refuse(ObjectStorageProviderRules.Add(context, provider), name);
 
@@ -132,7 +135,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await using var tx = await BeginExclusiveAsync(db, ct).ConfigureAwait(false);
-        await RefuseInMixedFleetAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
         var context = await ReadContextAsync(scope.ServiceProvider, db, ct).ConfigureAwait(false);
         var existing = context.Find(name);
         Refuse(existing is null ? ProviderRefusal.NotFound : null, name);
@@ -178,7 +180,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
 
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await using var tx = await BeginExclusiveAsync(db, ct).ConfigureAwait(false);
-        await RefuseInMixedFleetAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
         var context = await ReadContextAsync(scope.ServiceProvider, db, ct).ConfigureAwait(false);
         Refuse(ObjectStorageProviderRules.Remove(context, name), name);
 
@@ -215,7 +216,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         await using var tx = await BeginExclusiveAsync(db, ct).ConfigureAwait(false);
-        await RefuseInMixedFleetAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
         var context = await ReadContextAsync(scope.ServiceProvider, db, ct).ConfigureAwait(false);
         Refuse(ObjectStorageProviderRules.Switch(context, request.TargetProvider), request.TargetProvider);
 
@@ -253,15 +253,8 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
             ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
-        scope.ServiceProvider.GetService<BackendCapReader>()?.Invalidate();
-
-        _statusCache.UpdateMigrationStatus(id, ObjectStorageMigrationStatus.Pending);
-
-        var hostedService = scope.ServiceProvider
-            .GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<ObjectStorageMigrationHostedService>()
-            .FirstOrDefault();
-        hostedService?.Trigger();
+        await _follower.AnnounceAsync().ConfigureAwait(false);
+        await _starter.StartAsync(ct).ConfigureAwait(false);
 
         LogBackendSwitchInitiated(_logger, source, target.Name, id);
 
@@ -289,16 +282,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
     {
         var providers = await LoadProvidersAsync(services, db, ct).ConfigureAwait(false);
         return await ProviderRuleContextReader.ReadAsync(db, providers, ct).ConfigureAwait(false);
-    }
-
-    private static async Task RefuseInMixedFleetAsync(IServiceProvider services, CancellationToken ct)
-    {
-        var consensus = services.GetService<IHostBuildConsensus>();
-        var split = consensus is null ? null : await consensus.FindSplitAsync(ct).ConfigureAwait(false);
-        if (ObjectStorageProviderRules.MixedFleet(split is not null) is { } refusal)
-        {
-            throw new StorageProviderRefusedException(refusal.Code(), $"{refusal.Detail(string.Empty)} {split!.Description}");
-        }
     }
 
     private static async Task<IReadOnlyList<ObjectStorageProviderDefinition>> LoadProvidersAsync(
@@ -474,7 +457,7 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
         await ProviderLocationLedger.WriteIfChangedAsync(
             lockDb, recorded, ProviderLocationLedger.Reconciled(purged, recorded, context.Find), now, ct).ConfigureAwait(false);
         await ProviderLocationLedger.UpsertAsync(
-            lockDb, MigrationStatusCache.PurgedMigrationKey, System.Text.Json.JsonSerializer.Serialize(latestId.ToString()), now, ct)
+            lockDb, ObjectStorageStateCache.PurgedMigrationKey, System.Text.Json.JsonSerializer.Serialize(latestId.ToString()), now, ct)
             .ConfigureAwait(false);
         await lockTx.CommitAsync(ct).ConfigureAwait(false);
 
@@ -490,7 +473,6 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
         using (var scope = _scopeFactory.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            await RefuseInMixedFleetAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
 
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
             var latest = await db.ObjectStorageMigrations
@@ -502,13 +484,13 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
             var now = _timeProvider.GetUtcNow();
             var aborted = latest is null
                 ? 0
-                : await ObjectStorageMigrationAbort.MarkAbortedAsync(db, latest.Id, now, ct).ConfigureAwait(false);
+                : await MarkAbortedAsync(db, latest.Id, now, ct).ConfigureAwait(false);
             Refuse(aborted == 0 ? ProviderRefusal.NothingToAbort : null, string.Empty);
 
             db.AuditEntries.Add(AuditWriter.Entity(
                 new AuditEntry(
                     actorUserId,
-                    ObjectStorageMigrationAbort.AuditAction,
+                    AbortAuditAction,
                     "ObjectStorageMigration",
                     latest!.Id,
                     new { Source = latest.SourceBackend, Target = latest.TargetBackend }),
@@ -516,7 +498,7 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
 
-            _statusCache.UpdateMigrationStatus(latest.Id, ObjectStorageMigrationStatus.Failed);
+            await _follower.AnnounceAsync().ConfigureAwait(false);
             _logger.LogWarning(
                 "Migration {MigrationId} ({Source} -> {Target}) aborted by user {UserId}.",
                 latest.Id, latest.SourceBackend, latest.TargetBackend, actorUserId);
@@ -525,8 +507,16 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
         return await GetMigrationStateAsync(ct).ConfigureAwait(false);
     }
 
-    internal static async Task<BackendHealthProbeResult> ProbeAsync(
-        IObjectStorageProvider provider, ReeveDbContext db, CancellationToken ct)
+    private static Task<int> MarkAbortedAsync(ReeveDbContext db, Guid migrationId, DateTimeOffset now, CancellationToken ct) =>
+        db.ObjectStorageMigrations
+            .Where(m => m.Id == migrationId
+                     && (m.Status == ObjectStorageMigrationStatus.Pending || m.Status == ObjectStorageMigrationStatus.Copying))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.Status, ObjectStorageMigrationStatus.Failed)
+                .SetProperty(m => m.Error, AbortError)
+                .SetProperty(m => m.CompletedUtc, (DateTimeOffset?)now), ct);
+
+    internal static async Task<BackendHealthProbeResult> ProbeAsync(IObjectStorageProvider provider, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
         try
@@ -547,25 +537,26 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
             await storage.DeleteAsync(ProbeKey, ct).ConfigureAwait(false);
             return new BackendHealthProbeResult(true, null, sw.ElapsedMilliseconds);
         }
+        catch (ObjectStorageMigrationInProgressException)
+        {
+            return await ProbeReadAsync(provider, sw, ct).ConfigureAwait(false);
+        }
         catch (Exception ex)
         {
-            if (ActiveMigrationRefusals.IsActive(ex))
-            {
-                var current = await ObjectStorageAuthority.ReadAsync(db, ct).ConfigureAwait(false);
-                if (current.IsMigrationActive)
-                {
-                    try
-                    {
-                        await provider.ForCore(ProbeSubsystem).GetMetadataAsync(ProbeKey, ct).ConfigureAwait(false);
-                        return new BackendHealthProbeResult(true, null, sw.ElapsedMilliseconds);
-                    }
-                    catch (Exception readException)
-                    {
-                        return new BackendHealthProbeResult(false, readException.Message, sw.ElapsedMilliseconds);
-                    }
-                }
-            }
+            return new BackendHealthProbeResult(false, ex.Message, sw.ElapsedMilliseconds);
+        }
+    }
 
+    private static async Task<BackendHealthProbeResult> ProbeReadAsync(
+        IObjectStorageProvider provider, Stopwatch sw, CancellationToken ct)
+    {
+        try
+        {
+            await provider.ForCore(ProbeSubsystem).GetMetadataAsync(ProbeKey, ct).ConfigureAwait(false);
+            return new BackendHealthProbeResult(true, null, sw.ElapsedMilliseconds);
+        }
+        catch (Exception ex)
+        {
             return new BackendHealthProbeResult(false, ex.Message, sw.ElapsedMilliseconds);
         }
     }

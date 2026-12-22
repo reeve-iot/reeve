@@ -710,7 +710,7 @@ lock mode and single-statement atomicity, and `tools/sql-plan-compare` compares 
 The host takes an advisory lock through `Reeve.EntityFrameworkCore.AdvisoryLocks` (`AdvisoryXactLockAsync` on the
 context's transaction, `AdvisorySessionLock` in `BootLock`), never a hand-written `pg_advisory_*` statement. The
 package throws outside a transaction, so a call site that may run on the in-memory provider keeps its provider
-guard. `ObjectStorageGate` stays raw.
+guard. `ObjectStorageAuthority` stays raw.
 
 The host passes its own keys explicitly: a SHA-256 name hash (`BootLock.KeyOf`, the `*AdvisoryLock.Key` classes)
 through `FromRaw`, and a prefixed text name through `FromHashedText`. A key already in use is never moved to a
@@ -725,7 +725,7 @@ registers its namespace in the composition root.
 | 4 | `reeve.workloads` | the workloads library |
 | 21061 | `reeve.cluster.raw-keys` | the cluster library (its raw ASCII keys `REEVCLOG` and `REEVMIGR`) |
 
-No code takes a session advisory lock outside `BootLock` and the object-storage admission gate. A session lock
+No code takes a session advisory lock outside `BootLock`. A session lock
 outlives the work that took it and knows nothing of a fence or a drain, so a fenced replica would keep exclusive
 work while a peer takes it over. Owned work takes a cluster mutex (`IClusterMutexProvider`), and a short critical
 section takes the transaction-scoped form.

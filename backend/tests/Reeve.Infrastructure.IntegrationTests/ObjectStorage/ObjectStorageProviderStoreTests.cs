@@ -13,6 +13,7 @@ using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
+using Reeve.Infrastructure.Tests.Cluster;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.ObjectStorage;
@@ -23,7 +24,7 @@ public sealed class ObjectStorageProviderStoreTests
     private sealed record Harness(
         ServiceProvider Services, IObjectStorageAdministrationService Admin, IFeatureConfig<ObjectStorageConfig> Feature);
 
-    private static Harness Build(ReeveDbContext db, ObjectStorageConfig? managed = null, IHostBuildConsensus? consensus = null,
+    private static Harness Build(ReeveDbContext db, ObjectStorageConfig? managed = null,
         IReadOnlyDictionary<string, IObjectStorageBackend>? backends = null)
     {
         var services = new ServiceCollection();
@@ -32,7 +33,8 @@ public sealed class ObjectStorageProviderStoreTests
         services.AddSingleton<RuntimeSettingsEncryptor>();
         services.AddScoped<IRuntimeSettingsStore, RuntimeSettingsStore>();
         services.AddKnownSecretRegistry();
-        services.AddSingleton<MigrationStatusCache>();
+        services.AddSingleton<BackendCapReader>();
+        services.AddSingleton<ObjectStorageStateCache>();
         services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddSingleton<ObjectStorageProviderCatalog>();
         services.AddSingleton<ManagedObjectStorageApplier>();
@@ -49,18 +51,15 @@ public sealed class ObjectStorageProviderStoreTests
         services.AddSingleton(feature);
         services.AddSingleton(Substitute.For<IObjectStorageProvider>());
         services.AddLogging();
-        if (consensus is not null)
-        {
-            services.AddSingleton(consensus);
-        }
-
         if (backends is not null)
         {
             services.AddScoped<IObjectStorageBackendResolver>(_ => new MapBackendResolver(backends));
         }
 
         services.AddScoped<IObjectStorageAdministrationService>(sp => new ObjectStorageAdministrationService(
-            sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<MigrationStatusCache>(),
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            ActivatorUtilities.CreateInstance<ObjectStorageStateFollower>(sp, new FakeClusterBus()),
+            Substitute.For<IStorageSwitchStarter>(),
             DeploymentCapabilities.All, NullLogger<ObjectStorageAdministrationService>.Instance));
         var provider = services.BuildServiceProvider();
         if (managed is not null)
@@ -301,26 +300,6 @@ public sealed class ObjectStorageProviderStoreTests
         deleted.Should().Be(2);
         oldStore.Should().BeEmpty();
         currentStore.Keys.Should().Equal(("plugin", "a"));
-    }
-
-    [Fact]
-    public async Task Every_provider_change_and_switch_is_refused_while_builds_are_mixed_and_allowed_once_they_agree()
-    {
-        using var db = await TestDbContextFactory.CreateAsync(nameof(Every_provider_change_and_switch_is_refused_while_builds_are_mixed_and_allowed_once_they_agree));
-        var consensus = Substitute.For<IHostBuildConsensus>();
-        var h = Build(db, consensus: consensus);
-        await h.Admin.AddProviderAsync(Cold("s3"));
-        await h.Admin.AddProviderAsync(Cold("idle", "bucket-b"));
-        consensus.FindSplitAsync(Arg.Any<CancellationToken>()).Returns(new HostBuildSplit("builds differ"));
-
-        (await RefusalOf(() => h.Admin.AddProviderAsync(Cold("fresh", "bucket-c")))).Code.Should().Be("storage_mixed_fleet");
-        (await RefusalOf(() => h.Admin.UpdateProviderAsync("idle", Cold("idle", "bucket-b", secret: "x")))).Code.Should().Be("storage_mixed_fleet");
-        (await RefusalOf(() => h.Admin.RemoveProviderAsync("idle"))).Code.Should().Be("storage_mixed_fleet");
-        (await RefusalOf(() => h.Admin.StartSwitchAsync(new SwitchBackendRequest("s3", true)))).Code.Should().Be("storage_mixed_fleet");
-
-        consensus.FindSplitAsync(Arg.Any<CancellationToken>()).Returns((HostBuildSplit?)null);
-        var started = await h.Admin.StartSwitchAsync(new SwitchBackendRequest("s3", true));
-        started.MigrationId.Should().NotBeEmpty();
     }
 
     private static ObjectStorageProviderDefinition ManagedCold(string name = "cold", string bucket = "bucket-a") => new()
