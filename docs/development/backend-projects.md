@@ -112,6 +112,7 @@ registration. A new options type gets a row there.
 | `Reeve.Domain.Tests`, `Reeve.Application.Tests`, `Reeve.Api.Tests`, `Reeve.Api.E2E.Tests`, `Reeve.Infrastructure.Tests`, `ContractsCodegen.Tests`, `Reeve.MatterBridge.Protocol.Tests`, `Reeve.PluginHost.Protocol.Tests`, `Reeve.PluginHost.Tests` | unit | nothing external; parts run on the in-memory persistence provider |
 | `Reeve.Api.IntegrationTests` | integration | containerised PostgreSQL/TimescaleDB and Redis (Docker). The `ClusterAcceptance` collection runs three replicas against one database to exercise failover, rolling restarts and cross-replica requests |
 | `Reeve.Infrastructure.IntegrationTests` | integration | a throwaway database per test with the real migration applied (Docker) |
+| `Reeve.Failure.IntegrationTests` | failure | a Compose stack of its own that it starts, breaks and removes (Docker, `oras`), see [the failure suite](e2e-testing.md#failure-suite) |
 
 `backend/tests/Fixtures/` holds small plugin projects that the plugin-host tests load. `Reeve.TestInfrastructure`
 is the shared test harness.

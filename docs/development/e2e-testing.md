@@ -10,6 +10,7 @@
 | Frontend unit | Vitest with Testing Library and a request-mocking service worker | Components and pure modules | One shared module registry per worker. Charts do not render |
 | Mobile unit | xUnit v3 against the platform-free core project only | View models and services | No page, host, activity or container can be constructed |
 | End-to-end | Playwright against a real stack | Business outcomes | Serial execution, one worker, database reset before each test |
+| Failure | xUnit v3 against a real stack of three backends | What a person notices when a process, a machine or the database fails | Started by hand for a milestone, one scenario after another |
 
 Continuous integration (`.github/workflows/ci.yml`) runs the unit tiers, the integration tiers and the full Playwright
 suite (`.github/workflows/e2e.yml`) every night on the newest `main`, and on every pull request and push to `main` or a
@@ -325,6 +326,40 @@ screen's `heights` cuts the picture to the viewport, and `'content'` grows it to
 
 The screens, viewports and file names are defined in `frontend/e2e/visual/screens.ts`, and the static mockups the
 harness compares against are in `frontend/e2e/visual/mockups/`. Runs are bounded by `VISUAL_TIMEOUT_MIN` (default 60).
+
+## Failure suite
+
+`backend/tests/Reeve.Failure.IntegrationTests` breaks a running installation and checks what a person notices: the page
+loads, the open live connection shows a switch change, the automation that runs every minute runs, a save is stored or
+refused in plain words. It never checks how the replicas agree with each other. It is for milestones. CI runs it only
+when the `CI` workflow is started by hand with the area `failure`.
+
+```bash
+dotnet test backend/tests/Reeve.Failure.IntegrationTests --logger "console;verbosity=detailed"
+dotnet test backend/tests/Reeve.Failure.IntegrationTests --logger "console;verbosity=detailed" --filter "FullyQualifiedName~PowerCut"
+```
+
+The suite starts its own stack through `deploy/e2e/up.sh`: `docker-compose.e2e.yml` with
+`docker-compose.failure.yml`, which adds two backends and the shipped balancer (`deploy/balancer/nginx.conf`). It is the
+Compose project `reeve-failure` on the loopback ports 5601 to 5606, so it does not touch an end-to-end stack that is up.
+The suite removes the stack, its volumes and the simulator at the end, and removes what an interrupted run left before it
+starts. It needs what `up.sh` needs (Docker, `oras`, `jq`) and about 6 GB of memory; run no other containers beside it.
+
+| Scenario | What it breaks | Limits |
+|---|---|---|
+| `Crash` | Kills each of the three backends in turn and starts it again | Every page request is answered; the live connection shows a switch change within 15 s; the automation misses at most one minute |
+| `PowerCut` | Takes each backend off the network in turn, then kills it | Every page request sent after the cut is answered within 5 s; the automation runs again within 90 s |
+| `PoolKilled` | Kills the plugin pool and starts it again | The switch reacts within 60 s; no backend restarts |
+| `DatabaseAway` | Pauses PostgreSQL for 45 s | The backends stay ready, the live connection stays up and nothing restarts; a save is refused with 503 within 35 s and works again within 30 s after the database is back |
+| `OneBox` | Runs one backend, kills it and creates it again under another address (placeholder containers hold the freed ones), then updates it | The page and the automation are back within 60 s after the crash and 90 s after the update; every minute of the update has a run |
+
+The output names each scenario with `PASS` or `FAIL`, every measured time and, for a failure, what the product needs for
+it. The container logs of a failed scenario are in `failure-logs/<scenario>` beside the test assembly.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FAILURE_LOG_DIR` | `failure-logs` beside the test assembly | Where the container logs of a failed scenario go |
+| `FAILURE_NO_BUILD` | unset | `1` reuses the images `E2E_BACKEND_IMAGE` and `E2E_POOL_IMAGE` name instead of building them |
 
 ## Test-only endpoints
 

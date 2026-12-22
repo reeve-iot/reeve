@@ -12,7 +12,7 @@ change must not break are in [architecture](../architecture/README.md).
 | [frontend.md](frontend.md) | The web application's architecture, UX product rules, data layer and behaviour rules |
 | [design-tokens.md](design-tokens.md) | Colour roles, spacing, radii, elevation and widths, and how a screen names them |
 | [mobile.md](mobile.md) | The Android companion's projects, build, tests, platform pitfalls and behaviour rules |
-| [e2e-testing.md](e2e-testing.md) | The test tiers and testing rules, the end-to-end suite and the visual harness |
+| [e2e-testing.md](e2e-testing.md) | The test tiers and testing rules, the end-to-end suite, the visual harness and the failure suite |
 | [image-builds.md](image-builds.md) | How the backend, frontend and Matter bridge images are built, and how a release publishes them |
 
 ## Writing a plugin
