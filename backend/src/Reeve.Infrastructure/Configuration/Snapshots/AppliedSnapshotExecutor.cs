@@ -23,7 +23,7 @@ internal sealed class AppliedSnapshotExecutor(
 
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(15);
 
-    public static EligibilityFilter Eligibility { get; } = EligibilityFilter.Any.Require(AppliedSnapshotCapability.Name).Forbid(SafeModeCapability.Name);
+    public static EligibilityFilter Eligibility { get; } = EligibilityFilter.Any.Require(AppliedSnapshotCapability.Name);
 
     private readonly AppliedSnapshotPass pass = new(
         executions, fleetReports, owner => (db, cancellationToken) => BeginFencedAsync(owner, db, cancellationToken),

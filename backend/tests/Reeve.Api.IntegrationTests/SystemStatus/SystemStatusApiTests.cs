@@ -335,8 +335,8 @@ public sealed class SystemStatusApiTests : IDisposable
     public async Task Status_returns_the_configuration_error_another_replica_reports()
     {
         var remoteError = new ManagedConfigurationError("egress", "refused on the other replica", factory.Clock.UtcNow);
-        var report = new ReplicaStatusReport("reeve-remote", "1.0.0", factory.Clock.UtcNow, false, null, true, [], [], true, [], 0,
-            factory.Clock.UtcNow, factory.Clock.UtcNow, [], null, null, [remoteError]);
+        var report = new ReplicaStatusReport("reeve-remote", "1.0.0", factory.Clock.UtcNow, true, [], [], true, [], 0,
+            factory.Clock.UtcNow, factory.Clock.UtcNow, null, null, [remoteError]);
         var fleet = Substitute.For<IFleetReports>();
         fleet.ReadAsync(default).ReturnsForAnyArgs(new Fleet(
             [new FleetReplica("reeve-remote", "1.0.0", "10.0.0.7", factory.Clock.UtcNow, IsCurrent: false, report)]));

@@ -90,7 +90,7 @@ public static partial class ServiceCollectionExtensions
         Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneRegistration.AddMediaPlaneClients(services);
         services.AddScoped<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlanePathSweep,
             Reeve.Infrastructure.Cameras.MediaPlane.MediaPlanePathReconciler>();
-        services.AddReeveJob<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlanePathSweepJob>(Reeve.Infrastructure.Cameras.MediaPlane.MediaPlanePathSweepJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
+        services.AddReeveJob<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlanePathSweepJob>(Reeve.Infrastructure.Cameras.MediaPlane.MediaPlanePathSweepJob.Key);
 
         services.AddScoped<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestNegotiator>(sp =>
             new Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestNegotiator(

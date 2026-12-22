@@ -9,7 +9,6 @@ using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
@@ -27,7 +26,6 @@ public sealed class OAuthTokenRefreshOwnedUnitTests : IDisposable
     private readonly ServiceProvider provider;
     private readonly DbContextOptions<ReeveDbContext> dbOptions;
     private readonly FakeTimeProvider time = new();
-    private readonly HeldUnitKinds held = new();
     private readonly ErrorCountingLogger<OAuthTokenRefreshOwnedUnit> logger = new();
     private readonly IDataProtector protector;
     private int requests;
@@ -62,7 +60,7 @@ public sealed class OAuthTokenRefreshOwnedUnitTests : IDisposable
             new OAuthReauthAlert(Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), Substitute.For<IServiceScopeFactory>(), Substitute.For<ILogger<OAuthReauthAlert>>()),
             new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
             Substitute.For<ILogger<OAuthClientTokenRefreshRunner>>());
-        return new OAuthTokenRefreshOwnedUnit(runner, held, time, logger);
+        return new OAuthTokenRefreshOwnedUnit(runner, time, logger);
     }
 
     private async Task SeedDueTokenAsync()
@@ -96,7 +94,6 @@ public sealed class OAuthTokenRefreshOwnedUnitTests : IDisposable
 
         var run = unit.OnAcquiredAsync(context, stop.Token);
         await UntilAsync(() => Volatile.Read(ref requests) == 1);
-        held.Snapshot().Should().Equal(Kind);
 
         time.Advance(OAuthTokenRefreshOwnedUnit.Interval);
         await UntilAsync(() => Volatile.Read(ref requests) == 2);
@@ -104,7 +101,6 @@ public sealed class OAuthTokenRefreshOwnedUnitTests : IDisposable
         await stop.CancelAsync();
         await unit.OnLostAsync(context);
         await run.WaitAsync(Limit);
-        held.Snapshot().Should().BeEmpty();
 
         time.Advance(OAuthTokenRefreshOwnedUnit.Interval * 3);
         Volatile.Read(ref requests).Should().Be(2, "no tick starts once the tenure was lost");
@@ -129,7 +125,7 @@ public sealed class OAuthTokenRefreshOwnedUnitTests : IDisposable
     }
 
     [Fact]
-    public async Task A_loss_that_overtook_the_acquire_starts_nothing_and_holds_nothing()
+    public async Task A_loss_that_overtook_the_acquire_starts_nothing()
     {
         await SeedDueTokenAsync();
         var unit = Unit();
@@ -141,7 +137,6 @@ public sealed class OAuthTokenRefreshOwnedUnitTests : IDisposable
         await unit.OnAcquiredAsync(context, stop.Token).WaitAsync(Limit);
 
         Volatile.Read(ref requests).Should().Be(0);
-        held.Snapshot().Should().BeEmpty();
     }
 
     [Fact]
@@ -160,7 +155,6 @@ public sealed class OAuthTokenRefreshOwnedUnitTests : IDisposable
         using var second = new CancellationTokenSource();
         var secondRun = unit.OnAcquiredAsync(context, second.Token);
         await UntilAsync(() => Volatile.Read(ref requests) == 2);
-        held.Snapshot().Should().Equal(Kind);
 
         await second.CancelAsync();
         await unit.OnLostAsync(context);

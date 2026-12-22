@@ -4,7 +4,6 @@ using NSubstitute;
 using Orleans;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.Cluster;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.BackendCluster;
@@ -41,7 +40,7 @@ public sealed class BackendSilosTests
         var count = () => new BackendSilos(cluster, time).CountActiveAsync(CancellationToken.None);
         var pending = count();
 
-        time.Advance(ClusterStatusReads.Bound + TimeSpan.FromSeconds(1));
+        time.Advance(TimeSpan.FromSeconds(3));
 
         await pending.Invoking(task => task).Should().ThrowAsync<TimeoutException>();
     }

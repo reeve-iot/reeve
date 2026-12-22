@@ -46,7 +46,8 @@ public sealed partial class AppliedSnapshotExecutorTests : IDisposable
     }
 
     private static ReplicaStatusReport Report(string replica, IReadOnlyList<DeclaredSnapshotStatus>? declared) => new(
-        replica, "8.13.0", DateTimeOffset.UnixEpoch, false, null, true, [], [], true, [], null, null, DateTimeOffset.UnixEpoch, [], null, null, null, declared);
+        replica, "8.13.0", DateTimeOffset.UnixEpoch, true, [], [], true, [], null, null, DateTimeOffset.UnixEpoch,
+        DeclaredSnapshots: declared);
 
     private static DeclaredSnapshotStatus Declares(string? sha, string? error = null, params UnresolvedSnapshotReference[] unresolved) =>
         new(Feature, sha, error, unresolved);

@@ -17,11 +17,11 @@ public sealed class ClusterAskAuthenticationTests
     private const string Key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private const string PreviousKey = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 
-    private static ServiceProvider Compose(IConfiguration configuration, bool migrateOnly = false)
+    private static ServiceProvider Compose(IConfiguration configuration)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddReeveClusterHost(configuration, migrateOnly);
+        services.AddReeveClusterHost(configuration);
         return services.BuildServiceProvider();
     }
 
@@ -154,17 +154,5 @@ public sealed class ClusterAskAuthenticationTests
             ("Cluster:Redis:AcceptUnauthenticatedAsks", "true"));
 
         Validate(provider).Should().Contain("Cluster:Redis:AcceptUnauthenticatedAsks only applies while introducing");
-    }
-
-    [Fact]
-    public void The_migrate_only_job_runs_no_relay_and_needs_no_key()
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["REPLICA_ID"] = "m", ["ConnectionStrings:PrimaryDatabase"] = Database })
-            .Build();
-
-        using var provider = Compose(configuration, migrateOnly: true);
-
-        provider.GetService<IValidateOptions<ClusterAskAuthenticationOptions>>().Should().BeNull();
     }
 }

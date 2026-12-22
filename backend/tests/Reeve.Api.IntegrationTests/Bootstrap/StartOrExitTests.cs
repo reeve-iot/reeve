@@ -45,7 +45,7 @@ public sealed class StartOrExitTests : IAsyncLifetime
     [Fact]
     public async Task A_database_a_later_build_migrated_ends_the_start()
     {
-        await MigrateAsync();
+        await ChildHostEnvironment.MigrateAsync(fixture, ProcessTimeout);
         await ExecuteAsync(
             $"""INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ('{FutureMigration}', '99.0.0')""");
 
@@ -57,7 +57,7 @@ public sealed class StartOrExitTests : IAsyncLifetime
     [Fact]
     public async Task A_pending_migration_beside_a_replica_that_stays_ends_the_start_and_names_the_replica()
     {
-        await MigrateAsync();
+        await ChildHostEnvironment.MigrateAsync(fixture, ProcessTimeout);
         await ExecuteAsync(
             """
             DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = (SELECT max("MigrationId") FROM "__EFMigrationsHistory");
@@ -104,12 +104,6 @@ public sealed class StartOrExitTests : IAsyncLifetime
         host.Errors.Should().ContainSingle(line => line.StartsWith("[start] ", StringComparison.Ordinal), host.Log)
             .Which.Should().ContainAll(expected);
         host.Errors.Should().NotContain(line => line.Contains("Unhandled exception") || line.StartsWith("   at "), host.Log);
-    }
-
-    private async Task MigrateAsync()
-    {
-        using var migration = ChildHost.Start(ChildHostEnvironment.MigrationJob(fixture, "start-migrate"), ["--migrate-only"]);
-        (await migration.WaitForExitAsync(ProcessTimeout)).Should().Be(0, migration.Log);
     }
 
     private async Task ExecuteAsync(string sql)

@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;

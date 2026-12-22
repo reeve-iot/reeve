@@ -14,7 +14,6 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Analytics;
 using Reeve.Infrastructure.Alerts;
-using Reeve.Infrastructure.Bootstrap;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -239,8 +238,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<HelperExpressionDependency> HelperExpressionDependencies => Set<HelperExpressionDependency>();
 
-    public DbSet<BootStateEntity> BootStates => Set<BootStateEntity>();
-
     internal DbSet<ObjectStorageEntity> ObjectStorageObjects => Set<ObjectStorageEntity>();
 
     internal DbSet<RuntimeSettingsEntity> RuntimeSettings => Set<RuntimeSettingsEntity>();
@@ -294,7 +291,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         ConfigureRepositoryCredentialsSchema(modelBuilder);
         ConfigureResourceIndexSchema(modelBuilder);
         ConfigureHelpersSchema(modelBuilder);
-        ConfigureBootstrapSchema(modelBuilder);
         ConfigureObjectStorageSchema(modelBuilder);
         ConfigureRuntimeSettingsSchema(modelBuilder);
         ConfigureObjectStorageMigrationSchema(modelBuilder);
@@ -2140,29 +2136,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
             builder.HasIndex(entity => entity.DependencyKey)
                 .HasDatabaseName("IX_helper_expression_dependencies_key");
-        });
-    }
-
-    private static void ConfigureBootstrapSchema(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<BootStateEntity>(builder =>
-        {
-            builder.ToTable("boot_state", "bootstrap", t => t.HasCheckConstraint("CK_boot_state_singleton", "\"Singleton\" = true"));
-            builder.HasKey(entity => entity.Singleton);
-            builder.Property(entity => entity.Singleton).HasColumnName("Singleton").IsRequired();
-            builder.Property(entity => entity.ConsecutiveFailures).IsRequired().HasDefaultValue(0);
-            builder.Property(entity => entity.LastSuccessfulBootUtc);
-            builder.Property(entity => entity.LastFailureUtc);
-            builder.Property(entity => entity.LastFailureReason).HasMaxLength(500);
-
-            builder.HasData(new
-            {
-                Singleton = true,
-                ConsecutiveFailures = 0,
-                LastSuccessfulBootUtc = (DateTimeOffset?)null,
-                LastFailureUtc = (DateTimeOffset?)null,
-                LastFailureReason = (string?)null,
-            });
         });
     }
 

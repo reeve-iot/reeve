@@ -14,7 +14,8 @@ public sealed class AppliedSnapshotFleetEvaluationTests
     private static readonly DateTimeOffset Now = new(2026, 11, 12, 8, 0, 0, TimeSpan.Zero);
 
     private static ReplicaStatusReport Report(string replica, IReadOnlyList<DeclaredSnapshotStatus>? declared) => new(
-        replica, "8.13.0", DateTimeOffset.UnixEpoch, false, null, true, [], [], true, [], null, null, DateTimeOffset.UnixEpoch, [], null, null, null, declared);
+        replica, "8.13.0", DateTimeOffset.UnixEpoch, true, [], [], true, [], null, null, DateTimeOffset.UnixEpoch,
+        DeclaredSnapshots: declared);
 
     private static DeclaredSnapshotStatus Declares(string? sha, string? error = null) => new(Feature, sha, error, []);
 

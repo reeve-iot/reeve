@@ -331,8 +331,7 @@ bridge's commissioning verbs, its resync and its holder question travel on it to
 resource** — a unit kind whose keys the application creates and ends instead of the placer.
 
 **Unit kind** — a named piece of exclusive background work that the cluster library places on one serving replica
-and moves when that replica drains, fences or dies. **Held kinds** — the Reeve unit kinds a replica holds right now, published
-in its status report and listed on the Cluster tab; advisory, so a kind may briefly appear on two replicas.
+and moves when that replica drains, fences or dies. Its row in `reeve_cluster.owned` names the holder.
 **Unit host** — Reeve's adapter between its own work and a unit kind: `ReeveUnit` starts a Reeve unit when the replica
 takes the kind and stops it when the kind is lost, and `JobUnit` runs a periodic job's loop only while the kind is
 owned. Both retry a start that throws, with a growing backoff, until the kind is lost.

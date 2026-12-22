@@ -55,7 +55,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     private static readonly IReadOnlyList<(string Schema, string Table)> MigrationSeededTables =
     [
-        ("bootstrap", "boot_state"),
     ];
 
     private readonly Dictionary<(string Schema, string Table), string> migrationSeededRows = [];

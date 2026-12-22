@@ -65,7 +65,7 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
             FenceSteps.Install(services);
             services.AddSingleton<ITriggerPluginFactory>(new RecordingTriggerFactory());
             services.AddSingleton(Journal);
-            services.AddReeveTenureUnit<AcceptanceProbeUnit>(UnitJournal.Kind, SafeModeCapability.Anywhere);
+            services.AddReeveTenureUnit<AcceptanceProbeUnit>(UnitJournal.Kind);
         });
     }
 

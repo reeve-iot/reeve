@@ -39,7 +39,7 @@ public sealed class ConfigFlowReconciliationJobTests
     }
 
     private JobUnit<ConfigFlowReconciliationJob> Host(ConfigFlowReconciliationJob job) =>
-        new(job, new HeldUnitKinds(), time, NullLogger<JobUnit<ConfigFlowReconciliationJob>>.Instance);
+        new(job, time, NullLogger<JobUnit<ConfigFlowReconciliationJob>>.Instance);
 
     private static Task UntilAsync(Func<bool> condition) =>
         CountingTime.UntilAsync(condition, "the condition was expected to hold within 30 seconds");

@@ -45,7 +45,7 @@ public static class BabyMonitorServiceCollectionExtensions
         services.AddSingleton<IBabyMonitorPictureProbe, BabyMonitorPictureProbe>();
         services.AddSingleton<BabyMonitorPictureProbeLoop>();
         services.AddSingleton<BabyMonitorEvaluator>();
-        services.AddReeveUnit<BabyMonitorEvaluatorOwnedUnit>(BabyMonitorEvaluatorOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        services.AddReeveUnit<BabyMonitorEvaluatorOwnedUnit>(BabyMonitorEvaluatorOwnedUnit.Key);
         return services;
     }
 }

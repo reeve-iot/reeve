@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
@@ -114,7 +113,7 @@ public sealed class PluginHealthViewTests
     public async Task The_time_a_peer_published_its_report_travels_with_the_composed_health()
     {
         Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-1", AdapterSessionReading.Present);
-        fleet.Set(new ReplicaStatusReport("backend-1", "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now.AddSeconds(-20), [],
+        fleet.Set(new ReplicaStatusReport("backend-1", "8.2.3", Now, true, [], [], true, [], null, null, Now.AddSeconds(-20),
             PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, PluginHealthStatus.Healthy.ToString(), "Ready.")]));
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Degraded, "Connecting.");
@@ -470,7 +469,7 @@ public sealed class PluginHealthViewTests
     }
 
     private void PublishWithPoolFault(string replicaId, string poolId, PoolClientFaultKind kind = PoolClientFaultKind.NoGateway, PluginHealthStatus health = PluginHealthStatus.Faulted, string message = "pool unreachable") =>
-        fleet.Set(new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
+        fleet.Set(new ReplicaStatusReport(replicaId, "8.2.3", Now, true, [], [], true, [], null, null, Now,
             PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, health.ToString(), message)],
             PoolClientFaults: [new PoolClientFaultStatus(poolId, kind, Now.AddMinutes(-5), [])]));
 
@@ -535,7 +534,7 @@ public sealed class PluginHealthViewTests
     }
 
     private void Publish(string replicaId, PluginHealthStatus status, string message) =>
-        fleet.Set(new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
+        fleet.Set(new ReplicaStatusReport(replicaId, "8.2.3", Now, true, [], [], true, [], null, null, Now,
             PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, status.ToString(), message)]));
 
     private async Task<ComposedPluginHealth> ReadAsync(string replicaId, PluginHealthStatus own, string ownMessage) =>

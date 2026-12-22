@@ -41,7 +41,6 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        services.AddSingleton(Substitute.For<Reeve.Application.Bootstrap.ISafeModeState>());
         return services;
     }
 
@@ -101,7 +100,6 @@ public sealed class PluginArtifactStoreReconcileRegistrationTests
         var services = Registered();
         services.AddClusterCapture(services.BuildServiceProvider().GetRequiredService<IConfiguration>());
         services.AddSingleton(Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Plugins.Cluster.PluginTypeState>>());
-        services.AddSingleton(Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>());
         services.WithoutNativeBootLoad();
         Reeve.Infrastructure.Plugins.Pools.ClusterStore.PoolClusterServiceCollectionExtensions.AddPoolClusterStore(services);
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });

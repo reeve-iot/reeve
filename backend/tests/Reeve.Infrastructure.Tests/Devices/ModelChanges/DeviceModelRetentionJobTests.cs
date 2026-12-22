@@ -77,7 +77,7 @@ public sealed class DeviceModelRetentionJobTests
     {
         store.DeleteExpiredAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("purge reached"));
         var job = Job();
-        var host = new JobUnit<DeviceModelRetentionJob>(job, new HeldUnitKinds(), time, NullLogger<JobUnit<DeviceModelRetentionJob>>.Instance);
+        var host = new JobUnit<DeviceModelRetentionJob>(job, time, NullLogger<JobUnit<DeviceModelRetentionJob>>.Instance);
         var context = new TestOwnedContext(DeviceModelRetentionJob.Key);
         using var stop = new CancellationTokenSource();
 

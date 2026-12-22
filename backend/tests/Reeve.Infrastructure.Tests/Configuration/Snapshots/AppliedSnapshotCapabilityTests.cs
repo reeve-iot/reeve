@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration.Snapshots;
 
 namespace Reeve.Infrastructure.Tests.Configuration.Snapshots;
@@ -13,11 +12,5 @@ public sealed class AppliedSnapshotCapabilityTests
 
         eligibility.IsEligible([AppliedSnapshotCapability.Name]).Should().BeTrue();
         eligibility.IsEligible([]).Should().BeFalse("a build that does not know applied snapshots must not own the unit");
-    }
-
-    [Fact]
-    public void The_executor_does_not_run_in_safe_mode()
-    {
-        AppliedSnapshotExecutor.Eligibility.IsEligible([AppliedSnapshotCapability.Name, SafeModeCapability.Name]).Should().BeFalse();
     }
 }

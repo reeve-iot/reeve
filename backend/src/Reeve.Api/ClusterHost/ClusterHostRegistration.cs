@@ -37,7 +37,7 @@ namespace Reeve.Api.ClusterHost;
 internal static class ClusterHostRegistration
 {
     public static IServiceCollection AddReeveClusterHost(
-        this IServiceCollection services, IConfiguration configuration, bool migrateOnly)
+        this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSingleton<IHostedService, RedisStartupValidator>(
             sp => ActivatorUtilities.CreateInstance<RedisStartupValidator>(sp, TimeProvider.System));
@@ -49,7 +49,7 @@ internal static class ClusterHostRegistration
         DecorateSlots(services);
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ClusterOptions>,
-            Reeve.Infrastructure.Cluster.ReplicaStatus.ReeveStatusTimingValidator>());
+            Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCallBudgetValidator>());
         services.AddReeveClusterAspNetCore(options => options.WriteError = ReeveClusterErrorWriter.WriteAsync);
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Ask.ReeveMemberAskDispatcher>());
         services.AddClusterMutex(configuration);
@@ -78,17 +78,14 @@ internal static class ClusterHostRegistration
 
         services.AddHostedService<ReplicaReadmissionHostedService>();
 
-        if (!migrateOnly)
+        services.AddSingleton<IHostedService, Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotUnmanageService>();
+        services.AddClusterAskAuthentication(configuration);
+        services.AddReeveClusterRedis(options =>
         {
-            services.AddSingleton<IHostedService, Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotUnmanageService>();
-            services.AddClusterAskAuthentication(configuration);
-            services.AddReeveClusterRedis(options =>
-            {
-                ReadAskAuthentication(configuration).ApplyTo(options);
-                options.AskMaxPayloadBytes = Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay.MaxPayload;
-            });
-            services.AddReeveClusterRedisClaims(OnRedisUnavailable.Grant);
-        }
+            ReadAskAuthentication(configuration).ApplyTo(options);
+            options.AskMaxPayloadBytes = Reeve.Infrastructure.Cluster.ClusterAskReplicaRequestRelay.MaxPayload;
+        });
+        services.AddReeveClusterRedisClaims(OnRedisUnavailable.Grant);
 
         return services;
     }

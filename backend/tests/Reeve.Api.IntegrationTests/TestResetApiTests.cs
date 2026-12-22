@@ -126,20 +126,6 @@ public sealed class TestResetApiTests
     }
 
     [Fact]
-    public async Task A_factory_reset_after_an_e2e_reset_still_gives_the_test_its_boot_state_row()
-    {
-        using var e2eFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("E2E"));
-        using var e2eClient = e2eFactory.CreateClient();
-        (await e2eClient.PostAsync("/api/test/reset", null)).EnsureSuccessStatusCode();
-
-        await factory.ResetDatabaseAsync();
-
-        using var scope = factory.Services.CreateScope();
-        var rows = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().BootStates.ToListAsync();
-        rows.Should().ContainSingle("a factory reset hands every test the singleton row, whatever ran before");
-    }
-
-    [Fact]
     public async Task An_assignment_does_not_outlive_a_reset()
     {
         var typeId = $"reset.assigned.{Guid.NewGuid():N}";

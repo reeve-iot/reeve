@@ -6,7 +6,6 @@ using Reeve.Api.Hubs;
 using Reeve.Api.Logging;
 using Reeve.Api.Registration;
 using Reeve.Api.Registration.Boot;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
@@ -22,8 +21,6 @@ using Reeve.Workloads.DependencyInjection;
 
 StartFailure.EndsProcessOnFault();
 
-const string migrateOnlyFlag = "--migrate-only";
-var migrateOnly = args.Contains(migrateOnlyFlag);
 var sweepReport = args.Contains(CompilationSweepCommand.Flag) ? CompilationSweepCommand.ClaimStandardOutput() : null;
 var skipOutput = ClusterSkipCommand.IsRequested(args) ? CompilationSweepCommand.ClaimStandardOutput() : null;
 
@@ -44,8 +41,7 @@ using var configuredSecretsRegistration = Reeve.Api.Configuration.ConfiguredSecr
 builder.Services.AddSingleton(knownSecrets);
 builder.Services.AddSingleton<Reeve.Application.Abstractions.IKnownSecretRegistry>(knownSecrets);
 
-builder.Services.AddSingleton<IRecoveryReplicaIdentity>(
-    new RecoveryReplicaIdentity(ReplicaIdResolver.Require(builder.Configuration)));
+_ = ReplicaIdResolver.Require(builder.Configuration);
 
 var startupLogBuffer = new StartupLogBuffer(capacity: 200);
 builder.Services.AddSingleton(startupLogBuffer);
@@ -70,12 +66,12 @@ var prometheusEnabled = builder.Services.AddReeveTelemetry(builder.Configuration
 
 builder.Services.AddReeveApi(builder.Configuration);
 builder.Services.AddReeveRealtime(builder.Configuration);
-builder.Services.AddInfrastructure(builder.Configuration, builder.Environment, migrateOnly);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 E2ESurface.AddWhenDeclared(builder.Services, builder.Environment, AppContext.BaseDirectory);
 builder.Services.AddOrleansStore();
 builder.Services.AddPoolClusterStore();
 
-builder.Services.AddReeveClusterHost(builder.Configuration, migrateOnly);
+builder.Services.AddReeveClusterHost(builder.Configuration);
 builder.Services.AddBackendSilo(builder.Configuration);
 builder.Services.AddHubCredentialTracking();
 builder.Services.AddScoped<Reeve.Api.Controllers.ISystemStatusWorkloadVolumeStatusReader,
@@ -92,12 +88,6 @@ var allowedOrigins = builder.Services.AddReeveCors(builder.Configuration);
 builder.Services.AddReeveHealth(builder.Configuration);
 
 var app = builder.Build();
-
-if (migrateOnly)
-{
-    await DatabaseBoot.PrepareAsync(app);
-    Environment.Exit(0);
-}
 
 if (ClusterSkipCommand.IsRequested(args))
 {

@@ -42,8 +42,9 @@ public sealed class ReplicaStatusAlertReconcilerTests
         ManagedConfigurationError[]? configuration = null, bool configurationKnown = true,
         ManagedConfigurationError[]? awaitingRestart = null, bool awaitingRestartKnown = true,
         PoolClientFaultStatus[]? clientFaults = null, bool clientFaultsKnown = true) =>
-        new(replica, "1.0.0", T0, false, null, pluginsKnown, faulted ?? [], waiting ?? [], providersKnown, providers ?? [],
-            unresolved, scannedAt ?? T0, T0, [], null, null, configurationKnown ? configuration ?? [] : null,
+        new(replica, "1.0.0", T0, pluginsKnown, faulted ?? [], waiting ?? [], providersKnown, providers ?? [],
+            unresolved, scannedAt ?? T0, T0,
+            ManagedConfigurationErrors: configurationKnown ? configuration ?? [] : null,
             ManagedConfigurationAwaitingRestart: awaitingRestartKnown ? awaitingRestart ?? [] : null,
             PoolClientFaults: clientFaultsKnown ? clientFaults ?? [] : null);
 

@@ -7,21 +7,23 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
+using Reeve.Application.Configuration;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Cluster;
+using Reeve.Infrastructure.BackendCluster.Fleet;
+using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Cluster.ReplicaStatus;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Secrets;
+using Reeve.Infrastructure.Tests.Cameras.MediaPlane;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Reeve.Infrastructure.Tests.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Lifecycle;
@@ -164,7 +166,7 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
         (await _rows.NextReadAsync()).Release(EnabledRow);
         await _startup.WaitSettledAsync(CancellationToken.None).WaitAsync(Bound);
 
-        var overdue = Collect(rig.Manager);
+        var overdue = await ReportAsync(rig.Manager);
         overdue.PluginFaultsKnown.Should().BeTrue("the boot pass is done");
         overdue.FaultedPlugins.Should().ContainSingle(fault => fault.InstanceId == _first && fault.PluginTypeId == TypeId)
             .Which.Message.Should().Contain("30 s");
@@ -172,7 +174,7 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
         rig.Factory.Release.TrySetResult();
         await _hungStart!.WaitAsync(Bound);
 
-        Collect(rig.Manager).FaultedPlugins.Should().BeEmpty();
+        (await ReportAsync(rig.Manager)).FaultedPlugins.Should().BeEmpty();
     }
 
     [Fact]
@@ -186,7 +188,7 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
         rig.Factory.Release.TrySetResult();
         await _hungStart!.WaitAsync(Bound).ContinueWith(_ => { }, TaskScheduler.Default);
 
-        Collect(rig.Manager).FaultedPlugins.Should().ContainSingle(fault => fault.InstanceId == _first)
+        (await ReportAsync(rig.Manager)).FaultedPlugins.Should().ContainSingle(fault => fault.InstanceId == _first)
             .Which.Message.Should().NotContain("30 s");
     }
 
@@ -205,18 +207,21 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
         await rig.DisposeAsync();
     }
 
-    private ReeveStatusValues Collect(IPluginFaultSnapshot manager)
+    private Task<ReplicaStatusReport> ReportAsync(IPluginFaultSnapshot manager)
     {
         var replica = Substitute.For<IReplicaIdentity>();
         replica.ReplicaId.Returns("reeve-0");
-        var section = new ReeveStatusSection(new ReplicaProcessIdentity(replica), new SafeModeState(false, null),
-            manager, _startup, Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(), new SecretProviderHealthSnapshot(),
-            new SecretDiagnosticsSnapshot(), new HeldUnitKinds(),
-            new Reeve.Infrastructure.Configuration.Managed.ManagedConfigurationReporter(TimeProvider.System),
+        var configurationErrors = Substitute.For<IManagedConfigurationErrors>();
+        configurationErrors.Open.Returns([]);
+        configurationErrors.AwaitingRestart.Returns([]);
+        var mediaPlane = FixedMediaPlaneSettings.Of(new MediaPlaneSettings());
+        return new ReplicaReportBuilder(
+            new FakeBackendReplicas("reeve-0"), new ReplicaProcessIdentity(replica), manager, _startup,
+            Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(), new SecretProviderHealthSnapshot(),
+            new SecretDiagnosticsSnapshot(), configurationErrors,
             new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
             new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), () => new Reeve.Tests.Shared.NoPoolClients()),
-            new Reeve.Tests.Shared.FixedPoolClientFaults());
-        return section.Collect();
+            new Reeve.Tests.Shared.FixedPoolClientFaults(), mediaPlane, TimeProvider.System).BuildAsync(CancellationToken.None);
     }
 
     private async Task<Rig> StartBootAsync(bool failAfterRelease = false, bool trackStarts = false)

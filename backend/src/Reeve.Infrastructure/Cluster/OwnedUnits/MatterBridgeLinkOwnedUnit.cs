@@ -1,12 +1,10 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 
 namespace Reeve.Infrastructure.Cluster.OwnedUnits;
 
 public sealed partial class MatterBridgeLinkOwnedUnit(
-    HeldUnitKinds held,
     ILogger<MatterBridgeLinkOwnedUnit> logger) : IOwnedUnit, IMatterBridgeLinkGate
 {
     public const string Key = "matter-bridge-link";
@@ -111,7 +109,6 @@ public sealed partial class MatterBridgeLinkOwnedUnit(
             }
 
             _tenure = new Tenure(context, stop);
-            held.Add(context.Kind);
             enter = _bound ? _onEnter : null;
         }
         finally
@@ -151,7 +148,6 @@ public sealed partial class MatterBridgeLinkOwnedUnit(
             }
 
             _tenure = null;
-            held.Remove(context.Kind);
             exit = _bound ? _onExit : null;
         }
         finally

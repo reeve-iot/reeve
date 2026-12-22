@@ -32,7 +32,7 @@ public sealed class MediaPlaneSharedPathTests(MediaMtxFixture plane) : IClassFix
 
     private static FleetReplica Member(string replicaId, string advertises) =>
         new(replicaId, "test", "127.0.0.1", DateTimeOffset.UnixEpoch, false,
-            new ReplicaStatusReport(replicaId, "test", DateTimeOffset.UnixEpoch, false, null, true, [], [], true, [], null, null, DateTimeOffset.UnixEpoch, [],
+            new ReplicaStatusReport(replicaId, "test", DateTimeOffset.UnixEpoch, true, [], [], true, [], null, null, DateTimeOffset.UnixEpoch,
                 MediaPlaneIngestAddress: advertises));
 
     private MediaPlaneCameraPaths Replica(Guid instance, string camera, string ingestAddress, params FleetReplica[] others)

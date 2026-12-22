@@ -211,9 +211,8 @@ public sealed class BabyMonitorEvaluatorOwnedUnitTests
         var camera = Guid.NewGuid();
         var board = new BabyMonitorPictureBoard(time);
         board.SetTargets(new Dictionary<Guid, BabyMonitorCameraRoute?> { [camera] = new(Guid.NewGuid(), "cam") }, []);
-        var held = new HeldUnitKinds();
         var host = new ReeveUnit<BabyMonitorEvaluatorOwnedUnit>(
-            CreateUnit(clock, state, board: board, time: time), held, time, NullLogger<ReeveUnit<BabyMonitorEvaluatorOwnedUnit>>.Instance);
+            CreateUnit(clock, state, board: board, time: time), time, NullLogger<ReeveUnit<BabyMonitorEvaluatorOwnedUnit>>.Instance);
         var context = new TestOwnedContext(BabyMonitorEvaluatorOwnedUnit.Key);
         using var stop = new CancellationTokenSource();
 
@@ -226,12 +225,10 @@ public sealed class BabyMonitorEvaluatorOwnedUnitTests
         await time.TimerWithDue(Tick).WaitAsync(Patience);
         time.Advance(Tick);
         (await marked.WaitAsync(Patience)).Should().BeTrue("the evaluator keeps ticking while owned");
-        held.Snapshot().Should().Equal(BabyMonitorEvaluatorOwnedUnit.Key);
 
         await stop.CancelAsync();
         await host.OnLostAsync(context);
         await run.WaitAsync(Patience);
-        held.Snapshot().Should().BeEmpty();
         var atLoss = Volatile.Read(ref alive);
 
         time.LiveTimersWithDue(Tick).Should().Be(0, "the loss waits for the evaluator loop to end");

@@ -9,7 +9,7 @@ internal sealed class BackendClusterGate : IBackendCluster
 
     public IGrainFactory Grains =>
         grains ?? throw new WorkflowHostStartingException(
-            "This replica has no silo in the backend cluster: it is still starting, or it runs in safe mode.");
+            "This replica has no silo in the backend cluster: it is still starting.");
 
     public void Open(IGrainFactory factory) => grains = factory;
 }

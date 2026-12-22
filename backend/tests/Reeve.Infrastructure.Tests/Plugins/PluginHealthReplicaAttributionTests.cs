@@ -105,7 +105,7 @@ public sealed class PluginHealthReplicaAttributionTests
     }
 
     private void Publish(string replicaId, Guid instanceId, string message) =>
-        fleet.Set(new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
+        fleet.Set(new ReplicaStatusReport(replicaId, "8.2.3", Now, true, [], [], true, [], null, null, Now,
             PluginHealth: [new PluginInstanceHealthStatus(instanceId, nameof(PluginHealthStatus.Healthy), message)]));
 
     private static ReeveDbContext CreateDbContext(string name) =>

@@ -6,9 +6,8 @@ namespace Reeve.Infrastructure.Cluster.Units;
 
 public sealed class ReeveUnit<TUnit>(
     TUnit unit,
-    HeldUnitKinds held,
     TimeProvider time,
-    ILogger<ReeveUnit<TUnit>> logger) : OwnedUnitHost(held, time, logger)
+    ILogger<ReeveUnit<TUnit>> logger) : OwnedUnitHost(time, logger)
     where TUnit : class, ReeveOwnedUnit
 {
     protected override Task StartCoreAsync(OwnedContext context, CancellationToken stop) => unit.StartAsync(stop);

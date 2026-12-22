@@ -205,7 +205,7 @@ public sealed class SystemStatusControllerTests
     private static FleetReplica Answering(string id, bool isCurrent = false) => Silent(id) with
     {
         IsCurrent = isCurrent,
-        Report = new ReplicaStatusReport(id, "1.6.0", StartedAt, false, null, true, [], [], true, [], 0, StartedAt, StartedAt, []),
+        Report = new ReplicaStatusReport(id, "1.6.0", StartedAt, true, [], [], true, [], 0, StartedAt, StartedAt),
     };
 
     private static FleetReplica Declaring(string id, string feature, string sha)

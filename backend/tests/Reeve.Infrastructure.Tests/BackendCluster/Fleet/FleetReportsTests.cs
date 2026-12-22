@@ -42,5 +42,5 @@ public sealed class FleetReportsTests
     private static ReplicaInfo Replica(string replicaId) => new(replicaId, "1.0.0", "10.0.0.1", DateTimeOffset.UnixEpoch);
 
     private static ReplicaStatusReport ReportOf(string replicaId) => new(
-        replicaId, "1.0.0", DateTimeOffset.UnixEpoch, false, null, true, [], [], true, [], null, null, DateTimeOffset.UnixEpoch, null);
+        replicaId, "1.0.0", DateTimeOffset.UnixEpoch, true, [], [], true, [], null, null, DateTimeOffset.UnixEpoch);
 }

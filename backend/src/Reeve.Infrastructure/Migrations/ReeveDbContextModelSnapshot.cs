@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220233140_AddPluginPoolReplicas";
+    public override string LastMigrationId => "20261222112235_DropBootStateAndRetireSafeMode";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5541,42 +5541,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasAnnotation("TimescaleDB:TimeBucket:SourceColumn", "RecordedAtUtc")
                     .HasAnnotation("TimescaleDB:WhereClause", "\"NumericValue\" IS NOT NULL")
                     .HasAnnotation("TimescaleDB:WithNoData", true);
-            });
-
-        modelBuilder.Entity("Reeve.Infrastructure.Bootstrap.BootStateEntity", b =>
-            {
-                b.Property<bool>("Singleton")
-                    .HasColumnType("boolean")
-                    .HasColumnName("Singleton");
-
-                b.Property<int>("ConsecutiveFailures")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(0);
-
-                b.Property<string>("LastFailureReason")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
-
-                b.Property<DateTimeOffset?>("LastFailureUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTimeOffset?>("LastSuccessfulBootUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.HasKey("Singleton");
-
-                b.ToTable("boot_state", "bootstrap", t =>
-                    {
-                        t.HasCheckConstraint("CK_boot_state_singleton", "\"Singleton\" = true");
-                    });
-
-                b.HasData(
-                    new
-                    {
-                        Singleton = true,
-                        ConsecutiveFailures = 0
-                    });
             });
 
         modelBuilder.Entity("Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotHeadEntity", b =>
