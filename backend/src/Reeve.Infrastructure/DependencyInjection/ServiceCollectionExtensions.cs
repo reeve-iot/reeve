@@ -15,9 +15,12 @@ public static partial class ServiceCollectionExtensions
         RegisterAlertSources(services);
         RegisterSecretProviders(services, configuration);
         RegisterKnownSecrets(services, configuration);
+        RegisterHubCredentials(services);
         RegisterCredentialProtection(services, configuration);
         RegisterRedis(services, configuration);
-        RegisterSessions(services);
+        RegisterSessions(services, configuration);
+        RegisterOidcRefresh(services);
+        RegisterOidcSettings(services);
         RegisterObservationReplicationMode(services);
         RegisterMatterRelays(services);
         RegisterReplicaRequests(services, configuration);
@@ -76,6 +79,7 @@ public static partial class ServiceCollectionExtensions
         RegisterWorkloadHostPorts(services, workloads);
 
         RegisterSecondFactors(services, configuration);
+        RegisterOneTimeValues(services);
         RegisterHousehold(services);
         RegisterAuditAndEgressLog(services);
         RegisterDashboards(services);
