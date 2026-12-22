@@ -8,7 +8,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.BabyMonitor.Evaluation;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Cameras;
@@ -31,17 +30,6 @@ public sealed class BabyMonitorPictureProbeTests
 
         (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: true, CancellationToken.None)).Should().BeNull();
         (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Failing);
-    }
-
-    [Fact]
-    public async Task A_plugin_that_is_not_running_in_safe_mode_gives_no_verdict_at_any_time()
-    {
-        var rig = new Rig();
-        rig.Plugins.GetPlugin(rig.Instance).Returns((IReevePlugin?)null);
-        rig.SafeMode.IsActive.Returns(true);
-
-        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().BeNull();
-        await rig.Origins.DidNotReceiveWithAnyArgs().ResolveAsync(default, default!, default);
     }
 
     private static string OriginAnswer(string baseUri) =>
@@ -803,7 +791,6 @@ public sealed class BabyMonitorPictureProbeTests
     {
         public readonly TrackedTime Time = new(DateTimeOffset.Parse("2026-01-01T00:00:00Z"));
         public readonly IPluginInstanceManager Plugins = Substitute.For<IPluginInstanceManager>();
-        public readonly ISafeModeState SafeMode = Substitute.For<ISafeModeState>();
         public readonly ICameraMediaOriginResolver Origins = Substitute.For<ICameraMediaOriginResolver>();
         public readonly ICameraWebRtcSessionOpener Opener = Substitute.For<ICameraWebRtcSessionOpener>();
         public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Handler = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
@@ -865,7 +852,7 @@ public sealed class BabyMonitorPictureProbeTests
             services.AddSingleton(new CameraProxyClient(new HttpClient(new StubHandler(this)), NullLogger<CameraProxyClient>.Instance));
             Configure?.Invoke(services);
             var provider = services.BuildServiceProvider();
-            return new(provider.GetRequiredService<IServiceScopeFactory>(), Plugins, SafeMode, Options.Create(new CameraMediaOptions()), FixedMediaPlaneSettings.Of(Plane), Time,
+            return new(provider.GetRequiredService<IServiceScopeFactory>(), Plugins, Options.Create(new CameraMediaOptions()), FixedMediaPlaneSettings.Of(Plane), Time,
                 NullLogger<BabyMonitorPictureProbe>.Instance);
         }
     }

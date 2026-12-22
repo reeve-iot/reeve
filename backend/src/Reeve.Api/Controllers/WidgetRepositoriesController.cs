@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Reeve.Application.Repositories;
 using Reeve.Application.Widgets;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
@@ -95,19 +96,8 @@ public sealed class WidgetRepositoriesController(IWidgetRepositoryService reposi
         {
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Repository not found"));
         }
-        catch (InvalidWidgetManifestException ex)
+        catch (Exception ex) when (ex is RepositorySyncFailedException or TimeoutException or OperationCanceledException)
         {
-            _ = ex;
-            return Accepted();
-        }
-        catch (HttpRequestException ex)
-        {
-            _ = ex;
-            return Accepted();
-        }
-        catch (TaskCanceledException ex)
-        {
-            _ = ex;
             return Accepted();
         }
     }

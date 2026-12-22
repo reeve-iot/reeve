@@ -229,7 +229,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             Reeve.Infrastructure.Security.CertificateRejectionAlertReporter.None);
         var proxy = new Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy(
             grants, guard, ssrf, Options.Create(new Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions()),
-            new Reeve.Application.Bootstrap.SafeModeState(false, null), TimeProvider.System,
+            TimeProvider.System,
             NullLogger<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy>.Instance);
         return new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactories(
             Reeve.Tests.Shared.InertTypeVerification.Instance,
@@ -243,8 +243,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             NullLoggerFactory.Instance,
             Options.Create(new PluginsOptions()),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets(
-                Options.Create(new Reeve.Infrastructure.Onboarding.DeviceOnboardingServiceOptions()),
-                Options.Create(new Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions())),
+                Options.Create(new Reeve.Infrastructure.Onboarding.DeviceOnboardingServiceOptions())),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(TimeProvider.System, NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.ViewerHomes(new Reeve.Infrastructure.Cluster.ReplicaIdentity("test-replica"), _ => true));
     }
@@ -593,7 +592,6 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
             _store,
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            hostBuilds: Substitute.For<IHostBuildConsensus>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             typeActivationGate: new PluginTypeActivationGate(),
             consentEnforcer: null,
@@ -603,12 +601,11 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
             configWriteCoordinator: Substitute.For<IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
             runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
             pluginInstallGate: new PluginInstallInFlight(),
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
     }
 

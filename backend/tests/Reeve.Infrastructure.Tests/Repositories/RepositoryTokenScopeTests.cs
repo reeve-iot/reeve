@@ -246,7 +246,7 @@ public sealed class RepositoryTokenScopeTests
             objectStorageProvider: null!, hostPolicy: null!, credentialStore: store, ociClient: null!,
             ssrfGuard: null!, blockedEgressRecorder: new CapturingRecorder(),
             indexesConfig: Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            capabilities: DeploymentCapabilities.All);
+            capabilities: DeploymentCapabilities.All, repositorySyncs: null!);
         var repo = new WidgetRepository(Guid.NewGuid(), "w", "https://github.com/acme/widgets", "main", "/", null, true,
             WidgetTrustLevel.Community, Guid.NewGuid(), DateTimeOffset.UnixEpoch, credentialId: credentialId,
             provider: WidgetRepositoryProvider.Release);

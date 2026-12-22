@@ -27,7 +27,7 @@ public sealed class SetPropertyBlockTests
 
     public SetPropertyBlockTests()
     {
-        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 sent = call.ArgAt<CanonicalDeviceCommandRequest>(2);
@@ -72,7 +72,7 @@ public sealed class SetPropertyBlockTests
         sent!.DeviceType.Should().Be(Enum.Parse<DeviceType>(deviceType));
         sent.Values.Should().ContainSingle().Which.Should().BeEquivalentTo(expected);
         await deviceService.Received(1).SendCanonicalCommandAsync(
-            Arg.Any<Guid>(), deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>());
+            Arg.Any<Guid>(), deviceId, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
         result["Status"].Should().Be(CommandExecutionStatus.Accepted.ToString());
         result["CommandLogId"].Should().Be(commandLogId.ToString("D"));
     }
@@ -146,7 +146,7 @@ public sealed class SetPropertyBlockTests
     {
         using var db = Seeded("Light");
         var refusal = new InvalidDeviceCommandException("no such target", code);
-        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(refusal);
 
         var act = () => Run(db, "light.isOn", true);
@@ -160,7 +160,7 @@ public sealed class SetPropertyBlockTests
     public async Task A_device_hidden_from_the_owner_fails_as_not_found_like_a_missing_one()
     {
         using var db = Seeded("Light");
-        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new DeviceAccessDeniedException(deviceId));
 
         var act = () => new SetPropertyBlock().ExecuteAsync(
@@ -174,7 +174,7 @@ public sealed class SetPropertyBlockTests
     public async Task A_device_the_owner_may_view_but_not_control_keeps_the_access_refusal()
     {
         using var db = Seeded("Light");
-        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new DeviceAccessDeniedException(deviceId));
 
         var act = () => Run(db, "light.isOn", true);
@@ -186,7 +186,7 @@ public sealed class SetPropertyBlockTests
     public async Task A_refusal_with_no_code_is_left_as_it_is()
     {
         using var db = Seeded("Light");
-        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidDeviceCommandException("This device is retired."));
 
         var act = () => Run(db, "light.isOn", true);
@@ -198,7 +198,7 @@ public sealed class SetPropertyBlockTests
     public async Task A_command_the_device_reports_failed_fails_the_node()
     {
         using var db = Seeded("Light");
-        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>(), Arg.Any<string?>())
+        deviceService.SendCanonicalCommandAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(Respond(CommandExecutionStatus.Failed, "plugin offline"));
 
         var act = () => Run(db, "light.isOn", true);

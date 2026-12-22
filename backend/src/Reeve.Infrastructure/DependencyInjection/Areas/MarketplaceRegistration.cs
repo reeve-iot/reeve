@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Blueprints;
 using Reeve.Application.Widgets;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Blueprints;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration;
@@ -33,6 +34,9 @@ public static partial class ServiceCollectionExtensions
             .AddEgressAttribution("core:oci");
         services.AddScoped<Reeve.Infrastructure.Repositories.ResourceIndexMaterializationService>();
         services.AddScoped<Reeve.Infrastructure.Repositories.ResourceIndexSyncService>();
+        services.AddBackendCluster();
+        services.AddSingleton<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs, Reeve.Infrastructure.Repositories.Sync.RepositorySyncs>();
+        services.AddScoped<Reeve.Infrastructure.Repositories.Sync.RepositorySyncWork>();
         services.AddScoped<Reeve.Infrastructure.Repositories.ManagedIndexRows>();
         services.AddSingleton<Reeve.Infrastructure.Repositories.ManagedIndexesSignal>();
         services.AddScoped<Reeve.Application.Repositories.IResourceIndexService,

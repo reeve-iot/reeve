@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Authentication;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
@@ -36,18 +35,18 @@ public sealed class AuthServiceSignInRefusalTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => db.DisposeAsync();
 
-    private AuthService Service(bool disableLocalLogin = false, bool safeMode = false, int maxAttempts = 5)
+    private AuthService Service(bool disableLocalLogin = false, bool administratorPasswordSignIn = false, int maxAttempts = 5)
     {
         var jwt = new JwtOptions { Issuer = "Reeve.Tests", Audience = "Reeve.Tests.Clients", SigningKey = "test-signing-key-change-before-production-1234567890" };
         var settings = Substitute.For<IOidcSettingsReader>();
         settings.ReadAsync(Arg.Any<CancellationToken>()).Returns(new OidcConfig(false, disableLocalLogin, []));
         return new AuthService(
             db, hasher, new PasswordPolicyValidator(), new JwtTokenService(Options.Create(jwt)), clock, settings,
-            Options.Create(jwt), Options.Create(new OidcOptions { StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234" }),
+            Options.Create(jwt), Options.Create(new OidcOptions { StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234", AdministratorPasswordSignIn = administratorPasswordSignIn }),
             new LoginAttemptGate(new InMemoryRateLimitStorage(clock), Options.Create(new RateLimitingStorageOptions()),
                 Options.Create(new LoginLockoutOptions { MaxAttempts = maxAttempts }), NullLogger<LoginAttemptGate>.Instance), Substitute.For<IOidcBackchannelClient>(), TestDomainMetrics.Create(),
             totp, Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(),
-            new SafeModeState(safeMode, safeMode ? "Test safe mode." : null), authorizationService: null!,
+            authorizationService: null!,
             new InMemoryOidcHandoffStore(clock), Options.Create(new BabyMonitorOptions()),
             ManagedFeatureSet.None, DeploymentCapabilities.All);
     }
@@ -65,42 +64,42 @@ public sealed class AuthServiceSignInRefusalTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_member_is_refused_a_password_sign_in_while_local_login_is_disabled_in_safe_mode()
+    public async Task A_member_is_refused_a_password_sign_in_while_only_administrators_may_use_one()
     {
         var member = await SeedAsync("member", SeedIds.HouseholdMemberRoleId, administrator: false);
 
-        var act = () => Service(disableLocalLogin: true, safeMode: true).LoginAsync(new LoginRequest("member", Password), Home);
+        var act = () => Service(disableLocalLogin: true, administratorPasswordSignIn: true).LoginAsync(new LoginRequest("member", Password), Home);
 
         await act.Should().ThrowAsync<LocalLoginDisabledException>();
-        db.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.safe_mode_refused" && entry.UserId == member.Id);
+        db.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.administrator_password_refused" && entry.UserId == member.Id);
     }
 
     [Fact]
-    public async Task An_unknown_name_is_refused_a_password_sign_in_while_local_login_is_disabled_in_safe_mode()
+    public async Task An_unknown_name_is_refused_a_password_sign_in_while_only_administrators_may_use_one()
     {
-        var act = () => Service(disableLocalLogin: true, safeMode: true).LoginAsync(new LoginRequest("ghost", Password), Home);
+        var act = () => Service(disableLocalLogin: true, administratorPasswordSignIn: true).LoginAsync(new LoginRequest("ghost", Password), Home);
 
         await act.Should().ThrowAsync<LocalLoginDisabledException>();
-        db.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.safe_mode_refused" && entry.UserId == null);
+        db.AuditEntries.Should().ContainSingle(entry => entry.EventType == "auth.login.administrator_password_refused" && entry.UserId == null);
     }
 
     [Fact]
-    public async Task An_administrator_signs_in_with_a_password_while_local_login_is_disabled_in_safe_mode()
+    public async Task An_administrator_signs_in_with_a_password_while_only_administrators_may_use_one()
     {
         await SeedAsync("root", SeedIds.AdministratorRoleId, administrator: true);
 
-        var response = await Service(disableLocalLogin: true, safeMode: true).LoginAsync(new LoginRequest("root", Password), Home);
+        var response = await Service(disableLocalLogin: true, administratorPasswordSignIn: true).LoginAsync(new LoginRequest("root", Password), Home);
 
         response.Session.Should().NotBeNull();
-        db.AuditEntries.Should().Contain(entry => entry.EventType == "auth.login.safe_mode_bypass");
+        db.AuditEntries.Should().Contain(entry => entry.EventType == "auth.login.administrator_password_used");
     }
 
     [Fact]
-    public async Task Local_login_is_refused_outside_safe_mode_when_the_operator_disabled_it()
+    public async Task Local_login_is_refused_to_everybody_when_the_operator_disabled_it()
     {
         await SeedAsync("root", SeedIds.AdministratorRoleId, administrator: true);
 
-        var act = () => Service(disableLocalLogin: true, safeMode: false).LoginAsync(new LoginRequest("root", Password), Home);
+        var act = () => Service(disableLocalLogin: true, administratorPasswordSignIn: false).LoginAsync(new LoginRequest("root", Password), Home);
 
         await act.Should().ThrowAsync<LocalLoginDisabledException>();
     }

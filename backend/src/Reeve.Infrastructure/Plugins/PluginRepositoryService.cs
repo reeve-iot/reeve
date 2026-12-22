@@ -99,7 +99,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder attachmentPins,
         IPluginArtifactStore artifactStore,
         Reeve.Workloads.Abstractions.Providers.IWorkloadProviderRegistry providerRegistry,
-        IHostBuildConsensus hostBuilds,
         IActivePluginUpdates activeUpdates,
         PluginTypeActivationGate typeActivationGate,
         Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? consentEnforcer,
@@ -109,11 +108,10 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator configWriteCoordinator,
         RejectedOciTagMemo rejectedOciTags,
         Runtime.PluginRuntimeRecords runtimeRecords,
-        Reeve.Application.Bootstrap.ISafeModeState safeModeState,
         IPluginInstallGate pluginInstallGate,
         Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
         ITrustedKeysRevalidationSignal trustedKeysRevalidation,
-        Reeve.Cluster.IReplicaPhase replicaPhase,
+        Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs repositorySyncs,
         IFeatureConfig<IndexesConfig> indexesConfig,
         Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
         IDeploymentCapabilities capabilities,
@@ -122,12 +120,10 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         PluginRegistry? pluginRegistry = null,
         IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions = null,
         IPluginVersionPruner? versionPruner = null,
-        IPluginArtifactRetention? artifactRetention = null,
-        TimeProvider? timeProvider = null)
+        IPluginArtifactRetention? artifactRetention = null)
     {
         this.logger = logger;
         options = pluginsOptions.Value;
-        var time = timeProvider ?? TimeProvider.System;
         var installGate = pluginInstallGate;
         InstallGate = pluginInstallGate;
         signatureRevalidation = new InstalledSignatureRevalidation(
@@ -137,11 +133,11 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         locks = new PluginInstallLocks(
             db, lockProvider, logger, options);
         var workloadGates = new PluginInstallWorkloadGates(
-            db, consentStore, auditWriter, workloadInstanceRepository, logger, networkAttachmentEvaluator, networkAttachmentEnumeration, providerRegistry, hostBuilds, workloadOrchestratorSettings);
+            db, consentStore, auditWriter, workloadInstanceRepository, logger, networkAttachmentEvaluator, networkAttachmentEnumeration, providerRegistry, workloadOrchestratorSettings);
         snapshots = new PluginUpdateSnapshots(
             db, trustedKeysSource, logger, options);
         stager = new PluginWorkloadUpdateStager(
-            db, consentStore, auditWriter, clock, workloadUpdateInitiator, workloadInstanceRepository, workloadParameterSecretCodec, logger, attachmentPins, hostBuilds, activeUpdates, workloadRequirements, updateReview, autoUpdatePark, locks);
+            db, consentStore, auditWriter, clock, workloadUpdateInitiator, workloadInstanceRepository, workloadParameterSecretCodec, logger, attachmentPins, activeUpdates, workloadRequirements, updateReview, autoUpdatePark, locks);
         installCounts = new PluginInstallCounts(db, logger);
         installer = new PluginReleaseInstaller(
             db, authorizationService, auditWriter, logger, typeActivationGate, capabilities, versionPruner, artifactRetention, options, installGate, downloader, locks,
@@ -156,14 +152,14 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
             new PluginInstallWorkloadUpdate(
                 db, auditWriter, activeUpdates, logger, workloadGates, stager, installCounts),
             new PluginInstallActivation(
-                auditWriter, pluginInstanceManager, sensitiveConfigMigration, nativePluginTypeRegistrar, workloadInstanceRepository, logger, consentEnforcer, runtimeRecords, safeModeState, workloadLifecycle, workloadGates),
+                auditWriter, pluginInstanceManager, sensitiveConfigMigration, nativePluginTypeRegistrar, workloadInstanceRepository, logger, consentEnforcer, runtimeRecords, workloadLifecycle, workloadGates),
             installCounts);
         autoUpdates = new PluginAutoUpdateProcessor(
-            db, auditWriter, clock, logger, hostBuilds, activeUpdates, hostRuntime, options, installer, snapshots, stager);
+            db, auditWriter, clock, logger, activeUpdates, hostRuntime, options, installer, snapshots, stager);
         synchronizer = new PluginRepositorySynchronizer(
-            db, auditWriter, lockProvider, clock, ociClient, credentialStore, logger, rejectedOciTags, replicaPhase, options, time, downloader, autoUpdates);
+            db, auditWriter, clock, ociClient, credentialStore, logger, rejectedOciTags, options, downloader, autoUpdates);
         repositories = new PluginRepositoryAdministration(
-            db, trustedKeysSource, authorizationService, auditWriter, clock, hostPolicy, activeUpdates, indexesConfig, capabilities, signatureRevalidation, synchronizer);
+            db, trustedKeysSource, authorizationService, auditWriter, clock, hostPolicy, activeUpdates, indexesConfig, capabilities, signatureRevalidation, repositorySyncs);
         trustedKeys = new TrustedSigningKeyAdministration(
             db, trustedKeysSource, trustedKeysConfig, authorizationService, auditWriter, clock, logger, trustedKeysRevalidation, signatureRevalidation);
         rePuller = new PluginArtifactRePuller(
@@ -225,12 +221,8 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         PluginRepository repo, CancellationToken cancellationToken, TrustedKeysConfig? trustedKeys = null)
         => signatureRevalidation.RevalidateInstalledSignaturesAsync(repo, cancellationToken, trustedKeys);
 
-    public Task SyncWithLockAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken, bool waitForLock = false)
-        => synchronizer.SyncWithLockAsync(repositoryId, actorUserId, cancellationToken, waitForLock);
-
-    public Task SyncInternalAsync(
-        Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken, CancellationToken syncLockLost = default)
-        => synchronizer.SyncInternalAsync(repositoryId, actorUserId, cancellationToken, syncLockLost);
+    internal Task SyncInternalAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken)
+        => synchronizer.SyncAsync(repositoryId, actorUserId, cancellationToken);
 
     public Task ProcessAutoUpdateSubscriptionsAsync(
         Guid repositoryId, CancellationToken cancellationToken, CancellationToken syncLockLost = default)

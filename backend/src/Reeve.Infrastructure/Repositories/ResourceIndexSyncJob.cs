@@ -1,12 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
+using Reeve.Application.Repositories;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Repositories.Sync;
 
 namespace Reeve.Infrastructure.Repositories;
 
@@ -20,7 +21,6 @@ public sealed class ResourceIndexOptions
 internal sealed class ResourceIndexSyncJob(
     IServiceScopeFactory scopeFactory,
     IOptions<ResourceIndexOptions> options,
-    ISafeModeState safeModeState,
     IFeatureConfig<IndexesConfig> indexesConfig,
     ManagedIndexesSignal indexesChanged,
     IConfigActionRunner runner,
@@ -35,12 +35,6 @@ internal sealed class ResourceIndexSyncJob(
 
     public async Task RunAsync(OwnedContext context, CancellationToken stop)
     {
-        if (safeModeState.IsActive)
-        {
-            logger.LogInformation("Safe mode is active. The resource index sync job is idle.");
-            return;
-        }
-
         try
         {
             await Task.Delay(FirstRunDelay, time, stop).ConfigureAwait(false);
@@ -87,7 +81,9 @@ internal sealed class ResourceIndexSyncJob(
             {
                 context.EnsureOwner();
                 using var indexScope = scopeFactory.CreateScope();
-                await indexScope.ServiceProvider.GetRequiredService<ResourceIndexSyncService>().SyncAsync(id, cancellationToken).ConfigureAwait(false);
+                var result = await indexScope.ServiceProvider.GetRequiredService<IRepositorySyncs>()
+                    .SyncAsync(RepositorySyncKind.Index, id, actorUserId: null, RepositorySyncTrigger.Scheduled, cancellationToken).ConfigureAwait(false);
+                result.ThrowIfNotSynced(() => new ResourceIndexNotFoundException(id));
             }
             catch (Exception ex) when (ex is not OwnershipLostException && !cancellationToken.IsCancellationRequested)
             {

@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Application.Repositories;
 using Reeve.Cluster;
@@ -16,6 +15,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Repositories;
+using Reeve.Infrastructure.Repositories.Sync;
 using Reeve.Infrastructure.Tests.Cluster.Units;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -111,7 +111,7 @@ public sealed class ResourceIndexSyncJobTests : IDisposable
     private readonly IPluginSystemUserResolver creatorResolver = Substitute.For<IPluginSystemUserResolver>();
     private readonly RecordingLogger logger = new();
 
-    private ResourceIndexSyncJob Job(bool safeMode = false, HttpClient? client = null, int? intervalHours = null, IFeatureConfig<IndexesConfig>? config = null)
+    private ResourceIndexSyncJob Job(HttpClient? client = null, int? intervalHours = null, IFeatureConfig<IndexesConfig>? config = null)
     {
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions()));
         var clock = new FixedClock();
@@ -127,18 +127,16 @@ public sealed class ResourceIndexSyncJobTests : IDisposable
         var indexes = config ?? new IndexesConfigFromRows(db);
         var provider = Substitute.For<IServiceProvider>();
         provider.GetService(typeof(ReeveDbContext)).Returns(db);
-        provider.GetService(typeof(ResourceIndexSyncService)).Returns(sync);
+        provider.GetService(typeof(IRepositorySyncs)).Returns(new DirectRepositorySyncs(() => sync));
         provider.GetService(typeof(IPluginSystemUserResolver)).Returns(creatorResolver);
         provider.GetService(typeof(ManagedIndexRows)).Returns(new ManagedIndexRows(db, indexes, materialization, clock));
         var scope = Substitute.For<IServiceScope>();
         scope.ServiceProvider.Returns(provider);
         var factory = Substitute.For<IServiceScopeFactory>();
         factory.CreateScope().Returns(scope);
-        var safe = Substitute.For<ISafeModeState>();
-        safe.IsActive.Returns(safeMode);
         var resourceOptions = intervalHours is { } hours ? new ResourceIndexOptions { IndexSyncIntervalHours = hours } : new ResourceIndexOptions();
         return new ResourceIndexSyncJob(
-            factory, Options.Create(resourceOptions), safe, indexes, signal,
+            factory, Options.Create(resourceOptions), indexes, signal,
             new Reeve.Infrastructure.Tests.Helpers.InlineConfigActionRunner(), time, logger);
     }
 
@@ -195,16 +193,6 @@ public sealed class ResourceIndexSyncJobTests : IDisposable
         var pass = () => Job().SyncAllAsync(context, CancellationToken.None);
 
         await pass.Should().ThrowAsync<OwnershipLostException>();
-        handler.Requests.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task In_safe_mode_the_job_stays_idle_and_fetches_nothing()
-    {
-        await SeedEnabledIndexAsync();
-
-        await Job(safeMode: true).RunAsync(new TestOwnedContext(ResourceIndexSyncJob.Key), CancellationToken.None);
-
         handler.Requests.Should().Be(0);
     }
 
@@ -404,14 +392,14 @@ public sealed class ResourceIndexSyncJobTests : IDisposable
                 Substitute.For<Reeve.Application.Widgets.IWidgetRepositoryService>(),
                 clock, NullLogger<ResourceIndexSyncService>.Instance);
             var provider = Substitute.For<IServiceProvider>();
-            provider.GetService(typeof(ResourceIndexSyncService)).Returns(sync);
+            provider.GetService(typeof(IRepositorySyncs)).Returns(new DirectRepositorySyncs(() => sync));
             var scope = Substitute.For<IServiceScope>();
             scope.ServiceProvider.Returns(provider);
             return scope;
         });
         await using var reader = NewContext();
         var job = new ResourceIndexSyncJob(
-            factory, Options.Create(new ResourceIndexOptions()), Substitute.For<ISafeModeState>(), new IndexesConfigFromRows(reader), signal,
+            factory, Options.Create(new ResourceIndexOptions()), new IndexesConfigFromRows(reader), signal,
             new Reeve.Infrastructure.Tests.Helpers.InlineConfigActionRunner(), time, logger);
 
         await job.SyncAllAsync(new TestOwnedContext(ResourceIndexSyncJob.Key), CancellationToken.None);
@@ -425,13 +413,5 @@ public sealed class ResourceIndexSyncJobTests : IDisposable
             .Should().Be(1, "the index synced after the failed one saves its entries");
         (await reader.ResourceIndexes.AsNoTracking().SingleAsync(i => i.Id == goodId)).LastSyncError.Should().BeNull();
         foreach (var context in contexts) await context.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task In_safe_mode_the_job_says_it_is_idle()
-    {
-        await Job(safeMode: true).RunAsync(new TestOwnedContext(ResourceIndexSyncJob.Key), CancellationToken.None);
-
-        logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Information);
     }
 }

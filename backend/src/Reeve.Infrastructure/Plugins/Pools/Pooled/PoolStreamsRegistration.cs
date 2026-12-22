@@ -25,14 +25,6 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<IPoolAssignments>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PoolTypeReleases>>()));
-        services.AddSingleton<PooledTriggerArms>();
-        services.AddSingleton(sp => new PooledTriggerServices(
-            sp.GetRequiredService<ITypeScopes>(),
-            sp.GetRequiredService<PooledBindings>(),
-            sp.GetRequiredService<IPoolAssignments>(),
-            sp.GetRequiredService<PooledTriggerArms>(),
-            sp.GetRequiredService<ILoggerFactory>(),
-            sp.GetRequiredService<PoolFailures>()));
         services.AddSingleton(sp => new PooledAlertSubscribers(
             sp.GetRequiredService<ITypeScopes>(),
             sp.GetRequiredService<IPoolAssignments>(),
@@ -41,8 +33,6 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<IPooledAlertSubscribers>(sp => sp.GetRequiredService<PooledAlertSubscribers>());
-        services.AddSingleton<TriggerHostEndpoints>();
-        services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<TriggerHostEndpoints>());
         services.AddSingleton(sp => new CameraHostEndpoints(
             sp.GetRequiredService<HostEndpoints>(),
             sp.GetRequiredService<PooledHandles>()));

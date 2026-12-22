@@ -36,6 +36,9 @@ internal sealed class ScriptedObservers : IHostObservers
     public Task<IPoolHostObserver?> FindAsync(string? home, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public Task<LiveReplicas> LiveAsync(CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task<IReadOnlyDictionary<string, string>?> IncarnationsAsync(CancellationToken cancellationToken)
     {
         var unreadable = Unreadable;

@@ -43,12 +43,6 @@ public sealed class InvalidBlueprintRepositoryUrlException(string url, string? r
     public string? Reason { get; } = reason;
 }
 
-public sealed class BlueprintRepositorySyncInProgressException(Guid repoId)
-    : Exception($"Blueprint repository {repoId} cannot be synced now: another sync holds it, or this replica cannot take the cluster lock. Try again later.")
-{
-    public Guid RepositoryId { get; } = repoId;
-}
-
 public sealed class BlueprintInstallationNotFoundException(Guid installationId)
     : Exception($"Blueprint installation '{installationId}' was not found.")
 {

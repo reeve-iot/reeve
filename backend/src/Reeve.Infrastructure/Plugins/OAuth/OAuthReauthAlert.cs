@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -16,8 +15,6 @@ public sealed class OAuthReauthAlert(
 {
     public const string Code = "oauth.reauth_required";
 
-    private readonly ConcurrentDictionary<Guid, byte> unraised = new();
-
     public async Task RaiseAsync(Guid pluginInstanceId, CancellationToken cancellationToken)
     {
         try
@@ -30,32 +27,10 @@ public sealed class OAuthReauthAlert(
                 FixHint = "On the Plugins page, choose **Edit configuration** on this instance and sign in to the provider again. " +
                     "If the plugin offers no Edit configuration, remove the instance and add it again.",
             }, cancellationToken).ConfigureAwait(false);
-            unraised.TryRemove(pluginInstanceId, out _);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            unraised[pluginInstanceId] = 0;
-            logger.LogWarning(ex, "The re-authorisation alert of plugin instance {InstanceId} was not raised; the next refresh pass tries again.", pluginInstanceId);
-        }
-    }
-
-    public async Task RaiseOutstandingAsync(CancellationToken cancellationToken)
-    {
-        if (unraised.IsEmpty) return;
-        using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        foreach (var pluginInstanceId in unraised.Keys)
-        {
-            var stillFlagged = await db.PluginInstances.AnyAsync(p => p.Id == pluginInstanceId && p.RequiresReauth, cancellationToken)
-                .ConfigureAwait(false);
-            if (stillFlagged)
-            {
-                await RaiseAsync(pluginInstanceId, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                unraised.TryRemove(pluginInstanceId, out _);
-            }
+            logger.LogWarning(ex, "The re-authorisation alert of plugin instance {InstanceId} was not raised; the next attempt to refresh tries again.", pluginInstanceId);
         }
     }
 
@@ -63,7 +38,6 @@ public sealed class OAuthReauthAlert(
     {
         try
         {
-            unraised.TryRemove(pluginInstanceId, out _);
             await registries.Create(pluginInstanceId).ClearIssueAsync(Code, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)

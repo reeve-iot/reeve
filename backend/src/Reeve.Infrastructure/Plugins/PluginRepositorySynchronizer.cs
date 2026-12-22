@@ -4,7 +4,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
@@ -13,68 +12,21 @@ namespace Reeve.Infrastructure.Plugins;
 internal sealed partial class PluginRepositorySynchronizer(
     ReeveDbContext db,
     IAuditWriter auditWriter,
-    IClusterMutexProvider lockProvider,
     ISystemClock clock,
     Reeve.Application.Repositories.IOciArtifactClient ociClient,
     Reeve.Application.Repositories.IRepositoryCredentialStore credentialStore,
     ILogger<PluginRepositoryService> logger,
     RejectedOciTagMemo rejectedOciTags,
-    Reeve.Cluster.IReplicaPhase replicaPhase,
     PluginsOptions options,
-    TimeProvider time,
     PluginArtifactDownloader downloader,
     PluginAutoUpdateProcessor autoUpdates)
 {
-    public async Task SyncWithLockAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken, bool waitForLock = false)
+    internal const string SyncErrorCode = "sync_error";
+
+    public async Task SyncAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken)
     {
-        var lockKey = $"plugin-repo-sync:{repositoryId}";
-        IClusterMutex? handle = null;
-        try
-        {
-            handle = await lockProvider.TryAcquireAsync(lockKey, cancellationToken);
-            var logged = false;
-            while (handle == null && waitForLock)
-            {
-                if (replicaPhase.Current != Reeve.Cluster.ReplicaPhase.Serving)
-                {
-                    throw new PluginInstallFailedException(
-                        PluginInstallFailedException.ReplicaNotServingReason,
-                        "This replica is draining or fenced and cannot sync now. Try again.");
-                }
-
-                if (!logged)
-                {
-                    LogPluginSyncLockHeldWaiting(logger, lockKey);
-                    logged = true;
-                }
-
-                await Task.Delay(PluginInstallLocks.InstallLockPollInterval, time, cancellationToken);
-                handle = await lockProvider.TryAcquireAsync(lockKey, cancellationToken);
-            }
-
-            if (handle == null)
-            {
-                LogPluginSyncLockHeldSkipping(logger, lockKey);
-                return;
-            }
-
-            await SyncInternalAsync(repositoryId, actorUserId, cancellationToken, handle.Lost);
-            if (handle.Lost.IsCancellationRequested)
-            {
-                LogPluginSyncLockLost(logger, lockKey);
-                if (waitForLock) PluginOperationAbandonedException.ThrowIfLost("saving the sync", handle.Lost);
-                return;
-            }
-
-            await autoUpdates.ProcessAutoUpdateSubscriptionsAsync(repositoryId, cancellationToken, handle.Lost);
-        }
-        finally
-        {
-            if (handle != null)
-            {
-                await handle.DisposeAsync();
-            }
-        }
+        await SyncReleasesAsync(repositoryId, actorUserId, cancellationToken);
+        await autoUpdates.ProcessAutoUpdateSubscriptionsAsync(repositoryId, cancellationToken);
     }
 
     private async Task MarkIndexYankedReleasesAsync(PluginRepository repo, CancellationToken cancellationToken)
@@ -96,52 +48,31 @@ internal sealed partial class PluginRepositorySynchronizer(
             ? AutoUpdateMatcher.Compare(a, b) > 0
             : string.CompareOrdinal(candidate, currentBest) > 0;
 
-    public async Task SyncInternalAsync(
-        Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken, CancellationToken syncLockLost = default)
+    private async Task SyncReleasesAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken)
     {
-        var repo = await db.PluginRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken);
-        if (repo == null)
-        {
-            logger.LogWarning("Plugin sync: repo {RepoId} disappeared mid-flight.", repositoryId);
-            return;
-        }
+        var repo = await db.PluginRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken)
+            ?? throw new PluginInstallFailedException(PluginRepositoryService.RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
 
         var beforeCount = await db.PluginRepositoryReleases.CountAsync(r => r.RepositoryId == repo.Id, cancellationToken);
         var startedAt = clock.UtcNow;
         var walk = new SyncWalk { InstalledVersions = await RetiredSignatureRelevance.InstalledVersionsAsync(db, repo.Id, cancellationToken) };
-        var carried = UnsavedWork.Mark(db);
 
         try
         {
             if (repo.Provider == PluginRepositoryProvider.Oci)
             {
-                await SyncOciReleasesAsync(repo, walk, syncLockLost, cancellationToken);
+                await SyncOciReleasesAsync(repo, walk, cancellationToken);
             }
             else
             {
-                await SyncProviderReleasesAsync(repo, walk, syncLockLost, cancellationToken);
-            }
-
-            if (syncLockLost.IsCancellationRequested)
-            {
-                carried.DiscardSince(db);
-                LogPluginSyncRepoLockLost(logger, repo.Slug);
-                return;
+                await SyncProviderReleasesAsync(repo, walk, cancellationToken);
             }
 
             await RecordSyncAsync(repo, actorUserId, walk, beforeCount, startedAt, cancellationToken);
         }
         catch (Exception ex)
         {
-            var cancelled = cancellationToken.IsCancellationRequested;
-            if (syncLockLost.IsCancellationRequested)
-            {
-                carried.DiscardSince(db, repo);
-                logger.LogWarning(ex, "Plugin sync: repo {Slug} failed after its lock was lost; nothing recorded.", repo.Slug);
-                throw;
-            }
-
-            await RecordSyncFailureAsync(repo, actorUserId, ex, cancelled);
+            await RecordSyncFailureAsync(repo, actorUserId, ex, cancelled: cancellationToken.IsCancellationRequested);
             throw;
         }
     }
@@ -178,7 +109,7 @@ internal sealed partial class PluginRepositorySynchronizer(
     {
         var reason = ex is PluginInstallFailedException pife ? pife.Reason
             : cancelled ? "sync_cancelled"
-            : "sync_error";
+            : SyncErrorCode;
         var message = cancelled
             ? "Sync did not finish: it was cancelled before the release walk completed. Any releases listed below may be incomplete."
             : ex.Message;
@@ -217,7 +148,7 @@ internal sealed partial class PluginRepositorySynchronizer(
     }
 
     private async Task SyncProviderReleasesAsync(
-        PluginRepository repo, SyncWalk walk, CancellationToken syncLockLost, CancellationToken cancellationToken)
+        PluginRepository repo, SyncWalk walk, CancellationToken cancellationToken)
     {
         var provider = downloader.ResolveProvider(repo.Provider);
         var token = PluginArtifactDownloader.TokenFor(
@@ -227,8 +158,6 @@ internal sealed partial class PluginRepositorySynchronizer(
 
         foreach (var release in releases)
         {
-            if (syncLockLost.IsCancellationRequested) break;
-
             var version = release.Version;
             if (string.IsNullOrWhiteSpace(version)) continue;
 
@@ -341,7 +270,7 @@ internal sealed partial class PluginRepositorySynchronizer(
         RepublishedReleasesWarned = new();
 
     private async Task SyncOciReleasesAsync(
-        PluginRepository repo, SyncWalk walk, CancellationToken syncLockLost, CancellationToken cancellationToken)
+        PluginRepository repo, SyncWalk walk, CancellationToken cancellationToken)
     {
         var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
 
@@ -364,7 +293,7 @@ internal sealed partial class PluginRepositorySynchronizer(
 
         try
         {
-            await WalkOciTagsAsync(new OciTagWalk(repo, token, indexDigests, walk), ordered, syncLockLost, cancellationToken);
+            await WalkOciTagsAsync(new OciTagWalk(repo, token, indexDigests, walk), ordered, cancellationToken);
             await WithdrawReleasesTheIndexDoesNotOfferAsync(repo, indexDigests, cancellationToken);
         }
         finally
@@ -390,12 +319,10 @@ internal sealed partial class PluginRepositorySynchronizer(
     }
 
     private async Task WalkOciTagsAsync(
-        OciTagWalk oci, IEnumerable<string> ordered, CancellationToken syncLockLost, CancellationToken cancellationToken)
+        OciTagWalk oci, IEnumerable<string> ordered, CancellationToken cancellationToken)
     {
         foreach (var tag in ordered)
         {
-            if (syncLockLost.IsCancellationRequested) break;
-
             var version = tag.TrimStart('v', 'V');
             if (!await WalkOciTagAsync(oci, tag, version, cancellationToken)) continue;
 
@@ -539,18 +466,6 @@ internal sealed partial class PluginRepositorySynchronizer(
         if (existing is not null)
             db.PluginRepositoryReleases.Remove(existing);
     }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: another worker holds {LockKey}; waiting to run this pass after it.")]
-    private static partial void LogPluginSyncLockHeldWaiting(ILogger logger, string lockKey);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: another worker holds {LockKey}; skipping.")]
-    private static partial void LogPluginSyncLockHeldSkipping(ILogger logger, string lockKey);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: {LockKey} was lost; the next trigger redoes the pass.")]
-    private static partial void LogPluginSyncLockLost(ILogger logger, string lockKey);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: repo {Slug} stopped before saving its walk, its lock was lost.")]
-    private static partial void LogPluginSyncRepoLockLost(ILogger logger, string slug);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin sync: repo {Slug} synced in {Ms}ms; releases {Before}→{After}.")]
     private static partial void LogPluginSyncRepoSynced(ILogger logger, string slug, double ms, int before, int after);

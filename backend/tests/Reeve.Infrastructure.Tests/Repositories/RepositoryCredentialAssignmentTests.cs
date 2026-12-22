@@ -50,14 +50,14 @@ public sealed class RepositoryCredentialAssignmentTests : IDisposable
     private WidgetRepositoryService Widgets() => new(
         db, Substitute.For<IAuditWriter>(), new FixedClock(), httpClientFactory: null!, objectStorageProvider: null!, HostPolicy(),
         credentialStore: null!, ociClient: null!, Guard(), new NullRecorder(), Substitute.For<IFeatureConfig<IndexesConfig>>(),
-        Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+        Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, repositorySyncs: null!);
 
     private BlueprintRepositoryService Blueprints() => new(
         db, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, Substitute.For<IAuditWriter>(), new FixedClock(), httpClientFactory: null!,
         bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
         HostPolicy(), credentialStore: null!, Guard(), new NullRecorder(),
-        scopeFactory: null!, Substitute.For<Reeve.Cluster.IChangeLog>(), Substitute.For<IFeatureConfig<IndexesConfig>>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, blockRegistry: null!, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+        scopeFactory: null!, Substitute.For<Reeve.Cluster.IChangeLog>(), Substitute.For<IFeatureConfig<IndexesConfig>>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, blockRegistry: null!, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
 
     public static TheoryData<Guid> Unassignable => new()
     {

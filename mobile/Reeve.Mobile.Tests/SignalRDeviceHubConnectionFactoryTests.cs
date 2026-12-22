@@ -11,6 +11,26 @@ public class SignalRDeviceHubConnectionFactoryTests
     [Fact]
     public async Task FirstRequestIsTheWebSocketUpgradeCarryingTheSessionCookie()
     {
+        var (head, _) = await StartAgainstAsync("404 Not Found");
+
+        head[0].Should().Be("GET /hubs/devices HTTP/1.1", "a negotiate would be a POST to /hubs/devices/negotiate");
+        head.Should().Contain(line => line.Equals("Upgrade: websocket", StringComparison.OrdinalIgnoreCase));
+        head.Should().Contain(line => line.StartsWith("Cookie:", StringComparison.OrdinalIgnoreCase)
+            && line.Contains("reeve_session=session-value"), "the backend authenticates the hub by the session cookie");
+    }
+
+    [Theory]
+    [InlineData("401 Unauthorized", true)]
+    [InlineData("503 Service Unavailable", false)]
+    public async Task OnlyA401AnswerIsReportedAsARefusedSession(string answer, bool refused)
+    {
+        var (_, error) = await StartAgainstAsync(answer);
+
+        (error is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized }).Should().Be(refused);
+    }
+
+    private static async Task<(string[] Head, Exception Error)> StartAgainstAsync(string answer)
+    {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         try
@@ -27,14 +47,11 @@ public class SignalRDeviceHubConnectionFactoryTests
             {
                 head = await ReadRequestHeadAsync(client.GetStream(), timeout.Token);
                 await client.GetStream().WriteAsync(
-                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), timeout.Token);
+                    Encoding.ASCII.GetBytes($"HTTP/1.1 {answer}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), timeout.Token);
             }
 
-            await FluentActions.Awaiting(() => start).Should().ThrowAsync<Exception>();
-            head[0].Should().Be("GET /hubs/devices HTTP/1.1", "a negotiate would be a POST to /hubs/devices/negotiate");
-            head.Should().Contain(line => line.Equals("Upgrade: websocket", StringComparison.OrdinalIgnoreCase));
-            head.Should().Contain(line => line.StartsWith("Cookie:", StringComparison.OrdinalIgnoreCase)
-                && line.Contains("reeve_session=session-value"), "the backend authenticates the hub by the session cookie");
+            var error = await FluentActions.Awaiting(() => start).Should().ThrowAsync<Exception>();
+            return (head, error.Which);
         }
         finally
         {

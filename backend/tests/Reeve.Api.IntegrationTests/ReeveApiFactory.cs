@@ -219,6 +219,9 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 services.Remove(siloHost);
             }
 
+            services.RemoveAll<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>();
+            services.AddSingleton<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs, InProcessRepositorySyncs>();
+
             services.Configure<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckServiceOptions>(options =>
             {
                 foreach (var siloCheck in options.Registrations.Where(registration => registration.Name == "backend-silo").ToList())

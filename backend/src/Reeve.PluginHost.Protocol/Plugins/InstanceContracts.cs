@@ -22,8 +22,6 @@ public static class InstanceContracts
     public const string CameraPlaneIngest = "camera.plane-ingest";
     public const string AdapterTelemetry = "adapter.telemetry";
     public const string AdapterDataFrames = "adapter.data-frames";
-    public const string Observation = "adapter.observation";
-    public const string ObservationCheckpoints = "adapter.observation-checkpoints";
     public const string Drain = "drain";
 
     public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
@@ -48,8 +46,6 @@ public static class InstanceContracts
         CameraPlaneIngest,
         AdapterTelemetry,
         AdapterDataFrames,
-        Observation,
-        ObservationCheckpoints,
         Drain,
     };
 }

@@ -12,7 +12,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Blueprints;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Auditing;
@@ -117,7 +116,7 @@ public sealed class BlueprintSyncRejectionAuditTests
 
         var sync = await Record.ExceptionAsync(
             () => service.SyncRepositoryAsync(OwnerUserId, repo.Id, cancellationToken: CancellationToken.None));
-        sync.Should().BeOfType<InvalidBlueprintManifestException>(
+        sync.Should().BeOfType<RepositorySyncFailedException>(
             "the manual sync surfaces the rejection to the caller rather than swallowing it");
 
         using var observer = OpenContext(connectionString);
@@ -204,19 +203,16 @@ public sealed class BlueprintSyncRejectionAuditTests
 
         var serviceProvider = Substitute.For<IServiceProvider>();
         WorkflowContextForTests.ServedBy(serviceProvider, db);
-        serviceProvider.GetService(typeof(BlueprintRepositoryService)).Returns(service);
-        serviceProvider.GetService(typeof(IObjectStorageProvider)).Returns(provider);
+        serviceProvider.GetService(typeof(Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs)).Returns(new DirectRepositorySyncs(() => service));
 
         var scope = Substitute.For<IServiceScope>();
         scope.ServiceProvider.Returns(serviceProvider);
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         scopeFactory.CreateScope().Returns(scope);
 
-        var safeMode = Substitute.For<ISafeModeState>();
-        safeMode.IsActive.Returns(false);
 
         return new BlueprintRepositorySyncRunner(
-            scopeFactory, safeMode, NullLogger<BlueprintRepositorySyncRunner>.Instance);
+            scopeFactory, NullLogger<BlueprintRepositorySyncRunner>.Instance);
     }
 
     private static BlueprintRepositoryService BuildService(
@@ -243,7 +239,7 @@ public sealed class BlueprintSyncRejectionAuditTests
             Substitute.For<IRepositoryCredentialStore>(),
             new SsrfGuard(Options.Create(new SsrfGuardOptions()), NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None),
             Substitute.For<IBlockedEgressRecorder>(),
-            BlueprintAuditScopeFactory.ServingWriter(scopedWriter, () => service), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+            BlueprintAuditScopeFactory.ServingWriter(scopedWriter), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true), repositorySyncs: new DirectRepositorySyncs(() => service), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
         return service;
     }
 

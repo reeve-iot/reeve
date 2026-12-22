@@ -7,7 +7,6 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Workflows;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
@@ -189,7 +188,7 @@ public sealed class TriggerArmAlertsTests
         var reloader = TestTriggerSync.Reloader();
         var runner = new TriggerSyncRunner(
             scopes, _registry, Substitute.For<IWorkflowEngine>(), reloader,
-            new SafeModeState(false, null), NullLogger<TriggerSyncRunner>.Instance,
+            NullLogger<TriggerSyncRunner>.Instance,
             TestTriggerRunDispatcher.Unstarted(), TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), _time, new ReplicaEligibility(),

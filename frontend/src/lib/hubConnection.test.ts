@@ -5,6 +5,7 @@ import type { AddressInfo, Socket } from 'node:net'
 import { http, HttpResponse, passthrough } from 'msw'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server as msw } from '../test/server'
+import { createRestartLoop } from './hubConnection'
 
 vi.doUnmock('@microsoft/signalr')
 
@@ -95,5 +96,66 @@ describe('hubConnectionBuilder', () => {
 
     expect(negotiations).toEqual(['/hubs/devices/negotiate'])
     expect(hub.upgrades).toEqual([])
+  })
+})
+
+describe('createRestartLoop', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('keeps trying at the same pace however long the outage lasts', () => {
+    const restart = vi.fn(() => loop.schedule())
+    const loop = createRestartLoop(restart)
+
+    loop.schedule()
+    vi.advanceTimersByTime(4_999)
+    expect(restart).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(3_600_000)
+
+    expect(restart.mock.calls.length).toBeGreaterThanOrEqual(600)
+    expect(restart.mock.calls.length).toBeLessThanOrEqual(720)
+    loop.cancel()
+  })
+
+  it('restarts at once when the browser is back online, and only once for that outage', () => {
+    const restart = vi.fn()
+    const loop = createRestartLoop(restart)
+
+    loop.schedule()
+    window.dispatchEvent(new Event('online'))
+    expect(restart).toHaveBeenCalledTimes(1)
+
+    window.dispatchEvent(new Event('online'))
+    vi.advanceTimersByTime(60_000)
+    expect(restart).toHaveBeenCalledTimes(1)
+  })
+
+  it('arms one restart at a time', () => {
+    const restart = vi.fn()
+    const loop = createRestartLoop(restart)
+
+    loop.schedule()
+    loop.schedule()
+    vi.advanceTimersByTime(60_000)
+
+    expect(restart).toHaveBeenCalledTimes(1)
+  })
+
+  it('restarts nothing once cancelled', () => {
+    const restart = vi.fn()
+    const loop = createRestartLoop(restart)
+
+    loop.schedule()
+    loop.cancel()
+    loop.schedule()
+    window.dispatchEvent(new Event('online'))
+    vi.advanceTimersByTime(60_000)
+
+    expect(restart).not.toHaveBeenCalled()
   })
 })

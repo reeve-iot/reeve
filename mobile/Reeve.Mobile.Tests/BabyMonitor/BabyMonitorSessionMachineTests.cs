@@ -729,7 +729,7 @@ public sealed class BabyMonitorSessionMachineTests
         d.S.Loss.Should().BeNull("a health message is not the source of camera faults");
 
         var all = d.Beat(d.State(health: ["camera-offline"]));
-        d.S.Loss!.Kind.Should().Be(LossKind.CameraHealth);
+        d.S.Loss!.Kind.Should().Be(LossKind.CameraOffline);
         Rings(all).Should().BeEmpty();
         d.Beat(d.State(health: ["camera-offline"]));
         d.S.Loss.Should().NotBeNull("the fault still holds");
@@ -757,7 +757,7 @@ public sealed class BabyMonitorSessionMachineTests
         d.Beat(d.State(health: ["camera-offline"], episode: d.Episode(Guid.NewGuid())));
 
         d.S.Phase.Should().Be(MonitorPhase.Alarming);
-        d.S.Loss!.Kind.Should().Be(LossKind.CameraHealth);
+        d.S.Loss!.Kind.Should().Be(LossKind.CameraOffline);
     }
 
     [Fact]
@@ -1312,7 +1312,7 @@ public sealed class BabyMonitorSessionMachineTests
     }
 
     [Fact]
-    public void Over_a_night_of_failures_nothing_rings_and_only_a_detection_does()
+    public void Over_a_night_of_failures_the_phone_rings_once_and_a_detection_still_rings()
     {
         var d = new MachineDriver();
         d.Run();
@@ -1327,7 +1327,7 @@ public sealed class BabyMonitorSessionMachineTests
         rings.AddRange(Rings(d.Send(new DeadManFired())));
         rings.AddRange(Rings(d.RunUntil(d.Now + TimeSpan.FromMinutes(20), calm)));
 
-        rings.Should().BeEmpty();
+        rings.Should().ContainSingle().Which.Kind.Should().Be(RingKind.Lost);
         var episode = Guid.NewGuid();
         Rings(d.Beat(d.State(d.Episode(episode)))).Should().ContainSingle().Which.Kind.Should().Be(RingKind.Episode);
     }
@@ -1356,7 +1356,7 @@ public sealed class BabyMonitorSessionMachineTests
         var same = d.Beat(d.State(d.Episode(episode, 2)));
         Rings(same).Should().BeEmpty();
         d.S.Heard!.EpisodeId.Should().Be(episode);
-        BabyMonitorPresentation.Alarm(d.S, 1, DateTimeOffset.UnixEpoch).Should().NotBeNull();
+        BabyMonitorPresentation.HasAlarm(d.S).Should().BeTrue();
 
         Notices(d.Beat(d.State(d.Episode(episode, 3))), NoticeKind.Unanswered).Should().ContainSingle();
         Rings(d.Beat(d.State(d.Episode(Guid.NewGuid())))).Should().ContainSingle();
@@ -1454,7 +1454,7 @@ public sealed class BabyMonitorSessionMachineTests
         d.S.Loss!.Kind.Should().Be(LossKind.NoServer);
 
         d.Beat(d.State(health: ["camera-offline"]));
-        d.S.Loss!.Kind.Should().Be(LossKind.CameraHealth);
+        d.S.Loss!.Kind.Should().Be(LossKind.CameraOffline);
         d.S.Loss.Alerts.Should().BeTrue("camera health was not latched");
 
         d.Send(new StopRequested(StopReason.User));
@@ -1491,5 +1491,167 @@ public sealed class BabyMonitorSessionMachineTests
         var fx = d.Beat();
 
         fx.OfType<ContactSucceeded>().Should().ContainSingle("the dead man re-arms on every contact, including the first one after a failure");
+    }
+
+    private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
+
+    private static Func<MonitorEffect, MonitorInput?> Faulty(MachineDriver d, params string[] health) => d.OkBeats(() => d.State(health: health));
+
+    private static MachineDriver InALossRing()
+    {
+        var d = new MachineDriver();
+        d.Run();
+        d.Beat(d.State(health: [BabyMonitorReasons.NotListening]));
+        d.RunUntil(d.S.Loss!.Since + 5 * Minute, Faulty(d, BabyMonitorReasons.NotListening));
+        d.S.Ring!.Kind.Should().Be(RingKind.Lost);
+        return d;
+    }
+
+    [Fact]
+    public void Monitoring_broken_for_five_minutes_rings_once_and_not_a_second_earlier()
+    {
+        var d = new MachineDriver();
+        d.Run();
+        d.Beat(d.State(health: [BabyMonitorReasons.NotListening]));
+        var since = d.S.Loss!.Since;
+
+        Rings(d.RunUntil(since + 5 * Minute - Second, Faulty(d, BabyMonitorReasons.NotListening))).Should().BeEmpty();
+        var ring = Rings(d.RunUntil(since + 5 * Minute, Faulty(d, BabyMonitorReasons.NotListening))).Should().ContainSingle().Subject;
+
+        ring.Kind.Should().Be(RingKind.Lost);
+        ring.EpisodeId.Should().BeNull();
+        d.S.Phase.Should().Be(MonitorPhase.ConnectionLost, "the room is not watched while the phone says so aloud");
+        Rings(d.RunUntil(since + 60 * Minute, Faulty(d, BabyMonitorReasons.NotListening))).Should().BeEmpty("one loss gives one ring");
+    }
+
+    [Theory]
+    [InlineData(ApiOutcomeKind.Unavailable)]
+    [InlineData(ApiOutcomeKind.Unauthorized)]
+    public void A_server_that_never_answers_the_start_rings_too(ApiOutcomeKind failure)
+    {
+        var d = new MachineDriver();
+        d.Start();
+
+        var fx = d.RunUntil(d.Now + d.T.LinkLossAfter + 5 * Minute, MachineDriver.Failing(failure));
+
+        Rings(fx).Should().ContainSingle().Which.Kind.Should().Be(RingKind.Lost);
+    }
+
+    [Fact]
+    public void A_loss_whose_cause_changes_on_the_way_still_rings_five_minutes_after_it_began()
+    {
+        var d = new MachineDriver();
+        d.Run();
+        d.Beat(d.State(health: [BabyMonitorReasons.NotListening]));
+        var since = d.S.Loss!.Since;
+
+        var fx = d.RunUntil(since + 2 * Minute, Faulty(d, BabyMonitorReasons.NoPicture));
+        d.S.Loss!.Kind.Should().Be(LossKind.NoPicture);
+        fx.AddRange(d.RunUntil(since + 4 * Minute, MachineDriver.Failing(ApiOutcomeKind.Unavailable)));
+        d.S.Loss!.Kind.Should().Be(LossKind.NoServer);
+        Rings(fx).Should().BeEmpty();
+
+        Rings(d.RunUntil(since + 5 * Minute, MachineDriver.Failing(ApiOutcomeKind.Unavailable))).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Four_minutes_of_broken_monitoring_do_not_ring()
+    {
+        var d = new MachineDriver();
+        d.Run();
+        var fx = d.RunUntil(d.Now + 4 * Minute, Faulty(d, BabyMonitorReasons.CameraOffline));
+
+        fx.AddRange(d.RunUntil(d.Now + 10 * Minute, d.OkBeats()));
+
+        Rings(fx).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_phone_set_to_never_ring_for_broken_monitoring_does_not()
+    {
+        var d = new MachineDriver { T = MonitorTimings.Default with { LossRingAfter = null } };
+        d.Run();
+
+        Rings(d.RunUntil(d.Now + 60 * Minute, MachineDriver.Failing(ApiOutcomeKind.Unavailable))).Should().BeEmpty();
+
+        d.S.Loss.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_loss_ring_ends_after_twenty_seconds_or_as_soon_as_monitoring_is_back()
+    {
+        var capped = InALossRing();
+        var startedAt = capped.Now;
+        capped.RunUntil(startedAt + 19 * Second, Faulty(capped, BabyMonitorReasons.NotListening));
+        capped.S.Ring.Should().NotBeNull();
+        capped.RunUntil(startedAt + 20 * Second, Faulty(capped, BabyMonitorReasons.NotListening));
+        capped.S.Ring.Should().BeNull();
+
+        var recovered = InALossRing();
+        recovered.Beat(recovered.State());
+        recovered.S.Ring.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_detection_during_a_loss_ring_replaces_it_and_the_loss_does_not_ring_again()
+    {
+        var d = InALossRing();
+        var episode = Guid.NewGuid();
+
+        Rings(d.Receive(d.Message(BabyMonitorMessageKinds.Alert, episode, 1))).Should().ContainSingle().Which.Kind.Should().Be(RingKind.Episode);
+
+        d.S.Ring!.Kind.Should().Be(RingKind.Episode);
+        d.S.Phase.Should().Be(MonitorPhase.Alarming);
+        var later = d.RunUntil(d.Now + 5 * Minute, d.OkBeats(() => d.State(d.Episode(episode), health: [BabyMonitorReasons.NotListening])));
+        Rings(later).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_loss_that_becomes_due_while_an_alarm_rings_waits_until_the_alarm_is_over()
+    {
+        var d = new MachineDriver();
+        d.Run();
+        d.Beat(d.State(health: [BabyMonitorReasons.NoPicture]));
+        var since = d.S.Loss!.Since;
+        var episode = Guid.NewGuid();
+        d.RunUntil(since + 5 * Minute - 10 * Second, Faulty(d, BabyMonitorReasons.NoPicture));
+        d.Receive(d.Message(BabyMonitorMessageKinds.Alert, episode, 1));
+        Func<BabyMonitorStateResponse> crying = () => d.State(d.Episode(episode), health: [BabyMonitorReasons.NoPicture]);
+
+        Rings(d.RunUntil(since + 5 * Minute + 10 * Second, d.OkBeats(crying))).Should().BeEmpty();
+        d.S.Ring!.Kind.Should().Be(RingKind.Episode);
+
+        Rings(d.Send(new AcknowledgeRequested(episode))).Should().ContainSingle().Which.Kind.Should().Be(RingKind.Lost);
+    }
+
+    [Fact]
+    public void Ok_during_a_loss_ring_silences_it_and_answers_no_episode()
+    {
+        var d = InALossRing();
+        d.Send(new AcknowledgeRequested(null)).OfType<PostAcknowledge>().Should().BeEmpty();
+        d.S.Ring.Should().BeNull();
+
+        var open = InALossRing();
+        var episode = Guid.NewGuid();
+        open.Receive(open.Message(BabyMonitorMessageKinds.Acknowledged, episode));
+        open.S.Ring!.Kind.Should().Be(RingKind.Lost);
+        open.Send(new AcknowledgeRequested(episode)).OfType<PostAcknowledge>().Should().BeEmpty();
+        open.S.Ring.Should().BeNull();
+        open.S.AckLocal.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_new_loss_rings_again_only_after_ten_minutes_without_a_loss()
+    {
+        var d = InALossRing();
+        d.RunUntil(d.Now + Minute, Faulty(d, BabyMonitorReasons.NotListening));
+        d.Beat(d.State());
+        d.RunUntil(d.Now + 3 * Minute, d.OkBeats());
+
+        Rings(d.RunUntil(d.Now + 8 * Minute, Faulty(d, BabyMonitorReasons.CameraOffline))).Should().BeEmpty("the ring of ten minutes ago still stands for it");
+
+        d.Beat(d.State());
+        d.RunUntil(d.Now + d.T.ProblemLatchClearAfter, d.OkBeats());
+        Rings(d.RunUntil(d.Now + 8 * Minute, Faulty(d, BabyMonitorReasons.CameraOffline))).Should().ContainSingle();
     }
 }
