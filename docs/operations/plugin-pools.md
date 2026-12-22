@@ -122,7 +122,9 @@ The name of a pool on the Pools tab opens its page (`/app/admin/plugin-pools/<id
 `integrations.manage`. It shows the pool's open alerts, how many replicas are active of the configured count, the
 instances by state and the build the replicas run, with a note when they run different builds. Each replica is listed
 with its host name, its state, when it started, and under it the instances that run on it with their state, health and
-fault. A replica is `Active`, `Not responding` (still listed as active, but silent for longer than the freshness bound),
+fault. An instance whose start failed also shows how many starts have failed and when the next try is due; the count
+starts again after a successful start, after a start by an operator and after a new configuration. A refused instance
+shows neither, because it is not tried again by itself. A replica is `Active`, `Not responding` (still listed as active, but silent for longer than the freshness bound),
 `Joining`, `Stopping` or `Gone`. A gone replica is listed only while the pool lists fewer replicas than it is set to run,
 newest first, at most as many as are missing. Below the replicas the page lists the instances placed on none of them and
 the types assigned to the pool that have no instance. The page also has the pool's actions.
