@@ -52,14 +52,13 @@ provider in `Managed:Oidc:Providers` and the `SecretKey` of every provider in `M
 Reference syntax and provider setup are in [external secret providers](#external-secret-providers) below.
 
 `--migrate-only` reads the database password, the bootstrap password and the Data Protection KEKs when set. The JWT signing key and the
-OIDC state signing key are required by a serving replica, which refuses to start without them; the
-migration job does not read them, and the chart's db-migrate Job mounts neither.
+OIDC state signing key are required by a serving replica, which refuses to start without them; `--migrate-only` does
+not read them.
 
 ## External secret providers
 
 A provider is declared as indexed `SecretProviders` configuration; the chart renders it from its
-`secretProviders` list ([Helm chart values](#helm-chart-values)) and adds it to both the backend pod and
-the database migration Job. Provider parameters are ordinary configuration values and cannot use `X_REF`;
+`secretProviders` list ([Helm chart values](#helm-chart-values)) and adds it to the backend pod. Provider parameters are ordinary configuration values and cannot use `X_REF`;
 authentication credentials use provider-specific `__File` keys. The chart mounts provider credentials from
 named Kubernetes Secrets; it accepts no generic `file`, `externalSecret` or `ref` source for them, because
 the shared secret-source helper is for Reeve settings. A CA bundle is either inline PEM or a PEM file path;
@@ -116,12 +115,10 @@ part in start-up resolution.
 
 For `kubernetes` auth, Helm projects a ServiceAccount token with the configured audience and passes its
 path. The same login works against OpenBao's JWT auth mount: both endpoints accept `role` and `jwt` at
-`auth/<mount>/login`. The provider role must bind both identities, the backend's
-`system:serviceaccount:<namespace>:<fullname>` and the migration Job's
-`system:serviceaccount:<namespace>:<fullname>-db-migrate` (`<fullname>` is the release name after the chart's
-naming rules). An OpenBao JWT role uses `type: jwt`, `user_claim: sub`, `bound_claims.sub` containing both
-subjects and `bound_audiences` set to the token audience, and needs read/list policies for both logins. To
-use one identity, set `databaseMigration.serviceAccountName` to the backend's `serviceAccount.name`. For
+`auth/<mount>/login`. The provider role must bind the backend's identity,
+`system:serviceaccount:<namespace>:<fullname>` (`<fullname>` is the release name after the chart's naming rules, or the
+name in `serviceAccount.name`). An OpenBao JWT role uses `type: jwt`, `user_claim: sub`, `bound_claims.sub` with that
+subject and `bound_audiences` set to the token audience, and needs a read/list policy. For
 `approle`, the role and secret ids come from the named Secret keys mounted as files; for `token`,
 `auth.token.existingSecret` names the token Secret and key. A token sink change is picked up on the next
 read or maintenance tick.
@@ -246,10 +243,10 @@ every hosted service's start. The watchdog's clock stops while start-up waits fo
 The paused waits run inside the host's start, so `Hosting:StartupTimeoutSeconds` has to hold the Redis wait
 and the cluster join together; start-up refuses a `Redis:StartupWaitSeconds` not at least 10 s below it.
 `Hosting:StartupTimeoutSeconds` counts from the host's start, but the
-chart's `startupProbe` (about 420 s) counts from the container's, so the probe also has to hold everything
-before the host starts (the Postgres wait, option checks, the database steps, the key ring, the workload
-engine). With the chart's migration Job that is a few seconds; a replica that migrates on start can spend up
-to 2 minutes on the migration lock alone, so raise the probe for it. An excluded wait that runs out is a
+chart's `startupProbe` (about 30 minutes) counts from the container's, so the probe also has to hold everything
+before the host starts (the Postgres wait, option checks, the migrations, the key ring, the workload
+engine). Its length is for the migrations: the replica that migrates must not be killed in the middle of one, and the
+others wait up to 2 minutes for the migration lock. An excluded wait that runs out is a
 counted failed boot, except the Postgres wait: the failure streak lives in Postgres, so a boot that ends
 because Postgres never answered cannot be recorded, and safe mode, which only withholds plugins, would not
 cure it anyway. The process logs each retry and exits 75 for the restart policy or the kubelet to try again.
@@ -279,7 +276,7 @@ at render time for this reason; a value passed through `backend.extraEnv` goes a
 | `ConnectionStrings:ReplicaDatabase` | unset | Optional read-replica connection (for a CloudNativePG cluster, its `-ro` Service). Unset or empty, the read context falls back to the primary and shares its pool. The read context stays read-only even when its endpoint is the primary |
 | `Database:Startup:RunMigrationsOnStartup` | `true` | Applies pending migrations at boot, then seeds reference data. Set `false` on serving replicas and run a separate `--migrate-only` job instead |
 | `Database:StartupWaitSeconds` | `90` | How long start-up, the migrate-only job included, keeps retrying a Postgres it cannot reach. 0-600, 0 tries once. Retries run first, 2 s after each failed connect, with a line on standard error per try. Only a transient failure is retried: a refused, reset or timed-out connection, or SQLSTATE class `08`, `57P01`-`57P03` or `53300`. A wrong password, a TLS failure or a missing database ends the wait at once. Expiry exits 75 and does not count toward safe mode. The operator commands (`--cluster-skip`, `--cluster-floor`, `--compilation-sweep`) do not wait. The chart renders it from `backend.postgresStartupWaitSeconds` |
-| `Database:CommandTimeoutSeconds` | `30` | Command timeout of the EF contexts. The schema migrations at boot and in the migration Job run without a command timeout, so a migration that rebuilds an index on a large table is not cancelled. Range 1-600. |
+| `Database:CommandTimeoutSeconds` | `30` | Command timeout of the EF contexts. The schema migrations at boot and with `--migrate-only` run without a command timeout, so a migration that rebuilds an index on a large table is not cancelled. Range 1-600. |
 | `Database:Pool:MaxSize` | `20` | Connection pool size per replica |
 | `Database:Pool:ConnectionTimeoutSeconds` | `15` | How long a caller waits for a pool slot before Npgsql throws. The [concurrency limiter](#redis-rate-limiting-and-shedding) should shed load before this triggers |
 | `Database:ReplicaPool:MaxSize` | `Database:Pool:MaxSize` | Pool of the read-replica context, its own pool against the replica host. Used only when `ConnectionStrings:ReplicaDatabase` is set |
@@ -1195,7 +1192,7 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.secret-providers-agent.yml` | An OpenBao Agent (`openbao/openbao:2.7.3`) that renders the database password into a tmpfs file the backend reads with `_FILE`, with AppRole credentials and CA setup (`secrets-providers/agent.hcl`, `postgres-password.ctmpl`) |
 | `docker-compose.multi.secret-providers.yml`, `docker-compose.multi.secret-providers-agent.yml` | The same two for every replica of the multi-replica overlay |
 | `docker-compose.test.yml` | Backing services for the integration tests |
-| `docker-compose.e2e.yml`, `docker-compose.roll.yml` | End-to-end and rolling-update test harnesses. `docker-compose.e2e.yml` shows a working example of a plain-HTTP registry (`host:port` in both `Repositories:AllowedHosts` and `Repositories:PlainHttpRegistries`) |
+| `docker-compose.e2e.yml` | The end-to-end test harness. It shows a working example of a plain-HTTP registry (`host:port` in both `Repositories:AllowedHosts` and `Repositories:PlainHttpRegistries`) |
 
 The multi-replica overlay unwinds two forwarded hops. No
 replica has the Docker socket; do not add the Docker workloads overlay to it. Its `backend2` and `backend3` use their
@@ -1223,7 +1220,7 @@ Moving these values to a secret store is in [secrets](secrets.md).
 |---|---|
 | `timescaledb` | `timescale/timescaledb:2.32.1-pg18`. `PGDATA=/var/lib/postgresql/data/pgdata`, because PostgreSQL 18 refuses the volume root as its data directory. `max_connections=100` (raise it together with both pools) and `shared_buffers=128MB`. Memory limit 512 MiB, stop grace 1 minute |
 | `redis` | `redis:8.12.0-alpine`. RDB snapshots (`save 900 1`, `save 300 10`) and an append-only file synced every second; `maxmemory 256mb` with `noeviction`, which the backend requires |
-| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, `Plugins__CustomPluginsDirectory=/var/lib/reeve/plugins` on the `reeve-plugins` volume, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 214s`, which is `Hosting__ShutdownTimeoutSeconds` (204) plus 10 s. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
+| `backend` | Built from the repository root (the build uses central package management). `ASPNETCORE_URLS=http://+:8080`, `Redis__ConnectionString=redis:6379,abortConnect=false`, the variables above, `Plugins__CustomPluginsDirectory=/var/lib/reeve/plugins` on the `reeve-plugins` volume, published on `127.0.0.1:${BACKEND_PORT}` (`8080`), memory limit 1 GiB. `stop_grace_period: 214s`, which is `Hosting__ShutdownTimeoutSeconds` (204) plus 10 s. The health check asks `/health/ready` every 10 s and gives the first start five minutes. WebAuthn uses `RpName=Reeve`, and `RpId=localhost` with the origins `http://localhost:5173` and `http://127.0.0.1:5173` unless `.env` sets the `AUTHENTICATION__WEBAUTHN__*` variables above; set them for any other host name |
 | `frontend` | Built from `frontend/`; nginx serves the application and proxies `/api` and `/hubs` to the backend (camera sockets live under `/api`). Health check `/healthz`, memory limit 64 MiB |
 
 Volumes: `postgres-data`, `redis-data` and `reeve-plugins`. The Docker workload provider puts every workload on the `reeve-workloads` bridge network, which the
@@ -1240,9 +1237,10 @@ process can then start a privileged container. Add it only when you run workload
 ### `balancer/nginx.conf`
 
 The balancer of the multi-replica overlay. It round-robins with no session affinity, resolves replicas through
-Docker's DNS (`resolver 127.0.0.11 valid=5s`) and never marks a replica down (`max_fails=0`). A request that fails to
-connect or answers 503 is retried on the next replica (`proxy_next_upstream error http_503`, three tries), for
-idempotent methods only: POST and PATCH are never retried, and neither is a timeout. It appends its hop to
+Docker's DNS (`resolver 127.0.0.11 valid=5s`) and never marks a replica down (`max_fails=0`). A replica has 2 s to accept a
+connection, then the next one is tried, whatever the method. A request that meets a connection error or a 503 after it
+was sent goes to the next replica only when its method is idempotent, so never a POST or PATCH. There are three tries,
+and nothing is sent again after 5 s (`proxy_next_upstream_timeout`), so not after a read timeout. It appends its hop to
 `X-Forwarded-For` and puts the address of the replica that answered in `X-Reeve-Upstream`. Read timeouts are 120 s for `/api/` and
 `/`, and 3600 s for `/hubs/` and the camera sockets.
 
@@ -1312,7 +1310,7 @@ list item.
 | `fullnameOverride` | `""` | Replaces the full resource-name prefix. The backend Service is `<fullname>-backend`, and the chart passes that name to the backend so adapter pods find it under any release name. |
 | `image.backend.repository` | `ghcr.io/reeve-iot/reeve-backend` | Backend image. Point it at your own registry to run a mirror. |
 | `image.backend.tag` | `""` | Backend image tag. Empty runs the release the chart belongs to (`appVersion`); leave it empty so a chart upgrade upgrades the image. |
-| `image.backend.digest` | `""` | `sha256:<64 hex>`. When set, the pod image (and the migration Job's) is `repository@digest`, and the digest wins over the tag. A malformed digest fails the render. |
+| `image.backend.digest` | `""` | `sha256:<64 hex>`. When set, the pod image is `repository@digest`, and the digest wins over the tag. A malformed digest fails the render. |
 | `image.backend.pullPolicy` | `IfNotPresent` | Backend image pull policy. |
 | `image.frontend.{repository,tag,digest,pullPolicy}` | `ghcr.io/reeve-iot/reeve-frontend`, `""`, `""`, `IfNotPresent` | The same four settings for the frontend image. |
 | `imagePullSecrets` | `[]` | Pull secrets for the chart's pods. |
@@ -1323,16 +1321,16 @@ list item.
 | `podAnnotations` | `{}` | Annotations on backend pods. |
 | `podSecurityContext.runAsNonRoot` | `true` | Pod Security Standards `restricted` defaults for backend pods. |
 | `podSecurityContext.runAsUser` | `65532` | UID of the backend process. |
-| `podSecurityContext.fsGroup` | `65532` | Group that owns mounted volumes, so the plugin volume stays writable. |
+| `podSecurityContext.fsGroup` | `65532` | Group that owns mounted volumes, so they stay writable for the backend's user. |
 | `securityContext.runAsNonRoot` | `true` | Container-level non-root guard. |
 | `securityContext.runAsUser` | `65532` | Container UID. |
 | `securityContext.allowPrivilegeEscalation` | `false` | Forbids privilege escalation. |
-| `securityContext.readOnlyRootFilesystem` | `true` | Read-only root. The chart mounts `emptyDir` volumes at the writable paths: `/tmp` on the backend; `/tmp` (the PID file) and `/var/cache/nginx` (which also holds the server config the frontend image renders at start) on the frontend. |
+| `securityContext.readOnlyRootFilesystem` | `true` | Read-only root. The chart mounts `emptyDir` volumes at the writable paths: `/tmp` and the plugin directory `/var/lib/reeve/plugins` on the backend; `/tmp` (the PID file) and `/var/cache/nginx` (which also holds the server config the frontend image renders at start) on the frontend. |
 | `securityContext.seccompProfile.type` | `RuntimeDefault` | Seccomp profile. |
 | `securityContext.capabilities.drop` | `[ALL]` | Drops every Linux capability. |
 | `nodeSelector` | `{}` | Node selector for backend and frontend pods. |
-| `tolerations` | `[]` | Tolerations for backend pods. |
-| `affinity` | `{}` | Affinity for backend pods only. Frontend placement is `frontend.affinity`. |
+| `tolerations` | `[]` | Tolerations for backend and frontend pods. The chart adds one for `node.kubernetes.io/not-ready` and one for `node.kubernetes.io/unreachable` (`NoExecute`, 30 s), so the pods of a lost node are replaced after 30 s and not after the 300 s Kubernetes gives. Each is left out when a `NoExecute` toleration of yours names that key or tolerates every key. |
+| `affinity` | `null` | Affinity for backend pods only. `null` spreads them across nodes (preferred hostname anti-affinity); `{}` disables that; any other value replaces it. Frontend placement is `frontend.affinity`. |
 | `clusterDomain` | `cluster.local` | The cluster DNS domain. The frontend's nginx re-resolves the backend Service every 5 seconds by its fully qualified name, `<fullname>-backend.<namespace>.svc.<clusterDomain>`, because its resolver applies no search domains. |
 | `frontend.replicaCount` | `null` | `null` follows `replicaCount`; a number scales the stateless frontend on its own. |
 | `frontend.affinity` | `null` | `null` spreads frontend pods across nodes (preferred hostname anti-affinity); `{}` disables that; any other value replaces it. |
@@ -1369,7 +1367,7 @@ read-only and passed to the backend as `<Setting>_FILE`.
 | `secrets.oidcStateSigningKey.{value,existingSecret,existingSecretKey,externalSecret,file,ref}` | empty, key `oidc-state-signing-key` | HMAC key for the OAuth/OIDC `state` parameter. Required even with OIDC off, because the local sign-in flow also mints state tokens. At least 32 bytes and identical on every replica. |
 | `database.password.{value,existingSecret,existingSecretKey,externalSecret,file,ref}` | empty, key `password` | Database password when it is not taken from the CloudNativePG secret. With `useCnpgSecret: false`, `postgresql.external.existingSecret` is a second source if combined with it. |
 | `dataProtection.kek.{existingSecret,existingSecretKey,file,ref}` | empty, key `kek` | Key-encryption key that wraps the data-protection key ring. Only an operator Secret, a mounted file or a provider reference is accepted. |
-| `dataProtection.kek.{value,externalSecret}` | empty | Refused: the pre-upgrade migration Job starts before any `ExternalSecret` has synchronised, and an inline key would live in the values. |
+| `dataProtection.kek.{value,externalSecret}` | empty | Refused: the chart renders no Secret for a key-encryption key, and an inline key would live in the values. |
 | `dataProtection.kekPrevious.{value,existingSecret,existingSecretKey,externalSecret,file,ref}` | empty, key `kek` | The previous key-encryption key during a rotation, with the same rules as `dataProtection.kek`. To rotate a provider-backed key, write a new provider version and restart with the same unpinned reference; keep old versions until no key-ring row refers to them. |
 | `externalSecrets.refreshInterval` | `1h` | Refresh interval of the `ExternalSecret` resources that `externalSecret` sources render. |
 | `secretProviders` | `[]` | Secret stores the backend resolves `ref` sources from, rendered as `SecretProviders__<i>__*`. Each entry: `id` (lowercase letters, digits, hyphens; unique), `type: vault` (Vault or OpenBao), `parameters.address`, `parameters.kvMount`, optional `parameters.namespace`, `parameters.allowedPrefixes` (list), `parameters.caBundle` (`configMap` or `secret`, plus `key`), and `parameters.auth.method` = `kubernetes` (`role`, `audience`, optional `mountPath` default `kubernetes`, `expirationSeconds` at least 600), `approle` (`roleId` and `secretId`, each `existingSecret: {name, key}`) or `token` (`token.existingSecret: {name, key}`). Authentication material is mounted as files under `/run/reeve-secret-providers/<i>/`. See [Secrets](secrets.md). |
@@ -1384,13 +1382,13 @@ Startup secret references are resolved before the backend listens. Transient pro
 until the provider returns. An invalid reference, an access denial or a TLS validation failure stops the
 process at once with a message naming the setting, the provider and the failure kind.
 
-### Database (`postgresql`, `database`, `databaseMigration`)
+### Database (`postgresql`, `database`)
 
 No PostgreSQL is bundled; the chart expects an external server, by default a CloudNativePG cluster.
 
 | Key | Default | Effect |
 |---|---|---|
-| `postgresql.waitImage` | `busybox:1.38.0` | Image of the `wait-for-postgres` init container that holds the backend and the migration Job until the database accepts TCP connections. |
+| `postgresql.waitImage` | `busybox:1.38.0` | Image of the `wait-for-postgres` init container that holds the backend until the database accepts TCP connections. |
 | `postgresql.external.host` | `reeve-db-rw` | Host. The default is the read-write Service of a CloudNativePG cluster named `reeve-db` in the release namespace. |
 | `postgresql.external.{port,username,database}` | `5432`, `reeve`, `reeve` | Connection details, ignored while `useCnpgSecret` is on; the CNPG secret's own values are used instead, and `wait-for-postgres` probes the host and port from that secret. With `useCnpgSecret` off, `port` is the port `wait-for-postgres` probes. |
 | `postgresql.external.existingSecret` | `reeve-db-app` | Secret with the connection details or the password (the CNPG `*-app` secret by default). |
@@ -1400,20 +1398,9 @@ No PostgreSQL is bundled; the chart expects an external server, by default a Clo
 | `postgresql.external.readReplica.host` | `reeve-db-ro` | Replica host. Only the host differs: port, database, user and password are the primary's. |
 | `database.pool.maxSize` | `20` | Primary connection-pool size per replica (`Database__Pool__MaxSize`). |
 | `database.objectStoragePool.maxSize` | `8` | A separate pool for object-storage calls, which hold their connection for a whole transfer (`Database__ObjectStoragePool__MaxSize`). It counts against the server's connection limit together with `database.pool.maxSize`. |
-| `databaseMigration.enabled` | `true` | Runs migrations in a pre-install/pre-upgrade hook Job (`--migrate-only`) before any pod is replaced. The Job reads only the database and bootstrap passwords and the key-encryption keys; the JWT and OIDC keys are never mounted into it. It gets the replica id `reeve-migrate`. |
-| `databaseMigration.serviceAccountName` | `""` | ServiceAccount of the migration Job. Empty uses a hook account `<fullname>-db-migrate`. Kubernetes-auth secret-provider roles must bind it as well as the backend account; set the backend's name here to share one binding. |
-| `databaseMigration.createServiceAccount` | `true` | Creates `<fullname>-db-migrate` when `serviceAccountName` is empty. Set `false` only when you pre-create that account. |
-| `databaseMigration.backoffLimit` | `3` | Retries of the migration Job. |
-| `databaseMigration.restartPolicy` | `Never` | Restart policy of the migration Job's pod. |
-| `databaseMigration.runMigrationsOnStartup` | `false` | `Database__Startup__RunMigrationsOnStartup`: each backend migrates on start. With the Job off, set this to `true`. A backend migrating on start can wait up to two minutes for the migration lock, so raise the startup probe for it. |
 
-For Vault Kubernetes auth, bind the role to `system:serviceaccount:<namespace>:<fullname>` and
-`system:serviceaccount:<namespace>:<fullname>-db-migrate`; for OpenBao JWT auth use `type: jwt`,
-`user_claim: sub`, both subjects in `bound_claims.sub` and `bound_audiences` matching the configured audience.
-Helm removes the hook's generated Secrets after a successful run; a failed upgrade can leave them until the next
-upgrade's `before-hook-creation` cleanup, and Argo CD keeps them until the next sync. After a failed or
-uninstalled release, delete a leftover `<fullname>-db-migrate` ServiceAccount, `*-db-migrate-database` and
-`*-db-migrate-bootstrap` Secrets and `*-db-migrate-*-source` ExternalSecrets once no migration Job uses them.
+The backend migrates the database when it starts: the first pod applies the migrations under a database lock and the
+others wait up to 2 minutes for it ([database migration](helm-values.md#database-migration)).
 
 ### Redis (`redis`)
 
@@ -1459,8 +1446,7 @@ until Redis restarts. A changed `value` rolls the Redis pod and the backend in t
 
 1. Change the Secret (or the remote value, and wait for the ExternalSecret to refresh it).
 2. `kubectl rollout restart statefulset/redis`. Backend pods running from then on get `WRONGPASS` until they restart.
-3. Restart the backend (`kubectl rollout restart deployment/<fullname>-backend`, or the StatefulSet with per-replica
-   plugin volumes). New pods hold in `wait-for-redis` until Redis answers with the new password.
+3. Restart the backend (`kubectl rollout restart deployment/<fullname>-backend`). New pods hold in `wait-for-redis` until Redis answers with the new password.
 
 Between steps 1 and 2, a restart of only Redis or only a backend pod leaves the two on different passwords; keep the
 window short.
@@ -1491,16 +1477,17 @@ own, the backend pods need egress to its port; see [Network policy](deployment.m
 | `forwardedHeaders.forwardedForHeader` | `X-Forwarded-For` | Header the client address is read from. A CDN's single-value header (`CF-Connecting-IP`) takes `forwardLimit: 1`, and then the origin must accept only the CDN's ranges or any direct caller forges it. `X-Original-For` is refused. |
 | `cors.allowedOrigins` | `[]` | `Cors__AllowedOrigins__<i>`: extra origins allowed to call the API cross-origin. |
 | `managed.directory` | `""` | `Managed__Directory`. Empty uses `/etc/reeve/managed` when `managed.files` or `managed.existingConfigMap` is set, and sets nothing otherwise. |
-| `managed.files` | `{}` | A map of file name to content, rendered into a ConfigMap mounted at the managed directory on every backend pod. The migration Job does not mount it. Each name must end in `.json`; a value is a JSON string or a YAML object rendered as JSON. An alternative to `managed.existingConfigMap`. |
+| `managed.files` | `{}` | A map of file name to content, rendered into a ConfigMap mounted at the managed directory on every backend pod. Each name must end in `.json`; a value is a JSON string or a YAML object rendered as JSON. An alternative to `managed.existingConfigMap`. |
 | `managed.existingConfigMap` | `""` | A ConfigMap of your own whose `*.json` keys are mounted at the managed directory. Set it or `managed.files`, not both. |
 | `ssrfGuard.connectTimeout` | `""` | `SsrfGuard__ConnectTimeout`, a .NET TimeSpan (`hh:mm:ss`). Empty uses the compiled 10 s. |
 | `ssrfGuard.requestTimeout` | `""` | `SsrfGuard__RequestTimeout`. Empty uses the compiled 15 s. |
 
-The first Ingress carries `/` and `/api` with `proxy-next-upstream: error http_503`,
-`proxy-next-upstream-tries: "3"` and `proxy-read-timeout` from `cluster.proxyReadTimeoutSeconds` (the controller
-default would also retry on a timeout, which the cluster library forbids; ingress-nginx never retries `POST` or
-`PATCH`). The second, `<fullname>-long`, carries `/hubs` and `/ws/workloads` with the same retry settings
-and a 3600 s read and send timeout; the workload gateway pings about every 25 s.
+The first Ingress carries `/` and `/api` with `proxy-connect-timeout: "2"`, `proxy-next-upstream: error timeout
+http_503`, `proxy-next-upstream-tries: "3"`, `proxy-next-upstream-timeout: "5"` and `proxy-read-timeout` from
+`cluster.proxyReadTimeoutSeconds`: a pod has 2 s to accept a connection, then the next one is tried, and after 5 s
+nothing is sent again (a `POST` or `PATCH` only when the connection failed). The second, `<fullname>-long`, carries `/hubs`
+and `/ws/workloads` with the same retry settings and a 3600 s read and send timeout; the workload gateway pings about
+every 25 s.
 
 To check which client address is counted, read the blocked address in the `auth.login.blocked` audit entry or
 the backend's "Password sign-ins from {address} are blocked" log line. If it is a proxy or a node, a hop is
@@ -1514,13 +1501,14 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 |---|---|---|
 | `livenessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `30`, `10`, `5`, `3`, `/health/live` | Liveness probe of the backend. |
 | `readinessProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `15`, `5`, `3`, `3`, `/health/ready` | Readiness: the primary database and the cluster library's serving state. A replica that is loading, fenced or in safe mode is out of rotation; Redis and the read replica never take a pod out. Alert on `/health/details`, not on readiness. |
-| `startupProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `10`, `10`, `5`, `41`, `/health/ready` | Holds liveness and readiness off until the first boot finishes (migrations, plugin load and Redis). 10 s plus 41 x 10 s, about 420 s, holds the Postgres wait (90 s plus a connect timeout) and the host's 300 s start timeout (`Hosting__StartupTimeoutSeconds`, set through `backend.extraEnv`). Raising one without the other leaves the lower in force. Must stay enabled while startup secret references are configured. |
+| `startupProbe.{enabled,initialDelaySeconds,periodSeconds,timeoutSeconds,failureThreshold,path}` | `true`, `10`, `10`, `5`, `180`, `/health/ready` | Holds liveness and readiness off until the first boot finishes (migrations, plugin load and Redis). 10 s plus 180 x 10 s, about 30 minutes, so the pod that migrates the database is not killed in the middle of a long migration. The host's own start keeps its 300 s limit (`Hosting__StartupTimeoutSeconds`, set through `backend.extraEnv`), which counts from the end of the migrations. Must stay enabled while startup secret references are configured. |
 | `backend.secretReferenceTimeoutSeconds` | `240` | `REEVE_SECRET_REF_TIMEOUT_SECONDS`: how long transient secret-provider failures are retried at start. With the Postgres wait it must leave 60 s inside the startup-probe budget when any `_REF` variable is configured. |
-| `backend.postgresStartupWaitSeconds` | `90` | `Database__StartupWaitSeconds` (0-600) on the backend and the migration Job: how long start-up retries an unreachable Postgres. A start that runs out of it exits 75 and is not counted toward safe mode. Plus 20 s it must fit inside the startup probe. |
-| `backend.extraEnv` | `[]` | Extra environment for the backend and the migration Job (standard `EnvVar` shape), rendered last so it wins. It cannot set `SecretProviders__*` (while `secretProviders` is non-empty), `REEVE_SECRET_REF_TIMEOUT_SECONDS` or `Database__StartupWaitSeconds`. Camera live view over WebRTC needs nothing here on a home network. |
+| `backend.postgresStartupWaitSeconds` | `90` | `Database__StartupWaitSeconds` (0-600) on the backend: how long start-up retries an unreachable Postgres. A start that runs out of it exits 75 and is not counted toward safe mode. Plus 20 s it must fit inside the startup probe. |
+| `backend.extraEnv` | `[]` | Extra environment for the backend (standard `EnvVar` shape), rendered last so it wins. It cannot set `SecretProviders__*` (while `secretProviders` is non-empty), `REEVE_SECRET_REF_TIMEOUT_SECONDS` or `Database__StartupWaitSeconds`. Camera live view over WebRTC needs nothing here on a home network. |
 | `backend.extraVolumes` | `[]` | Extra volumes for the backend pod: CSI, agent or node-projected files referenced by `*.file` sources. |
 | `backend.extraVolumeMounts` | `[]` | Their mounts. Each must be read-only and must be in the same container that receives the `*_FILE` variable. |
 | `backend.environment` | `Production` | `ASPNETCORE_ENVIRONMENT` of the backend pods. Leave it unless a test image asks for another. `E2E` runs only on the end-to-end image: a production image does not carry the test assembly and refuses to start under it. Any value other than `Production` sends no `Strict-Transport-Security` header and keeps a diagnostics log buffer in memory, and `Development` also serves Swagger. |
+| `backend.strategy` | `Recreate` | The update strategy of the backend Deployment. `Recreate` stops every backend pod before the new ones start, so two builds never run side by side. `RollingUpdate` starts one extra pod and takes none away (`maxSurge: 1`, `maxUnavailable: 0`); use it only for a release without a migration. Any other value fails the render. See [updates of the backend](helm-values.md#updates-of-the-backend). |
 | `backend.shutdown.timeoutSeconds` | `199` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves, the stop of the backend cluster's silo, up to 30 s). Size it against the plugins and triggers you run. |
 | `backend.shutdown.gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops (a trigger plugin's dispose) do not observe the shutdown token, which is what the room between the two is for. |
 | `backend.shutdown.preStopSleepSeconds` | `5` | A native `preStop` sleep (0-60, the chart's bound; 0 renders none) before the backend gets SIGTERM. The native sleep action needs Kubernetes 1.30, the chart's minimum. The endpoint removal and the signal start together and the gateway learns of the removal later, so without it new requests reach a pod that has stopped accepting. The kubelet counts it inside the grace period. |
@@ -1548,8 +1536,6 @@ one.
 
 | Key | Default | Effect |
 |---|---|---|
-| `cluster.fullStopUpgrade` | `false` | `false` rolls the backend replica by replica: the Deployment renders `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1` at every replica count, the StatefulSet `RollingUpdate`. `true` is the full stop, for a full-stop release or a jump from below the new build's window: the Deployment renders `Recreate`, the StatefulSet `OnDelete`. See [upgrading](upgrading.md#upgrading-a-release-rolls-replica-by-replica) and [the full stop](upgrading.md#the-full-stop). |
-| `cluster.rollingUpdate.partition` | `0` | The StatefulSet's `updateStrategy.rollingUpdate.partition`, read only while `fullStopUpgrade` is off: pods with an ordinal at or above it take the new template. `0` rolls every pod. |
 | `cluster.leaseTtlSeconds` | `30` | `Cluster__LeaseTtl`: lifetime of an ownership lease. |
 | `cluster.safetyMarginSeconds` | `3` | `Cluster__SafetyMargin`. |
 | `cluster.stopBudgetSeconds` | `5` | `Cluster__StopBudget`. |
@@ -1563,25 +1549,16 @@ one.
 | `cluster.ask.acceptUnauthenticated` | `false` | `Cluster__Redis__AcceptUnauthenticatedAsks`: only for the upgrade that introduces the key on a running fleet. Refused without a key. |
 | `cluster.ask.allowNoKey` | `false` | Generates no key and runs the relay unauthenticated (`Cluster__Redis__AllowNoAskAuthenticationKey`). Only where nothing but the backend can write to Redis. |
 | `cluster.checkSynchronousReplication` | `true` | `Cluster__CheckSynchronousReplication`: with a standby whose settings do not make a commit wait for it, the library warns in its log and in the `replication` status section that an acknowledged write may be lost on failover. Never affects readiness and needs no extra database role. `false` silences it. |
-| `podDisruptionBudget.enabled` | `null` | `null` renders the budget above one replica; `true` or `false` overrides. It limits evictions only: scaling to 0 and deleting pods, which the full stop does, ignore it. |
-| `podDisruptionBudget.minAvailable` | `1` | Minimum available backend pods during evictions. |
+| `podDisruptionBudget.enabled` | `null` | One budget for the backend and one for the frontend. `null` renders each above one replica of its own; `true` or `false` overrides both. A budget limits evictions such as a node drain, not an update or a deleted pod; with `true`, a single replica blocks the drain of its node. |
+| `podDisruptionBudget.minAvailable` | `1` | Minimum available pods of each during evictions. |
 
-Under `OnDelete` a new chart or image changes no pod, and neither does `kubectl rollout restart`; a pod takes the
-new template when it is re-created. Both flips of `fullStopUpgrade` apply with no patch under a client-side
-apply (Helm 3) and a server-side apply (Argo CD with `ServerSideApply=true`, Helm 4): the rolling StatefulSet
-renders the `rollingUpdate` fields the API server can default (`partition` and `maxUnavailable: 1`), so the
-chart owns them and the apply to `OnDelete` removes them. An API server that drops `maxUnavailable` needs Argo
-CD's server-side diff, and the first server-side apply over a client-side one cannot turn the full stop on;
-see [the full stop](upgrading.md#full-stop-per-deployment).
+### Plugins and workloads (`workloads`)
 
-### Plugins and workloads (`persistence`, `workloads`)
+Installed plugins live in an empty directory of each backend pod, `/var/lib/reeve/plugins`, which the backend fills at its
+start; the chart has no value for it ([plugin files](helm-values.md#plugin-files)).
 
 | Key | Default | Effect |
 |---|---|---|
-| `persistence.plugins.enabled` | `false` | Storage for installed (marketplace) plugins only; built-in plugins ship in the image at `/app/plugins`. Each replica owns its plugin root, so with `true` set `mode`. |
-| `persistence.plugins.mode` | `""` | `perReplica`: a StatefulSet gives each replica its own ReadWriteOnce PVC and installed plugins survive a restart. `ephemeral`: each replica gets an `emptyDir` and the backend restores the installed plugin set on boot from the cluster's copy in object storage, and from each plugin's source for anything that copy cannot supply; a source that is unreachable at start never blocks the boot, the plugin returns on the next install broadcast or restart. |
-| `persistence.plugins.{size,storageClassName}` | `1Gi`, `""` | Size and class of each per-replica PVC. |
-| `persistence.plugins.mountPath` | `/var/lib/reeve/plugins` | `Plugins__CustomPluginsDirectory`: the install and write root, and a load root beside `/app/plugins`. |
 | `workloads.kubernetes.enabled` | `false` | The workloads orchestrator: the backend deploys, updates and removes plugin adapter workloads through the Kubernetes API with its own ServiceAccount. Off by default because it widens cluster access. Renders the workloads Role and RoleBinding and an always-on `-workloads-nodes` ClusterRole with `nodes` get/list. |
 | `workloads.kubernetes.namespace` | `""` | Namespace the Role and RoleBinding are created in; empty is the release namespace. This grants access only: the namespace the backend orchestrates in is the one in Integrations, Workloads, which no chart value sets. Set both to the same namespace, or every call answers 403. |
 | `workloads.kubernetes.clusterRole.enabled` | `false` | Adds a read-only ClusterRole (nodes, storageclasses, namespaces get for Pod Security Admission labels, persistentvolumes get for relocation) for the test-connection probe and preflights; without it those checks report "inconclusive", the workload settings' Test provider says the storage classes cannot be listed, and demo content cannot check that the cluster has a default StorageClass. |
@@ -1605,17 +1582,16 @@ ConfigMaps `get` only, ResourceQuotas and LimitRanges read-only, events read-onl
 | `tls.trustedCaCertificatesFrom.configMap` | `""` | A ConfigMap holding the list instead. Set this or the inline form, not both. |
 | `tls.trustedCaCertificatesFrom.key` | `""` | Key in that ConfigMap; requires `configMap`. |
 
-An inline change rolls a backend Deployment by itself, and a StatefulSet unless `cluster.fullStopUpgrade` is on.
-A ConfigMap change rolls neither: restart the backend (`kubectl rollout restart deployment/<fullname>-backend`, or
-delete the backend pods one at a time with `persistence.plugins.mode: perReplica`). Either way the change never
-reaches a running workload: redeploy each workload that should see it (on the Manual provider, render the
-artefacts again and deploy them). Npgsql, Redis, Kubernetes, Docker and the Loki sink do not use this list.
+An inline change replaces the backend pods by itself. A ConfigMap change does not: restart the backend (`kubectl
+rollout restart deployment/<fullname>-backend`). Either way the change never reaches a running workload: redeploy each
+workload that should see it (on the Manual provider, render the artefacts again and deploy them). Npgsql, Redis,
+Kubernetes, Docker and the Loki sink do not use this list.
 
 ### Sign-in and identity (`bootstrapAdmin`, `authentication`, `assetlinks`)
 
 | Key | Default | Effect |
 |---|---|---|
-| `bootstrapAdmin.username` | `admin` | `BootstrapAdmin__UserName` of the administrator created on first start. The migration Job takes these values inline because it runs before the release ConfigMap exists. |
+| `bootstrapAdmin.username` | `admin` | `BootstrapAdmin__UserName` of the administrator created on first start. |
 | `bootstrapAdmin.displayName` | `Administrator` | `BootstrapAdmin__DisplayName`. |
 | `bootstrapAdmin.email` | `admin@reeve.local` | `BootstrapAdmin__Email`. |
 | `authentication.oidc.callbackBaseUrl` | `"http://reeve.local"` | `Authentication__Oidc__CallbackBaseUrl`: the external base URL OIDC redirects are built against. Must be the externally reachable app URL; the compiled default produces a localhost redirect and breaks real logins. |
@@ -1672,7 +1648,7 @@ the backend's side. See
 | `metrics.bearerTokenSource` | `null` | Token `/metrics` requires (`Metrics__BearerToken_FILE`; `value`, `existingSecret` or `externalSecret`). With the ServiceMonitor on, Prometheus reads the rendered Secret, so a `file` source is refused. |
 | `metrics.bearerToken` | `""` | Alias of `bearerTokenSource`. |
 | `prometheus.enabled` | `true` | Together with `prometheus.serviceMonitor.enabled`, renders the ServiceMonitor and turns `/metrics` on. Alone it does nothing. |
-| `prometheus.serviceMonitor.enabled` | `false` | Renders a ServiceMonitor selecting the backend Service (`component=backend`, port `http`); the per-pod headless Service carries a different component so it is not scraped twice. |
+| `prometheus.serviceMonitor.enabled` | `false` | Renders a ServiceMonitor selecting the backend Service (`component=backend`, port `http`). |
 | `prometheus.serviceMonitor.{interval,scrapeTimeout}` | `30s`, `10s` | Scrape timing. |
 | `prometheus.serviceMonitor.labels` | `{}` | Labels your Prometheus selects ServiceMonitors by. |
 | `prometheus.serviceMonitor.honorLabels` | `false` | `honorLabels` on the endpoint. |
@@ -1719,8 +1695,9 @@ when:
   `proxy-read-timeout` annotation is below `cluster.proxyReadTimeoutSeconds`;
 - neither or both Redis modes are enabled, `redis.builtin.maxmemory` is not a Redis size or exceeds 1 TiB,
   or `redis.external` has both `password` and `existingSecret`;
-- `persistence.plugins` is enabled without a mode, has an unknown mode, uses
-  `perReplica` with the volume off;
+- `backend.strategy` is neither `Recreate` nor `RollingUpdate`;
+- a value that the chart no longer has is set, whatever it holds: `persistence.plugins`, `databaseMigration`,
+  `cluster.fullStopUpgrade` or `cluster.rollingUpdate`. The error names the value and what to do instead;
 - an image digest is not `sha256:<64 hex>`;
 - `errorReporting.<side>.enabled` has no `dsn`;
 - `forwardedHeaders.forwardedForHeader` is not a header name, or is `X-Original-For`;

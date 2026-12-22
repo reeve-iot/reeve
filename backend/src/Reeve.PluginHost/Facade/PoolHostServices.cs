@@ -3,6 +3,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginHost.Envelope;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -17,7 +18,7 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
     private readonly HostCalls calls;
     private readonly TimeProvider timeProvider;
 
-    public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory, IOutputPluginLocator? outputPlugins = null)
+    public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, IHostReplicas replicas, TimeProvider timeProvider, ILoggerFactory loggerFactory, IOutputPluginLocator? outputPlugins = null)
     {
         if (grant.CacheMaxEntries < 1)
         {
@@ -29,7 +30,7 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         cache = new PoolMemoryCache(grant.CacheMaxEntries);
         calls = new HostCalls(identity, host);
         Logger = new MinimumLevelLogger(loggerFactory.CreateLogger($"Plugin.{grant.PluginTypeId}.{identity.SubjectId:N}"), (LogLevel)grant.MinimumLogLevel);
-        Facades = new PoolFacades(identity, grant, calls, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), pluginLogger: Logger, outputPlugins: outputPlugins);
+        Facades = new PoolFacades(identity, grant, calls, replicas, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), pluginLogger: Logger, outputPlugins: outputPlugins);
         AuditSink = new PoolAuditSink(identity.SubjectId, calls);
         DeviceEvents = new PoolDeviceEventSink(identity.SubjectId, calls);
         IssueRegistry = new PoolIssueRegistry(identity.SubjectId, calls);

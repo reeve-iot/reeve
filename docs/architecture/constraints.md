@@ -392,9 +392,7 @@ open of a scope, the start and ended calls of a flow, the menu read, a discovery
 30 s. The camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The
 open and the sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or
 data frame carries 30 s and its failure leaves the session open, and the gateway's own bound on a stalled dispatch
-closes a session only when one envelope's dispatch outlasts it. An observation and a gap notice carry 30 s, and a
-failure of either is recorded by the reader as a failed observer. A checkpoint create or restore carries the handover
-drain timeout plus 10 s and at least 30 s, so the proxy never reports a timeout before the bound its caller waits. The
+closes a session only when one envelope's dispatch outlasts it. The
 capture of drain state carries the manager's capture budget plus 10 s and at least 30 s, its restore 30 s, and either
 failing leaves the reload going without the state. A flow's submit, a view build, a diagnostics collection, a
 diagnostics view and an onboarding context or commission carry the caller's bound plus 10 s and at least 30 s (for the
@@ -921,7 +919,7 @@ A request from a peer over the member ask still reaches a fenced replica, and it
 
 ### A request that stays open ends when the host stops
 
-An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. The work such a request starts for its whole lifetime does not run in the request's cluster scope, see [Configuration-derived state is read through a generation](#configuration-derived-state-is-read-through-a-generation). A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
+An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. The work such a request starts for its whole lifetime does not run in the request's cluster scope, see [Configuration-derived state is read through a generation](#configuration-derived-state-is-read-through-a-generation). A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. An action that changes the world outside the database, such as a device command or a scene, ends on neither token: once accepted it runs under its own 30 seconds through `AcceptedAction`. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
 
 ### Postgres arbitrates ownership; windows are Redis claims
 
@@ -1020,7 +1018,7 @@ A failed boot counts toward safe mode, which starts no plugin. A dependency that
 - The cluster join is bounded only by `Hosting:StartupTimeoutSeconds` (default 300, range 30 to 3600). Start-up refuses a `Redis:StartupWaitSeconds` not at least 10 s below it.
 - The Postgres wait (`Database:StartupWaitSeconds`) runs before the host is built. It retries only transient failures (a refused, reset or timed-out connection, SQLSTATE class `08`, `57P01`-`57P03`, `53300`). A wrong password or a TLS failure ends it at once. Its expiry exits 75 and is not counted. The operator commands do not wait.
 - Expiry of the other waits is a counted failed boot.
-- The chart's `startupProbe` covers the Postgres wait, the steps before the host starts and that timeout. The chart refuses a `backend.postgresStartupWaitSeconds` that does not fit.
+- The chart's `startupProbe` covers the Postgres wait, the migrations and the other steps before the host starts, and that timeout. The chart refuses a `backend.postgresStartupWaitSeconds` that does not fit.
 
 ### Only a boot failure the database records counts
 
@@ -1042,7 +1040,7 @@ Every hub client opens its WebSocket without a negotiate call, so any replica ca
 
 #### Proxies resend only a 503 and read for at least `ProxyReadTimeout`
 
-A balancer or proxy in front of the backend resends a request only after a connection error or a `503`, only for an idempotent method, and never after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a committed write is cut off with no `202 write_unconfirmed`. The termination grace period exceeds `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s), and `Hosting:ShutdownTimeoutSeconds` (default 204, range 5 to 600) is at least that. The chart's render guards check these, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
+A balancer or proxy in front of the backend resends a request only when the connection failed before the request was sent, or, for an idempotent method, after a connection error or a `503`. It never resends after a read timeout, because a request that timed out may have committed. Its read timeout on `/api` is at least `Cluster:ProxyReadTimeout` (120 s), otherwise a committed write is cut off with no `202 write_unconfirmed`. The termination grace period exceeds `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s), and `Hosting:ShutdownTimeoutSeconds` (default 204, range 5 to 600) is at least that. The chart's render guards check these, and `deploy/scripts/balancer-retry-check.sh` checks the shipped `deploy/balancer/nginx.conf` when run by hand.
 
 #### Each replica owns its plugin install root
 
@@ -1058,7 +1056,7 @@ The window is the exact build unless the build stamps `ReeveRollFrom` in `backen
 
 The check runs before the first migration, in the migration job too. A refusal exits with code 76 and records its reason in the replica's boot-state row behind the prefix `[window] ` without counting a failure.
 
-The chart's `cluster.fullStopUpgrade` (default off) renders `RollingUpdate` on the StatefulSet and on the Deployment. On, it renders `Recreate` on the Deployment and `OnDelete` on the StatefulSet. The migration Job is a hook that runs before the pods are replaced, so with the Job on the operator scales the backend to 0 first. Known gaps of the exact window are in [upgrading](../operations/upgrading.md). Compose or a custom manifest is the operator's procedure.
+The chart's `backend.strategy` renders the strategy of the backend Deployment: `Recreate` by default, which stops every replica before the new build starts, or `RollingUpdate` with one extra pod. The new pods migrate at their start. Known gaps of the exact window are in [upgrading](../operations/upgrading.md). Compose or a custom manifest is the operator's procedure.
 
 ### A change is measured against every build in the window
 

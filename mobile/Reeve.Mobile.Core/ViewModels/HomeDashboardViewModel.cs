@@ -80,6 +80,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private IReadOnlyCollection<MainMeterDevice> mainMeters = [];
     private IReadOnlyList<Guid> favouriteIds = [];
     private DateTimeOffset capturedAtUtc;
+    private DateTimeOffset lastUpdateAtUtc;
     private bool initialized;
 
     public HomeDashboardViewModel(
@@ -121,6 +122,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         updatesClient.DeviceStateChanged += OnDeviceStateChanged;
         updatesClient.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
         updatesClient.ListRefreshDue += OnListRefreshDue;
+        updatesClient.InterruptedChanged += UpdateConnectionLine;
         this.babyMonitor.Changed += OnBabyMonitorSessionsChanged;
         if (favouritesChanged is not null)
         {
@@ -134,6 +136,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         updatesClient.DeviceStateChanged -= OnDeviceStateChanged;
         updatesClient.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
         updatesClient.ListRefreshDue -= OnListRefreshDue;
+        updatesClient.InterruptedChanged -= UpdateConnectionLine;
         if (favouritesChanged is not null)
         {
             favouritesChanged.Changed -= OnFavouritesChanged;
@@ -177,6 +180,10 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     [ObservableProperty]
     public partial string AsOfTime { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string ConnectionLine { get; set; } = string.Empty;
+
     public ObservableCollection<HomeStat> Summary { get; } = [];
 
     public ObservableCollection<RoomBandRow> Rooms { get; } = [];
@@ -304,8 +311,10 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             allDevices = devices.ToList();
             favouriteIds = favourites;
             capturedAtUtc = clock();
+            lastUpdateAtUtc = capturedAtUtc;
             IsOffline = false;
             AsOfTime = FormatHhmm(ToLocal(capturedAtUtc));
+            UpdateConnectionLine();
 
             RenderAll();
 
@@ -434,6 +443,13 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         AsOfTime = FormatHhmm(ToLocal(cached.CapturedAtUtc));
         RenderAll();
     }
+
+    partial void OnIsOfflineChanged(bool value) => UpdateConnectionLine();
+
+    private void UpdateConnectionLine() =>
+        ConnectionLine = updatesClient.IsInterrupted && !IsOffline && lastUpdateAtUtc != default
+            ? $"Not connected. Showing the state from {FormatHhmm(ToLocal(lastUpdateAtUtc))}."
+            : string.Empty;
 
     private static readonly TimeSpan ViewModeMaxAge = TimeSpan.FromSeconds(10);
 
@@ -649,6 +665,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     private void OnDeviceStateChanged(DeviceStateChangedEvent e)
     {
+        lastUpdateAtUtc = clock();
         var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);
         if (device is null)
         {
@@ -660,6 +677,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     private void OnDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent e)
     {
+        lastUpdateAtUtc = clock();
         var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);
         if (device is null)
         {

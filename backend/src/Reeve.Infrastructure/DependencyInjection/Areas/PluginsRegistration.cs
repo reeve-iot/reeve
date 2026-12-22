@@ -49,7 +49,6 @@ public static partial class ServiceCollectionExtensions
                 sp.GetRequiredService<AutomationTriggerReloader>(),
                 sp.GetRequiredService<NativeBootLedger>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
-                sp.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerServices>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>(),
@@ -96,6 +95,11 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterPluginInstances(IServiceCollection services)
     {
+        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>();
+        services.AddSingleton<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Plugins.Cluster.PluginConfig>>(
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>());
+        services.AddSingleton<Reeve.Infrastructure.Cluster.Generations.IGenerationView>(
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Cluster.Generations.PluginConfigView>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginAssemblyPaths,
             Reeve.Infrastructure.Plugins.InstalledAssemblyPaths>();
         services.AddSingleton<PluginInstanceManager>();
