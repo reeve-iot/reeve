@@ -239,6 +239,7 @@ public sealed class PluginAutoUpdateController(
         PluginInstallFailedException.InstallPoolDiffersReason => StatusCodes.Status409Conflict,
         PluginInstallFailedException.InstallPoolNotAnsweringReason => StatusCodes.Status503ServiceUnavailable,
         PluginInstallFailedException.InstallTimedOutReason => StatusCodes.Status503ServiceUnavailable,
+        PluginInstallFailedException.PluginDirectoryNotWritableReason => StatusCodes.Status409Conflict,
         PluginInstallFailedException.InstanceDeletedReason => StatusCodes.Status409Conflict,
         PluginArtifactStoreMigratingException.ArtifactStoreMigratingReason => StatusCodes.Status503ServiceUnavailable,
         _                        => StatusCodes.Status422UnprocessableEntity,

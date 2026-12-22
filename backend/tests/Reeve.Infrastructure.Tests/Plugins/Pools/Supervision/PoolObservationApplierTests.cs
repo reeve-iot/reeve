@@ -1,9 +1,11 @@
 using System.Collections.Frozen;
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using Reeve.Application.Telemetry;
 using Reeve.Application.Workloads;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -32,6 +34,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     private readonly List<Guid> stopCompleted = [];
     private readonly List<InstanceStatus> statuses = [];
     private readonly FakePluginConfigView config = new();
+    private readonly DomainMetrics metrics = new(new PrivateMeterFactory());
     private readonly PluginInstanceManager manager;
     private readonly ResyncRequests resyncs;
     private readonly RealWorkloadIngestion ingestion;
@@ -49,7 +52,40 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
         records.InstanceStopCompleted += stopCompleted.Add;
         records.InstanceStatusChanged += record => statuses.Add(record.Status);
         config.Publish(instances: PluginInstanceState.Build([(instance, Type, true, 1L)], null));
-        applier = new PoolObservationApplier(() => manager, config, NullLogger<PoolObservationApplier>.Instance);
+        applier = new PoolObservationApplier(() => manager, config, metrics, NullLogger<PoolObservationApplier>.Instance);
+    }
+
+    [Fact]
+    public void A_failure_counts_one_plugin_error_until_the_instance_starts_again()
+    {
+        var errors = new List<string?>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, meters) =>
+        {
+            if (instrument.Name == "reeve_plugin_errors_total")
+            {
+                meters.EnableMeasurementEvents(instrument);
+            }
+        };
+        var ownType = $"{Type}.{instance:N}";
+        config.Publish(instances: PluginInstanceState.Build([(instance, ownType, true, 1L)], null));
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            var labels = tags.ToArray().ToDictionary(tag => tag.Key, tag => tag.Value as string);
+            if (labels["plugin"] == ownType)
+            {
+                errors.Add(labels["error_type"]);
+            }
+        });
+        listener.Start();
+
+        applier.Apply(Pool, Observed(Failed("broke")));
+        applier.Apply(Pool, Observed(Failed("broke")));
+        errors.Should().Equal("x");
+
+        applier.Apply(Pool, Observed(Running(1)));
+        applier.Apply(Pool, Observed(Failed("broke")));
+        errors.Should().Equal("x", "x");
     }
 
     [Fact]
@@ -441,7 +477,20 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
         manager.FaultedPlugins[instance].ErrorMessage.Should().Be("forgotten pool");
     }
 
-    public ValueTask DisposeAsync() => ingestion.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        metrics.Dispose();
+        return ingestion.DisposeAsync();
+    }
+
+    private sealed class PrivateMeterFactory : IMeterFactory
+    {
+        public Meter Create(MeterOptions options) => new(options.Name, options.Version, options.Tags, this);
+
+        public void Dispose()
+        {
+        }
+    }
 
     private sealed class ResyncRequests : IWorkloadSessionResyncRequester
     {

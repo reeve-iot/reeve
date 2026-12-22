@@ -140,7 +140,7 @@ internal sealed class PluginReleaseInstaller(
         await admission.AdmitAsync(attempt, cancellationToken);
         var (repo, release, manifest) = (attempt.Repo, attempt.Release, attempt.Manifest);
 
-        using var layerStaging = new PluginLayerStaging();
+        using var layerStaging = await AuditRefusalAsync(attempt, () => Task.FromResult(PluginLayerStaging.Create(Path.GetTempPath())));
 
         var staged = await staging.StageAsync(attempt, layerStaging, cancellationToken);
         await AuditRefusalAsync(attempt, () => downloader.PutInstalledArtifactAsync(release, staged.StagedPath, staged.OciLayerBlob, cancellationToken));
@@ -175,11 +175,18 @@ internal sealed class PluginReleaseInstaller(
             artifactRejectedReason: refusal is { UpgradeHostCures: false } ? refusal.Problem : null);
     }
 
-    private async Task AuditRefusalAsync(PluginInstallAttempt attempt, Func<Task> step)
+    private Task AuditRefusalAsync(PluginInstallAttempt attempt, Func<Task> step) =>
+        AuditRefusalAsync(attempt, async () =>
+        {
+            await step();
+            return true;
+        });
+
+    private async Task<T> AuditRefusalAsync<T>(PluginInstallAttempt attempt, Func<Task<T>> step)
     {
         try
         {
-            await step();
+            return await step();
         }
         catch (PluginInstallFailedException ex)
         {
