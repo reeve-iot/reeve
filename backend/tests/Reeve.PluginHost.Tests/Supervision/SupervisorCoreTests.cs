@@ -16,10 +16,9 @@ public sealed class SupervisorCoreTests
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
     
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero));
-    private readonly ScriptedControl control = new();
-    private static readonly OrderLog Order = new();
-
-    private readonly RecordingStore store = new();
+    private readonly OrderLog order = new();
+    private readonly ScriptedControl control;
+    private readonly RecordingStore store;
 
     private static InstanceBuild Build(long version) => new("fixture.plugin", "sha", null, version);
 
@@ -38,7 +37,11 @@ public sealed class SupervisorCoreTests
         }
     }
 
-    public SupervisorCoreTests() => Order.Clear();
+    public SupervisorCoreTests()
+    {
+        control = new ScriptedControl(order);
+        store = new RecordingStore(order);
+    }
 
     private SupervisorCore Core(ILogger? logger = null) => new(control, store, clock, "build-1", logger ?? NullLogger.Instance);
 
@@ -361,7 +364,8 @@ public sealed class SupervisorCoreTests
         await third.ResumeAsync(store.Writes[^1]);
         await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.BackingOff && instance.Attempts == 2));
         clock.Advance(SupervisorTimings.EnsureInterval - TimeSpan.FromSeconds(1));
-        await third.EnsureAsync(Set(1, (id, 1)));
+        var waiting = await third.EnsureAsync(Set(1, (id, 1)));
+        waiting.Instances.Single().State.Should().BeOfType<InstanceState.Failed>();
         control.Log.Should().Equal($"start:{id}", $"start:{id}", $"stop:{id}");
 
         clock.Advance(TimeSpan.FromSeconds(1));
@@ -444,7 +448,7 @@ public sealed class SupervisorCoreTests
         await ensure;
         await control.Calls(1);
 
-        Order.Entries().Should().Equal("write", $"start:{id}");
+        order.Entries().Should().Equal("write", $"start:{id}");
     }
 
     [Fact]
@@ -477,7 +481,7 @@ public sealed class SupervisorCoreTests
         var core = Core();
         control.Answer(id, () => Running(1));
         await core.EnsureAsync(Set(1, (id, 1)));
-        await Operate(core, id, new InstanceOperation.Start());
+        await Settled(core, id);
         store.FailNext = true;
 
         var failed = () => Operate(core, id, new InstanceOperation.Stop());
@@ -672,17 +676,9 @@ public sealed class SupervisorCoreTests
                 return [.. entries];
             }
         }
-
-        public void Clear()
-        {
-            lock (gate)
-            {
-                entries.Clear();
-            }
-        }
     }
 
-    private sealed class RecordingStore : ISupervisorStore
+    private sealed class RecordingStore(OrderLog order) : ISupervisorStore
     {
         private TaskCompletionSource? held;
         private TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -739,7 +735,7 @@ public sealed class SupervisorCoreTests
 
             lock (gate)
             {
-                Order.Add("write");
+                order.Add("write");
                 if (FailNext)
                 {
                     FailNext = false;
@@ -759,7 +755,7 @@ public sealed class SupervisorCoreTests
         }
     }
 
-    private sealed class ScriptedControl : IInstanceControl
+    private sealed class ScriptedControl(OrderLog order) : IInstanceControl
     {
         private readonly object gate = new();
         private readonly List<string> log = [];
@@ -841,7 +837,7 @@ public sealed class SupervisorCoreTests
             lock (gate)
             {
                 log.Add($"{step}:{instanceId}");
-                Order.Add($"{step}:{instanceId}");
+                order.Add($"{step}:{instanceId}");
                 foreach (var (count, signal) in waiting.ToList())
                 {
                     if (log.Count >= count)

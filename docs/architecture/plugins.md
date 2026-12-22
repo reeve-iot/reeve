@@ -4050,7 +4050,8 @@ A start that was in flight is stored as `Starting` with the attempts that failed
 the new activation, so it counts as one more failed attempt, whose back-off runs from the resume: the first one is
 started again at once, which a running instance only confirms, and a later one is stopped first and waits. A plugin that
 ends the process in its start is therefore held back even when it takes the supervisor with it. The instances that were
-starting beside it are counted too, until a start of theirs succeeds. A change is
+starting beside it are counted too, until a start of theirs succeeds. A reload in flight is not counted; the start that
+follows it is. A change is
 stored before it is adopted and before any effect runs: the supervisor computes the new state, writes it, then adopts it and starts the effects. A store that fails makes that `Ensure` or `Operate` fail with the old state kept and nothing started; the next one tries again. The result of a lifecycle step is adopted first and stored after.
 
 **The instance grain.** `Start(build)` pulls its spec from the backend with the host call `host.instance.spec` and never

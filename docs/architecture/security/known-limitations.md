@@ -599,7 +599,8 @@ What holds for every pool, with one replica or several:
   surviving replica and can end that one too, with every other instance there. A crash during the start is held back by
   the growing delay between start attempts, which also holds back the instances that were starting beside it, at most 15
   minutes at a time. A crash after a successful start is not held back: only the workload provider's restart delay slows
-  it. Mitigation: disable the instance, and give a plugin you do not trust to stay up a pool of its own.
+  it. Mitigation: disable the instance that crashes, then disable and enable an instance that still waits to end its
+  delay, and give a plugin you do not trust to stay up a pool of its own.
 
 What comes with several replicas:
 
