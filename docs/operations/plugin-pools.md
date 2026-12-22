@@ -786,6 +786,9 @@ one replica has nothing to move to ([how the move works](../architecture/plugins
   with the same build and generation and its drain restored.
 - **An instance that was not running** is not moved. The supervisor decides about it in its next sweep, the one that the
   departure of the silo starts or the backend's ensure, every 30 s.
+- **An instance that was still starting** when the supervisor moved counts that start as a failed attempt. If it was the
+  first attempt, the instance starts again at once. If earlier attempts had failed, it waits 30 s to 15 minutes, longer
+  with each failure; disable and enable the instance to end the wait.
 - **The host registry** moves with its table, so host calls keep resolving their home during the move.
 - **A flow or workflow step** that was running on the leaving replica fails once, and so do the triggers and alert slots
   of a type scope, which their owners arm again.
