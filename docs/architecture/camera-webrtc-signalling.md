@@ -447,8 +447,8 @@ still route, which cannot say whether a viewer slot came free, but not healing a
 - The backend carries no media. `CameraSignal` holds SDP and candidate strings; there is no byte
   channel and no URL a plugin could hand back for the host to read frames from. A plugin that must
   terminate a session publishes fMP4 through `ICameraMediaSource`.
-- A viewer is a viewer. A negotiation takes a slot from the same per-camera budget as a stream, renewed
-  and released on the same terms.
+- A viewer is a viewer. A negotiation takes a slot from the same per-camera budget as a stream and
+  holds it as long as its socket is open.
 - The camera's own budget is the binding one. The host gates on `MaxViewers`; a camera gates on its
   encoders, and the reference Matter hardware reports one. That limit is invisible here, so the plugin
   refuses with a reason naming the device rather than letting the host's larger number promise something

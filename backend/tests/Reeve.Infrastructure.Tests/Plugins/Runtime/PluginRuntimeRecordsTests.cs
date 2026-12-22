@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
@@ -21,12 +20,12 @@ public sealed class PluginRuntimeRecordsTests
     private readonly NativeBootLedger _ledger = new();
     private readonly StubLifetime _lifetime = new();
 
-    private PluginRuntimeRecords NewRecords(ISafeModeState? safeMode = null)
+    private PluginRuntimeRecords NewRecords()
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(new DateTimeOffset(2026, 9, 26, 12, 0, 0, TimeSpan.Zero));
         return new PluginRuntimeRecords(
-            _registry, _ledger, safeMode ?? new SafeModeState(false, null), ReplicaA(), _process, clock, _lifetime);
+            _registry, _ledger, ReplicaA(), _process, clock, _lifetime);
     }
 
     private Guid Incarnation => _process.Local.ProcessId;
@@ -69,7 +68,7 @@ public sealed class PluginRuntimeRecordsTests
 
         records.Read(Type).Should().Match<TypeRuntimeState>(s => s.State == ReplicaTypeState.LoadedAt && s.Version == "2.0.0");
 
-        _ledger.RecordPartsLoaded(Type, PluginPartKinds.Triggers, "1.9.0");
+        _ledger.RecordPartsLoaded(Type, PluginPartKinds.AlertSubscribers, "1.9.0");
 
         records.Read(Type).Should().Match<TypeRuntimeState>(
             s => s.State == ReplicaTypeState.LoadedAtNeedsRestart && s.Version == "2.0.0");
@@ -179,17 +178,6 @@ public sealed class PluginRuntimeRecordsTests
         records.ReadAll().Select(s => s.PluginTypeId).Should().Equal("matter", "zwave");
         records.IsTargetable("ZWAVE").Should().BeTrue();
         records.IsTargetable("builtin").Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData(false, false, SafeModeCause.Off)]
-    [InlineData(true, false, SafeModeCause.Manual)]
-    [InlineData(true, true, SafeModeCause.AutoAfterBootFailures)]
-    public void The_safe_mode_cause_rides_beside_every_state(bool active, bool autoEngaged, SafeModeCause expected)
-    {
-        var records = NewRecords(new SafeModeState(active, "why", autoEngaged));
-
-        records.Read(Type).SafeMode.Should().Be(expected);
     }
 
     [Fact]

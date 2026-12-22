@@ -9,7 +9,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed record PooledParts(
     IReadOnlyList<IWorkflowBlockFactory> Blocks,
-    IReadOnlyList<TriggerTypeDescriptor> Triggers,
     IReadOnlyList<string> AlertSubscribers,
     string? Refusal)
 {
@@ -29,10 +28,7 @@ internal static class PartRefusalReasons
     public const string TextMissing = "a text of the description is missing";
     public const string TextTooLong = "a text of the description is too long";
     public const string ShapeRefused = "the workflow library refuses its shape";
-    public const string DuplicateId = "the id is declared twice";
     public const string DuplicateName = "the name is declared twice";
-
-    public static string Trigger(string reason) => $"trigger type: {reason}";
 
     public static string AlertSubscriber(string reason) => $"alert subscriber: {reason}";
 }
@@ -46,7 +42,6 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
         ArgumentNullException.ThrowIfNull(owner);
         var parts = owner.Declared.Parts;
         var refusedParts = new List<string>();
-        var triggers = DescribedTriggers(owner, parts.Triggers, refusedParts);
         var alertSubscribers = DescribedAlertSubscribers(owner, parts.AlertSubscribers, refusedParts);
         var factories = new List<IWorkflowBlockFactory>();
         var refused = new List<RefusedBlock>();
@@ -95,50 +90,10 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
             }
         }
 
-        return new PooledParts(factories, triggers, alertSubscribers, null) { RefusedBlocks = refused, RefusedParts = refusedParts };
+        return new PooledParts(factories, alertSubscribers, null) { RefusedBlocks = refused, RefusedParts = refusedParts };
     }
 
     private static string Cut(string text) => PoolCallLimits.CutMessage(text);
-
-    private List<TriggerTypeDescriptor> DescribedTriggers(PooledPartsOwner owner, IReadOnlyList<TriggerTypeDescriptor> descriptors, List<string> refusedParts)
-    {
-        var accepted = new List<TriggerTypeDescriptor>();
-        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var descriptor in descriptors)
-        {
-            if (descriptor is null)
-            {
-                logger.LogError(
-                    "Refusing a pooled trigger type of '{PluginTypeId}': the description carries a null entry. The trigger type is left out.",
-                    owner.PluginTypeId);
-                refusedParts.Add(PartRefusalReasons.Trigger(PartRefusalReasons.NullEntry));
-                continue;
-            }
-
-            var triggerTypeId = Cut(descriptor.TriggerTypeId ?? "(no id)");
-            if (TextRefusal(TextsOf(descriptor)) is { } textRefusal)
-            {
-                logger.LogError(
-                    "Refusing the pooled trigger type '{TriggerTypeId}' of '{PluginTypeId}': {Refusal}. The trigger type is left out.",
-                    triggerTypeId, owner.PluginTypeId, textRefusal.Detail);
-                refusedParts.Add(PartRefusalReasons.Trigger(textRefusal.Reason));
-                continue;
-            }
-
-            if (descriptor.TriggerTypeId is not { } describedId || !ids.Add(describedId))
-            {
-                logger.LogError(
-                    "Refusing the pooled trigger type '{TriggerTypeId}' of '{PluginTypeId}': the description carries the id twice. The trigger type is left out.",
-                    triggerTypeId, owner.PluginTypeId);
-                refusedParts.Add(PartRefusalReasons.Trigger(PartRefusalReasons.DuplicateId));
-                continue;
-            }
-
-            accepted.Add(descriptor);
-        }
-
-        return accepted;
-    }
 
     private List<string> DescribedAlertSubscribers(PooledPartsOwner owner, IReadOnlyList<AlertSubscriberDescriptor> descriptors, List<string> refusedParts)
     {
@@ -203,58 +158,6 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
         }
 
         return null;
-    }
-
-    private static IEnumerable<string?> TextsOf(TriggerTypeDescriptor descriptor)
-    {
-        yield return descriptor.TriggerTypeId;
-        yield return descriptor.DisplayName;
-        yield return descriptor.Description;
-        foreach (var field in descriptor.ConfigurationSchema)
-        {
-            if (field is null)
-            {
-                yield return null;
-                continue;
-            }
-
-            yield return field.Name;
-            yield return field.Label;
-            if (field.DefaultValue is { } defaultValue)
-            {
-                yield return defaultValue;
-            }
-
-            if (field.Description is { } description)
-            {
-                yield return description;
-            }
-
-            foreach (var option in field.Options ?? [])
-            {
-                if (option is null)
-                {
-                    yield return null;
-                    continue;
-                }
-
-                yield return option.Value;
-                yield return option.Label;
-            }
-        }
-
-        foreach (var field in descriptor.FirePayloadSchema)
-        {
-            if (field is null)
-            {
-                yield return null;
-                continue;
-            }
-
-            yield return field.Name;
-            yield return field.Type;
-            yield return field.Description;
-        }
     }
 
     private static IEnumerable<string?> TextsOf(BlockTypeDescriptor descriptor)

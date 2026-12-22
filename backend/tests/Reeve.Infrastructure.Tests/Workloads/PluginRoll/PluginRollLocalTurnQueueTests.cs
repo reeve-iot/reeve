@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
@@ -265,7 +264,7 @@ public sealed class PluginRollLocalTurnQueueTests : IDisposable
         (queue.Running(type, intentId) ?? Task.CompletedTask).WaitAsync(Wait);
 
     private static TypeRuntimeState State(string type, string? version) =>
-        new(type, ReplicaTypeState.LoadedAt, version, SafeModeCause.Off, []);
+        new(type, ReplicaTypeState.LoadedAt, version, []);
 
     private static ActivationOutcome Succeeded() => new(Target, ActivationVerdict.Succeeded, null, [], "activated");
 
@@ -324,7 +323,7 @@ public sealed class PluginRollLocalTurnQueueTests : IDisposable
     private PluginRuntimeRecords NewRecords(bool booted)
     {
         var records = new PluginRuntimeRecords(
-            _registry, new NativeBootLedger(), new SafeModeState(false, null), Identity(), _process,
+            _registry, new NativeBootLedger(), Identity(), _process,
             Substitute.For<ISystemClock>(), _lifetime);
         if (booted)
         {

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.WebSockets;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,15 +14,37 @@ public sealed class SignalRDeviceHubConnectionFactory : IDeviceHubConnectionFact
         var connection = new HubConnectionBuilder()
             .WithUrl(hubUrl, options =>
             {
-                options.Cookies = cookies;
                 options.SkipNegotiation = true;
                 options.Transports = HttpTransportType.WebSockets;
+                options.WebSocketFactory = (context, cancellationToken) => OpenAsync(context.Uri, cookies, cancellationToken);
             })
-            .WithAutomaticReconnect(new DeviceHubRetryPolicy())
             .AddJsonProtocol(options => TolerantDeviceWire.Apply(options.PayloadSerializerOptions))
             .Build();
 
         return new SignalRDeviceHubConnection(connection);
+    }
+
+    private static async ValueTask<WebSocket> OpenAsync(Uri uri, CookieContainer cookies, CancellationToken cancellationToken)
+    {
+        var socket = new ClientWebSocket();
+        socket.Options.Cookies = cookies;
+        socket.Options.CollectHttpResponseDetails = true;
+        try
+        {
+            await socket.ConnectAsync(uri, cancellationToken).ConfigureAwait(false);
+            return socket;
+        }
+        catch (Exception ex)
+        {
+            var status = socket.HttpStatusCode;
+            socket.Dispose();
+            if (status is HttpStatusCode.Unauthorized)
+            {
+                throw new HttpRequestException("The hub refused the session.", ex, status);
+            }
+
+            throw;
+        }
     }
 
     private sealed class SignalRDeviceHubConnection : IDeviceHubConnection
@@ -31,16 +54,6 @@ public sealed class SignalRDeviceHubConnectionFactory : IDeviceHubConnectionFact
         public SignalRDeviceHubConnection(HubConnection connection)
         {
             this.connection = connection;
-            connection.Reconnected += _ =>
-            {
-                Reconnected?.Invoke();
-                return Task.CompletedTask;
-            };
-            connection.Reconnecting += error =>
-            {
-                Reconnecting?.Invoke(error);
-                return Task.CompletedTask;
-            };
             connection.Closed += error =>
             {
                 Closed?.Invoke(error);
@@ -48,15 +61,9 @@ public sealed class SignalRDeviceHubConnectionFactory : IDeviceHubConnectionFact
             };
         }
 
-        public event Action? Reconnected;
-
-        public event Action<Exception?>? Reconnecting;
-
         public event Action<Exception?>? Closed;
 
         public HubConnectionState State => connection.State;
-
-        public string? ConnectionId => connection.ConnectionId;
 
         public Task InvokeAsync(string methodName, object? argument, CancellationToken cancellationToken) =>
             connection.InvokeAsync(methodName, argument, cancellationToken);
@@ -64,8 +71,6 @@ public sealed class SignalRDeviceHubConnectionFactory : IDeviceHubConnectionFact
         public void On<T>(string methodName, Action<T> handler) => connection.On(methodName, handler);
 
         public Task StartAsync(CancellationToken cancellationToken) => connection.StartAsync(cancellationToken);
-
-        public Task StopAsync(CancellationToken cancellationToken) => connection.StopAsync(cancellationToken);
 
         public ValueTask DisposeAsync() => connection.DisposeAsync();
     }

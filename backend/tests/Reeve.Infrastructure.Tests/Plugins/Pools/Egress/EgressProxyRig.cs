@@ -5,7 +5,6 @@ using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -56,7 +55,7 @@ internal sealed class EgressProxyRig : IAsyncDisposable
         Grants = new PoolEgressGrants(loggers.CreateLogger<PoolEgressGrants>());
         Proxy = new PoolEgressProxy(
             Grants, Guard, options, Options.Create(new PluginPoolsOptions { EgressProxy = section }),
-            new SafeModeState(false, null), Time, loggers.CreateLogger<PoolEgressProxy>());
+            Time, loggers.CreateLogger<PoolEgressProxy>());
     }
 
     public ObservedTimeProvider Time { get; }
