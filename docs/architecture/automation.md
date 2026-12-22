@@ -309,7 +309,9 @@ the limit the answer is 409 with `errorCode` `location.reporter-limit`.
 
 A geofence crossing is computed per reporter from that reporter's previous fix. PostgreSQL decides which crossings are
 news (an upsert with zero affected rows means the direction was already announced). A reporter with no previous fix
-seeds the latch and never announces. Only the claim winner publishes a presence change.
+seeds the latch and never announces. The replica that took the report starts the geofence triggers for the crossings it
+won and publishes the presence change. Once a report is stored, the rest of the work no longer depends on the phone's
+connection.
 
 A report with `sentAtUtc`, as the phone's has, is dated by its age (now minus the gap between the client's send and
 capture stamps), so a clock offset neither reorders fixes nor moves them into the future. A report without it keeps the
