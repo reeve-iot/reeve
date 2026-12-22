@@ -172,11 +172,46 @@ public sealed record SystemStatusReplica(
     IReadOnlyList<string>? HeldUnitKinds = null,
     string? RefusalReason = null);
 
+/// <summary>Detail of the cluster box: every running replica, by id.</summary>
+public sealed record SystemReplicasDetail(IReadOnlyList<SystemReplica> Replicas);
+
+/// <summary>One running replica. <c>IsCurrent</c> marks the replica that serves this response; <c>Answered</c> is false when the replica
+/// did not answer the request for its report.</summary>
+public sealed record SystemReplica(
+    string ReplicaId,
+    string Build,
+    string Address,
+    DateTimeOffset StartedAtUtc,
+    bool IsCurrent,
+    bool Answered);
+
+/// <summary><see cref="Confirm"/> must be true, or the restart is refused.</summary>
+public sealed record SystemReplicaRestartRequest(bool Confirm);
+
+/// <summary>The replica that accepted the restart. <c>IsCurrent</c> is true when it is the one that serves this response.</summary>
+public sealed record SystemReplicaRestartResponse(string ReplicaId, bool IsCurrent);
+
+/// <summary>The <c>errorCode</c> of a refused request to one replica.</summary>
+public static class SystemReplicaErrorCodes
+{
+    /// <summary>400: the body did not carry <c>"confirm": true</c>.</summary>
+    public const string RestartConfirmRequired = "REPLICA_RESTART_CONFIRM_REQUIRED";
+
+    /// <summary>404: no running replica has the id.</summary>
+    public const string NotRunning = "REPLICA_NOT_RUNNING";
+
+    /// <summary>503: the replica is running and did not answer in time.</summary>
+    public const string NoAnswer = "REPLICA_NO_ANSWER";
+}
+
 /// <summary>Recent logs from the requested replica's in-process diagnostic buffer.</summary>
 public sealed record SystemReplicaLogsResponse(
     string ReplicaId,
-    IReadOnlyList<RecoveryLogEntry> Lines,
+    IReadOnlyList<SystemLogLine> Lines,
     bool Truncated);
+
+/// <summary>One line of a replica's recent log.</summary>
+public sealed record SystemLogLine(DateTimeOffset TimestampUtc, string Level, string Message, string? Exception);
 
 public sealed record SystemCertificateDto(
     string Source,

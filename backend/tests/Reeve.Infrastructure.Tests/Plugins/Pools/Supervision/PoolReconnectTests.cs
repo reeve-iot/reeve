@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
-using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -62,7 +61,7 @@ public sealed class PoolReconnectTests
         registrations.WhenRegisteredAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         reconciler = new PoolInstanceReconciler(
             roster, supervisors, registrations, builds, generations, proxies, Substitute.For<IPoolObservationSink>(), NoLosses(), new PoolEnsureSignal(), new PoolBackoffResets(), NoReaping(), Substitute.For<IPoolHomes>(), Substitute.For<IPoolOperations>(),
-            phase, Substitute.For<ISafeModeState>(), new FakeTimeProvider(), NullLogger<PoolInstanceReconciler>.Instance);
+            phase, new FakeTimeProvider(), NullLogger<PoolInstanceReconciler>.Instance);
     }
 
     private static IPoolBindingReaper NoReaping()
@@ -105,7 +104,7 @@ public sealed class PoolReconnectTests
         new(5, "build", [new ObservedInstance(instance, 7, new InstanceState.Running(
             [],
             new InstanceBuild(Type, "sha", "digest", 1),
-            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
+            JsonSerializer.SerializeToUtf8Bytes(new InstanceFacts(null, null, null, "1.0.0"), PoolPluginJson.Default.InstanceFacts),
             new InstanceHealth(status, message, checkedAt ?? DateTimeOffset.UnixEpoch),
             7))], ObservationStamps.Fixed);
 

@@ -1328,28 +1328,22 @@ silo meets.
 
 `plugin.create` runs the plugin factory on the thread pool and its handler awaits it with the call's token. A
 constructor that hangs holds one pool thread, and the backend's start fails at the 30 s lifecycle budget. The answer to
-`plugin.create` names the contracts of the created plugin and carries six facts. A name is one of the
+`plugin.create` names the contracts of the created plugin and carries four facts. A name is one of the
 `InstanceContracts` constants: `input`, `input.typed-commands`, `input.redescribe`, `output`, `notification-sink`,
 `peer-calls`, `views`, `navigation`, `actions`, `diagnostics`, `diagnostics-view`, `discovery`, `onboarding`,
 `http-endpoint`, `source-removal`, `camera.webrtc`, `camera.media`, `camera.plane-ingest`, `adapter.telemetry`,
-`adapter.data-frames`, `adapter.observation`, `adapter.observation-checkpoints` and `drain`. The pool lists a name when
+`adapter.data-frames` and `drain`. The pool lists a name when
 the plugin object has the capability, by the rule for each of the first six (`input.typed-commands` needs
 `SupportsTypedCommands`, `input.redescribe` needs `SupportsRedescribe`, `peer-calls` needs `ExposesPeerCalls`) and by
-the implemented interface for the other seventeen. The facts are the `ProviderType` of the discovery provider and the
-`OnboardingKind` and `DisplayName` of the onboarding provider, each null when the plugin has no such provider; the
-`ObservedDataKinds` and `ObservedTelemetry` of an `IAdapterObservationConsumer`, null when the plugin has none, the
-telemetry flags crossing as a number because the strict enum converter refuses a combined value; and the
+the implemented interface for the other fifteen. The facts are the `ProviderType` of the discovery provider and the
+`OnboardingKind` and `DisplayName` of the onboarding provider, each null when the plugin has no such provider; and the
 `PluginVersion`, the informational version of the plugin object's assembly or its assembly version, set for every
 instance. The names and the facts are read once, right after the factory returned, and a getter among them that throws
 fails the create as `factory_failed`. The backend refuses a create answer that holds a name outside
 `InstanceContracts.All` or the same name twice, that lists `discovery` without a provider type, `onboarding` without a
-kind or a display name, or `adapter.observation` without its observed kinds or its observed telemetry, that holds an
-observed kind that is null or longer than `PoolCallLimits.MaxErrorMessageLength`, or whose observed telemetry has a bit
-`ObservedTelemetry` does not define, as `malformed_response` and disposes the created instance. The opt-in of a pooled
-instance that observes adapter frames is built from these facts and from nothing else of the plugin: `ObservedDataKinds`
-and `ObservedTelemetry` are read from the proxy without a call, and the plugin version the opt-in hash covers is the
-reported `PluginVersion`, which the frame router reads through the `IPluginVersionFact` of the pooled plugin and not
-from the backend's assembly.
+kind or a display name, as `malformed_response` and disposes the created instance. A plugin that implements
+`IAdapterObservationConsumer` or `IAdapterObservationCheckpointSource` is created and started like any other: the pool
+lists no name for either and calls none of their members.
 
 `plugin.start` answers the plugin's health and its menu, each read once the start returned and each bounded by
 `PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). A health getter that throws, or does not return
@@ -1411,8 +1405,7 @@ no owner, so a type whose own calls fill its 16 places still opens and closes it
 `PoolOwners.Instance`: every host service call of an instance, and the backend's command, resync, redescribe,
 notification and peer calls to it, carry it as owner, as do the camera calls (media origin,
 plane ingest, WebRTC open, send, can-negotiate and close), the adapter frame calls (`plugin.adapter.discovered`,
-`plugin.adapter.state` and `plugin.adapter.data-frame`), the observation and checkpoint calls (`plugin.adapter.observe`,
-`plugin.adapter.gap`, `plugin.adapter.checkpoint.create` and `plugin.adapter.checkpoint.restore`), the drain calls
+`plugin.adapter.state` and `plugin.adapter.data-frame`), the drain calls
 (`plugin.drain.capture` and `plugin.drain.restore`), the menu read (`plugin.menu`), the view build, the diagnostics
 collection and view, the source removal calls (`plugin.source.describe-removal` and `plugin.source.removed`), the
 discovery scan, the onboarding context and commission, the HTTP endpoint request (`plugin.http.handle`) and the start
@@ -2073,8 +2066,8 @@ The backend reads the capabilities of a plugin object through `PluginCapabilitie
 it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`, `IPluginViewProvider`,
 `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`, `IDeviceSourceRemovalHandler`,
 `IDiscoveryProvider`, `IDeviceOnboardingProvider`, `IHttpEndpointPlugin`, `ICameraWebRtcSource`, `ICameraMediaSource`,
-`ICameraPlaneIngestSource`, `IAdapterTelemetryIngestor`, `IAdapterDataFrameIngestor`, `IAdapterObservationConsumer`,
-`IAdapterObservationCheckpointSource` and `IPluginDrainable` from the contract names `plugin.create` reported, and
+`ICameraPlaneIngestSource`, `IAdapterTelemetryIngestor`, `IAdapterDataFrameIngestor` and
+`IPluginDrainable` from the contract names `plugin.create` reported, and
 answers null for every other interface. The alert subscribers of a pooled type do not load in the backend: they are
 registered as slots from the manifest's declaration and run in the pool ([the backend delivers an alert to a pooled
 subscriber through its slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)). Its trigger types
@@ -2090,14 +2083,12 @@ cache local to the pool process, the replica id and the granted permissions and 
 grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-host-services). Of the capabilities of a
 plugin the driver, the output, the notification, the peer call, the view, the navigation, the diagnostics, the source
 removal, the discovery, the onboarding, the HTTP endpoint, the WebRTC source, the camera media origin, the camera plane
-ingest, the adapter telemetry ingest, the adapter data frame ingest, the adapter observation, the observation
-checkpoint and the drain capabilities are carried for a pooled type ([views, diagnostics and source
+ingest, the adapter telemetry ingest, the adapter data frame ingest and the drain capabilities are carried for a pooled type ([views, diagnostics and source
 removal](#a-pooled-instances-views-diagnostics-and-source-removal), [discovery, onboarding and HTTP
 endpoints](#a-pooled-instances-discovery-onboarding-and-http-endpoint), [WebRTC
 sessions](#a-pooled-instances-webrtc-sessions), [camera media origin and plane
 ingest](#a-pooled-instances-camera-media-origin-and-plane-ingest), [adapter telemetry and data
-frames](#a-pooled-instances-adapter-telemetry-and-data-frames), [adapter observation and
-checkpoints](#a-pooled-instances-adapter-observation-and-checkpoints), [drain
+frames](#a-pooled-instances-adapter-telemetry-and-data-frames), [drain
 state](#a-pooled-instances-drain-state)). Its action list is the one its menu carries, and
 its action flows run through the flows of a pooled type, not through a proxy.
 
@@ -2329,50 +2320,14 @@ copy and no proxy is dropped with a warning that says the owning instance is not
 binding ended the proxies fail with the pool-not-running failure without a call. The proxies never log, print or put into an error a
 message or a payload: the request records print the instance id, the data kind and the payload's length.
 
-### A pooled instance's adapter observation and checkpoints
-
-`PooledObservationConsumer` and `PooledCheckpointSource` are built like the other proxies, once per started copy and
-only when `plugin.create` listed `adapter.observation` or `adapter.observation-checkpoints`. They are what the
-observation reader, the checkpointer and the opt-in resolver reach for a pooled instance. `ObservedDataKinds` and
-`ObservedTelemetry` answer from the facts of `plugin.create` without a call, from one
-set built when the copy is exposed. Each other member makes one call with the instance as owner:
-
-| Target | Request | Answer | Deadline |
-| --- | --- | --- | --- |
-| `plugin.adapter.observe` | the instance id and the observation: its workload instance, session, sequence, frame kind, payload text, message id and receive time | nothing | 30 s |
-| `plugin.adapter.gap` | the instance id, the workload instance and the gap reason | nothing | 30 s |
-| `plugin.adapter.checkpoint.create` | the instance id and the workload instance | the checkpoint text and whether it is complete, or none | `Over` of the handover drain timeout |
-| `plugin.adapter.checkpoint.restore` | the instance id, the workload instance and the checkpoint text | nothing | `Over` of the handover drain timeout |
-
-`Over` is `PooledDeadlines.Over`, as above, and the bound is
-`Workloads:ObservationReplication:HandoverDrainTimeoutSeconds` (the handover grace plus 5 s by default): the checkpoint
-calls carry that timeout plus 10 s and at least 30 s, which is 30 s by default. The reader reads a `TimeoutException`
-inside its own bound of that timeout as an overrun of the plugin and the dispatch gate gives up a holder after it, so
-the proxy must never report a timeout before the bound its caller waits. The reader cancels the caller's token at its
-bound, and the backend then stops waiting: its call ends and the gate is released. A pooled plugin's restore that
-ignores its token keeps running in the pool, the backend gets
-no signal when it ends, and observations and a retried restore can reach the plugin while it runs, so a pooled plugin
-must honour the token. The observation and the gap notice carry 30 s like an adapter frame, and an observer that ignores
-its token keeps running after it, so the next delivery, a gap notice or a restore
-can reach the plugin while it does. A failure of either is thrown to the reader, which records it as it records an
-observer that throws: the frame is skipped, logged and reported as a gap with the reason `ObserverFailed`. A payload
-that does not fit one pool frame once JSON has escaped it is such a failure, and is refused with `request_too_large`.
-
-The observation crosses as a record that mirrors `AdapterObservation`, with the payload as a string that reaches the
-plugin unchanged, and the gap reason crosses as a protocol enum that has a mirror for every `ObservationGapReason`. The
-checkpoint text crosses as a string and is restored as the plugin created it. A target of a contract the instance lacks
-answers `capability_missing`, and with the instance's binding ended the proxies fail with the pool-not-running failure
-without a call. The proxies never log, print or put into an error an observation's payload or a checkpoint: the records
-print the lengths, and an observation prints its other members, none of which is a secret.
+### A pooled instance's view of its adapter session
 
 An instance has a single copy when its type is placed in a pool
-(`IPooledCopyRule.SingleCopyFor`). The pool's supervisor runs the one copy for the whole cluster.
-Observation replication lets several copies see one session, so for a single copy it resolves Off on every backend: the
-opt-in is Off, the session builds no chain writer, checkpointer or dispatch gate, and the follow set does not want the
-instance's workloads. The plugin gets no `plugin.adapter.observe`, `plugin.adapter.gap` or checkpoint call, though
-`adapter.observation` is still listed and its facts still cross. The manager answers the question through the type's
-assigned pool, for an instance it runs and for one a proxy hands out, and an in-process instance is never a single copy. The answer follows the type's placement, so a type placed in a pool is a single
-copy on a replica that did not load the type too.
+(`IPooledCopyRule.SingleCopyFor`). The pool's supervisor runs the one copy for the whole cluster. The manager answers
+the question through the type's assigned pool, for an instance it runs and for one a proxy hands out, and an in-process
+instance is never a single copy. The answer follows the type's placement, so a type placed in a pool is a single copy on
+a replica that did not load the type too. Nothing of an adapter session is replicated to a single copy, and the backend
+has no call that hands it an observation, a gap notice or a checkpoint.
 
 Two answers that read where a session is held follow it, and both are decided at the backend, never in the pool.
 `host.observation.freshness` and `host.observation.catch-up` for the owner's workload answer as for a local session,
@@ -2770,7 +2725,6 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The pool offers the script host only with the permission, keeps the backend's clock, and throws the same exceptions for each trigger answer | `PoolScriptHostServicesTests` |
 | Only a privileged block of `csharp-script`, with scripting on, may register `CSharpScript` | `WorkflowBlockRegistryTests` |
 | A trigger arms, fires and stops in a type scope as [a workflow trigger runs in a type scope][trigger-scope] describes | `TriggerTypeEndpointsTests`, `TriggerWireTests` |
-| No workflow starts, resumes or recovers in safe mode | `ReeveWorkflowExecutionGateTests` |
 
 ### What proves the triggers and alert subscribers of a pooled type
 
@@ -3159,8 +3113,7 @@ from it, inside the 48 each direction allows, so one owner with slow calls canno
 backend that count toward the 16 of an instance are its commands, typed commands, resync, redescribe, notifications,
 peer calls to the plugin, the camera calls (media origin, plane ingest, WebRTC open, send,
 can-negotiate and close), the adapter frame calls (`plugin.adapter.discovered`, `plugin.adapter.state` and
-`plugin.adapter.data-frame`), the observation and checkpoint calls (`plugin.adapter.observe`, `plugin.adapter.gap`,
-`plugin.adapter.checkpoint.create` and `plugin.adapter.checkpoint.restore`), the drain calls (`plugin.drain.capture` and
+`plugin.adapter.data-frame`), the drain calls (`plugin.drain.capture` and
 `plugin.drain.restore`), the menu read (`plugin.menu`), the view build, the diagnostics collection and view, the source
 removal calls, the discovery scan, the onboarding context and commission, the HTTP endpoint request and the start and
 ended calls of an action flow; its create, start, stop, dispose and health calls are urgent, carry no owner and count
@@ -3950,7 +3903,7 @@ The grain keeps the latest registration of each replica in memory, drops expired
 forgets one that is not renewed within 90 seconds; `Home(replica id)` answers a live replica's observer, `Any()` the live
 one that registered last, `Replicas()` the ids of the live ones in ordinal order (or unknown in the first 35 seconds after its activation), and `Unregister(replica id)` forgets a replica at once, which a backend replica does for every pool it registered with when it stops. A registration that fails is logged at Warning and tried again in the next round.
 
-**The result.** Each side maps a `CallResult` to the exception of the call in one exhaustive `switch` (the backend's `Unconfirmed` row depends on whether the client still holds its connection):
+**The result.** Each side maps a `CallResult` to the exception of the call in one exhaustive `switch` (the backend's `Unconfirmed` row depends on the route and on whether the client still holds its connection):
 
 | Result | Backend calling a pool (`GrainPoolCaller`) | Pool calling the backend (`ObserverHostCaller`) |
 |---|---|---|
@@ -3958,7 +3911,7 @@ one that registered last, `Replicas()` the ids of the live ones in ordinal order
 | `Failed(fault)` | `PoolCallException` with the fault's code, message and data | the same |
 | `NotRunning` | `instance_unknown` | `instance_unknown` |
 | `Unreachable` | `session_ended`: the call was not sent | `session_ended`: no observer could take it |
-| `Unconfirmed` | `deadline_exceeded`: the call was sent and not answered; `session_ended` when the pool's client lost its connection meanwhile (the connection to the pool was lost, and whether the call took effect is not known) | `deadline_exceeded`: the same |
+| `Unconfirmed` | `deadline_exceeded`: the call was sent and not answered; `session_ended` for the call of a scope when the pool's client lost its connection meanwhile (the connection to the pool was lost, and whether the call took effect is not known), because the scope is gone with it | `deadline_exceeded`: the same |
 
 `EnvelopeSend` produces `Unreachable` for a message the transport rejected, a gateway that is too busy and a failed
 connection, and `Unconfirmed` for a timeout and for any other failure after the send.
@@ -3969,7 +3922,7 @@ connection, and `Unconfirmed` for a timeout and for any other failure after the 
 the default timeout, 10 seconds on a backend's pool client (`PoolClientSettings.ResponseTimeout`) and Orleans' 30 seconds on a silo, so a dead peer is noticed at the default everywhere else. `EnvelopeSend` enforces
 the call's own deadline on the `TimeProvider`: it cancels the grain call and answers `Unconfirmed` when the deadline
 passes. A call without a deadline waits for the 30 minutes, and on the backend it is also ended when its pool's client leaves
-`Connected` (`IPoolClient.Lost`), answered `session_ended`. The pool has no such signal for a host call without a
+`Connected` (`IPoolClient.Lost`), answered as the `Unconfirmed` row says. The pool has no such signal for a host call without a
 deadline.
 
 ### The pool supervisor and the instance lifecycle
@@ -4176,7 +4129,7 @@ answer one pool and `pool_exists`. The generic application routes refuse to depl
 the type `plugin-pool`: the pool's row and its application are created and deleted together here, and the pools are
 updated together through `api/plugins/pools/update` ([updating the pools](../operations/plugin-pools.md#updating-the-pools),
 [applications](applications.md#plugin-pools)): `GET` previews the cohort for `integrations.manage` (200, 204 when
-nothing is to update, 409 while the replicas run different builds), and `POST` with each pool's `applicationId` and
+nothing is to update), and `POST` with each pool's `applicationId` and
 `requirementsFingerprint` starts it for `workloads.approve` as well (202 with the `cohortId`, 400 for a pool named twice,
 409 for a pool deployed or removed since the review, a stopped pool, a pending provider switch or a fingerprint that
 does not match). The cluster unit `plugin-pool-follower` starts the update itself when it widens nothing. A pool's image

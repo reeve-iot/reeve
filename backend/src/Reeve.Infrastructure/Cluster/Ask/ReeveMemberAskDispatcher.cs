@@ -3,7 +3,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Cluster;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Cluster.Ask;
 
@@ -13,7 +12,6 @@ public sealed class ReeveMemberAskDispatcher : IAskHandler, IHostedLifecycleServ
     private readonly ReplicaRelayEnvelope envelope;
     private readonly ILogger<ReeveMemberAskDispatcher> logger;
 
-    [SingleNodeState("The handlers this process serves. A request reaches this process through the cluster library's member ask.")]
     private readonly ConcurrentDictionary<string, Func<string, CancellationToken, Task<string>>> handlers = new(StringComparer.Ordinal);
 
     private readonly object gate = new();

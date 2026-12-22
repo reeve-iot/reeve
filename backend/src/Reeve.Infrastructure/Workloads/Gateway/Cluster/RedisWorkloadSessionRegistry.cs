@@ -9,6 +9,7 @@ using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Cluster;
@@ -63,6 +64,48 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
 
     public string ReplicaId => _replica.ReplicaId;
 
+    public event Action<WorkloadSessionInfo>? LocalSessionOpened;
+
+    public event Action<WorkloadSessionInfo>? LocalSessionClosed;
+
+    public async ValueTask<AdapterSessionLocation> LocateAsync(Guid instanceId, CancellationToken cancellationToken = default)
+    {
+        WorkloadPresenceEntry? entry;
+        try
+        {
+            entry = await _presence.TryGetAsync(instanceId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogLocationReadFaulted(_logger, ex, instanceId);
+            return new AdapterSessionLocation.NotKnownYet();
+        }
+
+        if (entry is null)
+        {
+            return new AdapterSessionLocation.Nowhere();
+        }
+
+        return string.Equals(entry.ReplicaId, _replica.ReplicaId, StringComparison.Ordinal)
+            ? new AdapterSessionLocation.Here()
+            : new AdapterSessionLocation.At(entry.ReplicaId);
+    }
+
+    private void Announce(Action<WorkloadSessionInfo>? handlers, WorkloadSessionInfo session)
+    {
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try
+            {
+                handler(session);
+            }
+            catch (Exception ex)
+            {
+                LogSessionListenerFailed(_logger, ex, session.SessionId, session.InstanceId);
+            }
+        }
+    }
+
     public async ValueTask<bool> IsOnlineAsync(Guid instanceId, CancellationToken cancellationToken = default)
         => await _presence.TryGetAsync(instanceId, cancellationToken).ConfigureAwait(false) is not null;
 
@@ -101,8 +144,10 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
                 return handle;
             });
 
+        Announce(LocalSessionOpened, handle.Info);
         if (superseded is not null)
         {
+            Announce(LocalSessionClosed, superseded.Info);
             LogSupersedingLocalSession(_logger, superseded.SessionId, handle.SessionId, handle.InstanceId);
             await SafeCloseAsync(superseded, "superseded by a newer session", WorkloadSessionDisconnectCause.Superseded, cancellationToken).ConfigureAwait(false);
         }
@@ -221,8 +266,11 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
         if (_localSessions.TryGetValue(instanceId, out var handle) && handle.SessionId == sessionId)
         {
             _orphanStrikes.TryRemove(instanceId, out _);
-            ((ICollection<KeyValuePair<Guid, IWorkloadSessionHandle>>)_localSessions)
-                .Remove(new KeyValuePair<Guid, IWorkloadSessionHandle>(instanceId, handle));
+            if (((ICollection<KeyValuePair<Guid, IWorkloadSessionHandle>>)_localSessions)
+                .Remove(new KeyValuePair<Guid, IWorkloadSessionHandle>(instanceId, handle)))
+            {
+                Announce(LocalSessionClosed, handle.Info);
+            }
         }
 
         await FailCommandsSentToAsync(instanceId, sessionId).ConfigureAwait(false);
@@ -690,6 +738,7 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
         }
 
         ForgetUnwrittenPresence(instanceId, handle.SessionId);
+        Announce(LocalSessionClosed, handle.Info);
 
         LogForceClosing(_logger, handle.SessionId, instanceId, reason);
         if (askToReconnect)
@@ -975,4 +1024,10 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Presence read faulted resolving session locality for instance {InstanceId}; reporting Unknown.")]
     private static partial void LogLocalityReadFaulted(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Presence read faulted locating the session of instance {InstanceId}; its location is not known yet.")]
+    private static partial void LogLocationReadFaulted(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A listener failed on the change of workload session {SessionId} for instance {InstanceId}.")]
+    private static partial void LogSessionListenerFailed(ILogger logger, Exception exception, Guid sessionId, Guid instanceId);
 }
