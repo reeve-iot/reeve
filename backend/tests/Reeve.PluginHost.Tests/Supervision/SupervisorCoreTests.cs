@@ -16,10 +16,9 @@ public sealed class SupervisorCoreTests
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
     
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero));
-    private readonly ScriptedControl control = new();
-    private static readonly OrderLog Order = new();
-
-    private readonly RecordingStore store = new();
+    private readonly OrderLog order = new();
+    private readonly ScriptedControl control;
+    private readonly RecordingStore store;
 
     private static InstanceBuild Build(long version) => new("fixture.plugin", "sha", null, version);
 
@@ -38,7 +37,11 @@ public sealed class SupervisorCoreTests
         }
     }
 
-    public SupervisorCoreTests() => Order.Clear();
+    public SupervisorCoreTests()
+    {
+        control = new ScriptedControl(order);
+        store = new RecordingStore(order);
+    }
 
     private SupervisorCore Core(ILogger? logger = null) => new(control, store, clock, "build-1", logger ?? NullLogger.Instance);
 
@@ -433,6 +436,70 @@ public sealed class SupervisorCoreTests
     }
 
     [Fact]
+    public async Task A_start_that_ends_its_supervisor_every_time_is_tried_again_once_at_once_and_then_after_a_growing_delay()
+    {
+        var id = Guid.NewGuid();
+        control.Answer(id, () => Running(1));
+        control.Hold(id, "start");
+        await Core().EnsureAsync(Set(1, (id, 1)));
+        await control.Calls(1);
+
+        await Core().ResumeAsync(store.Writes[^1]);
+        await control.Calls(2);
+        control.Log.Should().Equal($"start:{id}", $"start:{id}");
+
+        var third = Core();
+        await third.ResumeAsync(store.Writes[^1]);
+        await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.BackingOff && instance.Attempts == 2));
+        clock.Advance(SupervisorTimings.EnsureInterval - TimeSpan.FromSeconds(1));
+        var waiting = await third.EnsureAsync(Set(1, (id, 1)));
+        waiting.Instances.Single().State.Should().BeOfType<InstanceState.Failed>();
+        control.Log.Should().Equal($"start:{id}", $"start:{id}", $"stop:{id}");
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await third.EnsureAsync(Set(1, (id, 1)));
+        await control.Calls(4);
+        await Core().ResumeAsync(store.Writes[^1]);
+        await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.BackingOff && instance.Attempts == 3));
+
+        store.Writes[^1].Instances.Single().RetryAt.Should().Be(clock.GetUtcNow() + StartBackoff.DelayAfter(3, SupervisorTimings.EnsureInterval));
+    }
+
+    [Fact]
+    public async Task A_start_that_succeeded_is_not_counted_when_the_supervisor_ends_later()
+    {
+        var id = Guid.NewGuid();
+        control.Answer(id, () => Running(1));
+        await Core().EnsureAsync(Set(1, (id, 1)));
+        await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.Idle));
+        control.Hold(id, "start");
+
+        await Core().ResumeAsync(store.Writes[^1]);
+        await control.Calls(2);
+
+        store.Writes[^1].Instances.Single().Should().Match<PersistedInstance>(instance => instance.Phase == PersistedPhase.Starting && instance.Attempts == 0);
+    }
+
+    [Fact]
+    public async Task A_newer_configuration_ends_the_back_off_of_a_start_that_ended_its_supervisor()
+    {
+        var id = Guid.NewGuid();
+        control.Answer(id, () => Running(2));
+        var core = Core();
+        await core.ResumeAsync(new SupervisorState
+        {
+            Generation = 1,
+            Instances = [new PersistedInstance(id, PersistedWant.Wanted, Build(1), PersistedPhase.Starting, 4, null, 1, null, 1, 0, 0)],
+        });
+        await store.WhenWritten(state => state.Instances.Any(instance => instance.Phase == PersistedPhase.BackingOff));
+
+        await core.EnsureAsync(Set(2, (id, 2)));
+        await control.Calls(2);
+
+        control.Log.Should().Equal($"stop:{id}", $"start:{id}");
+    }
+
+    [Fact]
     public async Task An_operator_reload_answers_when_the_reload_ends_and_a_reload_of_a_stopped_instance_is_refused()
     {
         var id = Guid.NewGuid();
@@ -460,6 +527,7 @@ public sealed class SupervisorCoreTests
         var id = Guid.NewGuid();
         var core = Core();
         control.Answer(id, () => Running(1));
+        control.Hold(id, "start");
         store.Hold();
 
         var ensure = core.EnsureAsync(Set(1, (id, 1)));
@@ -468,7 +536,7 @@ public sealed class SupervisorCoreTests
         await ensure;
         await control.Calls(1);
 
-        Order.Entries().Should().Equal("write", $"start:{id}");
+        order.Entries().Should().Equal("write", $"start:{id}");
     }
 
     [Fact]
@@ -501,7 +569,7 @@ public sealed class SupervisorCoreTests
         var core = Core();
         control.Answer(id, () => Running(1));
         await core.EnsureAsync(Set(1, (id, 1)));
-        await Operate(core, id, new InstanceOperation.Start());
+        await Settled(core, id);
         store.FailNext = true;
 
         var failed = () => Operate(core, id, new InstanceOperation.Stop());
@@ -696,17 +764,9 @@ public sealed class SupervisorCoreTests
                 return [.. entries];
             }
         }
-
-        public void Clear()
-        {
-            lock (gate)
-            {
-                entries.Clear();
-            }
-        }
     }
 
-    private sealed class RecordingStore : ISupervisorStore
+    private sealed class RecordingStore(OrderLog order) : ISupervisorStore
     {
         private TaskCompletionSource? held;
         private TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -763,7 +823,7 @@ public sealed class SupervisorCoreTests
 
             lock (gate)
             {
-                Order.Add("write");
+                order.Add("write");
                 if (FailNext)
                 {
                     FailNext = false;
@@ -783,7 +843,7 @@ public sealed class SupervisorCoreTests
         }
     }
 
-    private sealed class ScriptedControl : IInstanceControl
+    private sealed class ScriptedControl(OrderLog order) : IInstanceControl
     {
         private readonly object gate = new();
         private readonly List<string> log = [];
@@ -865,7 +925,7 @@ public sealed class SupervisorCoreTests
             lock (gate)
             {
                 log.Add($"{step}:{instanceId}");
-                Order.Add($"{step}:{instanceId}");
+                order.Add($"{step}:{instanceId}");
                 foreach (var (count, signal) in waiting.ToList())
                 {
                     if (log.Count >= count)

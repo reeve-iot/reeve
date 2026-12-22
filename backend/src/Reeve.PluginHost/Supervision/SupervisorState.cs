@@ -38,6 +38,7 @@ internal enum PersistedPhase
     BackingOff,
     Refused,
     Unknown,
+    Starting,
 }
 
 [GenerateSerializer, Immutable, Alias("reeve.pool.PersistedInstance")]
@@ -67,10 +68,10 @@ internal static class SupervisorSnapshots
             Instances = [.. entries.OrderBy(pair => pair.Key).Select(pair => Persisted(pair.Key, pair.Value))],
         };
 
-    public static InstanceEntry Resume(PersistedInstance persisted) =>
-        new(WantOf(persisted.Want), persisted.Build, ResumedPhase(persisted), persisted.Generation, persisted.HeldAt);
+    public static InstanceEntry Resume(PersistedInstance persisted, DateTimeOffset now) =>
+        new(WantOf(persisted.Want), persisted.Build, ResumedPhase(persisted, now), persisted.Generation, persisted.HeldAt);
 
-    private static InstancePhase ResumedPhase(PersistedInstance persisted) => (persisted.Want, persisted.Phase) switch
+    private static InstancePhase ResumedPhase(PersistedInstance persisted, DateTimeOffset now) => (persisted.Want, persisted.Phase) switch
     {
         (PersistedWant.Wanted, PersistedPhase.Idle) => new InstancePhase.Absent(),
         (PersistedWant.Wanted, PersistedPhase.BackingOff) => new InstancePhase.BackingOff(
@@ -78,6 +79,7 @@ internal static class SupervisorSnapshots
             persisted.RetryAt ?? DateTimeOffset.MinValue,
             persisted.FailedOnVersion,
             ResumedFault(persisted.FaultCode)),
+        (PersistedWant.Wanted, PersistedPhase.Starting) => InstanceMachine.InterruptedStart(persisted.Attempts, persisted.FailedOnVersion, now),
         (PersistedWant.Wanted, PersistedPhase.Refused) => new InstancePhase.Refused(ResumedFault(persisted.FaultCode), persisted.Build, persisted.RefusedAt),
         (PersistedWant.Wanted, PersistedPhase.Unknown) when persisted.RetryAt is { } retryAt => new InstancePhase.Unknown(
             ResumedFault(persisted.FaultCode),
@@ -87,6 +89,7 @@ internal static class SupervisorSnapshots
 
     private static PersistedInstance Persisted(Guid instanceId, InstanceEntry entry) => entry.Phase switch
     {
+        InstancePhase.Starting starting => Record(instanceId, entry, PersistedPhase.Starting, starting.Attempts, null, starting.On.ConfigurationVersion, null, 0),
         InstancePhase.BackingOff backingOff => Record(instanceId, entry, PersistedPhase.BackingOff, backingOff.Attempts, backingOff.RetryAt, backingOff.FailedOnVersion, backingOff.Fault.Code, 0),
         InstancePhase.Refused refused => Record(instanceId, entry, PersistedPhase.Refused, 0, null, 0, refused.Fault.Code, refused.At),
         InstancePhase.Unknown unknown => Unfinished(instanceId, entry, unknown.After),

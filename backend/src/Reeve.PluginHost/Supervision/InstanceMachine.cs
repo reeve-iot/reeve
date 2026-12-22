@@ -109,6 +109,13 @@ internal static class InstanceMachine
         _ => 0,
     };
 
+    public static InstancePhase InterruptedStart(int attempts, long onVersion, DateTimeOffset now)
+    {
+        var fault = new Fault(InstanceFaults.LifecycleUnconfirmed, "The pool supervisor ended during the start of the instance.", NoData);
+        var backingOff = NextBackOff(attempts, onVersion, fault, now);
+        return backingOff.RetryAt <= now ? backingOff : new InstancePhase.Unknown(fault, backingOff);
+    }
+
     private static InstanceStep Reconcile(InstanceEntry entry, DateTimeOffset now, bool sweep) => entry.Phase switch
     {
         InstancePhase.Absent => WhenAbsent(entry),
@@ -205,13 +212,12 @@ internal static class InstanceMachine
             return new InstancePhase.Refused(fault, build, at);
         }
 
-        var backingOff = new InstancePhase.BackingOff(
-            attempts + 1,
-            now + StartBackoff.DelayAfter(attempts + 1, SupervisorTimings.EnsureInterval),
-            build.ConfigurationVersion,
-            fault);
+        var backingOff = NextBackOff(attempts, build.ConfigurationVersion, fault, now);
         return InstanceFaults.IsUnknownOutcome(fault.Code) ? new InstancePhase.Unknown(fault, backingOff) : backingOff;
     }
+
+    private static InstancePhase.BackingOff NextBackOff(int attempts, long failedOnVersion, Fault fault, DateTimeOffset now) =>
+        new(attempts + 1, now + StartBackoff.DelayAfter(attempts + 1, SupervisorTimings.EnsureInterval), failedOnVersion, fault);
 
     private static Fault Unexpected(InstanceState result) =>
         new(InstanceFaults.StartFailed, $"The instance answered {result.GetType().Name} to a start.", NoData);
