@@ -197,6 +197,23 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_cancel_that_meets_a_failed_activation_ends_the_run_once_the_activation_works_again()
+    {
+        world = await WorkflowRunWorld.StartAsync(1, TwoProbes, new WorkflowRunWorldSettings { RealWorkflowGrain = true });
+        var id = await world.AdmitAsync();
+        world.ProgramFault = new WorkflowBlocksNotRegisteredYetException(
+            world.WorkflowId, world.VersionOf(world.WorkflowId), "The block is not registered.");
+        var answer = await world.Cluster.Silos[0].Grains.GetGrain<IWorkflowGrain>(world.WorkflowId).Cancel(id);
+        await world.ProgramFaultThrown.Task.WaitAsync(WorkflowRunWorld.Generous);
+
+        world.ProgramFault = null;
+
+        answer.Should().Be(WorkflowCancelAnswer.ForwardedToRun);
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Cancelled);
+        world.Board.CountOf("a").Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_run_sent_again_while_a_leaf_runs_starts_nothing()
     {
         world = await WorkflowRunWorld.StartAsync(2, TwoProbes);

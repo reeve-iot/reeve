@@ -147,6 +147,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
 
     public Exception? ProgramFault { get; set; }
 
+    public TaskCompletionSource ProgramFaultThrown { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public ConcurrentBag<WorkflowRunStop> Stops { get; } = [];
 
     public WaitArrivals Arrivals { get; } = new();
@@ -845,6 +847,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
             world.Loads.AddOrUpdate(image.ExecutionId, 1, (_, count) => count + 1);
             if (world.ProgramFault is { } fault)
             {
+                world.ProgramFaultThrown.TrySetResult();
                 return Task.FromException<MachineLinkRoot>(fault);
             }
 
