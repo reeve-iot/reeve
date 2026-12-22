@@ -51,9 +51,7 @@ removes broker access control for sidecars, and gives one transport instead of t
 per-attempt diagnostics. A manual operator exposes nothing beyond the backend URL they already expose.
 
 When a plugin instance starts, each of its workload sessions whose socket this replica holds is asked to reconnect for
-a fresh snapshot. That includes a session whose presence was evicted for missed heartbeats while its socket stayed
-open, so the start does not wait for the orphan check to close it. A session a peer replica holds is left to that
-replica.
+a fresh snapshot. A session a peer replica holds is left to that replica.
 
 Standing obligations on a sidecar:
 
@@ -125,7 +123,7 @@ it for a while:
 - A fleet-wide sweep (re-interviewing every stored node) runs only on the replica that owns the
   adapter's session; individual commands stay available everywhere. If locality cannot be determined,
   sweeping fails **open** (every replica sweeps, wastefully) rather than closed (nobody sweeps, and
-  devices never settle). Locality follows shared presence, never a lingering local socket handle. A
+  devices never settle). Locality follows the newest session, never a lingering local socket handle. A
   pooled plugin on a cluster has one copy, which the session counts as its own whenever any backend
   holds it, so that copy sweeps once.
 - A synchronous command await is honest or absent. When the owning socket is not local, return "no
@@ -279,7 +277,7 @@ state changes and button presses they see to it, and ask it to run a pairing act
 | Symptom | Cause |
 |---|---|
 | A plugin's shared subscription makes state worse on a single replica | Sharding costs retained-on-reconnect delivery and buys nothing below two replicas. |
-| Commands from a non-owning replica take longer than expected | They are written as durable rows and the owner delivers on its local socket. Delivery is reliable but the latency is real. |
+| A command fails although the device carried it out | A command goes to the replica that holds the session once and is stored nowhere. That replica stopped, or did not answer, before the response came back. |
 | The same physical device appears twice | It is heard by two sources. Reconciled at the logical-device layer by attaching several single-writer sources to one device, never by de-duplicating on signal strength inside a driver. |
 | A discovery candidate keeps coming back after dismissal | Dismissal hides one row until it expires, and a device whose advertised identifier is unstable produces a fresh candidate each rotation. Stable identifiers dismiss once and stay dismissed. |
 | An MQTT status topic reads `offline` briefly after a restart | The takeover window between leaders; the next leader publishes `online`. |

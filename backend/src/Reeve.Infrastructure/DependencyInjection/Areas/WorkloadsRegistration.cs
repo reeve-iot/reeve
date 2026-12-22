@@ -121,8 +121,6 @@ public static partial class ServiceCollectionExtensions
                 sp.GetRequiredService<Reeve.Application.Telemetry.WorkloadMetrics>(),
                 sp.GetRequiredService<IServiceScopeFactory>()));
 
-        services.AddSingleton<IValidateOptions<Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions>,
-            Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptionsValidator>();
         services
             .AddOptions<Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions>()
             .BindConfiguration(Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions.SectionName)

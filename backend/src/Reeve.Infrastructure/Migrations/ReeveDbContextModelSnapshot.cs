@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220233140_AddPluginPoolReplicas";
+    public override string LastMigrationId => "20261222113656_DropWorkloadCommands";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4939,69 +4939,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("WorkflowId");
 
                 b.ToTable("workflow_enabled_states", "automation");
-            });
-
-        modelBuilder.Entity("Reeve.Domain.Entities.WorkloadCommand", b =>
-            {
-                b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("CorrelationId")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTimeOffset>("CreatedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTimeOffset?>("DeliverByUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("Error")
-                    .HasMaxLength(1024)
-                    .HasColumnType("character varying(1024)");
-
-                b.Property<string>("ErrorCode")
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)");
-
-                b.Property<Guid>("InstanceId")
-                    .HasColumnType("uuid");
-
-                b.Property<string>("Kind")
-                    .IsRequired()
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)");
-
-                b.Property<string>("PayloadJson")
-                    .HasColumnType("jsonb");
-
-                b.Property<DateTimeOffset?>("RespondedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("ResponseJson")
-                    .HasColumnType("jsonb");
-
-                b.Property<Guid?>("SentToSessionId")
-                    .HasColumnType("uuid");
-
-                b.Property<string>("State")
-                    .IsRequired()
-                    .HasMaxLength(16)
-                    .HasColumnType("character varying(16)");
-
-                b.Property<int>("Version")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
-
-                b.HasKey("Id");
-
-                b.HasIndex("InstanceId", "CorrelationId")
-                    .HasDatabaseName("ix_workload_commands_instance_id_correlation_id");
-
-                b.HasIndex("InstanceId", "State")
-                    .HasDatabaseName("ix_workload_commands_instance_id_state");
-
-                b.ToTable("workload_commands", "integration");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.WorkloadToken", b =>

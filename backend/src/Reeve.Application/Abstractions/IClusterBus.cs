@@ -20,8 +20,6 @@ public static class ClusterChannels
 
     public const string ObjectStorageMigrationTriggered = "object_storage_migration_triggered";
 
-    public const string MatterBridgeInboundFrame = "matter_bridge_inbound_frame";
-
     public const string MatterBridgeLiveState = "matter_bridge_live_state";
 
     public const string GatewaySessionLists = "workload_session_lists";
@@ -54,7 +52,6 @@ public static class ClusterChannels
         WorkflowDebugCommandAcks,
         WorkflowWatchersChanged,
         ObjectStorageMigrationTriggered,
-        MatterBridgeInboundFrame,
         MatterBridgeLiveState,
         GatewaySessionLists,
         GatewaySessionTerminate,

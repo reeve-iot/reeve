@@ -847,8 +847,8 @@ Several backend replicas can run behind a load balancer with no session affinity
 - Every process needs a unique `REPLICA_ID` or `Workflow:Engine:ReplicaId`, a single replica and the migrate-only
   job included. Startup is refused when neither is set. A replica raises `cluster.replica_id_conflict` when another
   process claims its id.
-- Single-owner units (trigger host, workflow resume, repository sync, OAuth refresh, bridge link, presence sweep)
-  each run on one replica. The workload reconciler, watcher and retained scan run under an elected leader.
+- Single-owner units (trigger host, workflow resume, repository sync, OAuth refresh, offline marking of session plugins)
+  each run on one replica. The Matter bridge link runs on the replica the bridge is connected to. The workload reconciler, watcher and retained scan run under an elected leader.
 - A configuration write is answered once every serving replica has applied it. A replica that cannot keep up fences
   itself instead of serving stale configuration.
 - Every upgrade stops the whole fleet first. A replica exits with code 76, without counting toward safe mode,

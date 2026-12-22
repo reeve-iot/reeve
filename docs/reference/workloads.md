@@ -42,18 +42,15 @@ together with every database backup. See [upgrading](../operations/upgrading.md)
 
 The Docker provider acts on the one daemon its backend reaches and has no identity for that daemon. Reeve registers its
 auto-detect probe and accepts a save that selects it on every backend. Only the leader applies container workloads, so
-run Docker where every backend replica reaches the same daemon. Docker has no replicas: a plugin pool may not run more
+either every backend replica reaches the same Docker socket, or only one replica runs. Docker has no replicas: a plugin pool may not run more
 than one replica on a provider that lacks the workloads library's `WorkloadFeature.Replicas`.
 
-## Cross-replica command rows
+## Commands from another replica
 
-A command for a workload session held by another replica is written to `integration.workload_commands`, and the
-owning replica is notified. The payload and response can carry secrets (a Matter setup code, a Thread dataset), so both are
-encrypted with Data Protection on the key ring every replica shares. The payload is cleared when the owner claims
-the row for delivery or the row ends in any other state, and the response is cleared once the waiting caller has
-it. The retention sweep deletes a finished row `Workloads:Gateway:CompletedCommandRetentionHours` (default 24) after its outcome, and a
-Pending or Delivered row the same time after its creation, so a row abandoned by a cancelled caller or a lost
-session does not stay. A row's payload is never logged.
+A command for a workload whose session another replica holds is sent to that replica as one request. It is sent once and
+stored nowhere. When that replica stops, the command fails at once; when it does not answer, the command times out. In
+both cases the workload may have carried the command out, so read its state before you repeat a command that is not
+safe to run twice.
 
 ## Enabled state and the host hold
 
