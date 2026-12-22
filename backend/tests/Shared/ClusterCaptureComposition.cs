@@ -8,6 +8,7 @@ using Reeve.Cluster;
 using Reeve.Cluster.Redis;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Configuration.Features;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Authentication.Reconciling;
 using Reeve.Infrastructure.Cameras.MediaPlane;
@@ -19,6 +20,10 @@ using Reeve.Infrastructure.Repositories.Reconciling;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
+using Reeve.Infrastructure.ObjectStorage.Providers;
+using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Security.Reconciling;
+using Reeve.Infrastructure.Utility.Reconciling;
 
 namespace Reeve.Tests.Shared;
 
@@ -37,6 +42,7 @@ public static class ClusterCaptureComposition
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IClusterMutexProvider, InProcessMutexes>();
         services.TryAddSingleton<IRedisClaims, FakeRedisClaims>();
+        services.AddConfigView<DeviceState>(DeviceReconciler.Type);
         services.AddConfigView<AccessState>(AccessReconciler.Type);
         services.AddConfigView<HomeConfig>(HomeReconciler.Type);
         services.AddFeatureConfig<HomeConfig>(FeatureKeys.Home);
@@ -48,6 +54,9 @@ public static class ClusterCaptureComposition
         services.AddGenerationReaders();
         services.AddConfigView<IndexesConfig>(IndexesReconciler.Type);
         services.AddFeatureConfig<IndexesConfig>(FeatureKeys.Indexes);
+        services.AddConfigView<EgressAllowlistSnapshot>(EgressReconciler.Type);
+        services.AddConfigView<ObjectStorageConfig>(ObjectStorageReconciler.Type);
+        services.AddConfigView<UtilityMeterState>(UtilityMeterReconciler.Type);
         services.TryAddSingleton<MatterBridgeStateSignal>();
         return services.AddReeveClusterCapture();
     }

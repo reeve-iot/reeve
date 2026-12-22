@@ -3,11 +3,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Utility;
+using Reeve.Infrastructure.Utility.Reconciling;
 using NSubstitute;
 
 namespace Reeve.Tests.Shared;
@@ -29,7 +31,9 @@ internal static class IngestViewCaching
     {
         services.TryAddSingleton<FakeClusterBus>();
         services.TryAddSingleton<IClusterBus>(sp => sp.GetRequiredService<FakeClusterBus>());
-        services.TryAddSingleton<InstalledDeviceState>();
+        services.TryAddSingleton<IConfigView<DeviceState>, FakeDeviceView>();
+        services.TryAddSingleton<SettableConfigView<UtilityMeterState>>();
+        services.TryAddSingleton<IConfigView<UtilityMeterState>>(sp => sp.GetRequiredService<SettableConfigView<UtilityMeterState>>());
         services.TryAddSingleton<DeltaUsageMeterIndex>();
         services.AddSingleton<IngestViewReads>();
         services.AddSingleton<DeviceIngestViewPending>();
@@ -48,7 +52,7 @@ internal static class IngestViewCaching
                 sp.GetRequiredService<ISystemClock>(),
                 sp.GetRequiredService<IClusterBus>(),
                 sp.GetRequiredService<DeviceIngestViewPending>(),
-                sp.GetRequiredService<InstalledDeviceState>());
+                sp.GetRequiredService<IConfigView<DeviceState>>());
         });
         services.AddSingleton(sp => new DeviceIngestViewInvalidationInterceptor(
             sp.GetRequiredService<DeviceIngestViewPending>(),
@@ -66,7 +70,7 @@ internal static class IngestViewCaching
 
     public static DeviceIngestViewCache Standalone(ISystemClock clock) => new(
         (_, _) => Task.FromResult<DeviceIngestView?>(null), clock, new FakeClusterBus(), new DeviceIngestViewPending(),
-        new InstalledDeviceState());
+        new FakeDeviceView());
 
     public static IServiceScopeFactory SinkScopeFactory(ISystemClock clock)
     {

@@ -27,13 +27,15 @@ public sealed class DeclaredWorkloadSettingsGrainTests
         }).Build());
         await using var cluster = await BackendTestCluster.StartAsync(
             1,
-            new SiloSetup(
-                (services, _) =>
+            new SiloSetup
+            {
+                Services = services =>
                 {
                     services.AddSingleton(writer);
                     services.AddBackendSiloService<DeclaredWorkloadSettingsWriter>();
                 },
-                [typeof(DeclaredWorkloadSettingsGrain).Assembly]));
+                GrainAssemblies = [typeof(DeclaredWorkloadSettingsGrain).Assembly],
+            });
         var singleton = cluster.Silos[0].Grains.GetGrain<IDeclaredWorkloadSettingsGrain>(0);
 
         await singleton.EnsureRunning();

@@ -17,17 +17,14 @@ public sealed class PluginInstanceStateReconciler(ReconcileDbContextFactory dbFa
         var rows = await db.PluginInstances
             .Select(instance => new { instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var previous = context.Previous as PluginInstanceState;
-        var state = PluginInstanceState.Build(rows.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision)), previous);
-
-        var readSeq = services.GetRequiredService<IRunningPluginInstances>().NextReadSequence();
-        var membershipChanged = state.MembershipDiffers(previous);
-        return ResultOf(state, readSeq, membershipChanged);
+        return ResultOf(PluginInstanceState.Build(
+            rows.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision)), context.Previous as PluginInstanceState));
     }
 
-    internal ReconcileResult ResultOf(PluginInstanceState state, long readSeq, bool membershipChanged) => new(state)
+    internal ReconcileResult ResultOf(PluginInstanceState state) => new(state)
     {
         Deferred = (generation, superseded) =>
-            ((Func<Task>)(() => services.GetRequiredService<IPluginInstanceConvergence>().RunAsync(PluginConfigView.Of(generation), readSeq, membershipChanged, superseded))).AroundAsync(services),
+            ((Func<Task>)(() => ((Func<Task<bool>>)(() => services.GetRequiredService<IPluginInstanceConvergence>().RunAsync(PluginConfigView.Of(generation), superseded)))
+                .UntilSettledAsync(superseded))).AroundAsync(services),
     };
 }

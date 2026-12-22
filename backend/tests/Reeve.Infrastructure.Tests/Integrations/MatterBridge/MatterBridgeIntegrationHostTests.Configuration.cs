@@ -1,0 +1,349 @@
+using AwesomeAssertions;
+using NSubstitute;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Tests.Cluster.Units;
+using Reeve.MatterBridge.Protocol;
+using Reeve.PluginAbstractions;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
+
+public sealed partial class MatterBridgeIntegrationHostTests
+{
+    private static Task<T> BoundedAsync<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(5));
+
+    private static MatterBridgeOptions LinkOptions() =>
+        new(Enabled: true, InstanceId: "matter-bridge-test", BridgeIdentityId: BridgeIdentityId);
+
+    private static MatterViews ExposedLight(
+        TypedDeviceSummaryResponse light, MatterBridgeOptions? options = null, PluginGrantState? grants = null) =>
+        MatterViews.Of(
+            MatterViews.BridgeState(options ?? LinkOptions(), [light.Id]), MatterViews.DeviceStateOf(light), grants);
+
+    private static MatterBridgeIntegrationHost.RunningLink LinkOver(
+        IDeviceReadAccess read, MatterViews views, PluginGrantTypeState? grantState = null, TimeProvider? time = null,
+        IMatterBridgeSessionChannel? channel = null) =>
+        BuildLink(read, Substitute.For<IDeviceControlAccess>(), Substitute.For<ISceneControlAccess>(), false,
+            views: views.OfLink, grantState: grantState, time: time, channel: channel);
+
+    private sealed class GatedLightRead
+    {
+        private readonly TypedDeviceSummaryResponse light;
+        private TaskCompletionSource? gate;
+        private TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int reads;
+        private volatile TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public GatedLightRead(TypedDeviceSummaryResponse light)
+        {
+            this.light = light;
+            var read = Substitute.For<IDeviceReadAccess>();
+            read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(_ => ReadAsync());
+            Access = read;
+        }
+
+        public IDeviceReadAccess Access { get; }
+        public bool Visible { get; set; } = true;
+        public int Reads => Volatile.Read(ref reads);
+        public Task Entered => entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        public void HoldNext()
+        {
+            entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Volatile.Write(ref gate, release);
+        }
+
+        public void Release() => release.TrySetResult();
+
+        private async Task<IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>> ReadAsync()
+        {
+            Interlocked.Increment(ref reads);
+            var held = Interlocked.Exchange(ref gate, null);
+            if (held is not null)
+            {
+                entered.TrySetResult();
+                await held.Task.ConfigureAwait(false);
+            }
+            return Visible ? MatterBridgeFacadeRecords.Of(light) : MatterBridgeFacadeRecords.Of();
+        }
+    }
+
+    [Fact]
+    public async Task A_replica_that_does_not_serve_builds_nothing()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var gated = new GatedLightRead(light);
+        var link = LinkOver(gated.Access, new MatterViews());
+        var recorder = FrameRecorder.Attach(link);
+
+        (await BoundedAsync(link.RebuildOnceAsync(CancellationToken.None))).Should().BeFalse();
+
+        gated.Reads.Should().Be(0);
+        recorder.Snapshots.Should().Be(0);
+        await BoundedAsync(link.DisposeAsync());
+    }
+
+    [Fact]
+    public async Task A_state_with_other_options_leaves_the_gate_to_the_reload()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var views = ExposedLight(light, options: LinkOptions() with { InstanceId = "changed" });
+        var gated = new GatedLightRead(light);
+        var link = LinkOver(gated.Access, views);
+        var recorder = FrameRecorder.Attach(link);
+
+        (await BoundedAsync(link.RebuildOnceAsync(CancellationToken.None))).Should().BeFalse();
+
+        gated.Reads.Should().Be(0);
+        recorder.Snapshots.Should().Be(0);
+        await BoundedAsync(link.DisposeAsync());
+    }
+
+    [Fact]
+    public async Task Requests_during_a_build_coalesce_into_one_more_build()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var gated = new GatedLightRead(light);
+        var time = new CountingTime();
+        var link = LinkOver(gated.Access, ExposedLight(light), time: time);
+        var recorder = FrameRecorder.Attach(link);
+        await BoundedAsync(link.StartAsync(CancellationToken.None));
+        await WaitUntilAsync(() => recorder.Snapshots >= 1);
+
+        gated.HoldNext();
+        link.RequestRebuild();
+        await gated.Entered;
+        for (var request = 0; request < 5; request++) link.RequestRebuild();
+        var timersDuringBuild = time.Timers;
+        gated.Release();
+
+        await WaitUntilAsync(() => time.Timers > timersDuringBuild);
+        gated.Reads.Should().Be(3, "the five requests made during the second build are one more build");
+        recorder.Snapshots.Should().Be(3);
+        await BoundedAsync(link.DisposeAsync());
+    }
+
+    [Fact]
+    public async Task An_access_change_rebuilds_and_the_revoked_device_leaves_the_gate()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var gated = new GatedLightRead(light);
+        var views = ExposedLight(light);
+        var link = LinkOver(gated.Access, views);
+        var recorder = FrameRecorder.Attach(link);
+        await using var host = BuildHostFor(link, views);
+        await BoundedAsync(host.StartAsync(CancellationToken.None));
+        await BoundedAsync(link.StartAsync(CancellationToken.None));
+        await WaitUntilAsync(() => recorder.Snapshots >= 1);
+        await link.PushStateForTestAsync(StateSnapshot(light.Id), NoCanonicalState, CancellationToken.None);
+        recorder.States.Should().ContainSingle();
+
+        gated.Visible = false;
+        views.Access.Publish(MatterViews.AccessOfNobody());
+        await WaitUntilAsync(() => recorder.Snapshots >= 2);
+        recorder.States.Clear();
+        await link.PushStateForTestAsync(StateSnapshot(light.Id, online: false), NoCanonicalState, CancellationToken.None);
+
+        recorder.States.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_matter_state_signal_requests_a_rebuild_of_the_running_link()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var gated = new GatedLightRead(light);
+        var views = ExposedLight(light);
+        var link = LinkOver(gated.Access, views);
+        var recorder = FrameRecorder.Attach(link);
+        var signal = new MatterBridgeStateSignal();
+        await using var host = BuildHostFor(link, views, signal, owner: true);
+        await BoundedAsync(host.StartAsync(CancellationToken.None));
+        await BoundedAsync(link.StartAsync(CancellationToken.None));
+        await WaitUntilAsync(() => recorder.Snapshots >= 1);
+
+        gated.Visible = false;
+        signal.Raise();
+
+        await WaitUntilAsync(() => recorder.Snapshots >= 2);
+    }
+
+    public enum Input { Matter, Devices, Access, Grants }
+
+    [Theory]
+    [InlineData(Input.Matter)]
+    [InlineData(Input.Devices)]
+    [InlineData(Input.Access)]
+    [InlineData(Input.Grants)]
+    public async Task A_change_during_a_build_is_in_the_gate_after_one_more_build(Input changed)
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var signal = new MatterBridgeStateSignal();
+        await using var rig = await RunningLightAsync(light, signal);
+
+        await rig.DuringABuildAsync(() =>
+        {
+            switch (changed)
+            {
+                case Input.Matter:
+                    rig.Views.Matter.Publish(MatterViews.BridgeState(LinkOptions()));
+                    break;
+                case Input.Devices:
+                    rig.Views.Devices.Publish(MatterViews.DeviceStateOf(light with { RetiredAtUtc = DateTime.UtcNow }));
+                    break;
+                case Input.Access:
+                    rig.Read.Visible = false;
+                    rig.Views.Access.Publish(MatterViews.AccessOfNobody());
+                    break;
+                default:
+                    rig.Read.Visible = false;
+                    signal.Raise();
+                    break;
+            }
+        });
+
+        rig.Read.Reads.Should().Be(3);
+        rig.Link.ExposedVisibleDevicesForTest.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Two_changes_during_a_running_rebuild_lead_to_one_more_rebuild_with_the_newest_state()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        await using var rig = await RunningLightAsync(light);
+
+        await rig.DuringABuildAsync(() =>
+        {
+            rig.Views.Devices.Publish(MatterViews.DeviceStateOf(light with { FriendlyName = "Reading Lamp" }));
+            rig.Views.Devices.Publish(MatterViews.DeviceStateOf(light with { FriendlyName = "Floor Lamp" }));
+        });
+
+        rig.Read.Reads.Should().Be(3, "the two changes made during the second build are one more build");
+        rig.Exposures[^1].Devices.Should().ContainSingle().Which.FriendlyName.Should().Be("Floor Lamp");
+    }
+
+    [Fact]
+    public async Task A_change_that_leaves_the_exposure_as_it_was_sends_nothing_and_a_requested_rebuild_sends_it_again()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        await using var rig = await RunningLightAsync(light);
+
+        await rig.AfterABuildAsync(() => rig.Views.Access.Publish(MatterViews.AccessOfNobody()));
+        rig.Read.Reads.Should().Be(2);
+        rig.Exposures.Should().ContainSingle();
+
+        await rig.AfterABuildAsync(rig.Link.RequestRebuild);
+        rig.Exposures.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Changes_that_come_faster_than_the_periodic_rebuild_do_not_hold_back_the_periodic_send()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        await using var rig = await RunningLightAsync(light);
+        var almostDue = rig.Link.PeriodicRebuildInterval - TimeSpan.FromSeconds(1);
+
+        rig.Time.Advance(almostDue);
+        await rig.AfterABuildAsync(() => rig.Views.Access.Publish(MatterViews.AccessOfNobody()));
+        rig.Exposures.Should().ContainSingle();
+
+        rig.Time.Advance(almostDue);
+        await rig.AfterABuildAsync(() => rig.Views.Access.Publish(MatterViews.AccessOfNobody()));
+        rig.Exposures.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_new_bridge_session_is_sent_the_exposure_with_the_next_change_even_when_it_stayed_the_same()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        await using var rig = await RunningLightAsync(light);
+
+        rig.Host.OnBridgeSessionOpened();
+        await rig.AfterABuildAsync(() => rig.Views.Access.Publish(MatterViews.AccessOfNobody()));
+
+        rig.Exposures.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task An_exposure_the_bridge_did_not_receive_is_sent_again_with_the_next_change()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        await using var rig = await RunningLightAsync(light, channel: Substitute.For<IMatterBridgeSessionChannel>());
+
+        await rig.AfterABuildAsync(() => rig.Views.Access.Publish(MatterViews.AccessOfNobody()));
+
+        rig.Exposures.Should().HaveCount(2);
+    }
+
+    private static async Task<RunningLight> RunningLightAsync(
+        TypedDeviceSummaryResponse light, MatterBridgeStateSignal? signal = null, IMatterBridgeSessionChannel? channel = null)
+    {
+        var rig = new RunningLight(light, signal, channel);
+        await BoundedAsync(rig.Host.StartAsync(CancellationToken.None));
+        await rig.AfterABuildAsync(() => rig.Link.StartAsync(CancellationToken.None));
+        rig.Exposures.Should().ContainSingle();
+        return rig;
+    }
+
+    private sealed class RunningLight : IAsyncDisposable
+    {
+        public RunningLight(TypedDeviceSummaryResponse light, MatterBridgeStateSignal? signal, IMatterBridgeSessionChannel? channel)
+        {
+            Read = new GatedLightRead(light);
+            Views = ExposedLight(light);
+            Link = LinkOver(Read.Access, Views, time: Time, channel: channel);
+            Link.SetPublishObserverForTest((_, payload) =>
+            {
+                if (payload is MatterBridgeExposeSnapshot exposure) Exposures.Add(exposure);
+            });
+            Host = BuildHostFor(Link, Views, signal, owner: true);
+        }
+
+        public CountingTime Time { get; } = new();
+        public GatedLightRead Read { get; }
+        public MatterViews Views { get; }
+        public MatterBridgeIntegrationHost.RunningLink Link { get; }
+        public MatterBridgeIntegrationHost Host { get; }
+        public List<MatterBridgeExposeSnapshot> Exposures { get; } = [];
+
+        public async Task AfterABuildAsync(Action trigger)
+        {
+            var timers = Time.Timers;
+            trigger();
+            await WaitUntilAsync(() => Time.Timers > timers);
+        }
+
+        public async Task DuringABuildAsync(Action change)
+        {
+            Read.HoldNext();
+            Link.RequestRebuild();
+            await Read.Entered;
+            await AfterABuildAsync(() =>
+            {
+                change();
+                Read.Release();
+            });
+        }
+
+        public ValueTask DisposeAsync() => Host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_state_with_another_grant_leaves_the_gate_to_the_reload()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var views = ExposedLight(light, grants: MatterViews.GrantedTypes("Light"));
+        var gated = new GatedLightRead(light);
+        var link = LinkOver(gated.Access, views, MatterViews.GrantedTypes().KeyState(MatterBridgeWellKnownIds.AdapterType));
+        var recorder = FrameRecorder.Attach(link);
+
+        (await BoundedAsync(link.RebuildOnceAsync(CancellationToken.None))).Should().BeFalse("the facade was built from another grant");
+
+        gated.Reads.Should().Be(0);
+        recorder.Snapshots.Should().Be(0);
+        await BoundedAsync(link.DisposeAsync());
+    }
+}

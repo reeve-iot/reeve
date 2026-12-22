@@ -15,12 +15,19 @@ internal static class DeviceStateLoader
         }
 
         return devices
+            .OrderBy(device => device.Id)
             .Select(device => new DeviceRow(
                 device.Id,
                 device.FriendlyName,
                 device.DeviceType,
                 device.RetiredAtUtc,
-                device.Sources.Select(source => new SourceRow(source.PluginInstanceId, source.ExternalId, source.Priority, source.DeviceType)).ToList()))
+                device.Sources
+                    .OrderBy(source => source.Id)
+                    .Select(source => new SourceRow(source.Id, source.PluginInstanceId, source.ExternalId, source.Priority, source.DeviceType))
+                    .ToList(),
+                device.FailoverPolicy,
+                device.CriticalCapabilityKeysJson,
+                device.FreshnessTtlSecondsOverride))
             .ToListAsync(cancellationToken);
     }
 }

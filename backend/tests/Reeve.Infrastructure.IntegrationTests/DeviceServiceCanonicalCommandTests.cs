@@ -1,7 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -126,7 +125,7 @@ public sealed class DeviceServiceCanonicalCommandTests
         using var dbContext = TestDbContextFactory.Create(nameof(SendCanonicalCommandAsync_names_a_replacement_only_inside_the_tokens_device_scope));
         var (_, _, user, retiredId, _) = await ArrangeRetiredLockAsync(dbContext);
         var clock = new TestClock(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
-        var realAuthz = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock);
+        var realAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         accessor.Principal.Returns(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test")));
         var scoped = Substitute.For<IAuthorizationService>();
@@ -135,7 +134,7 @@ public sealed class DeviceServiceCanonicalCommandTests
             .Returns(call => (IReadOnlySet<Guid>)new HashSet<Guid>());
         var service = new DeviceService(dbContext, clock, Substitute.For<IPluginInstanceManager>(), new FakeDeviceRealtimeNotifier(),
             TestDomainMetrics.Create(), Substitute.For<IAuditWriter>(), authorizationService: scoped, currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(dbContext, Substitute.For<IMemoryCache>(), realAuthz, accessor),
+            accessContexts: TestAccessContexts.Create(dbContext, realAuthz, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
 
@@ -1091,13 +1090,13 @@ public sealed class DeviceServiceCanonicalCommandTests
 
     private static DeviceService BuildService(ReeveDbContext dbContext, TestClock clock, IPluginInstanceManager manager)
     {
-        var authorizationService = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock);
+        var authorizationService = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         return new(
             dbContext, clock, manager, new FakeDeviceRealtimeNotifier(),
             TestDomainMetrics.Create(), Substitute.For<IAuditWriter>(),
             authorizationService: authorizationService, currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(dbContext, Substitute.For<IMemoryCache>(), authorizationService, accessor),
+            accessContexts: TestAccessContexts.Create(dbContext, authorizationService, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance,
             sessionLoss: TestSessionLoss.None());
@@ -1283,7 +1282,6 @@ public sealed class DeviceServiceCanonicalCommandTests
         CanonicalDevice? typedState = null)
     {
         var notifier = new FakeDeviceRealtimeNotifier();
-        var cache = Substitute.For<IMemoryCache>();
         var auditWriter = Substitute.For<IAuditWriter>();
         var manager = Substitute.For<IPluginInstanceManager>();
         var plugin = new RecordingInputPlugin(supportsTypedCommands);
@@ -1313,9 +1311,9 @@ public sealed class DeviceServiceCanonicalCommandTests
         manager.GetInputPlugin(instanceId).Returns(plugin);
         manager.GetPluginTypeId(instanceId).Returns("test.plugin");
 
-        var deviceAuthz = new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock);
+        var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), auditWriter, authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, cache, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), auditWriter, authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
         return (service, plugin, user, deviceId, instanceId);
     }
 

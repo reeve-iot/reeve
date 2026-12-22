@@ -654,7 +654,7 @@ public sealed class WorkflowEngineTests
         db.UserRoles.Add(new UserRole(userId, Reeve.Infrastructure.Persistence.SeedData.SeedIds.HouseholdMemberRoleId, DateTimeOffset.UtcNow));
         await db.SaveChangesAsync();
         _serviceProvider.GetService(typeof(Reeve.Application.Authorization.IAuthorizationService))
-            .Returns(new Reeve.Infrastructure.Authentication.AuthorizationService(db, HomeConfigs.Over(db), new TestClock(DateTimeOffset.UtcNow)));
+            .Returns(new Reeve.Infrastructure.Authentication.AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), new TestClock(DateTimeOffset.UtcNow)));
 
         var workflowDefinition = new
         {

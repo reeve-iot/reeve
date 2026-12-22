@@ -69,6 +69,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\SettableConfigView.cs" Link="Shared\SettableConfigView.cs" />
     <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />
     <Compile Include="..\Shared\FakeReplicaRequests.cs" Link="Shared\FakeReplicaRequests.cs" />
     <Compile Include="..\Shared\Pools\FixedPluginPoolWorkloads.cs" Link="Shared\Pools\FixedPluginPoolWorkloads.cs" />
@@ -141,6 +142,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />
+    <Compile Include="..\Shared\Fakes\AccessViews.cs" Link="Shared\Fakes\AccessViews.cs" />
+    <Compile Include="..\Shared\Fakes\FakeDeviceView.cs" Link="Shared\Fakes\FakeDeviceView.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryTotpChallengeStore.cs" Link="Shared\Fakes\InMemoryTotpChallengeStore.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryWebAuthnChallengeStore.cs" Link="Shared\Fakes\InMemoryWebAuthnChallengeStore.cs" />
     <Compile Include="..\Shared\Fakes\InMemoryStepUpTokenStore.cs" Link="Shared\Fakes\InMemoryStepUpTokenStore.cs" />
@@ -151,6 +154,7 @@
     <Compile Include="..\Shared\Fakes\FakeTargetableTypes.cs" Link="Shared\Fakes\FakeTargetableTypes.cs" />
     <Compile Include="..\Shared\Fakes\FakeAlertSubscriberSlots.cs" Link="Shared\Fakes\FakeAlertSubscriberSlots.cs" />
     <Compile Include="..\Shared\Fakes\TestMeterFactory.cs" Link="Shared\Fakes\TestMeterFactory.cs" />
+    <Compile Include="..\Shared\Fakes\FakeConfigView.cs" Link="Shared\Fakes\FakeConfigView.cs" />
     <Compile Include="..\Shared\Fakes\FakeGenerationStore.cs" Link="Shared\Fakes\FakeGenerationStore.cs" />
     <Compile Include="..\Shared\Fakes\FakePluginConfigView.cs" Link="Shared\Fakes\FakePluginConfigView.cs" />
     <Compile Include="..\Shared\Fakes\AmbientClusterScopes.cs" Link="Shared\Fakes\AmbientClusterScopes.cs" />

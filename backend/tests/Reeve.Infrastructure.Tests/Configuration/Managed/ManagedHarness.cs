@@ -134,6 +134,7 @@ internal sealed class ManagedHarness : IDisposable
         State = Configuration.AddManagedDirectory(Time);
         Build(services =>
         {
+            services.AddSingleton<IConfigView<EgressAllowlistSnapshot>>(new EmptyConfigView<EgressAllowlistSnapshot>());
             services.AddSingleton<EgressAllowlistProvider>();
             services.AddFeatureConfig(FeatureKeys.Egress, Configuration, ManagedEgress.Binding);
         });
@@ -145,6 +146,7 @@ internal sealed class ManagedHarness : IDisposable
         State = Configuration.AddManagedDirectory(Time);
         Build(services =>
         {
+            services.AddSingleton<IConfigView<ObjectStorageConfig>>(new EmptyConfigView<ObjectStorageConfig>());
             services.AddSingleton<ObjectStorageProviderCatalog>();
             services.AddSingleton<ManagedObjectStorageApplier>();
             services.AddFeatureConfig(FeatureKeys.ObjectStorage, Configuration, ManagedObjectStorage.Binding);
@@ -221,6 +223,7 @@ internal sealed class ManagedHarness : IDisposable
         State = Configuration.AddManagedDirectory(Time);
         Build(services =>
         {
+            services.AddSingleton<IConfigView<HomeConfig>>(new EmptyConfigView<HomeConfig>());
             services.AddSingleton<HomeConfigProvider>();
             services.AddFeatureConfig(FeatureKeys.Home, Configuration, ManagedHome.Binding);
         });
@@ -232,6 +235,7 @@ internal sealed class ManagedHarness : IDisposable
         State = Configuration.AddManagedDirectory(Time);
         Build(services =>
         {
+            services.AddSingleton<IConfigView<HomeConfig>>(new EmptyConfigView<HomeConfig>());
             services.AddSingleton<HomeConfigProvider>();
             services.AddDeploymentCapabilities(Configuration);
             services.AddFeatureConfig(FeatureKeys.Home, Configuration, ManagedHome.Binding);

@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.Tests;
 
 public class SunTriggerTests
 {
-    private readonly HomeConfigProvider _homeConfig = new();
+    private readonly HomeConfigProvider _homeConfig = HomeConfigs.Provider();
 
     [Fact]
     public void SunCalculator_ShouldCalculateReasonableTimes()

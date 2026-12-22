@@ -453,7 +453,7 @@ public class CameraPlateRecognizedTriggerPluginTests
             new Lazy<IUserLocationFeed>(Substitute.For<IUserLocationFeed>()),
             Substitute.For<IWebhookTriggerService>(),
             Substitute.For<IServiceScopeFactory>(),
-            new Reeve.Infrastructure.Household.Reconciling.HomeConfigProvider(),
+            HomeConfigs.Provider(),
             Substitute.For<ILoggerFactory>(),
             Substitute.For<ISystemClock>(),
             Options.Create(new AutomationFreshnessOptions()),

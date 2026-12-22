@@ -9,8 +9,4 @@ public interface IPluginDeviceOwnershipIndex
     bool TryGetByLogicalId(Guid logicalDeviceId, out OwnedDevice owned);
 
     bool TryGetSource(Guid logicalDeviceId, string externalId, out OwnedDevice owned);
-
-    void Upsert(string externalId, OwnedDevice owned);
-
-    void Remove(Guid pluginInstanceId, string externalId);
 }

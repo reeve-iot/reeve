@@ -7,18 +7,14 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Authorization;
-using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge;
-using Reeve.Infrastructure.ObjectStorage;
-using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.Infrastructure.Security;
-using Reeve.Infrastructure.Utility;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Core;
 using Xunit;
@@ -33,14 +29,9 @@ public sealed class PluginTypeStateReconcilerConstructionTests
         var services = new ServiceCollection();
         services.AddSingleton(Options.Create(new ClusterOptions()));
         services.AddSingleton<ReconcileDbContextFactory>();
-        services.AddSingleton<PluginDeviceOwnershipIndex>();
-        services.AddSingleton<InstalledDeviceState>();
-        services.AddSingleton<DeltaUsageMeterIndex>();
         services.AddLogging();
         services.AddSingleton(Options.Create(new SsrfGuardOptions()));
-        services.AddSingleton<EgressAllowlistProvider>();
         services.AddSingleton<Reeve.Application.Configuration.IManagedFeatures>(Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None);
-        services.AddSingleton<HomeConfigProvider>();
         services.AddSingleton(Substitute.For<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>());
         services.AddSingleton(Substitute.For<IKnownSecretRegistry>());
         services.AddSingleton(sp => new Reeve.Infrastructure.Integrations.OidcSettingsResolver(
@@ -53,7 +44,6 @@ public sealed class PluginTypeStateReconcilerConstructionTests
         services.AddSingleton<MatterBridgeStateSignal>();
         services.AddSingleton<IDataProtectionProvider, EphemeralDataProtectionProvider>();
         services.AddSingleton<RuntimeSettingsEncryptor>();
-        services.AddSingleton<ObjectStorageProviderCatalog>();
         services.AddSingleton<DeviceAccessChangeSource>();
         services.AddSingleton(Substitute.For<IAdminPermissionRecheckNotifier>());
         foreach (var declared in ReeveReconcilers.Declared)
@@ -87,6 +77,6 @@ public sealed class PluginTypeStateReconcilerConstructionTests
     {
         public IClusterGenerations Generations { get; } = generations;
 
-        public Task RunAsync(PluginConfig config, CancellationToken superseded) => Task.CompletedTask;
+        public Task<bool> RunAsync(PluginConfig config, CancellationToken superseded) => Task.FromResult(true);
     }
 }

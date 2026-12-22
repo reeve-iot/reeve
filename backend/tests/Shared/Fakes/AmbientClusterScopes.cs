@@ -41,24 +41,3 @@ internal sealed class PinningGenerations(IClusterGenerations store, AmbientClust
         ? scope.PinnedGeneration ??= store.TryPin()
         : throw new InvalidOperationException("TryPin needs a live scope");
 }
-
-internal sealed class FakeConfigActionRunner : Reeve.Application.Generations.IConfigActionRunner
-{
-    private int skipped;
-
-    public bool Serves { get; set; } = true;
-
-    public int Skipped => Volatile.Read(ref skipped);
-
-    public async Task<bool> TryRunAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken)
-    {
-        if (!Serves)
-        {
-            Interlocked.Increment(ref skipped);
-            return false;
-        }
-
-        await action(cancellationToken);
-        return true;
-    }
-}

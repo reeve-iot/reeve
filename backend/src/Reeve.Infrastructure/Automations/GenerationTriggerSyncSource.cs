@@ -6,23 +6,14 @@ using Reeve.Infrastructure.Devices.Reconciling;
 namespace Reeve.Infrastructure.Automations;
 
 internal sealed class GenerationTriggerSyncSource(
-    IConfigActionRunner runner,
     IConfigView<AutomationState> automations,
     IConfigView<DeviceState> devices,
     IReplicaPhase phase) : ITriggerSyncSource
 {
-    public async Task<TriggerSyncInput?> TryReadAsync(CancellationToken cancellationToken)
-    {
-        TriggerSyncInput? input = null;
-        var ran = await runner.TryRunAsync(_ =>
-        {
-            var automation = automations.TryGet() ?? throw new InvalidOperationException("The pin holds no automation state.");
-            var device = devices.TryGet() ?? throw new InvalidOperationException("The pin holds no device state.");
-            input = new TriggerSyncInput(automation.EnabledTriggers, id => device.Devices.ContainsKey(id));
-            return Task.CompletedTask;
-        }, cancellationToken);
-        return ran ? input : null;
-    }
+    public Task<TriggerSyncInput?> TryReadAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(automations.TryGet() is { } automation && devices.TryGet() is { } device
+            ? new TriggerSyncInput(automation.EnabledTriggers, id => device.Devices.ContainsKey(id))
+            : null);
 
     public async Task WaitUntilServingAsync(TimeSpan bound, CancellationToken cancellationToken)
     {

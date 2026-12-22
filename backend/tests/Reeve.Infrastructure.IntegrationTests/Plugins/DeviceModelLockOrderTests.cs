@@ -695,8 +695,7 @@ public sealed class DeviceModelLockOrderTests
             new InfrastructureDeviceEventFeed(Substitute.For<ILogger<InfrastructureDeviceEventFeed>>()),
             provider.GetRequiredService<ISystemClock>(),
             Substitute.For<ILogger<InfrastructureDeviceEventSink>>(),
-            pluginTypeId: null,
-            ownershipIndex: new PluginDeviceOwnershipIndex());
+            pluginTypeId: null);
 
         public ValueTask DisposeAsync() => provider.DisposeAsync();
     }

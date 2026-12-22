@@ -26,7 +26,7 @@ public sealed class SceneServiceAccessControlTests
 
     private static SceneService CreateService(ReeveDbContext dbContext)
     {
-        var authorization = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, HomeConfigs.Over(dbContext), Clock);
+        var authorization = new Reeve.Infrastructure.Authentication.AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), Clock);
         return new SceneService(dbContext, Clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(), authorizationService: authorization, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(), scopeFactory: Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>());
     }
 

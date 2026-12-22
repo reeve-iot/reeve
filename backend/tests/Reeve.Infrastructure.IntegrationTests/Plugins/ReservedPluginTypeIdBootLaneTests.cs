@@ -48,7 +48,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             ScopeFactoryForTests.Handing(db),
             NullLoggerFactory.Instance,
             Substitute.For<IPluginHostServicesFactory>(),

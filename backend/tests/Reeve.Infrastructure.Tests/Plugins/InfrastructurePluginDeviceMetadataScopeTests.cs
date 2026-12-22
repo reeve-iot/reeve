@@ -107,10 +107,11 @@ public sealed class InfrastructurePluginDeviceMetadataScopeTests
             await db.SaveChangesAsync();
         }
 
-        var index = new PluginDeviceOwnershipIndex();
-        index.Upsert("sensor-1", new OwnedDevice(Me, OwnSensor, "sensor"));
-        index.Upsert("climate-1", new OwnedDevice(Other, OtherClimate, "climate"));
-        index.Upsert("lock-1", new OwnedDevice(Other, OtherLock, "lock"));
+        var owned = new FakeDeviceView();
+        var index = owned.Index;
+        owned.Own("sensor-1", new OwnedDevice(Me, OwnSensor, "sensor"));
+        owned.Own("climate-1", new OwnedDevice(Other, OtherClimate, "climate"));
+        owned.Own("lock-1", new OwnedDevice(Other, OtherLock, "lock"));
 
         var metadata = new InfrastructurePluginDeviceMetadata(
             Me, PluginDeviceTypeScope.FromNames(["Climate"]), index,

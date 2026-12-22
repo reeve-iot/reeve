@@ -83,7 +83,9 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
 
     private protected InfrastructureDeviceStateFeed StateFeed { get; private set; } = null!;
     private protected InfrastructureTypedDeviceStateFeed TypedStateFeed { get; private set; } = null!;
-    private protected PluginDeviceOwnershipIndex OwnershipIndex { get; private set; } = null!;
+    private protected FakeDeviceView OwnedDevices { get; } = new();
+
+    private protected PluginDeviceOwnershipIndex OwnershipIndex => OwnedDevices.Index;
 
     protected PluginInstanceManager NewManager(
         IPluginFactory? registryFactory = null, string? registeredAt = Registered, IReadOnlySet<string>? instanceless = null,
@@ -118,7 +120,6 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
 
         StateFeed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
         TypedStateFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
-        OwnershipIndex = new PluginDeviceOwnershipIndex();
         var failingScopes = new FailingScopeFactory(scopeFactory, _failingDbScope);
         return new PluginInstanceManager(
             registry,

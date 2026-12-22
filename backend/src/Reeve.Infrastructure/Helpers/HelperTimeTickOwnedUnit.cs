@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
-using Reeve.Application.Generations;
 using Reeve.Infrastructure.Configuration;
 
 namespace Reeve.Infrastructure.Helpers;
@@ -11,8 +10,7 @@ public sealed partial class HelperTimeTickOwnedUnit : IOwnedUnit
 {
     public const string Key = "helper-time-tick";
 
-    private readonly HelperGraphView _view;
-    private readonly IConfigActionRunner _runner;
+    private readonly HelperGraphs _graphs;
     private readonly IHelperEvaluationQueue _queue;
     private readonly ISystemClock _clock;
     private readonly TimeSpan _interval;
@@ -22,15 +20,13 @@ public sealed partial class HelperTimeTickOwnedUnit : IOwnedUnit
     private Task? _loop;
 
     public HelperTimeTickOwnedUnit(
-        HelperGraphView view,
-        IConfigActionRunner runner,
+        HelperGraphs graphs,
         IHelperEvaluationQueue queue,
         ISystemClock clock,
         IOptions<HelpersOptions> options,
         ILogger<HelperTimeTickOwnedUnit> logger)
     {
-        _view = view;
-        _runner = runner;
+        _graphs = graphs;
         _queue = queue;
         _clock = clock;
         _interval = options.Value.TimeTickInterval;
@@ -39,22 +35,17 @@ public sealed partial class HelperTimeTickOwnedUnit : IOwnedUnit
 
     internal Task RunTickAsync(CancellationToken cancellationToken)
     {
-        if (cancellationToken.IsCancellationRequested)
+        if (cancellationToken.IsCancellationRequested || _graphs.TryGet() is not { } graph)
             return Task.CompletedTask;
 
-        return _runner.TryRunAsync(_ =>
-        {
-            if (_view.TryGet() is not { } graph)
-                return Task.CompletedTask;
-            var dependents = graph.ClockDependents;
-            if (dependents.Count == 0)
-                return Task.CompletedTask;
-            var now = _clock.UtcNow;
-            foreach (var helperId in dependents)
-                _queue.Enqueue(new HelperEvaluationRequest(helperId, HelperTriggerSource.Time, now));
-            LogTickEnqueued(_logger, dependents.Count);
+        var dependents = graph.ClockDependents;
+        if (dependents.Count == 0)
             return Task.CompletedTask;
-        }, cancellationToken);
+        var now = _clock.UtcNow;
+        foreach (var helperId in dependents)
+            _queue.Enqueue(new HelperEvaluationRequest(helperId, HelperTriggerSource.Time, now));
+        LogTickEnqueued(_logger, dependents.Count);
+        return Task.CompletedTask;
     }
 
     public Task StartAsync(CancellationToken cancellationToken)

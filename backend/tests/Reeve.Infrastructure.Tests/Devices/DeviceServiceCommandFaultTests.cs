@@ -2,7 +2,6 @@ using System.Diagnostics.Metrics;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -59,13 +58,13 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
 
     private DeviceService CreateService()
     {
-        var authorizationService = new AuthorizationService(_db, HomeConfigs.Over(_db), new FixedClock(Now));
+        var authorizationService = new AuthorizationService(_db, AccessViews.Over(_db), HomeConfigs.Over(_db), new FixedClock(Now));
         var accessor = Substitute.For<ICurrentUserAccessor>();
         return new(_db, new FixedClock(Now), _pluginManager, Substitute.For<IDeviceRealtimeNotifier>(),
             new DomainMetrics(new NoOpMeterFactory()), Substitute.For<IAuditWriter>(),
             authorizationService: authorizationService,
             currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(_db, new MemoryCache(new MemoryCacheOptions()), authorizationService, accessor),
+            accessContexts: TestAccessContexts.Create(_db, authorizationService, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance,
             sessionLoss: TestSessionLoss.None());

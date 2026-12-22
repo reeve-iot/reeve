@@ -79,8 +79,7 @@ public sealed class ExplicitAppendDeviceRemovalTests(ClusterCaptureWorld world) 
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
             sp.GetRequiredService<ISystemClock>(),
             NullLogger<InfrastructureDeviceEventSink>.Instance,
-            pluginTypeId: null,
-            ownershipIndex: new PluginDeviceOwnershipIndex());
+            pluginTypeId: null);
 
         var entries = await world.CapturedByServicesAsync(_ => sink.DeviceRemovedAsync(source, CancellationToken.None));
 

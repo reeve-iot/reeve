@@ -458,7 +458,7 @@ public sealed class StepUpFallbackMethodTests
                 totpService,
                 webAuthnService,
                 backupCodeService,
-                    new AuthorizationService(dbContext, HomeConfigs.Over(dbContext), clock),
+                    new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock),
                 new InMemoryOidcHandoffStore(clock),
                 Options.Create(new BabyMonitorOptions()),
                 Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);

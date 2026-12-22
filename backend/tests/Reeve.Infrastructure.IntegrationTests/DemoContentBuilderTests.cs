@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -602,7 +601,7 @@ public sealed partial class DemoContentBuilderTests
         public RecordingDeviceHarness(ReeveDbContext db)
         {
             _db = db;
-            AuthorizationService = new AuthorizationService(db, HomeConfigs.Over(db), _clock);
+            AuthorizationService = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), _clock);
             var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
             DeviceService = new DeviceService(
                 db,
@@ -613,7 +612,7 @@ public sealed partial class DemoContentBuilderTests
                 Substitute.For<IAuditWriter>(),
                 authorizationService: AuthorizationService,
                 currentUserAccessor: deviceAccessor,
-                accessContexts: TestAccessContexts.Create(db, Substitute.For<IMemoryCache>(), AuthorizationService, deviceAccessor),
+                accessContexts: TestAccessContexts.Create(db, AuthorizationService, deviceAccessor),
                 ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
                 logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
         }

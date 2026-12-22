@@ -67,7 +67,7 @@ internal static class EndToEndHostServices
             redis,
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-            new PluginDeviceOwnershipIndex(),
+            new FakeDeviceView().Index,
             ssrfGuard,
             ssrfOptions,
             HostTlsTrust.None,

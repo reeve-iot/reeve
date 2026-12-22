@@ -623,8 +623,7 @@ public sealed class DeviceRemovalHistoryTests
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
             clock,
             NullLogger<InfrastructureDeviceEventSink>.Instance,
-            pluginTypeId: null,
-            ownershipIndex: new PluginDeviceOwnershipIndex());
+            pluginTypeId: null);
 
         var externalId = $"0xrem-{Guid.NewGuid():N}";
         var otherExternalId = $"0xkeep-{Guid.NewGuid():N}";

@@ -57,7 +57,7 @@ public sealed class HomeReconcilerQueryTests
 
         var state = await ReconcileAsync(db);
 
-        state.Should().Be(HomeReconciler.Unset);
+        state.Should().Be(HomeConfigGroup.Unset);
     }
 
     private static async Task<HomeConfig> ReconcileAsync(ReeveDbContext source)
@@ -74,7 +74,7 @@ public sealed class HomeReconcilerQueryTests
         var context = new ReconcileContext(
             HomeReconciler.Type, 0, 1, 1, true, null, null, transaction, _ => throw new NotSupportedException());
         var factory = new ReconcileDbContextFactory(Options.Create(new ClusterOptions { ReconcileTimeout = TimeSpan.FromSeconds(30) }), services);
-        var reconciler = new HomeReconciler(factory, new HomeConfigProvider(), ManagedFeatureSet.None);
+        var reconciler = new HomeReconciler(factory, ManagedFeatureSet.None);
         return (HomeConfig)(await reconciler.ReconcileAsync(context, CancellationToken.None)).State;
     }
 }

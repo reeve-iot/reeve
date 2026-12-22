@@ -4,9 +4,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
-using Reeve.Cluster;
-using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.PluginAbstractions;
@@ -19,7 +16,8 @@ internal sealed class MatterBridgeLinkFactory(
     MatterBridgeLinkFactory.Feeds feeds,
     MatterBridgeLinkFactory.Relays relays,
     MatterBridgeLinkFactory.Services services,
-    MatterBridgeLinkFactory.Cluster cluster,
+    IMatterBridgeLinkGate linkGate,
+    MatterBridgeViews views,
     Func<CancellationToken, Task> reconcileExposure,
     TimeProvider timeProvider,
     ILogger logger)
@@ -56,11 +54,6 @@ internal sealed class MatterBridgeLinkFactory(
         ISystemClock SystemClock,
         DomainMetrics Metrics,
         ISystemAlertBus? SystemAlertBus);
-
-    internal sealed record Cluster(
-        IMatterBridgeLinkGate LinkGate,
-        IClusterGenerations Generations,
-        IClusterScopeAccessor Scopes);
 
     internal async Task<RunningLink> BuildLinkAsync(MatterBridgeLinkConfig config, CancellationToken ct)
     {
@@ -105,11 +98,10 @@ internal sealed class MatterBridgeLinkFactory(
                     Logger: services.LoggerFactory.CreateLogger($"MatterBridge.{instanceId:N}"),
                     DeviceEvents: eventSink,
                     IssueRegistry: issueRegistry,
-                    BuiltOn: PluginConfigView.Of(config.Pin)),
+                    BuiltOn: config.Plugins),
                 ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
-            var linkGate = cluster.LinkGate;
             var running = new RunningLink(
                 options,
                 hostServices,
@@ -121,8 +113,7 @@ internal sealed class MatterBridgeLinkFactory(
                 relays.LiveState,
                 relays.ButtonPress,
                 relays.LiveStateReader,
-                cluster.Generations,
-                cluster.Scopes,
+                views,
                 linkGate.EnsureOwner,
                 () => linkGate.IsOwner,
                 services.Metrics,

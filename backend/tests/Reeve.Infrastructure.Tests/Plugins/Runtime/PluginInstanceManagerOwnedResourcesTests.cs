@@ -53,7 +53,7 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
 
         var sourceId = "source-owned";
         var logicalId = Guid.NewGuid();
-        harness.Ownership.Upsert(sourceId, new OwnedDevice(_instanceId, logicalId, "Climate"));
+        OwnedDevices.Own(sourceId, new OwnedDevice(_instanceId, logicalId, "Climate"));
         AddInstanceRow(installed: false);
         await manager.StartInstanceAsync(_instanceId, default);
         pluginFactory.Target.Should().NotBeNull();
@@ -73,7 +73,7 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         var harness = CreateHarness(pluginFactory);
         await using var hostProvider = harness.Provider;
         var logicalId = Guid.NewGuid();
-        harness.Ownership.Upsert("source-failed", new OwnedDevice(_instanceId, logicalId, "Climate"));
+        OwnedDevices.Own("source-failed", new OwnedDevice(_instanceId, logicalId, "Climate"));
         AddInstanceRow(installed: false);
 
         var result = await harness.Manager.StartInstanceWithResultAsync(_instanceId, default);
@@ -91,7 +91,7 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         var harness = CreateHarness(pluginFactory);
         await using var hostProvider = harness.Provider;
         var logicalId = Guid.NewGuid();
-        harness.Ownership.Upsert("source-shutdown", new OwnedDevice(_instanceId, logicalId, "Climate"));
+        OwnedDevices.Own("source-shutdown", new OwnedDevice(_instanceId, logicalId, "Climate"));
         AddInstanceRow(installed: false);
         await harness.Manager.StartInstanceAsync(_instanceId, default);
         var target = pluginFactory.Target!;
@@ -109,7 +109,7 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         var pluginFactory = new ResourcePluginFactory();
         var harness = CreateHarness(pluginFactory);
         await using var hostProvider = harness.Provider;
-        harness.Ownership.Upsert("source-reload", new OwnedDevice(_instanceId, Guid.NewGuid(), "Climate"));
+        OwnedDevices.Own("source-reload", new OwnedDevice(_instanceId, Guid.NewGuid(), "Climate"));
         AddInstanceRow(installed: false);
         await harness.Manager.StartInstanceAsync(_instanceId, default);
         var previousTarget = pluginFactory.Target!;
