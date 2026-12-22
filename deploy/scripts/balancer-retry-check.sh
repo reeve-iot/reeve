@@ -56,10 +56,15 @@ docker rm -f "$NETWORK-backend" >/dev/null
 stub backend unreachable
 restart_balancer
 probe unreachable
+probe leaving &
+leaving=$!
+sleep 1
+docker network disconnect "$NETWORK" "$NETWORK-backend"
+wait "$leaving"
 
 docker exec "$BALANCER" sed -i 's/proxy_read_timeout 120s/proxy_read_timeout 6s/' /etc/nginx/conf.d/default.conf
 restart_balancer
 probe read-timeout
 
 echo "balancer retries a 503 GET and not a POST, passes a fleet-wide 503 through, skips a backend that accepts no" \
-  "connection for a GET and a POST, and sends a slow request once"
+  "connection for a GET and a POST, answers every GET while such a backend disappears, and sends a slow request once"
