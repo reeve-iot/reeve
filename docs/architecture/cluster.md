@@ -443,8 +443,8 @@ replica that has not started serving can still verify an artifact it restores at
 
 The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) checks the installed signatures again when the hash
 of the effective lists differs from the one of its last check (runtime setting `plugins` / `trusted_keys_revalidated`). A
-changed verdict is a change of the aggregate `plugin_type`. A key write also makes every replica forget the verdicts it kept
-from earlier starts, locally and through the hint channel `trusted_keys_revalidation_requested`.
+changed verdict is a change of the aggregate `plugin_type`. Every replica judges an installed plugin by the recorded
+verdict.
 
 **Managed home.** When the deployment manages the home (`Managed:Home`), the `home` reconciler reads no rows and the record
 comes from the managed snapshot on every replica. A changed `TimeZoneId` reaches the next device-access check on each
@@ -798,10 +798,9 @@ WebSocket upgrades gets no realtime, and nothing falls back to long polling or s
   socket was down is re-read by the clients ([clients](clients.md), [SignalR reference](../reference/signalr.md)).
 
 **Any replica answers for an installed type.** Whether a plugin type is installed is read from its installation record,
-not from the serving replica's registry. A replica asked to create an instance of an installed type it has not loaded
-yet applies the install itself and answers once the type registers. After `Plugins:TypeCatchUpTimeout` it answers 503.
-Starting, resuming and submitting a flow resolve the type the same way and answer `503 PLUGIN_TYPE_NOT_LOADED`, leaving
-the flow as it was. Every replica applies every enabled instance: an instance runs in its pool and every replica holds a proxy for it ([every replica runs the instances of a pool](plugins.md#every-replica-runs-the-instances-of-a-pool)). Creates, deletes, enables and disables reach each
+and every replica keeps its registry in step with the records. A replica asked for a type it does not know reads the
+records before it answers. Starting, resuming and submitting a flow resolve the type the same way; for a type whose record
+the replica refuses they answer `503 PLUGIN_TYPE_NOT_LOADED`, leaving the flow as it was. Every replica applies every enabled instance: an instance runs in its pool and every replica holds a proxy for it ([every replica runs the instances of a pool](plugins.md#every-replica-runs-the-instances-of-a-pool)). Creates, deletes, enables and disables reach each
 replica through the `plugin_instance` generation. See [plugins](plugins.md).
 
 **Balancer resend rules.** The chart's ingress and the Compose balancer give a replica 2 s to accept a connection and then

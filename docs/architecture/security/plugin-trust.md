@@ -125,19 +125,17 @@ a signature requirement.
   consulted for that repository at all. A deliberate narrowing must not be silently undone.
 - With no pin, every active trusted key is tried, oldest trust decision first.
 - The trusted and revoked keys are read through one source on every verification, so a trust or a revoke takes effect on
-  every replica on its next read, with no restart. An instance start applies the revoked-key rule with the same read.
+  every replica on its next read, with no restart.
   The source is the table, or, when the deployment declares `Managed:TrustedKeys`, the validated lists the replica holds
   in memory, which its own configuration reload swaps; the choice is fixed until the next restart and a managed list is
   not writable through the API.
-- The recorded signature verdicts of the installed plugins (the Verified badge and the update anomaly check) are
-  refreshed by one owned job, never by the request that wrote a key. A trust or revoke through the API wakes the job, so
-  the verdicts follow within seconds (at most 30 seconds when the wake is lost); a declared change is picked up on the
-  job's next 30-second check. Verification and an instance start do not wait for it: a revoke is in force at once,
-  except for an instance start's kept verdict on another replica, which is dropped when the wake arrives. An instance
-  start under `Plugins:RequireSignature` keeps its signature verdict per entry file, and every replica drops those
-  verdicts on the same wake (and on a managed list's reload, which is local to each replica), so the next start after a
-  revoke or a trust is judged again. The cluster-bus wake is best effort: a replica that misses it keeps those verdicts
-  until the entry file changes or the replica restarts.
+- The recorded signature verdict of an installed plugin is what a replica judges it by: the Verified badge, the update
+  anomaly check and, under `Plugins:RequireSignature`, whether the type is offered at all. The [plugin
+  upkeep](../../reference/plugin-installs.md#the-plugin-upkeep) compares the trusted and revoked keys with those of its last
+  check every 15 seconds and verifies the installed builds again when they differ. An install applies a revoke at once. An
+  installed plugin whose key was revoked is withdrawn from every replica, and its instances stop, once that check has
+  recorded the new verdict. A build that cannot be opened for the check keeps its verdict, is named in the log and is
+  checked again after 15 minutes.
 - A `reeve-build-v1:` payload and a signature over a manifest that changed after signing read `VerificationFailed`,
   provided some key accepts the manifest's signer; with no such key the release reads `Unsigned` (`key_not_configured`),
   as any other release does.

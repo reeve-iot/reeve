@@ -646,11 +646,9 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:SyncIntervalHours` | `6` | Background repository sync, run by the one replica that owns `plugin-repository-sync`, under a per-repository distributed lock shared with the manual sync. It starts 20 s into the tenure, and a replica in safe mode is not offered it |
 | `Plugins:MaxReleasesPerRepo` | `50` | Releases kept per repository from one sync |
 | `Plugins:MaxAssetSizeBytes` | `52428800` | Artifact size cap, enforced while streaming |
-| `Plugins:PluginsDirectory` | `plugins` | The bundled plugin directory inside the image, relative to the application |
-| `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and the chart | Persistent install root. Installs go here when it is set, otherwise to the bundled directory; types load from the bundled directory first, then this one. Per-repository directories are made private to the backend user where the file system supports it. A type whose directories sit here with no installation record is refused at boot and its directories deleted; this does not apply when the install root is the image's own directory |
+| `Plugins:PluginsDirectory` | empty | Directory of development builds. Each plugin directory below it with a `reeve-plugin.json` is offered without an installation record and wins over the installed plugin of the same type. Leave it empty outside development. Refused at start-up when it contains the install root |
+| `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and the chart | Install root: the directory that installs write artifacts to. Unset, it is `plugins` below the application. The offered plugin types come from the installation records, not from this directory, and a directory here without a record is only named in the log at boot. Per-repository directories are made private to the backend user where the file system supports it |
 | `Plugins:GitHubToken` | unset | Token for the GitHub API, lifting the anonymous limit of 60 requests an hour. A GitHub plugin repository's own credential is used in its place for that repository. Any [secret source](#secret-settings-and-their-sources); never logged or stored |
-| `Plugins:TypeCatchUpTimeout` | `00:00:20` | How long a request for an installed type this replica has not loaded yet waits for it to load before answering a retryable 503. It covers fetching the artifact, and must stay under the ingress read timeout. A config-flow submit may spend it on top of the step's own timeout. A replica that keeps answering 503 for a type needs a restart; a replica in safe mode loads no plugin types |
-| `Plugins:TypeCatchUpRetryDelay`, `Plugins:TypeCatchUpRetryMaxDelay` | `00:00:15`, `00:05:00` | Backoff of a plugin-type or instance generation whose work failed: the wait doubles from the first value up to the second, until a pass finds nothing left to fix |
 | `Plugins:RuntimePublishWindow` | `00:00:00.250` | How long the runtime coalesces instance state changes before publishing them |
 | `Plugins:InstanceSweepInterval` | `00:01:00` | How often each replica re-attempts the start of an enabled instance that is not running here. The sweep requests its starts from each instance's lane and does not wait for them, so a slow start delays neither the sweep nor another instance; each outcome is logged when it ends. It is the floor for a start that failed or was refused, and for an instance a failed restart or reload left stopped; it does not retry a reload that was refused before the instance stopped. A start that met no pool (`pool_not_running`) is the exception: it is tried at every sweep until the pool is back, started when the pool is published (every publication starts the waiting instances of its pool, also inside the boot), and logged at Information for the first of a stretch of such starts ("Plugin instance … waits for the pool …, which is not connected."), the later ones at Debug. A start waits for no pool, so each such attempt fails at once while the pool is away; the `plugin.pool_not_connected` alert is what tells an operator ([plugin pools](plugin-pools.md#what-not-connected-means)). 1 s to 1 h |
 | `Plugins:AutoUpdateMaxAttempts` | `3` | Rollouts an auto-update stages for one candidate, a rolled-back one included, before parking it for the operator. Values below one read as one |
@@ -675,7 +673,7 @@ embedded inside a free-text value is not caught.
   releases are deleted, once per update, because the store is shared. A digest named by any installation record,
   a kept version or another release stays, because a restarting replica downloads the version its record names.
 - **Boot re-pull.** On a replica whose local plugin storage is empty, every repository-installed artifact that
-  has an installation record is pulled again before the on-disk scan. The step never aborts the start: an
+  has an installation record is pulled again before the instances start. The step never aborts the start: an
   unreachable source is retried later. A record that points at a deleted repository is refused for good; a
   repository added again gets a new id and does not adopt the old record.
 - **Store reconciliation.** One replica stores missing artifacts in the
@@ -1287,7 +1285,7 @@ never serves them.
 ### The backend image
 
 The backend image runs `dotnet Reeve.Api.dll` as the unprivileged `app` user and exposes port 8080. `/app/plugins` is
-owned by that user, so installing into the bundled directory does not fail with Permission denied. The build takes
+owned by that user, so installing without a separate install root does not fail with Permission denied. The build takes
 `VERSION`, `FILE_VERSION` and `REEVE_ROLL_FROM` arguments and compiles ReadyToRun for the target platform. Mount persistent storage at
 `Plugins:CustomPluginsDirectory` (`/var/lib/reeve/plugins` in Compose and the chart). Every value of the Helm chart is
 in [Helm chart values](#helm-chart-values).

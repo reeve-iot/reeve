@@ -44,22 +44,14 @@ A scan covers the providers and plugin instances running on the replica that exe
 peer contributes nothing to that scan, which still reports success. Results are stored and every replica runs its own
 scans, so the inventory converges within one scan interval.
 
-### A request for a just-installed plugin answers 503, or the plugin shows "restart required"
+### A plugin is installed but not offered
 
-Cause: an install made on one replica reaches the others by broadcast and by catch-up. A replica that has not loaded the
-type yet waits up to `Plugins:TypeCatchUpTimeout` (it may have to pull the artifact) and then answers 503. A native
-plugin's alert subscribers need a restart only when one could not be built or activated (the badge's reason then ends
-with `alert subscribers after restart:` and why). What an install reads and what the badge shows after any other
-activation is in [the table of an install's
-outcome](architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help);
-the replica's log names the failed call and says `blocks not swapped:` and why. Where the table says no outcome, the
-blocks stay at the version before until an activation succeeds or the backend starts, and
-the log names the failure. A plugin without instances has no badge, so its outcome is in the install's response and
-in each replica's log.
+Cause: this backend refuses the installed version, for example because it needs a newer Reeve. The badge of the plugin's
+instances and the replica's log name the reason. Installing a plugin never needs a restart.
 
-Fix: retry after the `Retry-After` interval, or restart the replica the badge names. The badge tells a plain
-restart-needed apart from a refusal of the artifact (install another version) and from a backend that is too old
-(run a backend the version supports, or install a version this backend supports). See
+Fix: when the badge reads *Backend too old*, run a backend the version supports or install a version this backend
+supports. When it reads *Rejected*, install another version. See [the table of an install's
+outcome](architecture/plugins.md#an-install-reports-why-its-version-is-not-offered) and
 [Running several replicas](operations/troubleshooting.md#running-several-replicas).
 
 ## Installing and container images
@@ -225,8 +217,7 @@ Fix: run a backend that provides the SDK the version needs, or install a release
 
 ### Devices are missing after a plugin version moved
 
-At boot, a plugin type found in a separate install root without an installation record is refused and its version
-directories deleted, and an empty per-replica plugin store is re-pulled before the scan. See
+A plugin type is offered at the version its installation record names, whatever lies on a replica's disk. See
 [Plugin storage at boot](operations/troubleshooting.md#plugin-storage-at-boot).
 
 ### A Manual-provider workload stops connecting after a token rotation

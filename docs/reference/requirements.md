@@ -597,8 +597,8 @@ holds the subscription with the host as the reason. A native plugin instance loa
 is faulted as `sdk_too_old`. The host does not fall back to an earlier version.
 
 A native plugin whose entry assembly targets a newer .NET major than the host runs is refused. The install answers
-422 `target_framework_unsupported` and is audited as `plugin.install.failed`. Boot, reload and hot registration
-write a `plugin.load.rejected` audit, and a reload leaves the running copy running. `reeve-plugindev validate`
+422 `target_framework_unsupported` and is audited as `plugin.install.failed`. An installed version this backend
+refuses is not offered, and a reload leaves the running copy running. `reeve-plugindev validate`
 reports the same refusal. A release can list several `builds`, one per target framework. The host loads the
 highest framework it can run among the builds whose SDK floor it meets. Under `Plugins:RequireSignature` the
 selected build of an installed type that has no signing information is refused.
@@ -617,16 +617,14 @@ selected build of an installed type that has no signing information is refused.
   rollout the operator abandons is a declined version and is not retried. A deployment-bearing update that rolls
   back, is abandoned or never starts gives the old release back its grant.
 - Every install path moves the subscription baseline to the running version.
-- An install that the serving replica cannot activate reports one outcome: *Requires restart* (a restart of this
-  replica could complete the install), *Backend too old* (this backend is outside the host range the version declares,
-  or does not support the build) or *Rejected* (the replica refused the artifact in a way that repeats on boot). An
-  install can also read none of these, and the instance's health shows the failure. [The table of an install's
-  outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)
+- An install whose version the serving replica does not offer reports one outcome: *Backend too old* (this backend does
+  not provide the SDK or the .NET version the build needs) or *Rejected* (any other refusal of the installed version).
+  Neither is cured by a restart. An instance that cannot start at the new version shows it in its health. [The table of an
+  install's outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered)
   holds the conditions.
-- Workflow blocks and alert subscribers of a native plugin change without a restart on each replica once the new
-  version's instances have reloaded. A block that is running finishes on the old code. A changed block shape or a
-  dropped block takes effect with the swap; a subscriber that cannot be built waits for the replica's restart, and
-  the restart reason names it.
+- Workflow blocks and alert subscribers of a native plugin change without a restart when a replica registers the new
+  version. A block that is running finishes on the old code. A subscriber that cannot be built is tried again within
+  60 seconds.
 - An uninstall stops new starts of workflows that use the plugin's blocks at once. The blocks are removed without
   a restart if no live run uses them within 30 s. Otherwise they stay until the restart, the starts stay refused
   and the answer lists the runs still going. The admin executions list filters by status and plugin and can cancel
@@ -635,14 +633,12 @@ selected build of an installed type that has no signing information is refused.
 - Each replica keeps three versions of the type on disk and in the shared object store: the installed one, the one
   it replaced and the highest older one. The rest are removed only after the update has taken effect. A downgrade
   never removes its target or the version it replaced.
-- An install or uninstall on one replica is in effect on all serving replicas once the write is acknowledged, or
-  within `Plugins:TypeCatchUpTimeout` (20 s by default) for an artifact still being pulled. A failed or retryable
-  apply is retried after `Plugins:TypeCatchUpRetryDelay`, with doubling delays up to
-  `Plugins:TypeCatchUpRetryMaxDelay`. An invalid artifact, a directory newer than the uninstall and a missing or
-  bundled install root are refused with a warning and wait for an operator.
-- When installs are kept apart from the image, a plugin type with no installation record is not loaded and its
-  files are removed at boot. Bundled plugins are exempt. A boot that cannot read the installation records fails
-  instead of loading the highest version on disk.
+- Every replica offers the plugin types of the installation records and needs no file of a plugin for that. An install or
+  uninstall on one replica reaches the others with their next refresh, right after the change is applied there and within
+  60 seconds when the change message is lost. A request for a type a replica does not know reads the records first.
+- One installation record that cannot be used does not affect the other plugin types, and its reason is shown.
+- A directory in the install root without an installation record is never loaded. A boot that cannot read the installation
+  records fails.
 
 ### Setup flows
 

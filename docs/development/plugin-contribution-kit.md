@@ -82,8 +82,9 @@ The commands below are written as `reeve-plugindev ...`; run each as `dotnet too
 project. To install the tool globally instead, see [the CLI reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#install).
 
 `watch` rebuilds your project and asks the backend to reload the instance from the DLL the backend itself
-resolved, so the backend has to read your build output. Run it from source with its bundled plugin directory
-pointing there. The build writes `reeve-plugin.json` with its `declared` section beside the DLL, and the backend finds
+resolved, so the backend has to read your build output. Run it from source with its directory of development builds
+pointing there. A build found there wins over an installed plugin of the same type. The directory must not contain the
+directory that plugins are installed to. The build writes `reeve-plugin.json` with its `declared` section beside the DLL, and the backend finds
 the plugin only through that manifest: a `Reeve.Plugins.*.dll` with no manifest beside it is not loaded (see
 [the plugin reference](../reference/plugins.md)):
 

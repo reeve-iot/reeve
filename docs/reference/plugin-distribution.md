@@ -362,8 +362,7 @@ directory, atomically, never by copying a tree. A same-version reinstall cannot 
 load context reads files from it by path), so its old files move aside under `.staging/`, the layer's move
 in and the manifest goes last; the directory then holds exactly the new layer (empty old subdirectories are
 removed), and a failure on the way puts the old set back. If putting a file back fails too, the error is
-reported with the first and the set kept aside under `.staging/`. A `.staging` segment anywhere below a scanned root is skipped, so an install root nested in
-the bundled root is covered too. A staging directory a crash left behind is ignored by every
+reported with the first and the set kept aside under `.staging/`. A `.staging` segment anywhere below a scanned root is skipped. A staging directory a crash left behind is ignored by every
 reader and removed by the next install once a day old.
 
 Every version directory holds a `.artifact-sha256` file naming the digest of the artefact it was written from. A
@@ -380,7 +379,7 @@ signature over the bytes on disk, so a build replaced after install records `Ver
 The GitHub and GitLab channels download one assembly and cannot carry a list: a manifest from them that
 declares `builds` is skipped at sync and refused at install as `invalid_build`.
 
-Which build loads is decided at load time on every boot, registration, reload and start, not at install; see [which
+Which build loads is decided each time a replica registers the type, not at install; see [which
 entry file loads](plugins.md#which-entry-file-loads). The declaration the install gate judges is the manifest's own, and
 the gate loads no assembly.
 
@@ -627,7 +626,7 @@ The reason also sets the HTTP status of an install. `release_not_found` and `rep
 | Symptom | Cause | Do |
 |---|---|---|
 | A plugin installs and never starts | The assembly exports no plugin of the manifest's type id (`type_not_found`), does not match the manifest's `declared` section (`declaration_mismatch`), or is not a real managed assembly | Read the instance error and the `plugin.load.rejected` audit; the publisher fixes the manifest or the build |
-| A plugin disappears after a restart, or works on one replica only | Artifacts are per-replica storage, and reload and hot-registration are per-replica | Boot self-heal restores it from the cluster's stored copy or, failing that, from the source, reading the installation record rather than the grant, so it works with zero instances; roll the deployment to converge plugin code globally. See [three independent states](plugin-installs.md#three-independent-states) and [where an installed artifact lives](plugin-installs.md#where-an-installed-artifact-lives) |
+| A plugin works on one replica only | The replicas run different builds of Reeve, and one of them refuses the installed version | Read the reason in that replica's log, and finish the rollout of the backend. See [three independent states](plugin-installs.md#three-independent-states) and [where an installed artifact lives](plugin-installs.md#where-an-installed-artifact-lives) |
 | A newly published plugin never appears | An index refresh returned "not modified", or one bad entry failed the whole materialization pass | Re-pointing an index URL keeps the old validator and can produce a false "unchanged" |
 | Every release of a repository reports verification failed | The wrong public key was pinned | Verify a real release offline against the **manifest's** hash before pinning |
 | A previously verified plugin drops to unsigned after a key change | Setting or clearing a key revalidates that repository immediately | Deliberate — a stale verified status would raise a false critical on the next update |

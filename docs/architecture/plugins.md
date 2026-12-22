@@ -44,7 +44,7 @@ A create fills a required configuration field the request leaves out with the de
 because only the server loads the factory and a manifest may declare no schema. A value sent blank is still refused, and
 an update is never filled, because it replaces a configuration the client already holds. The server fills the default
 because every client would otherwise need the same fix. Deleting the last instance of an installed type keeps its grant
-and recorded consent; the type's uninstall removes them, and the type's pool assignment with them. A bundled type,
+and recorded consent; the type's uninstall removes them, and the type's pool assignment with them. A development build,
 which has no installation record and is never uninstalled, loses its grant with its last instance and keeps its pool
 assignment: a placement is removed only by an uninstall.
 
@@ -209,7 +209,7 @@ assembly it loaded (`IHostRuntimeVersion`). The system status API returns it as 
 it beside the application version.
 
 A build with floor `M` runs on a host that provides SDK `H` when `H.Major == M.Major` and `H >= M`. The SDK's
-`SdkCompatibility.Judge` decides it, and every place that judges a floor calls it: the install, the reload, the load,
+`SdkCompatibility.Judge` decides it, and every place that judges a floor calls it: the install, the reading of a stored installation
 and the auto-update gate. Otherwise the build is refused with one of three reasons:
 
 | Reason | When | Does upgrading Reeve cure it |
@@ -238,12 +238,11 @@ range that starts at `X.Y.Z`. The parser refuses a fourth dotted part.
 
 An OCI manifest lists its builds in `builds`, one per target framework, each with its own entry hash,
 signature and minimum SDK version; a build's files are the `<tfm>/` directory of the layer. What belongs
-to the plugin (identity, entry DLL name, signer, permissions) stays top-level. At every load the host picks
-the highest framework not above its own runtime major whose floor it meets, and refuses the plugin, at install
-and at every load, when no build fits; a manifest without `builds` is read as a list of one. Every build is
-signed separately by the same key. A DLL inside a version directory is admitted only through the manifest that
-owns it, so an install is verified in a staging directory outside the plugin roots and a refusal never leaves
-files a glob could load.
+to the plugin (identity, entry DLL name, signer, permissions) stays top-level. Each time a replica reads the installation
+it picks the highest framework not above its own runtime major whose floor it meets, and refuses the plugin, at install
+and at every such read, when no build fits; a manifest without `builds` is read as a list of one. Every build is
+signed separately by the same key. No plugin is found by the name of a file: an installed one comes from its installation
+record, a development build from the manifest that owns it.
 
 ### `pack` holds a build to the versions its framework provides
 
@@ -257,10 +256,35 @@ as soon as the first Reeve assembly reached a new major, so it is not done.
 
 ## Install convergence across replicas
 
-Each replica owns its install root ([constraints](constraints.md#each-replica-owns-its-plugin-install-root)),
-and the cluster shares the installation records in PostgreSQL and one copy of each artifact in object
-storage. A type's registry writes happen only while the loaded configuration still holds the entry they were prepared
-for ([constraints](constraints.md#plugin-type-registry-writes-happen-on-the-current-entry-under-the-types-gate)).
+The installation records in PostgreSQL say which plugin types exist, and the cluster shares one copy of each artifact in
+object storage. A replica needs no file of a plugin to offer its type.
+
+### Every replica reads its plugin types from the installation records
+
+`PluginTypeView` turns the installation records into what the replica offers. One refresh reads every record, takes for
+each type the record that wins when several repositories installed it, judges the manifest stored on the record and applies
+the difference to the plugin registry: the factory with its discovery matchers, or the mark that the type has no factory,
+and then the workflow blocks, workflow triggers and alert subscribers the manifest declares. A record that did not change
+is not applied again, and a type whose record is gone is withdrawn. A refresh loads no assembly, downloads nothing and
+calls no pool.
+
+A replica refreshes at four points: at boot, before it starts anything that needs a plugin type; when the loaded plugin
+configuration changes, which every write of an installation record causes; every 60 seconds, so a change whose message was
+lost arrives as well; and when a request names a type the replica does not know, which is answered after that refresh.
+The replica that installs or uninstalls refreshes before it answers. A refresh that cannot read the records leaves the
+types as they are and is repeated within 60 seconds, except at boot, which fails. Refreshes, the removal of retired
+blocks and the withdrawal of a refused type's parts take one gate per replica (`PluginTypeApplyGate`).
+
+A record is refused when it holds no manifest or no digest (`not_stored`), when its manifest cannot be read, when no build
+fits this host, when the declaration is missing or invalid, when the type id is reserved, or when
+`Plugins:RequireSignature` is on and the recorded signature status is not verified. The refused type is not offered, its
+reason is recorded as the type's registration occurrence and answers a start of its instances, and the other types are not
+affected. A type whose application fails is logged and tried again at the next refresh.
+
+`Plugins:PluginsDirectory` names a directory of development builds. It is empty by default. The same refresh reads the
+manifests in it, and a development build wins over the installed type of the same id for as long as it lies there. A
+registered type that has no installation record is therefore a development build. The option is refused at start-up when
+the directory contains the install root.
 
 ### The artifact is stored in the cluster before the installation is recorded
 
@@ -271,36 +295,21 @@ are therefore possible, and they are deleted only by digests known to be finishe
 namespace. A failed put is a retryable refusal, and an artifact larger than the active storage backend's
 per-object cap is refused before download.
 
-### Installs reach peers through the installation record, and the deferred work retries itself
+### Installs and uninstalls reach peers through the installation record
 
-The installation record, not a bus message, carries an install to every replica. The `plugin_type`
-generation's deferred work retries what it could not finish (a pull cut off by a slow node, a transient fault,
-a busy lock) after a growing wait, until it succeeds or a newer generation replaces it; generations come only
-from writes, so without its own retry one fault would last until an unrelated write or a restart. A record
-written after a failed reload on the origin still reaches the peers, so a native version whose reload failed
-there is applied on every peer at once: each peer loads the type, and the pool's supervisor reloads the instances. A
-plugin without workloads has no staged rollout.
+The installation record, not a bus message, carries an install to every replica. The replica offers the version the record
+names with its next refresh, and the pool's supervisor reloads the instances onto it. The pools' desired sets are built
+again after every change of the registry. A build whose files cannot be opened leaves the instances of its type unready in
+the set: the supervisor keeps their running copies, and the instances of the other types are sent as usual.
 
-### Uninstall convergence requires a recorded uninstall
-
-A replica deletes and evicts a loaded install-root type only when the type has a recorded
-uninstall operation and no installation record. The operation is opened before the installation rows are deleted, and
-the next write of an installation record outweighs it. An absent row alone is not
-evidence: it is the state of a development drop and of plugins a workload plane uses that the type sweep does
-not inspect, and acting on it would delete a live plugin. The `plugin_type` generation hands each uninstalled
-type to every replica's sweep, which protects in-flight installs and re-reads the uninstall under the locks
-before it deletes; a replica that missed the uninstall converges at its next generation and by its own
-retries. Artifact and manifest timestamps are compared with the start of the uninstall, so copied files that kept
-older timestamps can be removed, and a filesystem clock ahead of PostgreSQL can preserve an artifact for
-operator review. Two observations of an absent row would not be enough either, because the second can
-still delete a live artifact whose record never existed.
+An uninstall deletes the record. Each replica withdraws the type with its next refresh, which follows the generation that
+carries the delete, so a peer can still answer for the type for a moment after the uninstall was acknowledged. An absent
+record is enough evidence, because the refresh deletes no file.
 
 ### An uninstall retires a native plugin's blocks once no live run uses them
 
-Each replica retires an uninstalled native type's workflow blocks when it evicts the type: the serving replica inside
-the request, a peer in its uninstall sweep. Both do it under the type's activation gate, so a pooled type's parts
-registration either commits before the retirement lists the blocks or is refused after it; the type's owner is forgotten
-before the retirement begins, which keeps that order true on its own. From that moment the replica's start admission
+Each replica retires the workflow blocks of an uninstalled type, and those of a type whose record it refuses, when it
+withdraws the type: the serving replica inside the request, a peer in its refresh. From that moment the replica's start admission
 refuses a `Manual` or `Trigger` start whose version, or a workflow it calls, holds one of the blocks (code
 `plugin-uninstalled`, the message naming the plugin; `403` on the library's execute endpoint, `409` on a debug-session
 start); a sub-workflow start is admitted, because its root run was admitted earlier.
@@ -311,12 +320,11 @@ block id; a run whose pins cannot be read counts as using them (`ILiveRunsUsingB
 the workflow library begins a state row for every run when a state store is configured, as Reeve's is, and parks it
 `Suspended`, so parked suspensions are not counted on their own. The count is read from the database, so every
 replica judges the same runs. At zero it removes the plugin's block ids, owner-checked and under
-the type's activation gate, and the ledger stops counting the blocks against the restart verdict. Otherwise the
+the replica's gate for plugin types. Otherwise the
 blocks stay until the restart, the refusal stays with them, and the runs still going are reported. The wait runs
-outside the sweep's locks and the type's gate, which it takes only for the removal, so a peer's sweep does not hold
-them for the wait. A second uninstall of the type during the wait joins it and gets the same outcome. A
+outside the gate, which is taken only for the removal, so a refresh does not wait for it. A second uninstall of the type during the wait joins it and gets the same outcome. A
 reinstall ends the retirement and its refusal when its registration starts, and forgets the uninstall's
-outcome; that activation then decides about the blocks as any update does. Each replica keeps its outcome in its runtime records
+outcome; its registration replaces the blocks as any update does. Each replica keeps its outcome in its runtime records
 (`blocks retiring`, `blocks removed`, `blocks kept until restart`) and publishes it in its state report, which a
 type with a block outcome gets even without instances or after its uninstall; the report carries the result, the
 count of runs still going and the reason, not the runs. The serving replica answers the uninstall with its own outcome
@@ -331,7 +339,7 @@ during the wait loses only the answer; the retirement goes on without the reques
 counted by the others' wait; one that slips past a replica's zero reading fails at the block or is abandoned on
 resume, as such a run is after a restart.
 
-### Versions are pruned after an update, and a type without an installation record is not loaded
+### Versions are pruned after an update
 
 An update, once it has taken effect, keeps its target, the version it replaced and the highest version below
 the replaced one, on the volume and in the object store, and deletes the rest: three versions leave a rollback
@@ -347,10 +355,8 @@ a running instance, of a registered pooled type, of the current owner of a poole
 subscribers, or of an open scope, the pruner leaves it and logs that it kept it
 ([version retention](../reference/plugin-installs.md#version-retention)).
 
-At boot, a type whose directories sit in a separate install root with no installation record is not loaded and
-its files are removed, so a half-finished or hand-copied drop never runs; an unreadable record table fails the
-boot. Directories already on disk are not swept at boot, because a boot cannot tell a replaced version from an
-old one.
+A directory in the install root that no installation record accounts for is named in the log at boot and never loaded or
+deleted. Directories already on disk are not swept at boot, because a boot cannot tell a replaced version from an old one.
 
 ### An installed artifact missing from the artifact store is fetched when it is needed
 
@@ -360,89 +366,47 @@ because the record is the only witness of what was installed. A version move the
 without a valid digest is refused, so a record never loses its snapshot at runtime. For an OCI plugin whose repository has
 been deleted no copy is possible, because the artifact is the layer blob and cannot be rebuilt from its extracted directory.
 
-### An install reports one blocked outcome, and *Requires restart* only when a restart could help
+<a id="an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help"></a>
 
-An install that leaves the committed version inactive on the serving replica reports exactly one of three outcomes:
-*Requires restart*, *Backend too old* or *Rejected*. One classifier reads the activation of the replica that served the
-install, which is built from the results of the activation's calls, and it decides in the order of this table. The first
-row that matches is the answer.
+### An install reports why its version is not offered
 
-| The activation | The install reads | The instance's badge | Where the cause is named |
+The replica that serves an install refreshes its types after the commit and reads its own judgement of the installed
+version. No install waits for a restart: what a restart would load, the refresh has loaded.
+
+| The judgement of the installed version | The install reads | The instance's badge | Where the cause is named |
 |---|---|---|---|
-| A call failed with a reason that begins `sdk_too_old` (the backend provides an older SDK than the build's floor), carries a major mismatch that a newer Reeve cures, or begins `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
-| A registration, start or reload was refused and the refusal repeats on boot | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
-| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version or that waits for a pool, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`), a native assembly that is missing, a start or reload refused for a missing egress proxy address (`egress_proxy_not_configured`), a start or reload that met no pool, or whose pool's client lost its connection during the call, or whose describe overran its budget (the pool comes back without a restart of the backend, and the replica retries the start) | No outcome | None; the badge is cleared | The instance's health and the replica's log; for a reload refused for the address, whose running copy keeps its status and is not marked faulted, the instance's occurrence at the target version and the replica's Information line |
-| It succeeded, and a part answered after restart (alert subscribers) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
-| It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
-| Anything else: a call failed for another reason (a refusal that does not repeat on boot, such as `manifest_missing`), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." | The badge and the replica's log |
+| Refused, and a newer Reeve cures it: the SDK floor lies above the SDK this backend provides, or the build targets a newer .NET major | *Backend too old* | The refusal's text | The response (`hostUpgradeReason`), the badge, the audit `plugin.load.rejected` and the replica's log |
+| Refused for any other reason | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
+| Offered | None | None; the badge is cleared | Nothing to name |
+| The records could not be read | None | None | The replica's log; the next refresh offers the type |
 
-The table is the road without a workload. An update of a type with a workload is answered 201 with an intent and no
-outcome. The pool judges the release before the update is staged, and a refusal there fails the install. A build that a
-replica cannot load after the commit shows as the instance's health, not as *Rejected* on a response, and the instance's
-badge is not written, because only the serving install writes the markers.
+The table covers an install without a workload rollout. An update of a type with a workload is answered 201 with an intent
+and no outcome. The pool judges the release before the commit, or before the update is staged, and a refusal there fails
+the install.
 
-The activation of an instance that its pool supervisor runs starts nothing in the replica. It sends the pool `Ensure` and waits up to 80 seconds (`PluginInstanceManager.SupervisedRunWait`) until the instance's runtime record is Running at the target version; the waits of the type's instances run together and share that bound. A record that is Starting keeps the wait open. When the bound passes, the call fails, naming the version the pool runs and the pool's fault text when the instance stands faulted, and the failure counts as a start that waits for the pool in the table above. The version recorded for a pooled instance drops SemVer build metadata (`+…`).
+The install does not wait for its instances. The pool's supervisor moves them to the new version, and an instance that
+cannot start there shows it in its health, not on the install. A start or reload on any replica that meets a refusal an
+upgrade cures sets *Backend too old* on the instance.
 
-A refusal that repeats on boot is a registration the next boot would repeat, the pool's verification of the build
-against its declaration, or the manifest's selection of the build, at a start or at a reload; a kept verification
-refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes, so a restart is not a
-promise. The selection of the build does not repeat on boot when it finds no manifest that owns the assembly
-(`manifest_missing`), cannot read the entry file, has no signing information available, or meets a signature rejection
-that names no rejected version, as a key that is not configured does; the table's last row reads such a refusal as
-*Requires restart*. A reload that the judgement refuses before it stops the instance leaves the old copy running until
-that copy stops for any reason; its next start is at the new version and meets the kept refusal. When the judgement
-could not reach a pool or was not answered within its budget, the old copy is stopped and the new copy's start verifies
-the type again: the answer depends on that verification, and it is *Rejected* with no copy running when the start meets
-the verdict. A failure that carries no version is not a failure at the target
-version. A failure that carries a pool, because the start or reload met no connected pool, the pool's
-client lost its connection during the call or the describe overran, is taken as succeeded and the verdict asked again, so it alone
-asks for no restart and the instance's health names the pool and the cause.
-The classifier reads the call results, not the activation verdict: once the replica is stopping the verdict turns every
-non-ok result into an interruption, so a floor or a repeating refusal would read as a restart that could help.
+A plugin without instances has no badge: the response carries the outcome, and the type's registration occurrence and each
+replica's log name the reason. At most one of `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install
+response and on the instance badge. The badges live in memory on each replica, and a successful start of the instance
+clears them.
 
-The pool describes the workflow blocks, workflow triggers and alert subscribers of a native type and the backend
-registers them from the declaration, so of the parts only the alert subscribers' replacement can answer after restart.
+A replica replaces the workflow blocks of a type when it registers a new version: the pooled parts registrar builds a
+factory for each block the new manifest declares, and one registry write replaces the type's whole set. The replica
+compares them with nothing it has registered, so a changed shape, a dropped block and a new id all take effect at once. A
+swap that the registry refused some ids for names them (`blocks swapped live, except …, which the block registry
+refused`), for an id another owner holds or a block that is not an action. Each replica logs its own outcome and keeps the
+last one in its runtime records. A retirement outcome carries the block ids the replica retired, so the executions list's
+plugin filter, answered from the serving replica's own registry and records, still finds the runs its kept blocks serve.
 
-The table is the serving replica's. A type is classified once per instance: each instance's badge is its own
-row, and the install response reads the most severe of them (*Backend too old*, then *Rejected*). A plugin
-without instances has no badge: each replica's log carries the outcome, and the response carries *Backend too old* and *Rejected*. A replica applying the install
-from a peer builds its own activation, which can carry a host failure too. Rolling the
-deployment converges the replicas.
-
-At most one of `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install response and on the instance badge, so no surface reconciles a restart promise with a deterministic refusal. The markers live in
-memory on each replica, and a successful start of the instance clears them. Only the install path of the replica that
-served the install writes *Requires restart* and *Rejected*. A peer's activation writes neither: a surface reads the
-serving replica's markers and a peer's would flap. A start or reload on any replica, at an install's activation, at boot
-or in the recovery sweep, can write *Backend too old*, as the first row of the table says.
-
-The write that registers a native factory also replaces its matchers in the index.
-
-Workflow blocks are swapped live on each replica. The hot registration reads the blocks the new manifest declares and
-the pooled parts registrar builds a factory for each; the replica compares them with nothing it has registered, so a
-changed shape, a dropped block and a new id all take effect at once. When the activation's calls answered at the target
-and no host failure cut it short, one registry write after them replaces the plugin's block set and the ledger records
-the blocks at the new version, so the swap leaves no part kind behind. Otherwise the blocks stay until an activation of
-the version that succeeds or the next boot (`blocks not swapped: <reason>`). A host failure or a call that did not
-succeed fails the activation; the table above says what the install and the badge read then. The log names the failed
-call (`blocks not swapped: <reason>`). Until an activation of the version
-succeeds or the backend starts, the type's blocks, triggers and alert subscribers keep running the code of
-the version before from its directory while the type list shows the new version, and the log line names the version that was not activated, not the one still running. A swap that the registry refused some ids
-for names them (`blocks swapped live, except …, which the block registry refused`), for an id another owner holds or a
-block that is not an action. A plugin that exports only blocks counts as registered at the new version once they are
-swapped, and a first install's blocks register at once. Each replica logs its own outcome and keeps the last one in its
-runtime records. A retirement outcome carries the block ids the replica retired, so the executions list's plugin filter,
-answered from the serving replica's own registry and records, still finds the runs its kept blocks serve.
-
-Alert subscribers are swapped in place after the same instance calls. The hot registration reads the subscriber types
-the new manifest declares; when the calls answered at the target and no host failure cut the activation short, the alert
-bus builds a subscriber for each type on the plugin's current grant and, after the activation's registry commit, swaps
-each of the plugin's slots in place under its lock, adds a slot for a new type and withdraws the slot of a dropped one,
-so an alert reaches the old or the new subscriber and never neither. The ledger then records the kind at the new
-version, and a plugin with blocks and a subscriber that both swap needs no restart. A subscriber that cannot be built or
-activated leaves all the plugin's slots as they were (`alert subscribers after restart: <reason>`), a failed call or
-host failure leaves them too (`alert subscribers not swapped: <reason>`), and the outcome is recorded and reported like
-the block outcome. A replaced or withdrawn subscriber's facade is disposed once the deliveries in progress on its slot
-end, waited for at most 30 seconds. An uninstall withdraws the plugin's slots on every replica that removes the type.
+Alert subscribers are replaced in the same step. The alert bus builds a subscriber for each declared type on the plugin's
+current grant, swaps each of the plugin's slots in place under its lock, adds a slot for a new type and withdraws the slot
+of a dropped one, so an alert reaches the old or the new subscriber and never neither. A subscriber that cannot be built
+or activated leaves all the plugin's slots as they were (`alert subscribers not swapped: <reason>`), and the next refresh
+tries again. A replaced or withdrawn subscriber's facade is disposed once the deliveries in progress on its slot
+end, waited for at most 30 seconds. An uninstall withdraws the plugin's slots on every replica.
 The subscribers of a native type are slots built from the manifest's declaration, and a retired slot's scope in the pool
 is closed before its facade is disposed ([the backend delivers an alert to a pooled subscriber through its
 slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)).
@@ -1156,9 +1120,8 @@ Every other facade the grant names works for a scope as it does for an instance:
 services the scope was bound with, so the grant, the device type scope and the audit hold for the scope's
 services.
 
-`IPluginAssemblyPaths` gives the assembly of a plugin type through the lookup an instance start uses: the pinned
-installed version, else the newest. It answers `Resolved`, `Refused` or `Missing` and never guesses. The scope opener
-takes the path from its caller and does not resolve it.
+The scope opener takes the reference of the type's build (`PluginBuildRef`) from its caller, the one the type's factory and
+its parts carry, and does not look it up.
 
 A call into a scope names it in the request meta `binding`, like every call from the pool. `PoolTypeHost.Handle`
 resolves the scope from that meta before any plugin code runs and refuses the call `instance_unknown` when the meta
@@ -1632,8 +1595,7 @@ A native plugin's `reeve-plugin.json` carries a top-level member `declared`, whi
 form of the type descriptor, the factory section and the parts section the pool describes, under
 `declared.schemaVersion` (1; this build reads 1 and later). Its records are a published contract that grows only by
 members a reader can do without; a member a reader requires raises `PluginDeclarationSchema.Minimum`. The backend builds
-the factory, the discovery matchers and the parts of a native type from the section: at boot, at a hot registration and
-when an instance starts, it loads no plugin assembly to do so. A native manifest without `declared`, or with a
+the factory, the discovery matchers and the parts of a native type from the section and loads no plugin assembly to do so. A native manifest without `declared`, or with a
 `DeclaredProblem`, is still read, but the type is refused where the backend builds it (`declaration_missing` or
 `invalid_declaration`, with a problem text that says to update the plugin) and where a release is admitted; its
 instances fault with that text and its registration occurrence carries it.
@@ -1767,10 +1729,9 @@ room or lost its pool. When it is first kept, it is recorded as the type's regis
 logged as an error that names the pool, audited as `plugin.load.rejected` with the type, the pool and the code, and,
 when the refusing pool is the pool the type is assigned to, the pooled parts registrar withdraws the type's workflow
 blocks, trigger types and alert subscribers with the problem as the reason. A refusal in a pool the type is not assigned
-to withdraws nothing: the type serves in its own pool. Every replica verifies on its own, at the scope open, the start and the assignment, and keeps its own refusal: the replica that met it withdraws the parts it registered and records the fault, and another replica keeps its parts registered until its own verification refuses. The withdrawal waits for the type's activation gate in the
-background, so the refused call, which can be a block execution or the open of a scope, never waits for a hot install
-that holds the gate, and it withdraws only while the owner that was refused, identified by its assembly path and
-version, is still the current owner of the type: a reinstall that registered another owner meanwhile keeps its parts.
+to withdraws nothing: the type serves in its own pool. Every replica verifies on its own, at the scope open, the start and the assignment, and keeps its own refusal: the replica that met it withdraws the parts it registered and records the fault, and another replica keeps its parts registered until its own verification refuses. The withdrawal waits for the replica's gate for plugin types in the
+background, so the refused call, which can be a block execution or the open of a scope, never waits for a refresh
+that holds the gate, and it withdraws only while the owner that was refused is still the current owner of the type: a reinstall that registered another owner meanwhile keeps its parts.
 The registry keeps the type's factory, so the listing keeps showing the type with `isLoaded: true` and `loadError:
 null`; it does not show the refusal. The refusal is shown by the faulted instances' health and by the replica's
 registration occurrence. The occurrence is a record of what happened and stays until the backend's process restarts:
@@ -1787,7 +1748,7 @@ registered with the pool within 10 seconds; the text names the pool), `busy` and
 describes again. A block whose first use meets a lost, absent or overrunning pool (`pool_not_running`, `session_ended`,
 `deadline_exceeded`) fails with the retryable `plugin-pool-lost` and the verification's text; a block that meets
 `plugin_files_unavailable` fails with a non-retryable block failure whose text starts with that code, and one that meets
-a build this host cannot list fails with the exception that names the file. A hot install and the release of a type
+a build this host cannot list fails with the exception that names the file. The registration and the release of a type
 forget the type's verdicts and its refusal. A text that an assembly builds from its runtime environment differs from the
 packed declaration on some hosts and is refused at its first use with `declaration_mismatch`, so a plugin builds its
 declared texts from constants ([the declaration](../development/plugin-authoring.md#the-declaration)).
@@ -1959,39 +1920,17 @@ pools ([the host facade](../development/plugin-authoring.md#using-the-host-facad
 ### A pooled type starts through the pool
 
 One rule decides where a type runs, for an instance start, a flow, a scope and a trigger arm: the registry's factory is
-a `PooledPluginFactory` and the type runs in the pool, or it is not and the backend calls it in place. Boot and a hot
-install register a `PooledPluginFactory` for every type whose manifest declares a plugin factory. No option, no
+a `PooledPluginFactory` and the type runs in the pool, or it is not and the backend calls it in place. A refresh of the
+plugin types registers a `PooledPluginFactory` for every type whose manifest declares a plugin factory. No option, no
 list and no path test decides it. A factory a host registers itself is called in
-place; that is a production path, and it needs no assembly on disk. Only a `PooledPluginFactory` whose
-assembly is gone is refused.
+place; that is a production path.
 
-The backend resolves the installed assembly from the manifest persisted beside it, for the version the install record
-pins and, when several installations hold that version, from the installation directory the record names, and checks its
-compatibility as for any instance. It then asks for the type's factory at that path (`IPooledPluginTypes.FactoryAt`):
-the factory the registry holds when it is a `PooledPluginFactory` at that path, otherwise a factory made from the
-manifest that owns the assembly. The owner is the outermost directory with a `reeve-plugin.json`, searched from the
-configured plugin root that holds the assembly down to the assembly's directory and leaving staging out, as the boot
-scan finds it, because a packed build sits under its framework directory. That is how an instance whose install record
-pins another version than the registered one starts. The manifest passes the checks a hot registration makes before it
-builds the factory: the entry file is a managed assembly and, under `Plugins:RequireSignature`, its signature verifies.
-A start keeps the verdict per entry file, its length and its last write time, and drops every verdict when the trusted
-signing keys change, on the wake every replica receives (the cluster-bus signal a trust or a revoke sends, and a managed
-key list's own reload), so an unchanged file is not verified again until the keys change and a changed one is; a revoke
-or a trust is judged again by the next start. The cluster-bus wake is best effort: a replica that misses it keeps its
-verdicts until the entry file changes or the replica restarts. A managed reload is local to each replica, so it does not
-depend on the wake. A refusal that does not repeat at boot (an unreadable file, unavailable signing information, a key
-that is not configured) is not kept and is judged again on every start. Without `Plugins:RequireSignature` a start runs
-the managed-assembly check only, which reads the file's metadata and no code. An assembly with no owner is refused with
-`manifest_missing` and the text "belongs to no installed plugin version": it sits under no configured root, under a root
-with no manifest on its path, under staging, or beside a manifest that cannot be read, which tells the operator to
-reinstall the plugin. A refusal of the manifest (`declaration_missing`, `invalid_declaration`, `entry_dll_missing`, a
-refused framework, `no_factory_declared` for a manifest that declares parts only, `not_a_managed_assembly`,
-`signature_rejected`, `signing_info_unavailable`) fails the start with its problem text and records the occurrence; it
-is logged at Error when it is new and below Error when the recovery sweep repeats it. The backend never falls back to
-the registry's factory for an installed assembly. A start with no native path runs the registry's factory in place when
-it is not a `PooledPluginFactory` (a factory a host registered itself), refuses a `PooledPluginFactory`
-whose assembly is gone with `assembly_missing`, and for a type with no factory at all answers with the problem text of
-the latest registration occurrence of the type, or "is not loaded" when it has none. Creating the pooled plugin starts
+A start runs the factory the registry holds, at the version the installation record names. The factory carries the build
+as a reference (`PluginBuildRef`): the digest and repository of a stored artifact, or the path of a development build.
+Whether the build's files can be opened is found out when the pool is told about it. A type the registry does not hold
+because its record was refused fails the start with the refusal's text and records the occurrence; it is logged at Error
+when it is new and below Error when the recovery sweep repeats it. For any other type the registry does not hold, the
+start answers "is not loaded". Creating the pooled plugin starts
 the pool part. A start does not wait for the pool: with no live replica of the pool it fails at once with the code
 `pool_not_running` (`PluginCallCodes.PoolNotRunning`) and the text "The plugin type '{type}' cannot start while the pool
 '{pool}' is not connected (pool_not_running).", because a pool is away until its container has been started again and
@@ -2345,27 +2284,15 @@ id and the length of the state, never its bytes.
 
 ### The workflow blocks of a pooled type are registered from the manifest
 
-The backend builds no block registration of a native plugin from the assembly. Boot reads each native plugin's
-`reeve-plugin.json`, whose `declared` section holds the blocks, trigger types and alert subscribers the plugin
-contributes, and records one `PooledPartsOwner` (the type id, the full path of the assembly the catalogue chose, the
-manifest's version, the permissions the manifest requests and the declaration) for every plugin that declares at least
-one part. The block kind, the trigger kind and the alert subscriber kind are never named as waiting for a restart,
-because a native type's parts take effect without one.
+The backend builds no block registration of a native plugin from the assembly. A refresh of the plugin types reads the
+`declared` section of each stored manifest, which holds the blocks, trigger types and alert subscribers the plugin
+contributes, and builds one `PooledPartsOwner` for the type: the type id, the reference of its build, the version, the
+permissions the manifest requests and the declaration. A native type's parts take effect without a restart.
 
 `PooledPartsRegistrar` registers the parts of a pooled owner from its declaration, without a call to the pool:
 
-1. It resolves the owner's assembly with `IPluginAssemblyPaths.Resolve`, the lookup an instance start and a type scope
-   use. The blocks are registered and executed from that path only when it answers `Resolved` with the path of the
-   assembly the catalogue chose. `Refused`, `Missing` or another path refuses all parts of the owner, with an Error log
-   that names the owner and the outcome: an open of another build retires the type's current context in the pool, so
-   two callers with two paths would retire each other's context at every call. Only an install root edited by hand, or
-   an install record the resolver could not read at start, reaches this. The boot scan, the resolver and the workload manifest source choose among the directories of a type through one function,
-   `InstalledManifestSelection`, so they cannot disagree about the pinned version. With a pin, the directory named
-   for the pinned version wins, and among several the directory of the installation the install record names comes
-   first. With no pin, an install-root directory that has no install record is left out before the pick: boot
-   deletes it and the resolver leaves it on disk. A recorded installation whose entry file is missing or is not a
-   managed assembly is refused, and no other directory runs in its place. When the install record could not be read at
-   start, the resolver applies no unrecorded filter.
+1. It makes the owner the current one of its type. The blocks run from the build the owner names, which is the build the
+   type's factory names, so a type has one build per replica at any time.
 2. It builds one block factory per declared block. The factory answers every member of `IWorkflowBlockFactory` from the
    declaration, a port type through the workflow library's parser; its `Source` is the declared
    one, else the owner id and the owner's version. The owner's version is the manifest's, so the ledger and the block
@@ -2376,24 +2303,14 @@ because a native type's parts take effect without one.
    type for a name), a block with a missing text, and a block with any text longer than
    `PoolCallLimits.MaxErrorMessageLength` is refused alone, with the cut text: the other blocks register and the
    outcome is live with the refused block named.
-4. It hands the factories to the block swap a native hot install uses. The block registry applies its own rules to each
-   block (no control flow, no reserved script id, no shadowing of another owner's block) and refuses a block alone, so
-   the commit, the activation shortfall, the ledger entry (`WorkflowBlocks` at the installed version) and the recorded
-   block outcome are the ones of a hot-installed native type. The swap applies no shape criterion: the backend holds
-   no old code, so a changed shape takes effect at once. A native type that has no plugin factory
-   answers `Ok` for its registration once its blocks are swapped.
+4. It hands the factories to the block registry in one write. The registry applies its own rules to each
+   block (no control flow, no reserved script id, no shadowing of another owner's block) and refuses a block alone. The
+   swap applies no shape criterion: the backend holds no old code, so a changed shape takes effect at once.
 
-`RegisterBootAsync` registers the owners of the boot catalogue in `Program`, right after the plugin registry is built
-and before any hosted service starts, and the compilation sweep command does the same before it compiles, so the sweep
-sees the blocks a running backend has. It does nothing in safe mode, makes no pool call and never fails a boot for a
-plugin's sake: an owner's refusal is logged once at Error with its id, recorded as `blocks not swapped` with the reason
-and final. Registration therefore does not depend on the pool process: when the pool is not up, the registry still
-lists every type, the parts are registered and workflow execution is not held; an instance start or a block execution
-that needs the pool fails with the pool-not-running text and the existing recovery retries it.
-
-A hot install or update makes its own owner the current one of the type inside the commit of the block, trigger and
-alert subscriber swaps, under the type's activation gate, so an install that fails before it commits leaves the previous
-owner in place, and an uninstall drops the owner.
+The first refresh runs in `Program`, before any hosted service starts, and the compilation sweep command does the same
+before it compiles, so the sweep sees the blocks a running backend has. A refresh makes no pool call: when the pool is not
+up, the registry still lists every type, the parts are registered and workflow execution is not held; an instance start
+or a block execution that needs the pool fails with the pool-not-running text and the existing recovery retries it.
 
 An update registers the new declaration through the swap above. A pooled owner's update goes through it whether or not
 the new manifest still declares a block: one that declares none removes the old blocks live, without a pool call. The
@@ -2739,21 +2656,14 @@ The remaining contracts are proven on one side of the boundary, with the other s
 ### The workflow trigger types of a pooled type are registered from the manifest
 
 The backend builds no trigger registration of a pooled owner from the assembly. A trigger of such a plugin never runs a
-constructor or a getter in the backend, at boot or at a hot install. A plugin without a plugin factory is marked
+constructor or a getter in the backend. A plugin without a plugin factory is marked
 instanceless.
 
 `PooledPartsRegistrar` registers the trigger types of an owner from the same declaration that carries its blocks, in
-the same places and under the same rules: boot, and a hot install or update. One declaration serves both, and the
-owner's refusals are shared. A refusal of the owner (the installed-assembly outcome) registers no trigger type,
-removes the trigger types the owner held and is final. A block shape that is refused withholds that block only: the
-trigger types of the declaration are registered. A refusal
-of the owner at a hot install or update whose activation fell short leaves the registered trigger types as they are,
-as it leaves the alert subscribers' slots.
+the same step and under the same rules. A block shape that is refused withholds that block only: the
+trigger types of the declaration are registered.
 
-The write runs where the block swap runs, inside the same registry commit and under the type's activation gate, and
-only while the owner is the current one of the type. At boot there is no concurrent writer; at a hot
-install it is the install's commit, so an install that a newer one superseded, or whose activation fell short, registers
-no trigger type. A pooled type with trigger types and neither blocks nor alert subscribers is swapped the same way. The
+The write runs where the block swap runs, under the replica's gate for plugin types. A pooled type with trigger types and neither blocks nor alert subscribers is swapped the same way. The
 write registers one factory per described trigger type through the registry's owner rule, removes the trigger type ids
 the owner held and the new description lacks, and then asks the trigger lanes to restart the arms of every trigger
 type id it registered and to sync, so the arms move to the new assembly and a boot does not wait for the 30 s
@@ -2880,7 +2790,7 @@ scope closes.
 ### The backend delivers an alert to a pooled subscriber through its slot
 
 The registrar builds one slot entry for each class the owner's declaration lists, named by its full name, and hands
-them to the subscriber swap wherever it hands the owner's blocks to the block swap: boot, and a hot install or update.
+them to the subscriber swap in the step that hands over the owner's blocks.
 The backend wraps no alert subscriber type of the assembly. The swap replaces the owner's slots, records the ledger
 and the outcome, and an entry is matched to the slot of an earlier version
 by that name, so an update swaps the slot in place and a dropped class loses its slot. A refusal of the owner withdraws
@@ -4009,7 +3919,7 @@ Every serving backend replica runs `PoolInstanceReconciler`. For each connected 
 
 **A pool that is gone.** The proxies of a pool that a replica cannot reach read Unknown, but the instances stay recorded as running until the pool is lost everywhere. The alert reconciler judges that when it raises `plugin.pool_not_connected` and writes it as `lostEverywhere` in the alert's metadata: true when every serving replica (one that is not in safe mode) reports a client fault for the pool older than the alert's wait. A pool that only some replicas fail to reach raises the alert without the flag, because the others still run its instances and one replica's partition must not take shared devices offline. On every pass the reconciler reads the open alerts of that kind, serving or not, and hands the applier the pools whose alert carries the flag. For each of those pools the applier sets the instances it has recorded as starting, running or stopping Faulted with "pool unreachable", which the outage recorder turns into the Offline state of their devices, and keeps them Faulted while the flag stays, even when this replica still observes the instances running. When the alert clears or loses the flag and the next observation of the pool lists an instance as running, the running record lifts the fault and the outage; an instance that comes back in the incarnation it had before the loss keeps its record and counts no restart. An instance that is failed or stopped keeps its own state. The host services and the event sink of an instance binding are disposed when the binding ends, whether the pool released it, a newer binding of the instance replaced it or the pool was lost, so a pool that crashed without releasing leaks neither. A replica releases the instance bindings it issued to a pool whose client it has lost for more than 2 minutes, and when that pool connects again its reconciler sends `Operate(Reload)` for each instance whose bindings it released, so that a pool that kept its silo running gets fresh bindings; the reloads run apart from the pass, so they never delay the ensure of another pool. An instance that now runs in another incarnation than at the release already got fresh bindings and is skipped. The bindings a replica issued live in its process, so a replica that restarts while the pool keeps its silo holds none of them, and the pool's host calls for those instances answer `instance_unknown` at the same observer id. Every observation a replica applies, of an ensure or of a settle read, therefore also lists the instances it shows running with this replica as their home whose binding this process does not hold, and the reconciler sends `Operate(Reload)` for each, once per incarnation, the same way as after a pool returns; the reload pulls a new spec and so a binding from a live replica. A replica that is replaced by one with another replica id (a new pod name) is not the home of anything, and the pool's registry says so: a replica that drops the pool's client, which it does when it stops, leaves the serving phase, enters safe mode or when the pool is deleted, unregisters from the pool at once, and one that crashes drops out when its registration expires. When an observation shows a running instance whose binding home is not among the registry's live replicas, the live replica with the lowest replica id sends `Operate(Reload)` for it, once per incarnation, the same way as above; the other replicas send nothing. A replica reads the registry (`IHostRegistryGrain.Replicas`) only when an observation lists a running instance homed on another replica, so a single backend asks only after it was replaced under a new replica id, which is how it reloads its own instances, and a registry that cannot be read, or that answers unknown, leaves the instances as they are until the next pass. The registry keeps its registrations in memory and answers unknown for the first 35 seconds after its activation, so that a reactivated registry never lists only the replicas that registered again so far; the first failure to read it is logged at Warning and its recovery at Information. `Operate(Reload)` carries no expected incarnation, so in narrow windows, such as a replica with a lower id registering while the reload runs or a replica of several restarting under its own id after another one already reloaded, an instance can be reloaded twice, which costs one extra restart. The reload pulls a new spec, and the spec's binding replaces the one the departed home issued. An instance is reloaded again at the next pass unless the answer was an acceptance or a refusal because the instance is not running or not enabled, and each failed attempt is logged at Warning. The client faults raise the alert on a single node as well, after their wait, and there the one replica is every serving replica. If the open alerts cannot be read, the pass logs a Warning and the recorded states stay.
 
-**Endpoints of a pooled instance.** A proxy serves plugin endpoints only when the instance exposes the endpoint contract and the type's effective grant holds `http.endpoints`. The effective grant is resolved from the generation as for an in-process instance: the repository is the type's installation row, or the bundled repository when there is none, the stored row is the one of that repository (a row of another repository is ignored), and the requested set is the loaded type's. A bundled type with no row is granted what it requests.
+**Endpoints of a pooled instance.** A proxy serves plugin endpoints only when the instance exposes the endpoint contract and the type's effective grant holds `http.endpoints`. The effective grant is resolved from the generation as for an in-process instance: the repository is the type's installation row, or the repository id of development builds when there is none, the stored row is the one of that repository (a row of another repository is ignored), and the requested set is the loaded type's. A development build with no row is granted what it requests.
 
 **A fresh snapshot after a start.** When an observation first lists an instance as running, or in another incarnation than before, the applier asks the workload sessions of that instance's workloads that this replica holds to close and reconnect, so that the plugin that just started receives their full device state again (a session another replica holds is asked by that replica, which observes the same start). Without it, a session that connected while the instance was not running keeps its frames from a plugin that was not there to ingest them, and no device is discovered.
 
@@ -4139,7 +4049,7 @@ tells the operator to update the plugin. An instance whose fault carries a pool 
 until its next start attempt (up to one recovery sweep).
 
 A pool is reported as one alert for the pool, and for an instance whose pool is away when it starts the cause `Pool`, one
-Information line and one recorded occurrence per stretch of starts that met no pool, no "requires restart" badge, no error
+Information line and one recorded occurrence per stretch of starts that met no pool, no badge, no error
 count and no `plugin.load_fault`. An instance whose own create, start or describe was running when its pool ended is not
 counted under the pool: it keeps its own text and cause, raises its `plugin.load_fault`, counts in
 `reeve_plugin_errors_total` and backs off. The words in the log line, in the health text and in the refusal of an
@@ -4494,8 +4404,8 @@ only for an instance whose `plugin.create` answer named the `actions` contract; 
 answers `NoFlows` and an ended call does nothing, each without a call. The action list is read from the instance's menu
 and is empty when the menu has none.
 
-Every scope of a flow is opened with the assembly of the registry's factory of the type, which is the one the catalogue
-chose at boot or a hot install registered, and never with the assembly an instance runs. This is the backend's choice.
+Every scope of a flow is opened with the build of the registry's factory of the type, which is the build of the installed
+version, and never with the assembly an instance runs. This is the backend's choice.
 An open for another build makes the type's current context superseded, and the pool retires it once nothing claims it,
 which would discard the memory of every open configuration flow of the type and load the assembly again at each call. An
 action submit never reads the scope's type context, since its flow object is the running instance's, so the hash and the

@@ -126,8 +126,7 @@ An operator's write reaches every replica as a generation of two aggregates, `pl
 request that creates, enables, disables or edits an instance, or changes its permissions, writes and returns. It does
 not start, restart or reload anything itself. The generation that carries the write converges the instance on every
 replica alike, the writer included: an instance starts in its pool
-and no replica runs it itself. Installing a plugin type is the exception: it pulls and loads inline, because no
-generation carries the files.
+and no replica runs it itself.
 
 - The response does not wait for the replica to apply its own generation. The Plugins page refetches its instance list
   every couple of seconds while an instance is enabled but neither running nor failed, for about 30 seconds.
@@ -139,8 +138,7 @@ generation carries the files.
   start is cancelled without a retry, and the newer generation starts, restarts or forgets the instance against its
   own rows. A running instance whose configuration revision is behind its row, or whose grant disagrees with the
   current one, is reported as not running and receives no dispatch until the replica has reloaded it.
-- Work that fails or is refused is retried at doubling intervals from `Plugins:TypeCatchUpRetryDelay` up to
-  `Plugins:TypeCatchUpRetryMaxDelay`, until a pass finds everything agreeing or a newer generation supersedes it.
+- Work that fails or is refused is retried at doubling intervals from 15 seconds up to 5 minutes, until a pass finds everything agreeing or a newer generation supersedes it.
   The recovery sweep (`Plugins:InstanceSweepInterval`, 60 seconds by default) starts enabled instances that are not
   running, such as one whose restart failed after it stopped the copy.
 
@@ -442,16 +440,12 @@ upgrade a replica on another build answers with its own report, and a section wi
 
 ### Cross-replica convergence
 
-Installed plugin types converge through a third generation type, `plugin_type`. After a generation that changes a
-type's entry, each replica pulls the artifact for every installed type it does not hold at the recorded version and
-registers it, unless a newer generation has replaced the entry meanwhile. A walk that leaves an entry unfinished for a
-reason that can pass (a pull cut off by `Plugins:TypeCatchUpTimeout`, a replica not ready, a busy lock, a type held by
-an open update) waits `Plugins:TypeCatchUpRetryDelay` and walks again, doubling the wait up to
-`Plugins:TypeCatchUpRetryMaxDelay`. An artifact the install judged invalid is not retried. A replica in safe mode
-applies nothing, and a replica still booting waits for its boot first.
-
-Two versions of one type never prepare at once, and an uninstall waits for an activation in flight. After an uninstall, every replica deletes its copy of the artifact and evicts the registration;
-a reinstall that lands meanwhile wins.
+Every replica reads the installed plugin types from the installation records and registers each from the manifest stored on
+its record. It needs no file for that and downloads nothing. It reads the records at boot, after a generation that changes
+one of them, every 60 seconds, and before it answers a request that names a type it does not know. An uninstalled type is
+withdrawn the same way. A record this host cannot use is refused with a reason and does not affect the other types
+([every replica reads its plugin types from the installation
+records](../architecture/plugins.md#every-replica-reads-its-plugin-types-from-the-installation-records)).
 
 The plugin instance response includes `replicaId`, identifying the replica that supplied its
 in-memory assembly hashes, restart flags and other local plugin state. Diagnostics also names the
@@ -499,14 +493,12 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
 
 ## Which entry file loads
 
-A release's `reeve-plugin.json` names its entry; the host never globs a filename for an installed type. One
-resolver reads the manifest for every kind: a manifest yields the entry assembly under the version
-directory.
+A release's `reeve-plugin.json` names its entry; the host never globs a filename. For an installed type the host reads the
+manifest stored on the installation record.
 
-A release with several builds is selected at load time, every time. A flat manifest has one build, in the
-version directory itself. A `builds` list has one build per target framework, in `<version>/<framework>/`, and the
-host chooses among them on every boot, hot registration, reload and start, so a host whose runtime or version
-changes picks again without a re-pull. The choice is one pure function of the declared builds, the running runtime's
+A flat manifest has one build, at the root of the artifact. A `builds` list has one build per target framework, in
+`<framework>/`, and a replica chooses among them each time it registers the type, so a host whose runtime or version
+changes picks again after its restart without a new download. The choice is one pure function of the declared builds, the running runtime's
 major, the SDK version the host provides and the compatibility switch; nothing names a runtime major:
 
 0. A list in which no build declares a `minSdkVersion` is refused `sdk_floor_missing` before anything else.
@@ -519,43 +511,29 @@ major, the SDK version the host provides and the compatibility switch; nothing n
    floor is preferred whenever one exists.
 3. The highest framework wins; frameworks compare as numbers (`net100.0` ranks above `net99.0`).
 
-A flat manifest passes step 1 (its framework is read from the DLL) and its floor stays with the
-compatibility gates at install and start. For the selected entry the resolver also reads the assembly's target
-framework without loading it and refuses one newer than the running runtime. Boot, hot registration, reload and
-instance start apply any refusal before anything is loaded: boot skips the type, records a `plugin.load.rejected` audit
-and an occurrence, hot registration declines, a start marks the instance faulted and a reload fails while the running
-copy keeps running. The refusals are named `target_framework_unsupported` (the framework),
-`sdk_too_old`, `sdk_major_mismatch` and `sdk_floor_missing` (the floor) and `invalid_manifest` (a manifest the resolver cannot take an entry from), and
-what an install reads for each is in
-[the table of an install's outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+The floor of a flat manifest is judged by the same rule. A refusal is applied before anything is registered: the type is
+not offered, its reason is recorded as the type's registration occurrence, a start of its instances fails with that text,
+and the replica that served the install audits `plugin.load.rejected` when a newer Reeve cures it. The refusals are named
+`target_framework_unsupported` (the framework), `sdk_too_old`, `sdk_major_mismatch` and `sdk_floor_missing` (the floor),
+`declaration_missing` and `invalid_declaration` (the `declared` section), `manifest_unreadable` (a manifest that cannot be
+read), `not_stored` (a record without a manifest or a digest: install the plugin again) and `reserved_plugin_type_id`. What
+an install reads for each is in
+[the table of an install's outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
 The install gate judges the declaration of the manifest of that selected build and loads no assembly.
 
-Signing information is per installation and per framework. The boot and hot-registration check takes the hash and
-signature of the selected build, keyed by that entry's full path (`<version>/<framework>/<dll>`), so a dual-build plugin
-keeps its recorded verdict across boots and a change to the build that was not selected is not judged. Under
-`Plugins:RequireSignature` a DLL the resolver selected for a type that has an installation record, and for which no
-signing information could be found, is refused (`plugin.signature.rejected`, `signing_info_missing`) and never allowed.
-A type with no installation record (a hand-placed development drop with a manifest, in the image directory) still
-registers, and without `RequireSignature` a missing entry registers as unsigned. The signature and the signing keys come
-from the installation record itself: the manifest it stored at install (the release row only for a record that has none)
-and its repository's keys, so a removed repository does not unload what it installed; with the repository gone the key
-that verified the install is the candidate, unless it has since been revoked. A hot registration that cannot read the
-installation record declines with `signing_info_unavailable`. A hot registration verifies as boot does, before it
-registers anything and without loading the assembly: it refuses an entry that is not a managed assembly
-(`not_a_managed_assembly`) and, under `Plugins:RequireSignature`, a signature that does not verify
-(`signature_rejected`).
+The signature is verified at the install, which records the result on the installation, and again when the trusted keys
+change. Under `Plugins:RequireSignature` a type whose recorded result is not *verified* is refused with
+`signature_rejected`. Without it the result is shown and refuses nothing. An installation whose repository was removed is
+judged against the key that verified its install, unless that key has since been revoked. A development build has no
+installation record and is offered without a signature check.
 
 The install gate and the auto-update pre-check run the same selection on a `builds` list, before any download, so the
 refusal and the floor it names are the selected ones. A `targetFramework` is `netN.0` with N below 1000.
 
-A `Reeve.Plugins.*.dll` that no manifest owns is not loaded and is not resolved by any path: an instance start, a
-reload, a flow and the pruner find a native type's assembly only through the manifest beside it. The boot scan reports
-such a DLL in the image directory and in a separate install root, skipping everything in or below a directory that holds
-a manifest (a build's own subdirectory is never a second plugin) and the `.staging` area: the host logs an error naming
-the file and audits it as `plugin.load.rejected` with the reason `manifest_missing`. When
-`Plugins:CustomPluginsDirectory` separates the install root from the image directory, the install root holds installs
-only, and a type found there with no installation record is not loaded and its directories are removed. A development
-drop is a plugin directory in the image directory with a manifest that carries its `declared` section.
+A development build is a plugin directory below `Plugins:PluginsDirectory` with a manifest that carries its `declared`
+section. The option is empty by default. A build found there wins over the installed type of the same id until it is
+removed. A `Reeve.Plugins.*.dll` with no manifest beside it is not found. A file in the install root
+(`Plugins:CustomPluginsDirectory`) that no installation record accounts for is named in the log at boot and never loaded.
 
 ## Reload
 

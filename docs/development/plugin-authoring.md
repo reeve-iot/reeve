@@ -205,8 +205,7 @@ plugin needs a member it adds; your users then upgrade the platform first.
   `permissions`, `deviceTypes`, `hosts`, `deployment`, `discoveryMatchers` and the committed `minSdkVersion`.
 
 A native plugin directory needs a `reeve-plugin.json` that carries the section. The backend finds a native plugin only
-through its manifest and loads no assembly itself, so a `Reeve.Plugins.*.dll` with no manifest beside it is not loaded
-(the host logs an error naming the file and audits `plugin.load.rejected` with the reason `manifest_missing`), and a
+through its manifest and loads no assembly itself, so a `Reeve.Plugins.*.dll` with no manifest beside it is not found, and a
 manifest without the section makes its type unavailable (`declaration_missing`). The plugin template's build writes the
 section into the manifest copy of the build output, so a directory a generated project builds is a plugin directory as
 it is. A project that is built without the template has a source manifest without the section, and a backend does not

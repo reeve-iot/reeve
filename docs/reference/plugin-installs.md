@@ -58,8 +58,7 @@ wizard's Deploy step streams the workloads of the instance it just created.
 Deleting the last instance of a native plugin does not uninstall it: the installation record stays,
 so the marketplace keeps reporting it as installed at its version instead of offering "Install"
 again, and so do the grant and the recorded consent, so the next instance deploys without asking
-again. Only a type with no installation record loses them with its last instance. Bundled plugins carry no
-installation record, because they ship in the image.
+again. Only a type with no installation record, a development build, loses them with its last instance.
 
 Removing a type is its own operation: `DELETE /api/plugins/types/{pluginTypeId}`, which requires
 `integrations.manage`. It removes the type, never the things instances own, so it is refused while
@@ -67,27 +66,25 @@ any instance exists: a conflict carrying `reason: "instances_exist"` and the nam
 that block it. There is no cascade, because deleting an instance hard-deletes the logical devices
 it owns along with their history, scenes and telemetry, and that destruction stays behind the
 explicit per-instance delete, where the operator is told what it costs. A type with no installation
-record to remove is reported absent — never installed, bundled with the image, or the platform-owned
+record to remove is reported absent — never installed, a development build, or the platform-owned
 `system` type, which is answered here exactly as it is hidden from the instance list.
 
 Otherwise the type goes cluster-wide. The installation record, the permission grant and the recorded
 consent are deleted, the on-disk artifact is deleted, the cluster's stored copy of that artifact is
 deleted once no record still names it (see [what an uninstall reclaims](#what-an-uninstall-reclaims)),
-the type is evicted from this replica's registries, and an uninstall event fans out to the peers, which
-delete and evict their own copies.
-Re-installing afterwards asks for consent again, because the grant went with the uninstall. The artifact is
-deleted before the eviction, here and on every peer, because the load roots are scanned without the database at
-boot and an eviction that left the files behind would be undone by the next restart. Only the install root is
-deleted from, never the bundled image directory. A type that also ships in the image stays hidden after its
-uninstall until it is reinstalled. The marketplace detail page of an installed plugin offers the action, and renders the refusal
+and the type is withdrawn from this replica. Every peer withdraws it with its next refresh, which follows the generation
+that carries the delete.
+Re-installing afterwards asks for consent again, because the grant went with the uninstall. The files on disk are deleted
+on the replica that served the uninstall. A file left on a peer registers nothing, because types come from the
+installation records. The marketplace detail page of an installed plugin offers the action, and renders the refusal
 as the list of instances to delete first rather than as an error.
 
 Uninstalling a native plugin cannot promise its code has stopped. The backend asks its pool to release the type's
 load context and does not wait for the answer. The pool retires the context when its last scope closes, and a plugin
 that left a static, a thread or a subscribed handler behind keeps that context alive. Where it cannot unload, the
 assembly stays loaded in the pool process — records gone, artifact gone, registry entry gone, code still running —
-until the pool process ends. The removal itself is durable across a restart on every replica that deleted the
-artifact: with no installation record, boot self-heal re-pulls nothing and the boot scan finds nothing to register. It
+until the pool process ends. The removal itself is durable across a restart: with no installation record there is no type to
+register. It
 is the running pool process that may still be holding the plugin, so restart the pool's container when a native
 plugin has to actually stop, which also empties the files directory where the pool keeps what it fetched.
 
@@ -118,11 +115,11 @@ An installed plugin's grant identity and requested set come from its installatio
 with their repository and can be yanked; the record outlives both. A type with a record runs under that record's
 repository, asking for what the installed version's manifest asked for (the record's snapshot, else its own
 version's release row when there is no snapshot; the factory's declared set when neither is readable), so the operator's
-narrowed grant clamps it whatever became of the catalogue. A type with no record that this host loads (a hand-placed drop
-in the image directory) is bundled: it requests what its loaded build declares, and a stored bundled grant row, when there
+narrowed grant clamps it whatever became of the catalogue. A type with no record that this host offers is a development
+build: it requests what its loaded build declares, and a stored grant row of a development build, when there
 is one, still clamps that. A catalogue release that declares the same type id never takes it over, so a later sync neither
-withdraws its grant nor hands it the grant of another repository. A type with no record that nothing loads, or that was
-uninstalled while its code is still loaded, takes its identity and requested set from the release that declares it, which
+withdraws its grant nor hands it the grant of another repository. A type with no record that this host
+does not offer takes its identity and requested set from the release that declares it, which
 is what the permissions panel shows before an install; with no such release it requests nothing.
 The start-time and reload-time compatibility judgements and the update feasibility gate read the same snapshot.
 
@@ -460,8 +457,8 @@ A downgrade follows the same rule, so it can never remove its target or the vers
 reinstall of the installed version and a type with fewer than three versions delete nothing. A directory whose name is
 not a version is never deleted.
 
-Each replica owns its plugin install root and prunes only that root. Only this process writes it: an install, the
-apply of an install or an update from the plugin_type generation run under the type's in-process install gate, so the disk
+Each replica owns its plugin install root and prunes only that root. Only this process writes it: an install
+runs under the type's in-process install gate, so the disk
 pass needs no knowledge of other replicas. The uninstall's directory delete runs without the gate, after the record is
 gone, and the boot re-pull finishes before any pass can start; neither changes what a pass decides.
 
@@ -511,21 +508,18 @@ for each, so a slow start holds only its own slot. A start still running after t
 instance runs if the start completes (the plugin's `StartAsync` itself is abandoned and faulted after 30 s), and a failure is recorded like any other start failure. Until it ends, the replica's
 status report lists the instance as faulted ("The start has not completed after 30 s."), so `plugin.load_fault` is raised
 for it. The pass therefore always settles, which finishes boot and lets the convergences and the recovery sweep begin;
-a roll, hot install or catch-up of that instance's own type still joins the running start and waits for it. The startup watchdog and
+a reload of that instance still joins the running start and waits for it. The startup watchdog and
 `Hosting:StartupTimeoutSeconds` cover the hosted services' `StartAsync`, not the artifact restore or the instance starts, which begin after it.
 
-Installed artifacts live on per-replica storage, so a fresh replica starts empty. Boot self-heal
+A replica offers an installed type without a file of it. The artifacts on per-replica storage are a copy, so a fresh
+replica starts without them. Boot self-heal
 restores every installed artifact at the head of the boot pass, after the hosted services have started and
-before any instance starts; the scan at start leaves a type whose
-pinned version is not on disk yet to that pass, which records the type as not loaded only when the restore did not
-bring the pinned version (or the records cannot be read again). That pass looks only at those types and at types the
-scan did not find on disk, so a type the scan already judged is not judged twice. It reads the cluster's stored copy first and falls
+before any instance starts. It reads the cluster's stored copy first and falls
 back to the plugin's repository only when there is no usable object — no object at all, unreadable
 bytes, bytes that do not hash to the key they were asked for, a copy that does not yield the declared
 entry asset, or a record naming no digest or no usable manifest. A repository fall-back re-populates
-the object on its way out, so the next replica does not pay the same download. A peer receiving an
-install applied from the plugin_type generation takes the same path. If neither source can produce the
-artifact, that plugin stays absent (fail-open) until one of them can.
+the object on its way out, so the next replica does not pay the same download. If neither source can produce the
+artifact, the copy stays absent, the type is offered and an instance that needs its files does not start until one of them can.
 
 Removing a repository does not strand what it installed. Deleting a repository removes its release rows and leaves
 the installation records (`PluginInstallation.RepositoryId` carries no foreign key). A replica that reboots
@@ -539,105 +533,48 @@ re-pull, resolved against the same key set — it is the repository row that dec
 verify, so nothing about the object path relaxes it. With the repository gone, no key set can be
 resolved at all and no signature can be checked now: the artifact is admitted only if the verdict this cluster recorded for those exact bytes at
 install time was `Verified`; otherwise the file just written is deleted and the load is refused with
-`signature_required`. That stand-in reads a recorded verdict rather than re-verifying, so a signing key
-revoked since the install is not reflected in it.
+`signature_required`. That stand-in reads the recorded verdict, which
+is checked again when the trusted keys change, so a revoked signing key is reflected in it.
 
-Installs and uninstalls reach every replica through the plugin_type generation, described under
+Installs and uninstalls reach every replica through the installation records, described under
 [Cross-replica convergence](plugins.md#cross-replica-convergence). Creating, deleting, enabling or disabling an instance
-is still fanned out to peers; a peer applies the instance row it reads, not the message. A create on a replica that has not loaded an
-installed type yet applies the install there first and answers 503 if the
-type is still not registered after `Plugins:TypeCatchUpTimeout`, or 404 at once when that activation
-finished without registering it. The 404 classification uses a registry mark keyed by the installed
-version. Boot-seeded and hot registration-only types carry
-the version they were observed at. A mark from an older version cannot make a newly installed version
-look absent, so a replica that declined the new native registration reports the type as not runnable
-here instead. A native decline leaves the existing mark alone; a successful factory registration
-clears it. The catch-up and the generation's apply of one type take the same gate, so the second finds the type registered
-and does nothing. Neither activates a type that has an open update: during a rolling update a replica not yet rolled keeps
-serving the version registered there, and one with no version registered answers 503 `PLUGIN_TYPE_NOT_LOADED`, so the new
-version arrives only with the replica's own turn. Starting, resuming and submitting a config or
-options flow resolve the type the same way: a type still not loaded answers 503 `PLUGIN_TYPE_NOT_LOADED`
-and leaves the flow as it was, and a replica takes over a flow whose owner has gone only once it has
-loaded the flow's type. These resolutions wait for the boot start pass to finish after a replica first serves (at most 30 seconds per instance), bounded also by the request's cancellation, so a request in that window waits for it. Reload, hot-registration and the three install markers — *Requires restart*,
-*Rejected* and *Backend too old* — are **per-replica**. A peer's activation writes no *Requires restart* and no
-*Rejected* marker; a start or reload on any replica can write *Backend too old*. Roll the deployment to converge
-plugin code globally.
+is still fanned out to peers; a peer applies the instance row it reads, not the message. A create that names a type the
+replica does not know reads the records once and then answers: it creates the instance, or it answers 404 when there is no
+record or the record was refused. Starting, resuming and submitting a config or options flow resolve the type the same
+way; a type whose record this replica refuses answers 503 `PLUGIN_TYPE_NOT_LOADED` and leaves the flow as it was. A
+replica takes over a flow whose owner has gone only when it offers the flow's type. The two install markers, *Rejected*
+and *Backend too old*, are kept **per replica**.
 
-The type catalog and the permissions panel use the serving request's pinned `plugin_type` state: an uninstalled type is
-hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from
-the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type the
-pinned state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. An
+The type catalog and the permissions panel show the types the serving replica offers. An uninstalled type is
+hidden, and its permissions GET and PUT answer not found, from the replica's next refresh on. An
 uninstall unregisters the trigger types of a type, and the trigger host stops every trigger of
 them that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on
 each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each
 replaced facade is disposed once the deliveries in progress end, waited for at most 30 seconds.
 
-Of the parts a hot native install swaps, this build writes one that answers after restart for alert subscribers alone.
-Workflow blocks reach the installed version without a restart when the replica swaps them live: it builds them from the
-declaration of the installed manifest, and when every call of the activation answered at that version with no host
-failure it writes the new block set after those calls and records the blocks at the installed version. A changed or
-dropped block needs no restart. A call that did not succeed or left an instance at another version fails the activation,
-and the replica's log carries `blocks not swapped: <reason>`. What the install reads and what an instance's badge shows
-after an activation is stated once, in [the table of an install's
-outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
-Alert subscribers reach the installed version the same way, after the same calls: the alert bus swaps each of the
-plugin's slots in place, adds a slot for a new type and withdraws a dropped type's slot, and records the kind at the
-installed version; a subscriber that cannot be built or activated leaves every slot of the plugin until the next boot,
-and the restart reason ends with `(alert subscribers after restart: <reason>)`. A native artifact whose assembly or a
-dependency of it the pool cannot load is registered from its manifest like any other. Its first use describes the
-assembly in the pool, which answers with a judging code such as `assembly_not_loadable`, and the type is refused with
-that code and text and recorded as the type's registration occurrence ([first-use
-verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). An update that meets that
-refusal at the instance's reload or start is refused with the refusal's text, and the running copy keeps serving when
-the judgement refused the reload before it stopped the instance. What the install reads is in [the table of an install's
-outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
-A start or reload that fails at the installed version can leave no install marker (see
-[the table of an install's
-outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)).
-The instance's health reads *Faulted* with the failure's reason, and the replica's recovery sweep re-attempts the start
-every `Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation writes no *Requires
-restart* and no *Rejected* marker, and points at the instance's health on that replica with a warning when an activation
-that ran did not succeed; one that never ran only logs.
+Workflow blocks, workflow triggers and alert subscribers reach the installed version without a restart: each replica
+builds them from the declaration of the installed manifest when it registers the version. A subscriber that cannot be built
+or activated leaves the plugin's slots as they were, and the replica tries again with its next refresh. A native artifact
+whose assembly or a dependency of it the pool cannot load is registered from its manifest like any other. Its first use
+describes the assembly in the pool, which answers with a judging code such as `assembly_not_loadable`, and the type is
+refused with that code and text and recorded as the type's registration occurrence ([first-use
+verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). An instance that cannot start at
+the installed version reads *Faulted* with the failure's reason, and the recovery sweep tries the start again every
+`Plugins:InstanceSweepInterval`. What the install reads is in [the table of an install's
+outcome](../architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
 
-A type with no installation record is refused and its files are removed. When `Plugins:CustomPluginsDirectory`
-separates the install root from the image's own directory, the boot scan loads nothing for a type that has directories
-in the install root and no installation record, and the boot deletes those directories. The
-boot never falls back to the highest version on disk for such a type. This clears an uninstall that a replica
-missed, a crash between an install's files and its record, and a hand-copied development drop:
-install a development build through the repository path, or keep it in the image directory. Nothing else writes this
-replica's root while it boots, so the record read the boot already took decides, and the boot waits for no lock. Four things stop it:
+A type with no installation record is not installed, whatever lies on a replica's disk. A directory in the install root
+without a record is never loaded or deleted; `PluginOrphanArtifactBootReporter` names it in the log at boot. A boot that
+cannot read the installation records fails, like a boot with an unreadable database. To run a development build, install
+it from a repository, or keep it below `Plugins:PluginsDirectory`, which must not contain the install root.
 
-- the record table could not be read when the boot starts: the boot fails, like an unreadable database, and loads
-  nothing. The loader's read fails it while the plugin registry is built;
-- the directory is not at `<root>/<repositoryId>/<version>`: it stays and is not loaded, and the orphan report names it;
-- a bundled plugin, which ships in the image directory and carries no record by design, is never judged this way;
-- when the install root is the image directory itself, nothing says which copy is bundled, so nothing is refused.
-
-A `Reeve.Plugins.*.dll` without a manifest is not a typed install and is left to the orphan report.
-`PluginOrphanArtifactBootReporter` continues to name unaccounted-for directories without deleting them.
-
-A recorded uninstall is positive evidence. The operator uninstall opens a row of kind *Uninstall* in
+The operator uninstall opens a row of kind *Uninstall* in
 `integration.plugin_operations` before it removes the installation rows, and closes it as done or as failed with a
 reason. While an install, update or uninstall of the type is open, a further uninstall answers `409` with the reason
-`install_in_progress`; the [plugin upkeep](#the-plugin-upkeep) ends an operation its replica can no longer end. A replica's recovery
-pass considers only a loaded registration whose manifest is under the reportable install root and
-whose type has an uninstall operation but no installation row. The plugin_type generation hands every such type to the
-sweep, and the sweep re-reads the operation and the installation rows under the locks before it deletes. A failed read changes nothing. If the install root
-is also the bundled root, the sweep is disabled.
-
-The timestamp cutoff is the start of the latest uninstall operation of the type. The sweep compares both the install directory and manifest mtimes with
-that database timestamp, and logs when it preserves a newer artifact. Replica filesystem clocks are expected to stay
-close to PostgreSQL through NTP; if a filesystem clock runs ahead, a recently installed artifact can be preserved for
-operator review rather than removed. A copied development drop is judged by its mtimes: tools that preserve old
-timestamps can make a post-uninstall copy look older than the uninstall and eligible for removal.
-
-The sweep evicts factory-bearing types and registration-only types (found by their instanceless marker). A removal that meets a local install or a busy lock is retried, as is one that
-fails. Two cases are not retried and log a warning: a directory newer than the uninstall (a re-pull that began before it and
-landed after it, or a clock ahead of PostgreSQL), and a replica whose install root is missing or is the bundled root. For
-both, remove the artifact directory by hand and restart the replica.
+`install_in_progress`; the [plugin upkeep](#the-plugin-upkeep) ends an operation its replica can no longer end.
 
 The origin replica can crash mid-uninstall. The removal of the records commits before the artifact is deleted: a
 process killed between the two leaves the rows gone cluster-wide and the artifact on the origin's disk. The retry does not
-help, because there is no installation record left to remove: `DELETE` answers 404. Every replica's generation still
-carries the uninstall, so each removes its own artifact and registration; the origin does so at its next boot.
+help, because there is no installation record left to remove: `DELETE` answers 404. The type is gone on every replica all
+the same, and the files that stay on the origin's disk are named in its log at the next boot.
 
