@@ -128,7 +128,7 @@ internal sealed partial class Socks5Connection(
                 var credentials = await Socks5Wire.ReadCredentialsAsync(stream, token);
                 try
                 {
-                    session = authority.Authenticate(credentials.Username, credentials.Password);
+                    session = await authority.AuthenticateAsync(credentials.Username, credentials.Password, token);
                 }
                 finally
                 {

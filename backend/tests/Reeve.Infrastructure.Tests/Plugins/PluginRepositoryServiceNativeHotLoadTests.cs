@@ -927,7 +927,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
     private sealed class RecordingInstanceManager : IPluginInstanceManager
     {
-        public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
         public HashSet<Guid> RunningIds { get; } = new();
         public List<Guid> StartedIds { get; } = new();
         public List<Guid> ReloadedIds { get; } = new();
@@ -1017,7 +1016,6 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         public string? GetHostUpgradeRequired(Guid instanceId) => null;
         public string? GetArtifactRejected(Guid instanceId) => null;
         public IReevePlugin? GetPlugin(Guid instanceId) => null;
-        public PluginIncarnation? GetPluginIncarnation(Guid instanceId) => null;
         public IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId) => null;
     }
 }

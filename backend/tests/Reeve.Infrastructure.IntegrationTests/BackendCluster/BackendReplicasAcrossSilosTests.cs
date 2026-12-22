@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Tests.Plugins;
 using Xunit;
@@ -39,6 +40,24 @@ public sealed class BackendReplicasAcrossSilosTests : IAsyncLifetime
 
         first.Active.Should().Equal(first.Self);
         first.AddressOf(stopped).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_joining_silo_describes_itself_as_the_others_see_it_from_the_moment_it_is_active()
+    {
+        ReplicaInfo? whenActive = null;
+
+        await cluster.AddSiloAsync(new SiloSetup
+        {
+            GrainAssemblies = BackendSilo.GrainAssemblies,
+            Silo = silo => silo.AddStartupTask((services, _) =>
+            {
+                whenActive = services.GetRequiredService<BackendReplicas>().Self;
+                return Task.CompletedTask;
+            }),
+        });
+
+        cluster.Silos[0].Replicas.Active.Should().Contain(whenActive!);
     }
 
     [Fact]

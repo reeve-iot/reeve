@@ -135,7 +135,7 @@ public sealed class DomainMetrics : IDisposable
 
         matterBridgeButtonPresses = meter.CreateCounter<long>(
             "reeve_matter_bridge_button_presses_total",
-            description: "Matter bridge button presses by outcome. Labels: outcome (delivered|deduplicated|send_failed on the link holder; forwarded|no_receiver|dropped|stale|queue_full on a replica that forwards).");
+            description: "Matter bridge button presses by outcome. Labels: outcome (delivered|deduplicated|send_failed on the replica the bridge is connected to; forwarded on any other).");
 
         triggerRunsDropped = meter.CreateCounter<long>(
             "reeve_trigger_runs_dropped_total",

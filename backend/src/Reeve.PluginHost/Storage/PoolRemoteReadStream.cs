@@ -6,7 +6,7 @@ internal sealed class PoolRemoteReadStream : Stream
 {
     private readonly PoolObjectStorage storage;
     private readonly long? length;
-    private Guid? handleId;
+    private StorageHandle? handle;
     private byte[] chunk;
     private int offset;
     private long position;
@@ -15,14 +15,14 @@ internal sealed class PoolRemoteReadStream : Stream
     private bool complete;
     private Exception? failure;
 
-    public PoolRemoteReadStream(PoolObjectStorage storage, Guid? handleId, long? length, byte[] firstChunk)
+    public PoolRemoteReadStream(PoolObjectStorage storage, StorageHandle? handle, long? length, byte[] firstChunk)
     {
         this.storage = storage;
-        this.handleId = handleId;
+        this.handle = handle;
         this.length = length;
         chunk = firstChunk;
         received = firstChunk.Length;
-        complete = handleId is null;
+        complete = handle is null;
     }
 
     public override bool CanRead => !disposed;
@@ -91,9 +91,9 @@ internal sealed class PoolRemoteReadStream : Stream
         }
 
         disposed = true;
-        if (disposing && handleId is { } open && failure is null)
+        if (disposing && handle is { } open && failure is null)
         {
-            handleId = null;
+            handle = null;
             storage.CloseInBackground(open);
         }
 
@@ -109,7 +109,7 @@ internal sealed class PoolRemoteReadStream : Stream
                 throw EarlierFailure(failure);
             }
 
-            if (handleId is not { } open)
+            if (handle is not { } open)
             {
                 return false;
             }
@@ -158,7 +158,7 @@ internal sealed class PoolRemoteReadStream : Stream
         received += next.Data.Length;
         if (next.End)
         {
-            handleId = null;
+            handle = null;
             complete = true;
         }
     }
@@ -166,7 +166,7 @@ internal sealed class PoolRemoteReadStream : Stream
     private void RecordFailure(Exception recorded)
     {
         failure = recorded;
-        handleId = null;
+        handle = null;
     }
 
     private int Take(Span<byte> buffer)

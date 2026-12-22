@@ -9,8 +9,16 @@ internal sealed class ReplicaLinkService(
     ILoggerFactory loggers,
     ReplicaLinkClient client,
     ReplicaLink link,
+    BackendReplicas replicas,
+    ILocalSiloDetails own,
     ReplicaRequestHandlers handlers) : GrainService(id, silo, loggers), IReplicaLinkService
 {
+    public override Task Init(IServiceProvider serviceProvider)
+    {
+        replicas.Identify(own.SiloAddress);
+        return base.Init(serviceProvider);
+    }
+
     public override Task Start()
     {
         link.Open(client);

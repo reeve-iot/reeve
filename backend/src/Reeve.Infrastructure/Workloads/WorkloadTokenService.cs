@@ -310,33 +310,6 @@ public class WorkloadTokenService(
         return tokens.Select(t => ToInfo(t, now)).ToList();
     }
 
-    public async Task<IReadOnlyList<WorkloadTokenInfo>> GetNearExpiryAsync(
-        DateTimeOffset utcNow,
-        TimeSpan window,
-        CancellationToken cancellationToken = default)
-    {
-        if (window < TimeSpan.Zero)
-        {
-            throw new ArgumentOutOfRangeException(nameof(window), "Window must be non-negative.");
-        }
-
-        var threshold = utcNow + window;
-
-        var candidates = await dbContext.WorkloadTokens
-            .AsNoTracking()
-            .Where(t => t.RevokedAtUtc == null
-                && t.ExpiresAtUtc != null
-                && t.ExpiresAtUtc > utcNow
-                && t.ExpiresAtUtc <= threshold)
-            .OrderBy(t => t.ExpiresAtUtc)
-            .ToListAsync(cancellationToken);
-
-        return candidates
-            .Where(t => t.IsNearExpiry(utcNow, window))
-            .Select(t => ToInfo(t, utcNow))
-            .ToList();
-    }
-
     private Task<List<WorkloadToken>> LoadActiveTokensAsync(Guid instanceId, CancellationToken cancellationToken)
     {
         var now = systemClock.UtcNow;

@@ -59,7 +59,6 @@ internal static class HealthRegistration
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
             .AddCheck<ResilientRedisHealthCheck>("redis", tags: [DegradedTag])
             .AddCheck<DiscoveryHealthCheck>("discovery", tags: [DegradedTag])
-            .AddCheck<ObservationReplicationHealthCheck>("observation-replication", tags: [DegradedTag])
             .AddCheck<HostRunningHealthCheck>(ReadinessResponse.HostCheck, tags: ["ready"])
             .AddReeveClusterReadiness(ReadinessResponse.ClusterCheck, ["ready"]);
     }

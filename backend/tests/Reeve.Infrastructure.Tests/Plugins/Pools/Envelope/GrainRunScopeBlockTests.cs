@@ -291,7 +291,7 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
         var bindings = new PooledBindings([handles], NullLogger<PooledBindings>.Instance);
         var secrets = new RecordingSecrets(replicaId);
         var scripts = new RecordingScriptHosts();
-        var hostEndpoints = new HostEndpoints(bindings, NullLogger<HostEndpoints>.Instance);
+        var hostEndpoints = NamedBindings.Only(bindings);
         var observer = new PoolHostObserver(
             PoolHostObservers.IdOf(replicaId, EnvelopeCluster.PoolId),
             [new BlockHostEndpoints(hostEndpoints, handles), new ScriptHostEndpoints(hostEndpoints, scripts, NullLogger<ScriptHostEndpoints>.Instance)],

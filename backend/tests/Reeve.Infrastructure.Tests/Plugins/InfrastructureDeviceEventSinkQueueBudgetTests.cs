@@ -117,8 +117,43 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         await gate.Entered.Task;
         await fixture.Sink.DeviceStateChangedAsync("queued", State(1), CancellationToken.None);
         fixture.Sink.QueuedStateBytes.Should().BeGreaterThan(0);
-        await fixture.Sink.DisposeAsync();
+        await fixture.StopAsync();
         budget.ReservedBytes.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Disposing_a_sink_first_writes_the_states_that_wait()
+    {
+        await using var fixture = CreateFixture(sinkLimit: 4096, processLimit: 4096, overhead: 10);
+        var gate = new ProcessGate();
+        fixture.Sink.BeforeProcessBatchAsync = gate.WaitAsync;
+        var processed = new ConcurrentQueue<string>();
+        fixture.Sink.ProcessedStateUpdateObserver = (source, _, _) => processed.Enqueue(source);
+        await fixture.Sink.DeviceStateChangedAsync("prime", State(0), CancellationToken.None);
+        await gate.Entered.Task;
+        await fixture.Sink.DeviceStateChangedAsync("waiting", State(1), CancellationToken.None);
+
+        var disposed = fixture.Sink.DisposeAsync().AsTask();
+        var early = disposed.IsCompleted;
+        gate.Release();
+        await disposed.WaitAsync(TimeSpan.FromSeconds(30));
+
+        early.Should().BeFalse();
+        processed.Should().Contain("waiting");
+    }
+
+    [Fact]
+    public async Task Disposing_a_sink_gives_the_states_that_wait_no_more_than_the_bound()
+    {
+        await using var fixture = CreateFixture(sinkLimit: 4096, processLimit: 4096, overhead: 10);
+        var gate = new ProcessGate();
+        fixture.Sink.BeforeProcessBatchAsync = gate.WaitAsync;
+        await fixture.Sink.DeviceStateChangedAsync("stuck", State(0), CancellationToken.None);
+        await gate.Entered.Task;
+
+        await fixture.StopAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+        fixture.Logged(LogLevel.Warning).Should().Be(1);
     }
 
     [Fact]
@@ -427,7 +462,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         await WaitUntilAsync(() => fixture.Sink.UnreadStateUpdateCount == 0);
         budget.ReservedBytes.Should().BeGreaterThan(0);
 
-        await fixture.Sink.DisposeAsync();
+        await fixture.StopAsync();
 
         budget.ReservedBytes.Should().Be(0);
     }
@@ -446,7 +481,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         for (var i = 0; i < 3; i++) first.Sink.EnqueueFeedPublishForTest($"waiting-{i}", _ => Task.CompletedTask, FeedItemBytes);
         first.Sink.QueuedFeedBytes.Should().Be(4 * FeedItemBytes);
 
-        await first.Sink.DisposeAsync();
+        await first.StopAsync();
 
         await AssertFullProcessBudgetIsAvailableAsync(first.Provider);
     }
@@ -463,7 +498,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         }, FeedItemBytes);
         await running.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        await first.Sink.DisposeAsync();
+        await first.StopAsync();
 
         await AssertFullProcessBudgetIsAvailableAsync(first.Provider);
     }
@@ -642,8 +677,8 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         for (var i = 0; i < 4; i++) await first.Sink.DeviceStateChangedAsync($"a{i}", State(i), CancellationToken.None);
         await second.Sink.DeviceStateChangedAsync("quiet", State(7), CancellationToken.None);
 
-        await second.Sink.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
-        await first.Sink.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await second.StopAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await first.StopAsync().WaitAsync(TimeSpan.FromSeconds(10));
 
         budget.ReservedBytes.Should().Be(0);
     }
@@ -823,6 +858,13 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
 
         public TimerCountingTimeProvider Clock { get; } = clock;
 
+        public Task StopAsync()
+        {
+            var stopped = Sink.DisposeAsync().AsTask();
+            Clock.Advance(InfrastructureDeviceEventSink.LastWriteBound);
+            return stopped;
+        }
+
         public int Logged(LogLevel level) => logger.ReceivedCalls()
             .Count(call => call.GetMethodInfo().Name == nameof(ILogger.Log) && (LogLevel)call.GetArguments()[0]! == level);
 
@@ -831,7 +873,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
 
         public async ValueTask DisposeAsync()
         {
-            await Sink.DisposeAsync();
+            await StopAsync();
             if (ownsProvider) Provider.Dispose();
         }
     }

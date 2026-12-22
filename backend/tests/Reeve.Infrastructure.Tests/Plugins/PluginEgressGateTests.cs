@@ -246,7 +246,6 @@ public sealed class PluginEgressGateTests
             Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
-            Reeve.Infrastructure.Workloads.Gateway.Observation.NoWorkloadObservationViews.Instance,
             new OpenEgressAlerts(),
             Options.Create(new PluginEgressOptions { MaxResponseContentBufferBytes = 2048 }));
         var instanceId = Guid.NewGuid();

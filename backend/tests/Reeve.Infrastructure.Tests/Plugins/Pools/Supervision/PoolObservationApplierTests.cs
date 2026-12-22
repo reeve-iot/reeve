@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Diagnostics.Metrics;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -7,10 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Workloads;
-using Reeve.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads.Gateway;
@@ -33,7 +30,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     private readonly PluginRuntimeRecords records;
     private readonly List<Guid> stopCompleted = [];
     private readonly List<InstanceStatus> statuses = [];
-    private readonly FakePluginConfigView config = new();
+    private readonly FixedPluginConfig config = new();
     private readonly DomainMetrics metrics = new(new PrivateMeterFactory());
     private readonly PluginInstanceManager manager;
     private readonly ResyncRequests resyncs;
@@ -51,7 +48,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
             .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
         records.InstanceStopCompleted += stopCompleted.Add;
         records.InstanceStatusChanged += record => statuses.Add(record.Status);
-        config.Publish(instances: PluginInstanceState.Build([(instance, Type, true, 1L)], null));
+        config.Hold((instance, Type));
         applier = new PoolObservationApplier(() => manager, config, metrics, NullLogger<PoolObservationApplier>.Instance);
     }
 
@@ -68,7 +65,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
             }
         };
         var ownType = $"{Type}.{instance:N}";
-        config.Publish(instances: PluginInstanceState.Build([(instance, ownType, true, 1L)], null));
+        config.Hold((instance, ownType));
         listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
         {
             var labels = tags.ToArray().ToDictionary(tag => tag.Key, tag => tag.Value as string);
@@ -204,7 +201,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     public void An_instance_whose_row_is_gone_loses_its_record_when_it_leaves_the_observation()
     {
         applier.Apply(Pool, Observed(Running(1)));
-        config.Publish(instances: PluginInstanceState.Build([], null));
+        config.Hold();
 
         applier.Apply(Pool, Observed());
 
@@ -375,6 +372,22 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_instance_observed_stopped_or_gone_takes_no_more_workload_frames_until_it_runs_again()
+    {
+        applier.Apply(Pool, Observed(Running(1)));
+        (await ingestion.ResolvesAsync()).Should().BeTrue();
+
+        applier.Apply(Pool, Observed(new ObservedInstance(instance, 0, new InstanceState.Stopped())));
+        (await ingestion.ResolvesAsync()).Should().BeFalse();
+
+        applier.Apply(Pool, Observed(Running(2)));
+        (await ingestion.ResolvesAsync()).Should().BeTrue();
+
+        applier.Apply(Pool, Observed());
+        (await ingestion.ResolvesAsync()).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_new_incarnation_lifts_the_block_this_replica_put_on_the_frames_of_its_workload_sessions_before_they_reconnect()
     {
         applier.Apply(Pool, Observed(Running(1)));
@@ -425,12 +438,12 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     [Fact]
     public async Task An_observation_older_than_the_last_applied_of_its_pool_counts_no_restart_and_asks_for_no_resync()
     {
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(5)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.At(5)));
         await resyncs.NextAsync();
         var started = manager.GetHealthSnapshot(instance).RestartCount;
 
-        applier.Apply(Pool, new PoolObserved(1, "build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.At(4)));
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(6)));
+        applier.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 0, new InstanceState.Starting())], ObservationStamps.At(4)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.At(6)));
 
         records.Get(instance)!.Status.Should().Be(InstanceStatus.Running);
         manager.GetHealthSnapshot(instance).RestartCount.Should().Be(started);
@@ -440,10 +453,10 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     [Fact]
     public void An_observation_of_a_later_epoch_is_applied_whatever_its_sequence_and_a_late_one_of_the_earlier_epoch_changes_nothing()
     {
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.InEpoch(1, 5)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.InEpoch(1, 5)));
 
-        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("reactivated supervisor")], ObservationStamps.InEpoch(2, 1)));
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.InEpoch(1, 9)));
+        applier.Apply(Pool, new PoolObserved("build", [Failed("reactivated supervisor")], ObservationStamps.InEpoch(2, 1)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.InEpoch(1, 9)));
 
         manager.FaultedPlugins[instance].ErrorMessage.Should().Be("reactivated supervisor");
     }
@@ -451,9 +464,9 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     [Fact]
     public void An_observation_of_a_new_lineage_is_applied_whatever_its_epoch_and_sequence()
     {
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.InEpoch(7, 5)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.InEpoch(7, 5)));
 
-        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("emptied supervisor state")], new ObservationStamp(Guid.NewGuid(), 1, 1)));
+        applier.Apply(Pool, new PoolObserved("build", [Failed("emptied supervisor state")], new ObservationStamp(Guid.NewGuid(), 1, 1)));
 
         manager.FaultedPlugins[instance].ErrorMessage.Should().Be("emptied supervisor state");
     }
@@ -473,13 +486,13 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     [Fact]
     public void A_pool_no_longer_known_forgets_its_last_stamp_so_that_its_next_observation_is_applied_whatever_its_sequence()
     {
-        applier.Apply(Pool, new PoolObserved(1, "build", [Running(1)], ObservationStamps.At(5)));
+        applier.Apply(Pool, new PoolObserved("build", [Running(1)], ObservationStamps.At(5)));
         applier.Retain(new HashSet<string>(StringComparer.Ordinal) { Pool });
-        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("kept pool")], ObservationStamps.At(4)));
+        applier.Apply(Pool, new PoolObserved("build", [Failed("kept pool")], ObservationStamps.At(4)));
         manager.FaultedPlugins.Should().NotContainKey(instance);
 
         applier.Retain(new HashSet<string>(StringComparer.Ordinal));
-        applier.Apply(Pool, new PoolObserved(1, "build", [Failed("forgotten pool")], ObservationStamps.At(4)));
+        applier.Apply(Pool, new PoolObserved("build", [Failed("forgotten pool")], ObservationStamps.At(4)));
 
         manager.FaultedPlugins[instance].ErrorMessage.Should().Be("forgotten pool");
     }
@@ -532,5 +545,5 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
             new InstanceHealth(InstanceHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
             incarnation));
 
-    private static PoolObserved Observed(params ObservedInstance[] instances) => new(1, "build", instances, ObservationStamps.Fixed);
+    private static PoolObserved Observed(params ObservedInstance[] instances) => new("build", instances, ObservationStamps.Fixed);
 }

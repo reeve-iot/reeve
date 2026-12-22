@@ -148,8 +148,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<WorkloadToken> WorkloadTokens => Set<WorkloadToken>();
 
-    public DbSet<WorkloadCommand> WorkloadCommands => Set<WorkloadCommand>();
-
     public DbSet<Reeve.Domain.Workloads.WorkloadSessionDiagnostics> WorkloadSessionDiagnostics
         => Set<Reeve.Domain.Workloads.WorkloadSessionDiagnostics>();
 
@@ -1035,30 +1033,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasDatabaseName("ix_workload_tokens_token_hash");
             builder.HasIndex(entity => entity.InstanceId)
                 .HasDatabaseName("ix_workload_tokens_instance_id");
-        });
-
-        modelBuilder.Entity<WorkloadCommand>(builder =>
-        {
-            builder.ToTable("workload_commands", IntegrationSchema);
-            builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.InstanceId).IsRequired();
-            builder.Property(entity => entity.Kind).HasMaxLength(128).IsRequired();
-            builder.Property(entity => entity.CorrelationId).IsRequired();
-            builder.Property(entity => entity.PayloadJson).HasColumnType(JsonbColumnType);
-            builder.Property(entity => entity.State)
-                .HasConversion<string>()
-                .HasMaxLength(16)
-                .IsRequired();
-            builder.Property(entity => entity.CreatedAtUtc).IsRequired();
-            builder.Property(entity => entity.RespondedAtUtc);
-            builder.Property(entity => entity.ResponseJson).HasColumnType(JsonbColumnType);
-            builder.Property(entity => entity.Error).HasMaxLength(1024);
-            builder.Property(entity => entity.ErrorCode).HasMaxLength(128);
-            builder.Property(entity => entity.Version).IsConcurrencyToken().IsRequired();
-            builder.HasIndex(entity => new { entity.InstanceId, entity.State })
-                .HasDatabaseName("ix_workload_commands_instance_id_state");
-            builder.HasIndex(entity => new { entity.InstanceId, entity.CorrelationId })
-                .HasDatabaseName("ix_workload_commands_instance_id_correlation_id");
         });
 
         modelBuilder.Entity<Reeve.Domain.Workloads.WorkloadSessionDiagnostics>(builder =>

@@ -20,9 +20,6 @@ K_RE_REDIS='^redis$'
 K_AWK_TARGET_NAME='/^  target:/{t=1;next} t&&/^    name:/{print $2;exit}'
 K_RE_GET_LIST='"get".*"list"'
 K_MOBILE_ASSETLINKS="MOBILE/ASSETLINKS"
-K_OBS1_DEFAULTS="(obs-1) defaults"
-K_OBS3_OVERRIDE="(obs-3) override"
-K_REDIS_MAXMEMORY_KEY="redis.builtin.maxmemory"
 K_ABSENT="<absent>"
 K_RE_FRONTEND='-frontend$'
 K_RE_BACKEND='-backend$'
@@ -202,9 +199,9 @@ ONLY=""
 if [[ "${1:-}" = "--only" ]]; then
   ONLY="${2:-}"
   case "$ONLY" in
-    r|s|t|u|obs|sd|gw|fh|rm|be|fe|er|cl|ask|pool|silo|mp) ;;
+    r|s|t|u|redismem|sd|gw|fh|rm|be|fe|er|cl|ask|pool|silo|mp) ;;
     "") echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2 ;;
-    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, obs, sd, gw, fh, rm, be, fe, er, cl, ask, pool, silo, mp)" >&2; exit 2 ;;
+    *)  echo "render-modes.sh: unknown selectable mode '$ONLY' (selectable: r, s, t, u, redismem, sd, gw, fh, rm, be, fe, er, cl, ask, pool, silo, mp)" >&2; exit 2 ;;
   esac
 elif [[ -n "${1:-}" ]]; then
   echo "usage: render-modes.sh [--only <mode>]" >&2; exit 2
@@ -1028,186 +1025,16 @@ grep -q 'until nc -z reeve-db-rw 6432;' <<<"$WAIT_PG" \
   || bad "(u-4) wait-for-postgres must probe postgresql.external.port"
 fi
 
-if want obs; then
+if want redismem; then
 echo
-echo "== (obs) observation replication: the knobs, their defaults, and Redis maxmemory in bytes =="
-obsenv() {
-  awk -v n="Workloads__ObservationReplication__$2" -v absent="$K_ABSENT" '
-    $1 == "-" && $2 == "name:" { hit = ($3 == n); next }
-    hit && $1 == "value:" { v = $2; gsub(/"/, "", v); print v; found = 1; exit }
-    END { if (!found) print absent }
-  ' <<<"$1"
-}
-obsis() {
-  local got; got="$(obsenv "$2" "$3")"
-  [[ "$got" = "$4" ]] && ok "$1: $3=$4" || bad "$1: $3 should be $4, got $got"
-}
-obsrender() { tmpl backend-deployment.yaml "$@"; }
-
-o_def="$(obsrender --set redis.builtin.enabled=false --set redis.external.enabled=true \
-  --set redis.external.host=redis.example.com)"
-obsis "(obs-1) defaults, the backend decides" "$o_def" Enabled "$K_ABSENT"
-obsis "$K_OBS1_DEFAULTS" "$o_def" PerStreamBudgetBytes 8388608
-obsis "$K_OBS1_DEFAULTS" "$o_def" TotalBudgetPercentOfMaxmemory 20
-obsis "$K_OBS1_DEFAULTS" "$o_def" HandoverGraceMilliseconds 5000
-obsis "$K_OBS1_DEFAULTS" "$o_def" PollIntervalMilliseconds 250
-obsis "$K_OBS1_DEFAULTS" "$o_def" IdlePollIntervalMilliseconds 5000
-obsis "(obs-1) defaults, the backend chooses the reader mode" "$o_def" ReaderMode "$K_ABSENT"
-obsis "$K_OBS1_DEFAULTS" "$o_def" CheckpointIntervalSeconds 60
-obsis "$K_OBS1_DEFAULTS" "$o_def" DormantAfterHours 24
-obsis "(obs-1) defaults, a null total is not rendered" "$o_def" TotalBudgetBytes "$K_ABSENT"
-obsis "(obs-1) defaults, external Redis maxmemory unknown" "$o_def" RedisMaxmemoryBytes "$K_ABSENT"
-printf '%s\n' "$o_def" | grep -A1 'Workloads__ObservationReplication__' | grep -Eq 'value: ("")?$|value: "?(null|<nil>)"?$' \
-  && bad "(obs-1) an unset knob rendered as an empty or null value" \
-  || ok "(obs-1) no knob renders as an empty or null value"
-
-o_one="$(obsrender)"
-obsis "(obs-10) default one-replica enablement remains absent" "$o_one" Enabled "$K_ABSENT"
-o_single_on="$(obsrender --set workloads.observationReplication.enabled=true)"
-obsis "(obs-10) explicit enablement on one replica" "$o_single_on" Enabled true
-o_two_off="$(obsrender --set replicaCount=2 --set workloads.observationReplication.enabled=false)"
-obsis "(obs-10) explicit off survives scaling" "$o_two_off" Enabled false
-
-o_on="$(obsrender --set redis.builtin.enabled=true)"
-obsis "(obs-2) feature on, built-in Redis at its 256mb default" "$o_on" RedisMaxmemoryBytes 268435456
-
-o_ovr="$(obsrender --set workloads.observationReplication.perStreamBudgetBytes=16777216 \
-  --set workloads.observationReplication.totalBudgetBytes=134217728 \
-  --set workloads.observationReplication.totalBudgetPercentOfMaxmemory=35 \
-  --set workloads.observationReplication.handoverGraceMilliseconds=8000 \
-  --set workloads.observationReplication.pollIntervalMilliseconds=500 \
-  --set workloads.observationReplication.checkpointIntervalSeconds=120 \
-  --set workloads.observationReplication.dormantAfterHours=72 \
-  --set workloads.observationReplication.readerMode=Adaptive \
-  --set workloads.observationReplication.idlePollIntervalMilliseconds=8000)"
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" PerStreamBudgetBytes 16777216
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" TotalBudgetBytes 134217728
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" TotalBudgetPercentOfMaxmemory 35
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" HandoverGraceMilliseconds 8000
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" PollIntervalMilliseconds 500
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" CheckpointIntervalSeconds 120
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" DormantAfterHours 72
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" ReaderMode Adaptive
-obsis "$K_OBS3_OVERRIDE" "$o_ovr" IdlePollIntervalMilliseconds 8000
-o_null="$(obsrender --set workloads.observationReplication.perStreamBudgetBytes=null)"
-obsis "(obs-3) a knob set to null is left to the backend default" "$o_null" PerStreamBudgetBytes "$K_ABSENT"
-
-EXT=(--set workloads.observationReplication.enabled=true \
-  --set redis.builtin.enabled=false \
-  --set redis.external.enabled=true --set redis.external.host=redis.example.com)
-o_ext="$(obsrender "${EXT[@]}")"
-obsis "(obs-4) external Redis" "$o_ext" Enabled true
-obsis "(obs-4) external Redis, maxmemory unknown" "$o_ext" RedisMaxmemoryBytes "$K_ABSENT"
-o_ext_mm="$(obsrender "${EXT[@]}" --set workloads.observationReplication.redisMaxmemoryBytes=4294967296)"
-obsis "(obs-4) external Redis, maxmemory stated" "$o_ext_mm" RedisMaxmemoryBytes 4294967296
-o_bi_mm="$(obsrender --set redis.builtin.enabled=true --set redis.builtin.maxmemory=1gb --set workloads.observationReplication.redisMaxmemoryBytes=1000)"
-obsis "(obs-4) a stated maxmemory wins over the built-in one" "$o_bi_mm" RedisMaxmemoryBytes 1000
-
-for pair in 256mb:268435456 256m:256000000 1gb:1073741824 1g:1000000000 2GB:2147483648 \
-            512kb:524288 512k:512000 1048576:1048576 100b:100 64Mb:67108864; do
-  raw="${pair%%:*}" want_bytes="${pair##*:}"
-  o_u="$(obsrender --set redis.builtin.enabled=true --set-string "redis.builtin.maxmemory=$raw")"
-  obsis "(obs-5) maxmemory $raw" "$o_u" RedisMaxmemoryBytes "$want_bytes"
-done
-o_num="$(obsrender --set redis.builtin.enabled=true --set redis.builtin.maxmemory=268435456)"
-obsis "(obs-5) maxmemory as a YAML number" "$o_num" RedisMaxmemoryBytes 268435456
+echo "== (redismem) the built-in Redis is given redis.builtin.maxmemory as written =="
 printf '%s\n' "$(tmpl redis-builtin.yaml --set redis.builtin.enabled=true --set redis.builtin.maxmemory=1gb)" | grep -q '^ *maxmemory 1gb$' \
-  && ok "(obs-5) the built-in Redis is given the same value the backend is told of" \
-  || bad "(obs-5) redis.conf no longer carries redis.builtin.maxmemory as given"
-
-refuses "(obs-6) a maxmemory Redis would reject is refused" "$K_REDIS_MAXMEMORY_KEY" \
-  "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=1.5gb
-refuses "(obs-6) an unknown maxmemory unit is refused" "$K_REDIS_MAXMEMORY_KEY" \
-  "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=12x
-refuses "(obs-6) a knob that is not a whole number is refused" "pollIntervalMilliseconds" \
-  "${SETS[@]}" --set-string workloads.observationReplication.pollIntervalMilliseconds=fast
-refuses "(obs-6) a negative knob is refused" "dormantAfterHours" \
-  "${SETS[@]}" --set workloads.observationReplication.dormantAfterHours=-1
-
-printf 'redis:\n  builtin:\n    enabled: true\n    maxmemory: 268435456\n' >"$TMP/obs-maxmemory.yaml"
-o_file_conf="$(tmpl redis-builtin.yaml -f "$TMP/obs-maxmemory.yaml")"
-printf '%s\n' "$o_file_conf" | grep -q '^ *maxmemory 268435456$' \
-  && ok "(obs-7) a numeric maxmemory from a values file reaches redis.conf as a whole number" \
-  || bad "(obs-7) redis.conf should carry 'maxmemory 268435456', got: $(printf '%s\n' "$o_file_conf" | grep -E '^ *maxmemory ' | head -1)"
-obsis "(obs-7) a numeric maxmemory from a values file" "$(obsrender -f "$TMP/obs-maxmemory.yaml")" RedisMaxmemoryBytes 268435456
-printf 'workloads:\n  observationReplication:\n    perStreamBudgetBytes: 16777216\n' >"$TMP/obs-knob.yaml"
-obsis "(obs-7) a numeric knob from a values file" "$(obsrender -f "$TMP/obs-knob.yaml")" PerStreamBudgetBytes 16777216
-
-for case in perStreamBudgetBytes:1023 perStreamBudgetBytes:17179869185 totalBudgetBytes:1023 \
-            totalBudgetPercentOfMaxmemory:0 totalBudgetPercentOfMaxmemory:101 handoverGraceMilliseconds:0 \
-            handoverGraceMilliseconds:300001 pollIntervalMilliseconds:0 pollIntervalMilliseconds:49 \
-            pollIntervalMilliseconds:10001 checkpointIntervalSeconds:4 checkpointIntervalSeconds:3601 \
-            dormantAfterHours:0 dormantAfterHours:8761 redisMaxmemoryBytes:1099511627777 \
-            idlePollIntervalMilliseconds:249 idlePollIntervalMilliseconds:30001; do
-  knob="${case%%:*}" value="${case##*:}"
-  refuses "(obs-8) $knob=$value is outside the backend's range and is refused" "$knob" \
-    "${SETS[@]}" --set "workloads.observationReplication.$knob=$value"
-done
-for case in perStreamBudgetBytes:1024 totalBudgetPercentOfMaxmemory:100 handoverGraceMilliseconds:300000 \
-            pollIntervalMilliseconds:50 pollIntervalMilliseconds:10000 checkpointIntervalSeconds:5 \
-            dormantAfterHours:8760 redisMaxmemoryBytes:0 redisMaxmemoryBytes:1099511627776 \
-            idlePollIntervalMilliseconds:250 idlePollIntervalMilliseconds:30000; do
-  knob="${case%%:*}" value="${case##*:}" key="${knob^}"
-  obsis "(obs-8) $knob at the edge of its range renders" \
-    "$(obsrender --set "workloads.observationReplication.$knob=$value")" "$key" "$value"
-done
-refuses "(obs-8) a built-in maxmemory above what the backend accepts is refused" "$K_REDIS_MAXMEMORY_KEY" \
-  "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=1025gb
-
-for v in 99999999999999999999 18446744073709551616; do
-  refuses "(obs-9) a redisMaxmemoryBytes of $v, too large for 64 bits, is refused" "redisMaxmemoryBytes" \
-    "${SETS[@]}" --set-string "workloads.observationReplication.redisMaxmemoryBytes=$v"
-  refuses "(obs-9) a built-in maxmemory of $v, too large for 64 bits, is refused" "$K_REDIS_MAXMEMORY_KEY" \
-    "${SETS[@]}" --set redis.builtin.enabled=true --set-string "redis.builtin.maxmemory=$v"
-done
-refuses "(obs-9) a built-in maxmemory whose bytes overflow 64 bits is refused" "$K_REDIS_MAXMEMORY_KEY" \
-  "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=9000000000gb
-
-refuses "(obs-11) an unknown reader mode is refused" "readerMode" \
-  "${SETS[@]}" --set workloads.observationReplication.readerMode=Sometimes
-for mode in Polling Interrupt Adaptive; do
-  obsis "(obs-11) reader mode $mode renders" "$(obsrender --set "workloads.observationReplication.readerMode=$mode")" \
-    ReaderMode "$mode"
-done
-
-refuses "(obs-12) idle below poll under Interrupt is refused" "must not be less than" \
-  "${SETS[@]}" --set workloads.observationReplication.readerMode=Interrupt \
-    --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-    --set workloads.observationReplication.idlePollIntervalMilliseconds=5000
-refuses "(obs-12) idle below poll under Adaptive is refused" "must not be less than" \
-  "${SETS[@]}" --set workloads.observationReplication.readerMode=Adaptive \
-    --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-    --set workloads.observationReplication.idlePollIntervalMilliseconds=5000
-o_pollhigh_unset="$(obsrender --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-  --set workloads.observationReplication.idlePollIntervalMilliseconds=5000)"
-obsis "(obs-12) unset mode with idle below poll renders" "$o_pollhigh_unset" PollIntervalMilliseconds 6000
-if printf '%s\n' "$o_pollhigh_unset" | rg -q 'Workloads__ObservationReplication__ReaderMode'; then
-  fail "(obs-12) unset mode with idle below poll stays unset for backend Polling resolution"
-fi
-o_pollhigh_polling_explicit="$(obsrender --set workloads.observationReplication.readerMode=Polling \
-  --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-  --set workloads.observationReplication.idlePollIntervalMilliseconds=5000)"
-obsis "(obs-12) idle below poll under an explicit Polling still renders" \
-  "$o_pollhigh_polling_explicit" ReaderMode Polling
-refuses "(obs-12) explicit Adaptive with unset idle interval compares backend's 5000 default" \
-  "must not be less than" \
-  "${SETS[@]}" --set workloads.observationReplication.readerMode=Adaptive \
-    --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-    --set workloads.observationReplication.idlePollIntervalMilliseconds=null
-o_equal="$(obsrender --set workloads.observationReplication.readerMode=Interrupt \
-  --set workloads.observationReplication.pollIntervalMilliseconds=1000 \
-  --set workloads.observationReplication.idlePollIntervalMilliseconds=1000)"
-obsis "(obs-12) an equal idle and poll interval is accepted" "$o_equal" IdlePollIntervalMilliseconds 1000
-o_padded_idle="$(obsrender --set workloads.observationReplication.readerMode=Interrupt \
-  --set workloads.observationReplication.pollIntervalMilliseconds=6000 \
-  --set-string workloads.observationReplication.idlePollIntervalMilliseconds=" 8000")"
-obsis "(obs-12) a padded idle interval is parsed the same way it renders, and accepted" \
-  "$o_padded_idle" IdlePollIntervalMilliseconds 8000
-refuses "(obs-12) a padded poll interval is parsed the same way it renders, and still refused" \
-  "must not be less than" \
-  "${SETS[@]}" --set workloads.observationReplication.readerMode=Interrupt \
-    --set-string workloads.observationReplication.pollIntervalMilliseconds=" 6000" \
-    --set workloads.observationReplication.idlePollIntervalMilliseconds=5000
+  && ok "(redismem-1) redis.conf carries a size with a unit" \
+  || bad "(redismem-1) redis.conf no longer carries redis.builtin.maxmemory as given"
+printf 'redis:\n  builtin:\n    enabled: true\n    maxmemory: 268435456\n' >"$TMP/redis-maxmemory.yaml"
+grep -q '^ *maxmemory 268435456$' <<<"$(tmpl redis-builtin.yaml -f "$TMP/redis-maxmemory.yaml")" \
+  && ok "(redismem-2) a numeric maxmemory from a values file reaches redis.conf as a whole number" \
+  || bad "(redismem-2) redis.conf should carry 'maxmemory 268435456'"
 fi
 
 if want sd; then

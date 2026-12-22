@@ -46,6 +46,7 @@ internal sealed class DeviceIngestQueue
     private readonly ConcurrentDictionary<FeedKey, long> _latestFeedSequences = new();
     private int _pendingStateUpdates;
     private int _parkedLoops;
+    private TaskCompletionSource? _statesWritten;
     private long _droppedUpdateCount;
     private long _lastDropWarningTicks;
 
@@ -114,6 +115,23 @@ internal sealed class DeviceIngestQueue
                 ReleaseState(queued);
                 Interlocked.Decrement(ref _pendingStateUpdates);
             }
+        }
+    }
+
+    internal async Task WriteWaitingStatesAsync(TimeSpan bound)
+    {
+        var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref _statesWritten, written);
+        _workSignal.Writer.TryWrite(true);
+        try
+        {
+            await written.Task.WaitAsync(bound, _timeProvider);
+        }
+        catch (TimeoutException)
+        {
+            logger.LogWarning(
+                "Plugin instance {InstanceId}: the device states that wait ({Pending}) could not be written within {Bound} and are dropped.",
+                instanceId, Volatile.Read(ref _pendingStateUpdates) + _latestDroppedStates.Count, bound);
         }
     }
 
@@ -357,6 +375,7 @@ internal sealed class DeviceIngestQueue
         while (true)
         {
             if (_stateUpdateChannel.Reader.Count > 0 || !_latestDroppedStates.IsEmpty) return;
+            Volatile.Read(ref _statesWritten)?.TrySetResult();
             Interlocked.Increment(ref _parkedLoops);
             try
             {

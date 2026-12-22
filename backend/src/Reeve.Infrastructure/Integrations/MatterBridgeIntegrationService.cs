@@ -9,9 +9,13 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Applications;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Devices;
@@ -25,13 +29,17 @@ public sealed partial class MatterBridgeIntegrationService(
     IAuthorizationService authorizationService,
     ISystemClock systemClock,
     IMatterBridgeIntegrationHost integrationHost,
-    IMatterBridgeLinkGate linkGate,
     IDeviceService deviceService,
     IDeviceExposureMetadataStore exposureMetadataStore,
-    IMatterBridgeLinkClient linkClient,
+    IWorkloadSessionRegistry sessions,
+    IApplicationWorkloadLocator workloads,
+    MatterBridgeLinkRequestHandler linkActions,
+    IReplicaRequests replicaRequests,
     IConfigChangeWriter configWriter,
     ILogger<MatterBridgeIntegrationService> logger) : IMatterBridgeIntegrationService
 {
+    private static readonly TimeSpan HolderAnswerTime = TimeSpan.FromSeconds(10);
+
     internal const string SecurityConsequenceText =
         "The Matter bridge acts as one fixed household identity. Every controller (Apple Home, Google Home, " +
         "Alexa, Home Assistant) that commissions this bridge can see and control EVERY device that is both " +
@@ -294,14 +302,7 @@ public sealed partial class MatterBridgeIntegrationService(
 
         await ApplyShowsAsToAutoDevicesAsync(actorUserId, cancellationToken);
 
-        await RunCommissioningVerbAsync(
-            new MatterBridgeCommissioningRequest("resync"),
-            async ct =>
-            {
-                await integrationHost.ResyncExposureAsync(ct);
-                return null;
-            },
-            cancellationToken);
+        await RunLinkActionAsync(new MatterBridgeLinkRequest(MatterBridgeLinkVerb.Rebuild), cancellationToken);
     }
 
     private async Task ApplyShowsAsToAutoDevicesAsync(Guid actorUserId, CancellationToken cancellationToken)
@@ -350,7 +351,7 @@ public sealed partial class MatterBridgeIntegrationService(
         MatterBridgeCommissioningState? fresh;
         try
         {
-            fresh = await OpenWindowOnHostAsync(cancellationToken);
+            fresh = await RunLinkActionAsync(new MatterBridgeLinkRequest(MatterBridgeLinkVerb.OpenWindow), cancellationToken);
         }
         catch (MatterBridgeCommandUnconfirmedException)
         {
@@ -374,7 +375,7 @@ public sealed partial class MatterBridgeIntegrationService(
 
         try
         {
-            await RemoveFabricOnHostAsync(fabricIndex, cancellationToken);
+            await RunLinkActionAsync(new MatterBridgeLinkRequest(MatterBridgeLinkVerb.RemoveFabric, fabricIndex), cancellationToken);
         }
         catch (MatterBridgeCommandUnconfirmedException)
         {
@@ -405,7 +406,7 @@ public sealed partial class MatterBridgeIntegrationService(
         MatterBridgeCommissioningState? fresh;
         try
         {
-            fresh = await RotateCodeOnHostAsync(cancellationToken);
+            fresh = await RunLinkActionAsync(new MatterBridgeLinkRequest(MatterBridgeLinkVerb.RotateCode), cancellationToken);
         }
         catch (MatterBridgeCommandUnconfirmedException)
         {
@@ -487,104 +488,48 @@ public sealed partial class MatterBridgeIntegrationService(
             () => settingsStore.SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey, "config", options, systemClock.UtcNow, cancellationToken),
             cancellationToken);
 
-    private Task<MatterBridgeCommissioningState?> RemoveFabricOnHostAsync(int fabricIndex, CancellationToken cancellationToken) =>
-        RunCommissioningVerbAsync(
-            new MatterBridgeCommissioningRequest("remove-fabric", fabricIndex),
-            ct => AsStateless(integrationHost.RemoveFabricAsync(fabricIndex, ct)),
-            cancellationToken);
-
-    private Task<MatterBridgeCommissioningState?> OpenWindowOnHostAsync(CancellationToken cancellationToken) =>
-        RunCommissioningVerbAsync(
-            new MatterBridgeCommissioningRequest("open-window"),
-            integrationHost.OpenCommissioningWindowAsync,
-            cancellationToken);
-
-    private Task<MatterBridgeCommissioningState?> RotateCodeOnHostAsync(CancellationToken cancellationToken) =>
-        RunCommissioningVerbAsync(
-            new MatterBridgeCommissioningRequest("rotate"),
-            integrationHost.RotatePairingCodeAsync,
-            cancellationToken);
-
-    private static async Task<MatterBridgeCommissioningState?> AsStateless(Task publish)
+    private async Task<MatterBridgeCommissioningState?> RunLinkActionAsync(MatterBridgeLinkRequest request, CancellationToken cancellationToken)
     {
-        await publish;
-        return null;
-    }
-
-    private async Task<MatterBridgeCommissioningState?> RunCommissioningVerbAsync(
-        MatterBridgeCommissioningRequest request,
-        Func<CancellationToken, Task<MatterBridgeCommissioningState?>> localVerb,
-        CancellationToken cancellationToken)
-    {
-        if (linkGate.IsOwner)
+        var answer = await LocateBridgeAsync(cancellationToken) switch
         {
-            return await RunLocallyAsync(request.Action, localVerb, cancellationToken);
-        }
-
-        MatterBridgeLinkReply reply;
-        try
-        {
-            reply = await linkClient.AskAsync(request, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "Could not ask the Matter-bridge link owner; reporting the link as busy.");
-            throw new MatterBridgeLinkBusyException(
-                "The Matter-bridge link's holder could not be reached just now. Nothing ran; retry in a moment.");
-        }
-
-        return reply.Outcome switch
-        {
-            AskOutcome.Answered => ReadLinkAnswer(reply.Answer, request.Action),
-            AskOutcome.NoOwner => throw new MatterBridgeLinkBusyException(
-                $"No replica holds the Matter-bridge link just now, so the '{request.Action}' request was not sent. Nothing ran; retry in a moment."),
-            AskOutcome.NotTaken => throw new MatterBridgeLinkBusyException(
-                $"The replica holding the Matter-bridge link did not take the '{request.Action}' request in time. Nothing ran; retry in a moment."),
-            AskOutcome.TakenUnanswered => throw Unconfirmed(
-                request.Action, "took the request and did not answer in time; it may still apply it"),
-            AskOutcome.OwnerLost => throw Unconfirmed(
-                request.Action, "stopped holding the link while the request was in flight; it may have applied it"),
-            _ => throw Unconfirmed(request.Action, "did not confirm the request"),
+            AdapterSessionLocation.Here => await linkActions.HandleAsync(request, cancellationToken),
+            AdapterSessionLocation.At holder => await AskHolderAsync(holder.ReplicaId, request, cancellationToken),
+            AdapterSessionLocation.NotKnownYet => throw new MatterBridgeLinkBusyException(
+                "This replica does not know yet which replica the Matter bridge is connected to. Nothing ran; retry in a moment."),
+            _ => throw NotConnected(),
         };
-    }
 
-    private static async Task<MatterBridgeCommissioningState?> RunLocallyAsync(
-        string action,
-        Func<CancellationToken, Task<MatterBridgeCommissioningState?>> localVerb,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await localVerb(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OwnershipLostException)
-        {
-            throw Unconfirmed(action, "stopped holding the link while the request ran; it may have applied it");
-        }
-        catch (InvalidOperationException ex) when (!DatabaseContention.IsDatabaseFault(ex))
-        {
-            throw NotConnected();
-        }
-    }
-
-    private static MatterBridgeCommissioningState? ReadLinkAnswer(MatterBridgeLinkAnswer? answer, string action) =>
-        answer?.Result switch
+        return answer.Result switch
         {
             MatterBridgeLinkResult.Confirmed => answer.State,
             MatterBridgeLinkResult.NotConnected => throw NotConnected(),
-            MatterBridgeLinkResult.NotOwner => throw new MatterBridgeLinkBusyException(
-                $"The replica holding the Matter-bridge link stopped holding it before the '{action}' request ran. Nothing ran; retry in a moment."),
-            _ => throw Unconfirmed(action, "did not confirm the request"),
+            _ => throw new MatterBridgeCommandUnconfirmedException(
+                "The Matter bridge did not confirm the action in time; it may still have applied it."),
         };
+    }
+
+    private async Task<MatterBridgeLinkAnswer> AskHolderAsync(
+        string replicaId, MatterBridgeLinkRequest request, CancellationToken cancellationToken) =>
+        await replicaRequests.AskAsync<MatterBridgeLinkRequest, MatterBridgeLinkAnswer>(
+            replicaId, request, HolderAnswerTime, cancellationToken) switch
+        {
+            ReplicaAnswer<MatterBridgeLinkAnswer>.Answered answered => answered.Value,
+            ReplicaAnswer<MatterBridgeLinkAnswer>.Gone => throw new IntegrationConfigurationException(
+                $"The Matter bridge is not connected: backend replica '{replicaId}', which held its connection, has stopped. The bridge reconnects by itself; retry in a moment."),
+            _ => throw new MatterBridgeCommandUnconfirmedException(
+                $"Backend replica '{replicaId}', which holds the Matter bridge's connection, did not answer in time, so the action is not confirmed; it may still have been applied."),
+        };
+
+    private async Task<AdapterSessionLocation> LocateBridgeAsync(CancellationToken cancellationToken) =>
+        await workloads.FindAsync(MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId, cancellationToken) is { } bridge
+            ? await sessions.LocateAsync(bridge, cancellationToken)
+            : new AdapterSessionLocation.Nowhere();
 
     private Task AuditUnconfirmedAsync(Guid actorUserId, string eventType, CancellationToken cancellationToken) =>
         UpdateAuditOnlyAsync(actorUserId, eventType, new { Confirmed = false }, cancellationToken);
 
     private static IntegrationConfigurationException NotConnected() =>
         new("The Matter bridge is not connected. Enable it and ensure the sidecar is running, then retry.");
-
-    private static MatterBridgeCommandUnconfirmedException Unconfirmed(string action, string detail) =>
-        new($"The Matter bridge '{action}' command was not confirmed: it {detail}.");
 
     private async Task<MatterBridgeStatusResponse> BuildStatusAsync(MatterBridgeOptions options, CancellationToken cancellationToken)
     {
@@ -606,7 +551,7 @@ public sealed partial class MatterBridgeIntegrationService(
         var hasEffectiveIdentity = identityIsExplicit
             || await ResolveDefaultBridgeIdentityAsync(cancellationToken) is not null;
 
-        var linkOwner = await ResolveLinkOwnershipAsync(cancellationToken);
+        var location = await LocateBridgeAsync(cancellationToken);
 
         return new MatterBridgeStatusResponse(
             Config: MapConfig(options),
@@ -615,26 +560,7 @@ public sealed partial class MatterBridgeIntegrationService(
             LastSuccessfulCheckAtUtc: status?.LastSuccessfulCheckAtUtc,
             Commissioning: commissioning,
             Fabrics: fabrics,
-            Preflight: BuildPreflight(options, hasEffectiveIdentity, identityIsExplicit, linkOwner));
-    }
-
-    private sealed record LinkOwnership(bool OwnedHere, string? OwnerReplicaId, bool Unknown)
-    {
-        public static readonly LinkOwnership Here = new(true, null, false);
-        public static readonly LinkOwnership NoOwner = new(false, null, false);
-        public static readonly LinkOwnership Undetermined = new(false, null, true);
-    }
-
-    private async Task<LinkOwnership> ResolveLinkOwnershipAsync(CancellationToken cancellationToken)
-    {
-        var holder = await linkClient.FindHolderAsync(cancellationToken).ConfigureAwait(false);
-        return holder.Kind switch
-        {
-            MatterBridgeHolderKind.None => LinkOwnership.NoOwner,
-            MatterBridgeHolderKind.Here => LinkOwnership.Here,
-            MatterBridgeHolderKind.Elsewhere => new LinkOwnership(false, holder.ReplicaId, false),
-            _ => LinkOwnership.Undetermined,
-        };
+            Preflight: BuildPreflight(options, hasEffectiveIdentity, identityIsExplicit, location, integrationHost.LinkRunning));
     }
 
     private async Task<TValue?> LoadCachedProjectionAsync<TValue>(string settingKey, CancellationToken cancellationToken)
@@ -710,7 +636,7 @@ public sealed partial class MatterBridgeIntegrationService(
 
     private static List<MatterBridgePreflightItem> BuildPreflight(
         MatterBridgeOptions options, bool hasEffectiveIdentity, bool identityIsExplicit,
-        LinkOwnership linkOwner)
+        AdapterSessionLocation location, bool linkRunsHere)
     {
         var items = new List<MatterBridgePreflightItem>();
 
@@ -725,21 +651,24 @@ public sealed partial class MatterBridgeIntegrationService(
                     : "Acting as the default identity (the primary admin). Pick a specific identity on the Setup screen to narrow what the bridge exposes.",
             Category: CategoryCheck));
 
-        var (ownerStatus, ownerDetail) = !options.Enabled
-            ? ("manual", "Enable the bridge to activate the link.")
-            : linkOwner.OwnedHere
-                ? ("pass", (string?)null)
-                : linkOwner.OwnerReplicaId is { } peer
-                    ? ("pass", $"Active on backend replica '{peer}'. Exactly one replica owns the link at a time, by design.")
-                    : linkOwner.Unknown
-                        ? ("manual", "Could not read the link's holder just now, so its owner is unknown. This is not a failure — retry, or check the cluster status if it persists.")
-                        : ("fail", "No replica currently runs the Matter-bridge link. Check that the bridge has an identity to act as and that a replica is serving.");
+        var (linkStatus, linkDetail) = (options.Enabled, location) switch
+        {
+            (false, _) => ("manual", "Enable the bridge to activate the link."),
+            (_, AdapterSessionLocation.Here) when linkRunsHere => ("pass", (string?)null),
+            (_, AdapterSessionLocation.Here) => ("fail",
+                "The bridge is connected, but its link did not start. Check that the bridge has an identity to act as and read this replica's log."),
+            (_, AdapterSessionLocation.At holder) => ("pass",
+                $"Active on backend replica '{holder.ReplicaId}', the one the bridge is connected to."),
+            (_, AdapterSessionLocation.NotKnownYet) => ("manual",
+                "This replica does not know yet which replica the bridge is connected to. This is not a failure; look again in a moment."),
+            _ => ("fail", "The bridge is not connected to any backend replica. Check that its container is running and reaches the backend."),
+        };
 
         items.Add(new MatterBridgePreflightItem(
             Key: "link-owner",
             Title: "The bridge link is active on a backend replica",
-            Status: ownerStatus,
-            Detail: ownerDetail,
+            Status: linkStatus,
+            Detail: linkDetail,
             Category: CategoryCheck));
 
         items.Add(Deployment("ipv6", "IPv6 is reachable on the bridge host's LAN",

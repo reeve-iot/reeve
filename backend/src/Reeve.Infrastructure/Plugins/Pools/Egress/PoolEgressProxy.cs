@@ -20,6 +20,7 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
 
     public PoolEgressProxy(
         PoolEgressGrants grants,
+        PoolInstanceCredentials instances,
         SsrfGuard guard,
         IOptions<SsrfGuardOptions> guardOptions,
         IOptions<PluginPoolsOptions> poolsOptions,
@@ -32,7 +33,7 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
             section = configured;
             networkListen = new IPEndPoint(IPAddress.Parse(configured.ListenAddress!), configured.Port!.Value);
             network = new Socks5Server(
-                new PoolEgressAuthority(grants, guard, guardOptions.Value.ConnectTimeout, timeProvider, logger),
+                new PoolEgressAuthority(grants, instances, guard, guardOptions.Value.ConnectTimeout, timeProvider, logger),
                 networkListen.Address,
                 networkListen.Port,
                 PoolEgressLimits.HandshakeTimeout,

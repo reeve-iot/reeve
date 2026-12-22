@@ -22,7 +22,7 @@ public interface IPoolSupervisorGrain : IGrainWithStringKey
 
     [ResponseTimeout(Supervision.SupervisorTimings.OperateCeiling)]
     [Alias("Operate")]
-    Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation, long generation);
+    Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation);
 
     [ResponseTimeout(Envelope.EnvelopeTimeouts.ResponseCeiling)]
     [Alias("Describe")]

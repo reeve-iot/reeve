@@ -50,7 +50,6 @@ public sealed partial class PluginInstanceManager(
     PluginRuntimeRecords runtimeRecords,
     IPluginAssemblyPaths assemblyPaths,
     Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes pooledTypes,
-    Reeve.Infrastructure.Plugins.Pools.IPooledCopyRule poolHostRule,
     Func<Reeve.Infrastructure.Plugins.Pools.Supervision.IRemotePlugins> remotePlugins,
     Reeve.Infrastructure.Plugins.Pools.Supervision.IPooledInstances pooledInstances,
     ISystemAlertBus? systemAlertBus = null,
@@ -286,15 +285,6 @@ public sealed partial class PluginInstanceManager(
         return latest is null ? $"Plugin type '{pluginTypeId}' is not loaded." : Catalogue.NativePluginRefusals.ProblemOf(latest.LatestReason);
     }
 
-    internal async Task ResumeWorkloadIngestionAsync(Guid instanceId, bool resync)
-    {
-        await WorkloadIngestion.TryActivateAsync(instanceId).ConfigureAwait(false);
-        if (resync)
-        {
-            await RequestSessionResyncAsync(instanceId).ConfigureAwait(false);
-        }
-    }
-
     internal async Task RequestSessionResyncAsync(Guid instanceId)
     {
         try
@@ -313,8 +303,6 @@ public sealed partial class PluginInstanceManager(
     }
 
     public IInputPlugin? GetInputPlugin(Guid instanceId) => RemoteCapability<IInputPlugin>(instanceId);
-
-    public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
 
     public bool IsInstanceRunning(Guid instanceId) => pooledInstances.IsRunning(instanceId);
 
@@ -418,11 +406,6 @@ public sealed partial class PluginInstanceManager(
     }
 
     public IReevePlugin? GetPlugin(Guid instanceId) => RemoteOf(instanceId)?.Plugin;
-
-    public PluginIncarnation? GetPluginIncarnation(Guid instanceId) =>
-        RemoteOf(instanceId)?.Plugin is { } plugin
-            ? new PluginIncarnation(plugin, (plugin as Reeve.Infrastructure.Plugins.Pools.Supervision.GrainPooledInstance)?.Incarnation ?? 0)
-            : null;
 
     public IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId) =>
         RemoteInstances()

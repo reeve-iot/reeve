@@ -40,10 +40,6 @@ redis:
       size: 2Gi
       storageClassName: "fast-ssd"
 
-workloads:
-  observationReplication:
-    redisMaxmemoryBytes: 1073741824
-
 ingress:
   enabled: true
   className: nginx

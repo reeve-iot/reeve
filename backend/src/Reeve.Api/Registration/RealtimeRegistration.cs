@@ -13,7 +13,6 @@ internal static class RealtimeRegistration
     public static void AddReeveRealtime(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSignalR().AddReeveRedisBackplane();
-        services.AddHostedService<Reeve.Api.Workloads.WorkloadReauthSweepService>();
         services.AddSingleton<Reeve.Api.Flows.FlowSubmitRouter>();
         services.AddHostedService<Reeve.Api.Flows.FlowSubmitRelayHandlers>();
         services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();

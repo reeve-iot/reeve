@@ -24,7 +24,6 @@ using Reeve.Infrastructure.Cameras;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions.Cameras;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -67,17 +66,7 @@ public sealed class ShutdownAwareEndpointsTests
         services.AddSingleton(clock);
         services.AddSingleton(registry ?? Substitute.For<IWorkloadSessionRegistry>());
         services.AddSingleton(Substitute.For<IWorkloadSessionSink>());
-        services.AddSingleton<Reeve.Application.Generations.IConfigActionRunner>(new FakeConfigActionRunner());
-        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadObservationReplicationOptions()));
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton<IWorkloadRegistrationFence>(
-            sp => new WorkloadRegistrationFence(sp.GetRequiredService<TimeProvider>()));
-        var observations = Substitute.For<IObservationSessionFactory>();
-        observations.ReserveAsync(default, default, default, default).ReturnsForAnyArgs(call =>
-            Task.FromResult(new ObservationRegistration(call.ArgAt<Guid>(0), call.ArgAt<Guid>(1), call.ArgAt<long>(2), null)));
-        observations.CreateAsync(default!, default!, default!, default)
-            .ReturnsForAnyArgs(Task.FromResult<IObservationSession>(NoObservationSession.Instance));
-        services.AddSingleton(observations);
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadGatewayOptions { ServerPingSeconds = 3600 }));
         services.AddSingleton(rateLimiter ?? Substitute.For<IWorkloadHandshakeRateLimiter>());
         var tokens = Substitute.For<IWorkloadTokenService>();
