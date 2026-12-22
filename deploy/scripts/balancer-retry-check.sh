@@ -56,6 +56,7 @@ docker rm -f "$NETWORK-backend" >/dev/null
 stub backend unreachable
 restart_balancer
 probe unreachable
+CONTAINERS="$CONTAINERS $NETWORK-client-leaving"
 probe leaving &
 leaving=$!
 sleep 1
