@@ -180,6 +180,7 @@ describe('WorkloadLogsPanel — manual-mode troubleshooting', () => {
     expect(screen.getByText(/logs unavailable/i)).toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).toBeNull()
     expect(checklist.querySelectorAll('li').length).toBeGreaterThan(1)
+    expect(checklist).toHaveTextContent('session diagnostics below')
   })
 })
 

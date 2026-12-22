@@ -3,7 +3,7 @@ import { setupUser } from '../../test/userEvent'
 import { useQuery } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { render } from '../../test/render'
+import { render, renderWithDataRouter } from '../../test/render'
 import { buildUser } from '../../test/fixtures'
 import { server } from '../../test/server'
 import { apiClient } from '../../lib/api'
@@ -15,6 +15,7 @@ import { useAuthStore } from '../auth/authStore'
 import { useSystemStatus } from '../system/useSystemStatus'
 import { statusResponse } from '../../test/systemFixtures'
 import { DisabledAutomationNotice } from './DisabledAutomationNotice'
+import { AlertList } from './AlertList'
 import { AlertRow } from './AlertRow'
 import { docsLink, fixLink } from './alertLinks'
 import { FindingList } from './FindingList'
@@ -177,6 +178,22 @@ describe('AlertRow actions', () => {
     const link = screen.getByRole('link', { name: 'Documentation' })
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'))
+  })
+})
+
+describe('AlertList fix links', () => {
+  it('hides the fix link that leads to the page the list is on', () => {
+    renderWithDataRouter(
+      <AlertList
+        alerts={[
+          asAlert({ canAct: false }),
+          asAlert({ id: otherId, canAct: false, fixRoute: '/app/integrations' }),
+        ]}
+      />,
+      { path: `/app/devices/${deviceId}` },
+    )
+
+    expect(screen.getAllByRole('link', { name: 'Fix' }).map((link) => link.getAttribute('href'))).toEqual(['/app/integrations'])
   })
 })
 

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using Orleans;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
@@ -52,6 +53,7 @@ public sealed partial class PluginPoolService(
     PoolMembershipReadings membershipReadings,
     Func<IPoolSupervisors> supervisors,
     PoolEnsureSignal ensureSignal,
+    PoolRuntimeReader runtimeReader,
     ILogger<PluginPoolService> logger) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
@@ -483,6 +485,20 @@ public sealed partial class PluginPoolService(
         return views;
     }
 
+    public async Task<PluginPoolDetailsView> GetDetailsAsync(
+        Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
+    {
+        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        var row = await FindRowAsync(poolId, cancellationToken);
+        var types = TypesOf((await TypesByPoolAsync(cancellationToken)).Placed, row.Id);
+        var table = await ReadMembershipAsync(row.Id, cancellationToken);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var runtime = await runtimeReader.ReadAsync(
+            row.Id, [.. types.SelectMany(type => type.Instances).Select(instance => instance.InstanceId)], cancellationToken);
+        var pool = ViewOf(row.Id, row.Name, row.IsDefault, types, row.RequiredProcesses, row.Replicas, ActiveCount(table, now), row.ApplicationId);
+        return PoolDetailsComposition.Compose(pool, table, now, runtime);
+    }
+
     public async Task<IReadOnlyList<PluginPoolTypeView>> ListUnplacedAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
@@ -657,14 +673,19 @@ public sealed partial class PluginPoolService(
             : null)
         ?? throw PoolRequestRefusals.PoolUnknown(poolId);
 
-    private async Task<int?> ActiveReplicasAsync(string poolId, CancellationToken cancellationToken)
+    private async Task<int?> ActiveReplicasAsync(string poolId, CancellationToken cancellationToken) =>
+        ActiveCount(await ReadMembershipAsync(poolId, cancellationToken), timeProvider.GetUtcNow().UtcDateTime);
+
+    private static int? ActiveCount(MembershipTableData? table, DateTime now) =>
+        table?.Members.Count(member => PoolSiloLiveness.IsAlive(member.Item1, now));
+
+    private async Task<MembershipTableData?> ReadMembershipAsync(string poolId, CancellationToken cancellationToken)
     {
         try
         {
             var table = await membership.ReadAllAsync(poolId, cancellationToken);
-            var now = timeProvider.GetUtcNow().UtcDateTime;
             membershipReadings.BecameReadable(poolId);
-            return table.Members.Count(member => PoolSiloLiveness.IsAlive(member.Item1, now));
+            return table;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

@@ -116,6 +116,32 @@ before pools were applications, cannot connect: the gateway refuses its token, a
 `pool_not_deployed`. Its card says so. Deploy a pool, make it the default if the old one was, move the old pool's
 types to it and delete the old row ([upgrading](upgrading.md#plugin-pools-are-reeve-applications)).
 
+## The page of one pool
+
+The name of a pool on the Pools tab opens its page (`/app/admin/plugin-pools/<id>`), which needs
+`integrations.manage`. It shows the pool's open alerts, how many replicas are active of the configured count, the
+instances by state and the build the replicas run, with a note when they run different builds. Each replica is listed
+with its host name, its state, when it started, and under it the instances that run on it with their state, health and
+fault. A replica is `Active`, `Not responding` (still listed as active, but silent for longer than the freshness bound),
+`Joining`, `Stopping` or `Gone`. A gone replica is listed only while the pool lists fewer replicas than it is set to run,
+newest first, at most as many as are missing. Below the replicas the page lists the instances placed on none of them and
+the types assigned to the pool that have no instance. The page also has the pool's actions.
+
+Under **Deployment** the page shows whether the pool's application runs, the state of its workload, the version, the
+buttons that stop, start and configure it, and the reason and the message of the workload's state when there is one. Under
+**Logs** it shows the log of that workload where the workload provider offers it, and otherwise says why not. With more
+than one replica the log comes from one of them only.
+
+The page reads `GET api/plugins/pools/{id}/details` and reads it again every 10 seconds. The answer is the pool as the
+list gives it, the replicas, each identified by a key that says nothing about its address, and the instances. It is
+partial when a part cannot be read, and the page says which:
+
+- the membership of the pool's cluster cannot be read: no replica is listed, and no instance is shown on one,
+- the pool is not connected to the backend replica that answers, or does not answer within 5 seconds: the states of the
+  instances, their placement or both are absent. A change of the pool's membership can cause this for a moment.
+
+An unknown pool is refused with `pool_unknown` (404).
+
 ## A type that is in no pool
 
 A native type has a pool only when a row says so: the install writes it, and so does an assignment in the panel. A type
@@ -743,8 +769,10 @@ A pool whose [required process count](#a-pools-required-process-count) is 0 rais
 `plugin.pool_not_connected` text names why the backend cannot connect, the degraded text says how many replicas are
 missing.
 
-What to do: open the pool's workload on its page and read which pod or process is missing and why (an eviction, an image
-that does not pull, a node without room). A pool that is rolling out to a new build is short of a replica for a moment
+What to do: open [the pool's page](#the-page-of-one-pool). Its replica list shows a replica that is not responding or
+gone, with when it was last seen; a replica that never joined the pool is not listed. Its Deployment part shows the state
+of the pool's workload with its reason and message. Where those do not name the cause
+(for example an eviction, an image that does not pull or a node without room), read the pod or process on the host. A pool that is rolling out to a new build is short of a replica for a moment
 only. If fewer replicas are meant, lower the count on the Pools tab, and the alert clears at the next pass.
 
 ### Stopping a replica
@@ -758,6 +786,9 @@ one replica has nothing to move to ([how the move works](../architecture/plugins
   with the same build and generation and its drain restored.
 - **An instance that was not running** is not moved. The supervisor decides about it in its next sweep, the one that the
   departure of the silo starts or the backend's ensure, every 30 s.
+- **An instance that was still starting** when the supervisor moved counts that start as a failed attempt. If it was the
+  first attempt, the instance starts again at once. If earlier attempts had failed, it waits 30 s to 15 minutes, longer
+  with each failure; disable and enable the instance to end the wait.
 - **The host registry** moves with its table, so host calls keep resolving their home during the move.
 - **A flow or workflow step** that was running on the leaving replica fails once, and so do the triggers and alert slots
   of a type scope, which their owners arm again.

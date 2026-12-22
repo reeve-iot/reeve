@@ -3998,7 +3998,7 @@ follows the backend's version at every reconcile, so the update is needed only w
 ### A pool that is not connected raises one alert
 
 The alert kind `plugin.pool_not_connected` has the fingerprint `poolId`, the severity Error, the lifecycle Condition,
-the box `plugins` and the route `/app/admin/plugin-pools`. `ReplicaStatusAlertReconciler` raises it from one input, the
+the box `plugins` and the route `/app/admin/plugin-pools/{poolId}`. `ReplicaStatusAlertReconciler` raises it from one input, the
 report member `PoolClientFaults` of each replica ([the backend's pool clients](#the-backends-pool-clients)): a pool whose
 client on that replica has been faulted for two minutes, while the pool's required process count is 1. The kinds of fault are classified by `PoolClientFaultReach` into whether the client stays connected: a `BuildMismatch` does, every other kind does not, and a kind this build does not know counts as not connected. Only a fault that leaves the client not connected counts for `lostEverywhere`, for the health cause `Pool` and for everything that follows from them; a build mismatch is carried by the alert's text alone, from its first sighting (more than 10 minutes old, so it never waits for the two minutes). It needs no
 waiting instance and works on a single-replica install as on a multi-replica one. The alert names the replicas that report the
@@ -4024,7 +4024,7 @@ assignment, "not connected", come from `PoolFailures`, and the Pools tab words a
 ### A pool with fewer active silos than replicas raises one alert
 
 The alert kind `plugin.pool_degraded` has the fingerprint `poolId`, the severity Warning, the lifecycle Condition, the box
-`plugins` and the route `/app/admin/plugin-pools`; its text is "Pool '{pool}' runs {active} of {replicas} replicas.".
+`plugins` and the route `/app/admin/plugin-pools/{poolId}`; its text is "Pool '{pool}' runs {active} of {replicas} replicas.".
 `ReplicaStatusAlertReconciler` judges it from the facts it reads once per pass (`IPoolAlertFacts`, implemented by
 `PoolAlertFactsReader`): each pool's `replicas` and `requiredProcesses` from the pool row, and the count of the silos
 that `PoolSiloLiveness.IsAlive` accepts in the pool cluster's membership, read through `IPoolMembership`, the same count

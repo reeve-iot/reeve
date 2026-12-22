@@ -130,6 +130,23 @@ public sealed partial class PluginPoolsController(
         }
     }
 
+    [HttpGet("{id}/details")]
+    [NoResponseCompression]
+    [ProducesResponseType<PluginPoolDetailsResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PluginPoolDetailsResponse>> Details(string id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(ToResponse(await poolService.GetDetailsAsync(CurrentUserId, id, cancellationToken)));
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+    }
+
     [HttpGet("unplaced")]
     [ProducesResponseType<IReadOnlyList<PluginPoolTypeResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -256,6 +273,17 @@ public sealed partial class PluginPoolsController(
             type.PluginTypeId, type.DisplayName,
             [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
                 instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId))]);
+
+    private static PluginPoolDetailsResponse ToResponse(PluginPoolDetailsView view) =>
+        new(
+            ToResponse(view.Pool),
+            view.Replicas is null ? null : [.. view.Replicas.Select(replica => new PluginPoolReplicaResponse(
+                replica.Key, replica.HostName, replica.State, replica.Build, replica.StartedAt, replica.LastSeenAt))],
+            [.. view.Instances.Select(instance => new PluginPoolDetailInstanceResponse(
+                instance.InstanceId, instance.Name, instance.PluginTypeId, instance.Enabled, instance.State,
+                instance.HealthStatus, instance.HealthMessage, instance.FaultCode, instance.FaultMessage, instance.ReplicaKey))],
+            view.StatesReadable,
+            view.PlacementReadable);
 
     private ObjectResult Refused(PluginPoolRefusedException exception)
     {

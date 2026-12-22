@@ -23,6 +23,8 @@ public interface IPluginPoolService
 
     Task<IReadOnlyList<PluginPoolView>> ListAsync(Guid actorUserId, CancellationToken cancellationToken = default);
 
+    Task<PluginPoolDetailsView> GetDetailsAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<PluginPoolTypeView>> ListUnplacedAsync(Guid actorUserId, CancellationToken cancellationToken = default);
 
     Task SetDefaultAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
@@ -38,6 +40,17 @@ public sealed record PluginPoolView(
 public sealed record PluginPoolTypeView(string PluginTypeId, string? DisplayName, IReadOnlyList<PluginPoolInstanceView> Instances);
 
 public sealed record PluginPoolInstanceView(Guid InstanceId, string Name, bool Enabled, string? RunningPoolId);
+
+public sealed record PluginPoolDetailsView(
+    PluginPoolView Pool, IReadOnlyList<PluginPoolReplicaView>? Replicas, IReadOnlyList<PluginPoolDetailInstanceView> Instances,
+    bool StatesReadable, bool PlacementReadable);
+
+public sealed record PluginPoolReplicaView(
+    string Key, string HostName, PluginPoolReplicaState State, string? Build, DateTimeOffset StartedAt, DateTimeOffset LastSeenAt);
+
+public sealed record PluginPoolDetailInstanceView(
+    Guid InstanceId, string Name, string PluginTypeId, bool Enabled, PluginPoolInstanceState? State,
+    string? HealthStatus, string? HealthMessage, string? FaultCode, string? FaultMessage, string? ReplicaKey);
 
 public sealed class PluginPoolRefusedException(string code, string message) : Exception(message)
 {
