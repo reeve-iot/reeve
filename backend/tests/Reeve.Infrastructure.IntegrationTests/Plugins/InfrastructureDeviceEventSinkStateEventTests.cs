@@ -23,8 +23,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkStateEventTests
 {
-    public InfrastructureDeviceEventSinkStateEventTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 10, 24, 12, 0, 0, TimeSpan.Zero);
 
     private static CapabilityAvailabilityDescriptor LightDescriptor() =>
@@ -331,7 +329,7 @@ public sealed class InfrastructureDeviceEventSinkStateEventTests
                 services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
                 services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
                 services.AddSingleton(window);
-                TelemetryRedisTestSupport.RegisterStore(services, Clock);
+                services.AddSingleton<TelemetryLastValues>();
                 var provider = services.BuildServiceProvider();
                 providers.Add(provider);
                 sinks.Add(new InfrastructureDeviceEventSink(

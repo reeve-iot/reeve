@@ -24,8 +24,6 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 [Collection("InfrastructureIntegration")]
 public sealed class InfrastructureDeviceEventSinkCameraMotionTests
 {
-    public InfrastructureDeviceEventSinkCameraMotionTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     private static readonly DateTimeOffset At = new(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
     private const string Cam = "cam-1";
     private const string Barrier = "cam-barrier";
@@ -508,7 +506,7 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
             services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
             services.AddSingleton<ICameraMotionGate>(gate);
             services.AddSingleton<ICameraPtzQuietWindow>(window);
-            TelemetryRedisTestSupport.RegisterStore(services, Clock);
+            services.AddSingleton<TelemetryLastValues>();
             provider = services.BuildServiceProvider();
 
             Sink = NewSink(pluginTypeId);

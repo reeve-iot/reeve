@@ -127,7 +127,6 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterPluginManagement(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton<PluginInstanceCacheJanitor>();
         services.AddScoped<IPluginInstanceLifecycleWriter, PluginInstanceLifecycleWriter>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Flows.PooledPluginFlows>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Flows.IPluginFlows, Reeve.Infrastructure.Plugins.Flows.PluginFlows>();

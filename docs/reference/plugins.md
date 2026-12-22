@@ -135,9 +135,11 @@ Baseline capabilities need no declaration and are each instance-bound:
 
 The services a plugin sees are scoped to it:
 
-- The distributed cache is a per-instance view with the key prefix `plugin:{instanceId}:`. Every entry expires within
-  30 days, and an entry without a TTL gets 30 days. Deleting an instance deletes its keys with a bounded scan of up to
-  100 000 keys; the rest expire.
+- The distributed cache is a per-instance view of the table `integration.plugin_cache_entries`. Every entry expires within
+  30 days, and an entry without a TTL gets 30 days. Deleting an instance deletes its entries. All of them are gone
+  after a database crash or a failover. A key is at most about
+  2 500 bytes long, and PostgreSQL refuses a key or a value that contains a NUL character. Values are stored as the
+  plugin gives them, without encryption, and are part of a database backup.
 - A plugin type id longer than 93 characters has no settings namespace. The `settings` facade refuses every read and
   write for it.
 - The audit sink drops any actor the plugin sets and records every action as `plugin/<typeId>/<action>`, so a plugin
@@ -433,7 +435,7 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
   set-if-absent (`TrySetAsync`, one atomic round trip), but winning it is not a lease: it has no
   fencing and no renewal, and the winner may already be gone. Use it for a value that must be
   **the same in every process that runs your plugin** — a credential the plugin mints once and hands to its workload,
-  say — and take the connection-ownership lease for anything that must be **done by one process**.
+  say, as long as it can hand out a new one when the cache was emptied — and take the connection-ownership lease for anything that must be **done by one process**.
 - **Never mint a per-process secret for something a single peer verifies.** A `readonly` field
   initialised from a random generator is a different value in every process's plugin object, so
   whichever process configured the peer last is the only one that can then talk to it; every other

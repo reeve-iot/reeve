@@ -3,251 +3,168 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using NSubstitute;
-using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Utility;
-using StackExchange.Redis;
 using static Reeve.Infrastructure.IntegrationTests.Plugins.TelemetryIngestHarness;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
-[Collection("RedisIntegration")]
-public sealed class InfrastructureDeviceEventSinkClusterTelemetryTests : IAsyncLifetime, IClassFixture<PostgresContainerFixture>
+[Collection("InfrastructureIntegration")]
+public sealed class InfrastructureDeviceEventSinkClusterTelemetryTests
 {
+    private const string Sensor = "living-room";
     private static readonly DateTimeOffset At = new(2026, 9, 17, 8, 0, 0, TimeSpan.Zero);
 
-    private readonly RedisContainerFixture redisFixture;
-    private IConnectionMultiplexer redis = null!;
-
-    public InfrastructureDeviceEventSinkClusterTelemetryTests(RedisContainerFixture redisFixture, PostgresContainerFixture postgres)
-    {
-        this.redisFixture = redisFixture;
-        _ = postgres;
-    }
-
-    public async ValueTask InitializeAsync() => redis = await redisFixture.ConnectAsync();
-
-    public async ValueTask DisposeAsync() => await redis.DisposeAsync();
-
     [Fact]
-    public async Task A_single_sink_stores_each_open_closed_transition_within_the_claim_window()
+    public async Task A_single_sink_stores_each_open_closed_transition()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var (instanceId, deviceId) = SeedSensor(db, "flapping", At);
-        var clock = new TestClock(At);
-        await using var services = CreateReplica(db, clock, redis);
+        var (instanceId, deviceId) = SeedSensor(db, Sensor, At);
+        await using var replica = new Replica(db, instanceId);
 
-        await using (var sink = CreateSink(services, instanceId, clock))
+        foreach (var contact in new[] { "open", "closed", "open", "closed" })
         {
-            foreach (var contact in new[] { "open", "closed", "open", "closed" })
-            {
-                await IngestAsync(sink, "flapping", $$"""{"contact":"{{contact}}"}""");
-                clock.UtcNow = clock.UtcNow.AddMilliseconds(200);
-            }
+            await replica.IngestAsync($$"""{"contact":"{{contact}}"}""");
         }
 
-        db.ChangeTracker.Clear();
-        (await CountAsync(db, deviceId, "contact")).Should().Be(4);
+        (await db.TelemetrySamples.CountAsync(t => t.LogicalDeviceId == deviceId && t.MetricName == "contact")).Should().Be(4);
     }
 
     [Fact]
-    public async Task A_joining_sink_suppresses_a_value_already_stored_by_a_peer()
+    public async Task A_value_that_returns_after_another_replica_stored_a_different_one_is_stored_again()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var (instanceId, deviceId) = SeedSensor(db, "joining", At);
-        var firstClock = new TestClock(At);
-        var joinedClock = new TestClock(At.AddSeconds(1));
-        await using var firstServices = CreateReplica(db, firstClock, redis);
-        await using var joinedServices = CreateReplica(db, joinedClock, redis);
+        var (instanceId, deviceId) = SeedSensor(db, Sensor, At);
+        await using var a = new Replica(db, instanceId);
+        await using var b = new Replica(db, instanceId);
 
-        await using (var first = CreateSink(firstServices, instanceId, firstClock))
-            await IngestAsync(first, "joining", """{"power":5}""");
-        await using (var joined = CreateSink(joinedServices, instanceId, joinedClock))
-            await IngestAsync(joined, "joining", """{"power":5}""");
+        await a.ReportAsync(21.0, At.AddSeconds(1));
+        await b.ReportAsync(21.5, At.AddSeconds(2));
+        await a.ReportAsync(21.0, At.AddSeconds(3));
 
-        db.ChangeTracker.Clear();
-        (await CountAsync(db, deviceId, "power")).Should().Be(1);
+        (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0, 21.5, 21.0]);
     }
 
     [Fact]
-    public async Task A_reading_without_a_source_time_broadcast_to_two_replicas_is_stored_once()
+    public async Task An_unchanged_value_at_the_same_replica_is_stored_once()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var (instanceId, deviceId) = SeedSensor(db, "broadcast-untimed", At);
-        db.UtilityMeters.Add(DeltaMeter(deviceId, "delta"));
-        await db.SaveChangesAsync();
-        var clockA = new TestClock(At);
-        var clockB = new TestClock(At.AddMilliseconds(400));
-        await using var servicesA = CreateReplica(db, clockA, redis);
-        await using var servicesB = CreateReplica(db, clockB, redis);
-        await InstallDeltaUsageMetersAsync(servicesA, db);
-        await InstallDeltaUsageMetersAsync(servicesB, db);
+        var (instanceId, deviceId) = SeedSensor(db, Sensor, At);
+        await using var replica = new Replica(db, instanceId);
 
-        await using (var replicaA = CreateSink(servicesA, instanceId, clockA))
-        await using (var replicaB = CreateSink(servicesB, instanceId, clockB))
-        {
-            await IngestAsync(replicaA, "broadcast-untimed", """{"power":120,"delta":5}""");
-            await IngestAsync(replicaB, "broadcast-untimed", """{"power":120,"delta":5}""");
-        }
+        await replica.ReportAsync(21.0, At.AddSeconds(1));
+        await replica.ReportAsync(21.0, At.AddSeconds(2));
+        await replica.ReportAsync(21.0, At.AddSeconds(3));
 
-        db.ChangeTracker.Clear();
-        (await CountAsync(db, deviceId, "power")).Should().Be(1, "each replica recorded its own capture time for one reading");
-        (await CountAsync(db, deviceId, "delta")).Should().Be(1, "a raw document is change-only even for a summed series");
+        (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0]);
     }
 
     [Fact]
-    public async Task Sharded_readings_that_return_to_an_earlier_value_are_all_stored()
+    public async Task Several_reports_of_one_source_in_one_batch_store_only_the_changes()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var (instanceId, deviceId) = SeedSensor(db, "sharded", At);
-        var clockA = new TestClock(At.AddSeconds(30));
-        var clockB = new TestClock(At.AddSeconds(30));
-        await using var servicesA = CreateReplica(db, clockA, redis);
-        await using var servicesB = CreateReplica(db, clockB, redis);
+        var (instanceId, deviceId) = SeedSensor(db, Sensor, At);
+        await using var replica = new Replica(db, instanceId);
+        await replica.ReportAsync(21.0, At.AddSeconds(1));
 
-        await using (var replicaA = CreateSink(servicesA, instanceId, clockA))
-        await using (var replicaB = CreateSink(servicesB, instanceId, clockB))
-        {
-            await IngestAsync(replicaA, "sharded", """{"power":5}""", At.AddSeconds(1));
-            await IngestAsync(replicaB, "sharded", """{"power":6}""", At.AddSeconds(2));
-            await IngestAsync(replicaA, "sharded", """{"power":5}""", At.AddSeconds(3));
-        }
+        await replica.ReportTogetherAsync((21.0, At.AddSeconds(2)), (21.5, At.AddSeconds(3)), (21.5, At.AddSeconds(4)));
+        await replica.ReportAsync(21.5, At.AddSeconds(5));
 
-        db.ChangeTracker.Clear();
-        (await db.TelemetrySamples.Where(t => t.LogicalDeviceId == deviceId).OrderBy(t => t.RecordedAtUtc).Select(t => t.NumericValue).ToListAsync())
-            .Should().Equal([5d, 6d, 5d], "the third reading changed the value the cluster last stored, though not the one replica A last saw");
+        (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0, 21.5]);
     }
 
     [Fact]
-    public async Task A_lagging_broadcast_copy_of_an_earlier_value_is_not_stored_again()
+    public async Task A_failed_batch_does_not_advance_the_last_stored_value()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var (instanceId, deviceId) = SeedSensor(db, "lagging", At);
-        var clockA = new TestClock(At);
-        var clockB = new TestClock(At.AddSeconds(2));
-        await using var servicesA = CreateReplica(db, clockA, redis);
-        await using var servicesB = CreateReplica(db, clockB, redis);
+        var (instanceId, deviceId) = SeedSensor(db, Sensor, At);
+        await using var replica = new Replica(db, instanceId);
+        await replica.ReportAsync(21.0, At.AddSeconds(1));
 
-        await using (var replicaA = CreateSink(servicesA, instanceId, clockA))
-        await using (var replicaB = CreateSink(servicesB, instanceId, clockB))
-        {
-            await IngestAsync(replicaA, "lagging", """{"power":4}""");
-            await IngestAsync(replicaB, "lagging", """{"power":4}""");
-            clockA.UtcNow += TimeSpan.FromSeconds(1);
-            await IngestAsync(replicaA, "lagging", """{"power":5}""");
-            clockA.UtcNow += TimeSpan.FromSeconds(1);
-            await IngestAsync(replicaA, "lagging", """{"power":6}""");
+        replica.RefuseTelemetry = true;
+        await replica.ReportAsync(21.5, At.AddSeconds(2));
+        (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0]);
 
-            await IngestAsync(replicaB, "lagging", """{"power":5}""");
-            clockB.UtcNow += TimeSpan.FromSeconds(1);
-            await IngestAsync(replicaB, "lagging", """{"power":6}""");
-        }
+        replica.RefuseTelemetry = false;
+        await replica.ReportAsync(21.0, At.AddSeconds(3));
+        await replica.ReportAsync(21.5, At.AddSeconds(4));
 
-        db.ChangeTracker.Clear();
-        (await db.TelemetrySamples.Where(t => t.LogicalDeviceId == deviceId).OrderBy(t => t.RecordedAtUtc).Select(t => t.NumericValue).ToListAsync())
-            .Should().Equal([4d, 5d, 6d], "B's late 5 differs from the stored 6 but is a copy, not the value returning");
+        (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0, 21.5]);
     }
 
     [Fact]
-    public async Task Untimed_broadcast_readings_returning_to_an_earlier_value_are_each_stored_once()
+    public async Task A_failed_batch_does_not_hide_what_another_replica_stored_after_it()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var (instanceId, deviceId) = SeedSensor(db, "a-b-a", At);
-        db.UtilityMeters.Add(DeltaMeter(deviceId, "delta"));
-        await db.SaveChangesAsync();
-        var clockA = new TestClock(At);
-        var clockB = new TestClock(At.AddMilliseconds(400));
-        await using var servicesA = CreateReplica(db, clockA, redis);
-        await using var servicesB = CreateReplica(db, clockB, redis);
-        await InstallDeltaUsageMetersAsync(servicesA, db);
-        await InstallDeltaUsageMetersAsync(servicesB, db);
+        var (instanceId, deviceId) = SeedSensor(db, Sensor, At);
+        await using var a = new Replica(db, instanceId);
+        await using var b = new Replica(db, instanceId);
+        await a.ReportAsync(21.0, At.AddSeconds(1));
 
-        await using (var replicaA = CreateSink(servicesA, instanceId, clockA))
-        await using (var replicaB = CreateSink(servicesB, instanceId, clockB))
-        {
-            foreach (var value in new[] { 5, 6, 5 })
-            {
-                await IngestAsync(replicaA, "a-b-a", $$"""{"power":{{value}},"delta":{{value}}}""");
-                await IngestAsync(replicaB, "a-b-a", $$"""{"power":{{value}},"delta":{{value}}}""");
-                clockA.UtcNow += TimeSpan.FromSeconds(1);
-                clockB.UtcNow += TimeSpan.FromSeconds(1);
-            }
-        }
+        a.RefuseTelemetry = true;
+        await a.ReportAsync(21.5, At.AddSeconds(2));
+        a.RefuseTelemetry = false;
+        await b.ReportAsync(21.5, At.AddSeconds(3));
+        await a.ReportAsync(21.0, At.AddSeconds(4));
 
-        db.ChangeTracker.Clear();
-        (await ValuesAsync(db, deviceId, "power")).Should().Equal([5d, 6d, 5d]);
-        (await ValuesAsync(db, deviceId, "delta")).Should().Equal([5d, 6d, 5d]);
+        (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0, 21.5, 21.0]);
     }
 
-    [Fact]
-    public async Task A_reading_whose_batch_failed_to_commit_is_stored_by_the_replica_that_hears_it_next()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var (instanceId, deviceId) = SeedSensor(db, "failed-commit", At);
-        var clockA = new TestClock(At);
-        var clockB = new TestClock(At.AddMilliseconds(400));
-        var connectionString = db.Database.GetConnectionString();
-        await using var servicesA = CreateReplica(db, clockA, redis, services => services.AddScoped(_ => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).AddInterceptors(new RefuseTelemetryInsert()).Options)));
-        await using var servicesB = CreateReplica(db, clockB, redis);
-
-        await using (var replicaA = CreateSink(servicesA, instanceId, clockA))
-        await using (var replicaB = CreateSink(servicesB, instanceId, clockB))
-        {
-            await IngestAsync(replicaA, "failed-commit", """{"power":5}""");
-            (await CountAsync(db, deviceId, "power")).Should().Be(0);
-
-            await IngestAsync(replicaB, "failed-commit", """{"power":5}""");
-        }
-
-        db.ChangeTracker.Clear();
-        (await CountAsync(db, deviceId, "power")).Should().Be(1, "the replica that claimed the reading never stored it");
-    }
-
-    [Fact]
-    public async Task Readings_are_stored_when_the_cluster_store_is_unreachable()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var (instanceId, deviceId) = SeedSensor(db, "redis-down", At);
-        var clock = new TestClock(At);
-        await using var unreachable = await ConnectionMultiplexer.ConnectAsync(
-            "127.0.0.1:1,abortConnect=false,connectTimeout=200,asyncTimeout=300,syncTimeout=300");
-        await using var services = CreateReplica(db, clock, unreachable);
-
-        await using (var sink = CreateSink(services, instanceId, clock))
-        {
-            await IngestAsync(sink, "redis-down", """{"power":5}""");
-            clock.UtcNow += TimeSpan.FromSeconds(1);
-            await IngestAsync(sink, "redis-down", """{"power":6}""");
-        }
-
-        db.ChangeTracker.Clear();
-        (await CountAsync(db, deviceId, "power")).Should().Be(2, "losing change-only dedup costs duplicates, never readings");
-    }
-
-    private static ServiceProvider CreateReplica(
-        ReeveDbContext db, TestClock clock, IConnectionMultiplexer multiplexer, Action<IServiceCollection>? configure = null) =>
-        CreateProvider(db, clock, multiplexer, configure);
-
-    private static Task<List<double?>> ValuesAsync(ReeveDbContext db, Guid deviceId, string metric) =>
-        db.TelemetrySamples.Where(t => t.LogicalDeviceId == deviceId && t.MetricName == metric)
+    private static Task<List<double?>> TemperaturesAsync(ReeveDbContext db, Guid deviceId) =>
+        db.TelemetrySamples.Where(t => t.LogicalDeviceId == deviceId && t.MetricName == "temperature")
             .OrderBy(t => t.RecordedAtUtc).Select(t => t.NumericValue).ToListAsync();
 
-    private sealed class RefuseTelemetryInsert : DbCommandInterceptor
+    private sealed class Replica : IAsyncDisposable
     {
+        private readonly TestClock clock = new(At);
+        private readonly TelemetryRefusal refusal = new();
+        private readonly ServiceProvider services;
+        private readonly InfrastructureDeviceEventSink sink;
+
+        public Replica(ReeveDbContext db, Guid instanceId)
+        {
+            var connectionString = db.Database.GetConnectionString();
+            services = CreateProvider(db, clock, collection => collection.AddScoped(_ => new ReeveDbContext(
+                new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).AddInterceptors(refusal).Options)));
+            sink = CreateSink(services, instanceId, clock);
+        }
+
+        public bool RefuseTelemetry { set => refusal.Active = value; }
+
+        public Task ReportAsync(double temperature, DateTimeOffset at) => ReportTogetherAsync((temperature, at));
+
+        public async Task ReportTogetherAsync(params (double Temperature, DateTimeOffset At)[] reports)
+        {
+            foreach (var (temperature, at) in reports)
+            {
+                clock.UtcNow = at;
+                await sink.DeviceStateChangedAsync(Sensor, FormattableString.Invariant($$"""{"temperature":{{temperature}}}"""), CancellationToken.None);
+            }
+
+            await sink.WaitForSinkFlushAsync();
+        }
+
+        public async Task IngestAsync(string json)
+        {
+            clock.UtcNow = clock.UtcNow.AddMilliseconds(200);
+            await TelemetryIngestHarness.IngestAsync(sink, Sensor, json);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await sink.DisposeAsync();
+            await services.DisposeAsync();
+        }
+    }
+
+    private sealed class TelemetryRefusal : DbCommandInterceptor
+    {
+        public bool Active { get; set; }
+
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-            command.CommandText.Contains("INSERT INTO telemetry.device_telemetry", StringComparison.Ordinal)
+            Active && command.CommandText.Contains("INSERT INTO telemetry.device_telemetry", StringComparison.Ordinal)
                 ? throw new InvalidOperationException("The database refused the telemetry insert.")
                 : ValueTask.FromResult(result);
     }
-
-    private static Task<int> CountAsync(ReeveDbContext db, Guid deviceId, string metric) =>
-        db.TelemetrySamples.CountAsync(t => t.LogicalDeviceId == deviceId && t.MetricName == metric);
-
-    private static UtilityMeter DeltaMeter(Guid deviceId, string metric) =>
-        new(Guid.NewGuid(), "Meter", Domain.Entities.UtilityType.Electricity, deviceId, metric, "kWh",
-            Domain.Entities.MeasurementKind.DeltaUsage, null, null, true, null, At);
 }

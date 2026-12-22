@@ -992,15 +992,9 @@ counting. The `camera.motion` state remains what the camera's own plugin reports
 
 ### Viewer limit
 
-Each camera has a concurrent-viewer budget. It is enforced by a distributed slot limiter that admits viewers when
-the database is unavailable. A live stream renews its slot. If it lapses, it can reclaim a free slot, otherwise it
-ends. Snapshots take no slot.
-
-| Transport | When the budget is exceeded |
-| --- | --- |
-| HTTP stream | The response body ends. A `HEAD` probe reports the current budget |
-| Media WebSocket | Closes with status 1008, reason `viewer limit` |
-| WebRTC | Sends an `end` signal with reason `viewer limit`. If it cannot be delivered within 2 s, the session is cancelled |
+Each camera has a concurrent-viewer budget, counted per replica. A viewer over the budget is answered with status 429
+before a stream or a socket opens, on every transport, and a `HEAD` probe reports the current budget. A viewer who was
+admitted keeps the place until the stream ends. Snapshots take no slot.
 
 The Matter bridge exposes a snapshot camera endpoint by default. It exposes the full camera type only when a media
 port and signaller are present. It pulls media through the same access check and viewer budget as a browser.

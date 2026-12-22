@@ -44,18 +44,6 @@ workloads:
     clusterRole:
       enabled: false
   defaultStorageClassName: ""
-  observationReplication:
-    enabled: null
-    perStreamBudgetBytes: 8388608
-    totalBudgetBytes: null
-    totalBudgetPercentOfMaxmemory: 20
-    handoverGraceMilliseconds: 5000
-    pollIntervalMilliseconds: 250
-    readerMode: null
-    idlePollIntervalMilliseconds: 5000
-    checkpointIntervalSeconds: 60
-    dormantAfterHours: 24
-    redisMaxmemoryBytes: null
 
 podAnnotations: {}
 
@@ -190,8 +178,8 @@ backend:
   extraVolumeMounts: []
 
   shutdown:
-    timeoutSeconds: 199
-    gracePeriodSeconds: 214
+    timeoutSeconds: 45
+    gracePeriodSeconds: 60
     preStopSleepSeconds: 5
 
   # The port of the proxy the plugin pools reach the network through. Reeve deploys the pools from Settings > Plugins >

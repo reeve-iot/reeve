@@ -584,7 +584,8 @@ Media plane symptoms (MediaMTX, the remux, switched-off transports, STUN) are in
 With local sign-in disabled, a provider that is down locks everybody out. Let administrators use their password for that
 time:
 
-1. Set `Authentication__Oidc__AdministratorPasswordSignIn=true` on every replica (`backend.extraEnv` on Helm) and restart.
+1. Set `Authentication__Oidc__AdministratorPasswordSignIn=true` on every replica and restart: `backend.extraEnv` on Helm, `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN=true` in
+   `.env` on Compose.
 2. Sign in with the password of an account that has the Administrator role. The sign-in page shows the password form next to
    the providers. Members are still refused.
 3. Repair the provider or its settings.

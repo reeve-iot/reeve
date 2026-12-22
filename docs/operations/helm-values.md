@@ -279,8 +279,8 @@ database needs longer. Set the timeout with `backend.extraEnv`.
 
 | Value | Default | Meaning |
 |---|---|---|
-| `timeoutSeconds` | `199` | Reaches the backend as `Hosting__ShutdownTimeoutSeconds` (it accepts 5 to 600). One budget for the whole stop |
-| `gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15 to 3600). The kubelet kills what is left when it runs out |
+| `timeoutSeconds` | `45` | Reaches the backend as `Hosting__ShutdownTimeoutSeconds` (it accepts 5 to 600). One budget for the whole stop |
+| `gracePeriodSeconds` | `60` | The pod's `terminationGracePeriodSeconds` (15 to 3600). The kubelet kills what is left when it runs out |
 | `preStopSleepSeconds` | `5` | A native `preStop` sleep before anything else (0 to 60; 0 renders no `preStop`) |
 
 The timeout is one budget, not one per service. The host stops its hosted services one after another under it, so what
@@ -291,7 +291,7 @@ against the plugins and triggers you actually run.
 
 A service that honours the shutdown token is cut off when the budget runs out, but stopping and disposing a trigger
 plugin does not, and a unit stop can run past its own budget. The stop can therefore outlast `timeoutSeconds`, and the
-grace period is what bounds it. A save that begins at the host's deadline would otherwise land on the kill.
+grace period is what bounds it.
 
 The `preStop` sleep gives the gateway time to learn that the endpoint was removed. Endpoint removal and `SIGTERM`
 start together, so without the sleep new requests can reach a pod that has already stopped accepting. The kubelet
@@ -300,11 +300,7 @@ counts the sleep inside the grace period.
 The render fails unless:
 
 - The three values are whole numbers inside their ranges.
-- The grace period less the `preStop` sleep exceeds the timeout by at least 10 s.
-- The grace period exceeds, and the timeout reaches, the cluster library's drain. That drain starts after the
-  member-request drain (5/16 of `timeoutSeconds`, rounded up) and takes `cluster.stopBudgetSeconds` +
-  `cluster.proxyReadTimeoutSeconds` + 2 x `cluster.renewTimeoutSeconds`. With the defaults that is 63 s + 131 s, 194 s
-  in all.
+- The grace period is longer than the timeout and the `preStop` sleep together.
 
 A pod that finishes stopping exits at once, so a longer grace period costs a rollout nothing. `backend.extraEnv`
 renders after these values and wins: a `Hosting__ShutdownTimeoutSeconds` set there is not checked against the grace

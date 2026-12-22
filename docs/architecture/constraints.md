@@ -746,7 +746,7 @@ erase the table at the next tick. A retention sweep repeats its expiry predicate
 renewed after the candidate scan is kept. A destructive delete-and-swap is gated on an explicit changed signal,
 never on a row count, and an unresolvable upstream leaves the live data untouched.
 
-A gate in front of a user-visible or safety-relevant effect (viewer slots, state freshness) admits on any answer it cannot act on and logs once. A step that
+A gate in front of a user-visible or safety-relevant effect (state freshness) admits on any answer it cannot act on and logs once. A step that
 deletes or rewrites durable data (the blueprint catalogue swap, the object-storage migration, the media-plane
 sweep, device-model rewrites) refuses on anything unconfirmed. Duplicates are preferred to silence, and inaction
 to loss.
@@ -780,7 +780,13 @@ image) and is never set explicitly, because changing it makes every ciphertext u
 
 A device ingest view outlives a batch, so every commit that changes one is pushed to the ingest-view cache when
 the batch is flushed, not when the context is disposed, because the start migrates and seeds before it connects to Redis.
-Change-only telemetry is judged against the cluster's last values, never one replica's memory.
+
+### Change-only telemetry forgets a source another replica wrote
+
+Change-only telemetry is judged against the values the receiving replica remembers. Every state write passes its
+`state_version` to `TelemetryLastValues.Observe`, which drops the values of the source when the version does not
+follow the last one seen. A path that raises the version without observing it costs one extra row; a path that
+stores telemetry without raising it would leave another replica skipping a changed value.
 
 ## Host composition
 
@@ -910,7 +916,6 @@ How each kind of holder learns of the loss:
 - The applied snapshot executor and the object-storage migration use fenced transactions or compare-and-sets, plus `EnsureOwner()` before each effect. At worst one effect or reconcile repeats.
 - Idempotent units rely on the stop token.
 - Workflow run locks and run slots are checked by the workflow heartbeat every 10 s. A run can overlap by 10 s of non-dispatch steps, and dispatch is refused from step 4.
-- Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
 - The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
 - A pooled plugin's connection is not a tenure of the backend: its lease is granted by the pool and ends when the instance's run ends, and `IsStillOwnedAsync` in a pool is a local check.
@@ -934,7 +939,7 @@ An endpoint that holds a request open until its client leaves (a WebSocket, a li
 
 Every ownership and liveness decision goes through PostgreSQL, judged on the database's clock. A unit kind's owner is its row in `reeve_cluster.owned` with a fencing token, and a held mutex is its row in `reeve_cluster.slot`. A new at-most-once or concurrency-limit decision uses one of the cluster library's primitives, and each use states its store and what it does when the store does not answer.
 
-Held slots on PostgreSQL are the workflow run slots, the camera viewer and event-media slots (they admit when the database does not answer), the OIDC refresh lease (it refuses then). A replica that is not serving takes no slot.
+Held slots on PostgreSQL are the workflow run slots (they admit when the database does not answer) and the OIDC refresh lease (it refuses then). A replica that is not serving takes no slot.
 
 Some short-lived state lives only in Redis and expires by itself. A plugin flow's state, owner and end are Redis state: a step write and the end it causes commit in one transaction conditioned on the stored owner, and `SET … NX` claims on `configflow:tombstone:{flowId}` and `configflow:hookinvoked:{flowId}` decide which end wins and who calls the plugin.
 

@@ -86,7 +86,6 @@ public static partial class ServiceCollectionExtensions
         RegisterUtilities(services);
         RegisterDeviceModels(services, configuration);
         RegisterMediaPlane(services, configuration);
-        RegisterTelemetryLastValues(services);
         RegisterCameraViewerSlots(services);
         RegisterDeviceServices(services);
         RegisterPluginManagement(services, configuration);

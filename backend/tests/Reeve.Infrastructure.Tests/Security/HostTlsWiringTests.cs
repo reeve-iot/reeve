@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.PluginAbstractions;
-using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Tests.Security;
 
@@ -88,7 +87,6 @@ public sealed class HostTlsWiringTests
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         return new DefaultSubFacadeWiring(
             scopeFactory,
-            Substitute.For<IConnectionMultiplexer>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new PluginDeviceOwnershipIndex(),

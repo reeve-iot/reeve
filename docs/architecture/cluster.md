@@ -132,7 +132,7 @@ runtime starts the replica again; nothing restarts a silo inside a living proces
 
 The silo stops in the `StoppedAsync` step, after every other hosted service has stopped, so a service can still call grains
 while it stops. The stop is bounded at 30 s (`BackendSilo.StopBudget`), and that time is part of what the one
-`Hosting:ShutdownTimeoutSeconds` budget (199 s with the chart, 204 s with Compose) spends. A host that fails to start after
+`Hosting:ShutdownTimeoutSeconds` budget (45 s) spends. A host that fails to start after
 its silo joined takes the silo out of the cluster when it is disposed.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
@@ -236,7 +236,7 @@ row, an expired lease and an id with no row are not running. The library never d
 
 A fenced replica's process lives and is readmitted, so its flows wait rather than being adopted. A replica that exits
 while fenced keeps its `fenced` row and reads as running until the same id joins again, and its flows wait. This case (a
-pod replaced, or a StatefulSet scaled down, during a fence) is refused, not handled. The operator deletes the row
+pod replaced during a fence) is refused, not handled. The operator deletes the row
 ([running multiple replicas](../operations/running-multiple-replicas.md)).
 
 Applied-snapshot agreement counts the active replicas of the fleet report. A replica that joins after an activation, one
@@ -303,12 +303,12 @@ They take `BootLock`, a PostgreSQL session lock on its own connection, and wait 
 | Use | Primitive | When the store does not answer |
 |---|---|---|
 | Schedule occurrences, minimum intervals of camera triggers | Conditional write in PostgreSQL (`automations.trigger_marks`) | Refuses: nothing starts, and no run could start without PostgreSQL |
-| Workflow run slots (`Parallel`, `Queued`), camera viewer and event-media slots | PostgreSQL held slot | Admits |
+| Workflow run slots (`Parallel`, `Queued`) | PostgreSQL held slot | Admits |
 | OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
-A slot is held by a run or a socket on one replica, so it must end at that replica's fence, which only the database's
-member rows can tell. Only a serving replica takes a slot.
+A slot is held by a run on one replica, so it must end at that replica's fence, which only the database's member rows
+can tell. Only a serving replica takes a slot.
 
 A single node behaves the same: it takes a PostgreSQL slot for each `Parallel` or `Queued` run.
 
@@ -758,9 +758,9 @@ library's drain starts. It waits out the requests running at its start (up to `P
 every hosted service, and may take 30 s. What still runs when the budget is spent, a very large upload for example, is cut
 off.
 
-The chart sets 199 s, after a 5 s preStop sleep, and a termination grace period of 214 s, which hold the library's drain in
-full: `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s) plus 5/16 of the timeout. Compose sets 204 s and 214 s. A
-values file that sets the shutdown below that does not render. A request that stays open without a bound ends on host stop
+The chart and the Compose files set 45 s. Compose kills the process at 55 s, and the chart at 60 s, which includes a 5 s
+preStop sleep. A values file whose grace period leaves no room after the sleep and the timeout does not render. A request that stays open
+without a bound ends on host stop
 ([constraint](constraints.md#a-request-that-stays-open-ends-when-the-host-stops)).
 
 ## Timings
@@ -780,7 +780,7 @@ A release that changes them ships a migration, an empty one if it needs no other
 | `ApplyStallLimit`, `AckTimeout` (derived) | 30 s, 51 s | Fence after a stall (45 s with `ReconcileTimeout`); the longest a write waits |
 | `Cluster:ActionTimeBudget` | 55 s | The longest a writing handler is declared to take |
 | `Cluster:ProxyReadTimeout` | 120 s | The shortest read timeout of any proxy in front of a replica |
-| `Hosting:ShutdownTimeoutSeconds`, grace period | 199 s, 214 s (chart); 204 s, 214 s (Compose) | Both drains: 194 s in all with the chart's value, 195 s with Compose's |
+| `Hosting:ShutdownTimeoutSeconds`, grace period | 45 s, 60 s (chart, a 5 s preStop sleep included); 45 s, 55 s (Compose) | The whole stop, and when the orchestrator kills what is left |
 
 `ProxyReadTimeout` must exceed `ReadIndexTimeout` plus `ActionTimeBudget` plus `AckTimeout`, which the library checks at
 start. A 60 s proxy read timeout would leave a 13 s `ActionTimeBudget`, too short for a plugin install with an inline

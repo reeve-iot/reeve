@@ -72,7 +72,6 @@ public sealed partial class PluginManagementService(
     IInstalledPluginTypeResolver? typeResolver = null,
     Microsoft.Extensions.Options.IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions = null,
     NativeBlockRetirements? blockRetirements = null,
-    PluginInstanceCacheJanitor? cacheJanitor = null,
     IPluginInstanceLifecycleWriter? lifecycleWriter = null)
     : IPluginManagementService
 {
@@ -874,8 +873,6 @@ public sealed partial class PluginManagementService(
 
         await deviceAlerts.SyncDevicesAsync(progress.RemovedDeviceIds, afterTeardown);
         await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
-        if (cacheJanitor is not null)
-            await cacheJanitor.ForgetInstanceAsync(instanceId, afterTeardown);
         await auditWriter.WriteAsync(
             new ApplicationAuditEntry(actorUserId, "plugin.uninstalled", PluginInstanceEntityType, instanceId), afterTeardown);
     }
@@ -927,6 +924,7 @@ public sealed partial class PluginManagementService(
         var releasedExposure = await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(dbContext, instanceId, progress.RemovedDeviceIds, systemClock.UtcNow, afterTeardown);
 
         await AlertDeliverySinks.ForgetAsync(dbContext, instanceId, systemClock.UtcNow, afterTeardown);
+        await dbContext.PluginCacheEntries.Where(entry => entry.InstanceId == instanceId).ExecuteDeleteAsync(afterTeardown);
         dbContext.PluginInstances.Remove(instance);
 
         var otherInstancesOfType = await dbContext.PluginInstances

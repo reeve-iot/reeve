@@ -346,8 +346,6 @@ because the record is the only witness of what was installed. A version move the
 without a valid digest is refused, so a record never loses its snapshot at runtime. For an OCI plugin whose repository has
 been deleted no copy is possible, because the artifact is the layer blob and cannot be rebuilt from its extracted directory.
 
-<a id="an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help"></a>
-
 ### An install reports why its version is not offered
 
 The replica that serves an install refreshes its types after the commit and reads its own judgement of the installed

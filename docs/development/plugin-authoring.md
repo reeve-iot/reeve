@@ -529,10 +529,13 @@ What a plugin notices in a pool:
 - **Working directory.** The working directory is the pool process's, so a relative path resolves there and not where the
   backend runs. Use a path the host services or your configuration give you.
 - **The assembly's directory.** Write nothing in the directory of your build, in any pool: no cache, no log, no native
-  library unpacked at first use. The host offers a plugin no directory to write to. What it would have kept in a file
-  goes into `IObjectStorageAccess`, which keeps objects by key and is handed over with the `storage` permission, or
-  into `IPluginDistributedCache`, which keeps a string value by key for the time you give, at most 30 days, and is
-  handed over with the `cache` permission. A native library belongs in the build's own files, where it is listed. The
+  library unpacked at first use. The host offers a plugin no directory to write to. What must last goes
+  into `IObjectStorageAccess`, which keeps objects by key and is handed over with the `storage` permission, or into
+  `ISettingsStoreAccess`, handed over with the `settings` permission. `IPluginDistributedCache` (the `cache` permission)
+  keeps a string value by key for at most 30 days, and a value may be gone at any time, before its time to live too: a
+  database crash or a failover empties the cache. Keep there only what the plugin can fetch or compute again. A marker
+  set with `TrySetAsync`, for example "already sent", can be lost as well, so the action behind it may then happen
+  twice. A native library belongs in the build's own files, where it is listed. The
   rule is the platform's and binds every plugin in every pool; what a pool does about a file written there, and what it
   does not detect, is in [known
   limitations](../architecture/security/known-limitations.md#a-native-plugin-is-not-contained).

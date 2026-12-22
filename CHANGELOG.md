@@ -11,7 +11,8 @@ Added:
 
 - **One replica can be restarted by itself.** `POST /api/system/replicas/{id}/restart` with `{"confirm": true}`.
 - **Administrators can keep password sign-in while single sign-on is in use.**
-  `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start.
+  `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start. Under Compose set
+  `AUTHENTICATION__OIDC__ADMINISTRATORPASSWORDSIGNIN` in `.env`.
 - **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
 - **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
 - **The plugin pages show a running install, update or uninstall**, with its step, and why the last one failed
@@ -47,6 +48,10 @@ Fixed:
 - **A plugin install into a folder that cannot be written is refused by name.** An install or update from a repository
   answers 409 `plugin_directory_not_writable`, naming the temporary directory it needs, where it answered a bare 500
   or a 403.
+- **A replica that is gone delays a request by 2 s at most.** The Compose balancer, the frontend and the chart's Ingress
+  skip a backend that does not accept a connection in that time. The Compose balancer sends a GET once more when its
+  replica left while the request waited.
+- **`docker compose up --wait` waits for the backend.** The Compose backend has a health check.
 - **A replica that loses its power or its network is dropped after about 10 seconds**, in the backend and in a pool. It
   stayed a member for minutes, and plugins that were reached through it did not answer.
 
@@ -78,6 +83,25 @@ Upgrading:
 - **A failed start exits with code 75** and gives its reason in the last `[start]` line of the log. Code 76 is gone; 78
   stays for a refused managed configuration. `/health/ready` stays 200 while PostgreSQL or Redis is down, and
   `Hosting:ShutdownTimeoutSeconds` defaults to 45.
+- **A backend has 45 s to stop instead of about 200 s.** Compose then kills it at 55 s, Kubernetes at 60 s.
+  A longer request, such as a very large upload, is cut off. Raise `backend.shutdown.timeoutSeconds` and
+  `gracePeriodSeconds` together when your plugins need longer; the chart checks only that the pod outlives the stop.
+- **The chart runs the backend as one Deployment that migrates the database itself.** An upgrade stops every backend pod
+  before the new ones start; `backend.strategy: RollingUpdate` replaces them one by one, for a release without a
+  migration. The chart refuses `persistence.plugins`, `databaseMigration`, `cluster.fullStopUpgrade` and
+  `cluster.rollingUpdate`. An installation with one plugin volume per replica scales its StatefulSet to 0 first and
+  deletes the volume claims afterwards
+  ([steps](docs/operations/upgrading.md#the-chart-runs-the-backend-as-one-deployment)).
+- **The cache of plugins moves from Redis to PostgreSQL.** Plugins start with an empty cache once. The values are stored
+  unencrypted and are part of a database backup. A key longer than about 2,500 bytes is refused.
+- **The cache of plugins is empty after a database crash, a power cut or a failover.** Redis kept it on disk. A plugin
+  fetches or computes its values again, and an action guarded by a marker in the cache, such as "already sent", may
+  happen twice.
+- **The viewer limit of a camera counts per replica.** Three replicas admit three times as many viewers.
+- **Each replica remembers the last telemetry value itself.** After a restart the first reading of every series is stored
+  even when it repeats the last one, so a utility meter that sums deltas can count one twice. The settings
+  `TelemetryIngest:CopyDedupWindow` and `TelemetryIngest:CopyClaimCommitWindow`, the metric
+  `reeve_telemetry_dedup_store_failures_total` and the alert `ClusterTelemetryDedupStoreFailing` are gone.
 - **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
   stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
 - **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that
@@ -115,6 +139,7 @@ Upgrading:
   the settings `CommandPollIntervalMilliseconds`, `PresenceSweepSeconds`, `CompletedCommandRetentionHours`,
   `InstallEvacuationTimeoutSeconds` and `InstallFenceMaxHoldSeconds` under `Workloads:Gateway` are no longer read.
 - **Adapter frames are no longer replicated between replicas.** Gone are the settings `Workloads:ObservationReplication:*`,
+  the chart values `workloads.observationReplication.*`,
   the health check `observation-replication`, the metrics `reeve_workload_observation*` and the Replication badge on the
   device page. A plugin that implements `IAdapterObservationConsumer` or `IAdapterObservationCheckpointSource` still
   loads, and the host never calls those members.
@@ -177,7 +202,7 @@ Upgrading:
   ([the full stop](docs/operations/upgrading.md#the-full-stop),
   [plugin pools on Orleans](docs/operations/upgrading.md#plugin-pools-are-orleans-clusters)).
   - **The pools' cluster store is the schema `cluster`.** The backend creates the schema in the application database
-    and installs the store into it when it starts (the migration job does it too), so a default install sets nothing and
+    and installs the store into it when it starts, so a default install sets nothing and
     needs no second database; the application's role needs `CREATE` on the database, which its owner
     has. `ConnectionStrings:ClusterStore` is an optional setting that names another database for the store (the schema is
     still `cluster`), with a password of its own that `ClusterStore:Password` takes from a secret source. The store needs no
@@ -264,8 +289,7 @@ Upgrading:
   `fleet_size_unset` refusal, the `plugin-roll-fleet` and `coordination` health checks and the Docker refusal
   at boot (exit code 75) are gone, and a plugin pool may not run more than one replica on a provider without the
   workloads library's replicas feature, such as Docker. The chart drops `coordination.clustered` and
-  `workloads.pluginRoll.fleetSize`, and the backend Deployment renders `RollingUpdate` (`maxSurge: 0`,
-  `maxUnavailable: 1`) at every replica count unless `cluster.fullStopUpgrade` is set. The Compose files drop
+  `workloads.pluginRoll.fleetSize`. The Compose files drop
   `COORDINATION_CLUSTERED` and `WORKLOADS_PLUGINROLL_FLEETSIZE`. A leftover `Coordination:Clustered` or
   `Workloads:PluginRoll:FleetSize` in your configuration is no longer read and does no harm; remove it when convenient
   ([running multiple replicas](docs/operations/running-multiple-replicas.md),
@@ -1568,7 +1592,7 @@ Upgrading from 1.2.0:
   can read *Requires restart*. A reload the judgement refuses before the stop leaves the old copy running; when the
   judgement could not reach a pool, the old copy is stopped and the new copy's start verifies the build again, so a
   refusal then leaves no copy running. See [an install reports one blocked
-  outcome](docs/architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help).
+  outcome](docs/architecture/plugins.md#an-install-reports-why-its-version-is-not-offered).
 - A native plugin's calls through its vended HTTP client export no trace span and have no entry in the plugin call log:
   each call is a line of the binding's log that ends with "(reported by the plugin process)". The runtime metrics the
   backend exports describe the backend process, not plugin code, and the pool's memory is visible only as the

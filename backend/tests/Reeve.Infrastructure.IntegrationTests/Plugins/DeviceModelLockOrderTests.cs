@@ -44,8 +44,6 @@ public sealed class DeviceModelLockOrderTests
 
     private readonly Guid userId = Guid.NewGuid();
 
-    public DeviceModelLockOrderTests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
-
     public enum Operator { RemoveSource, DetachSource, Merge, DeleteInstance }
 
     [Theory]
@@ -682,7 +680,7 @@ public sealed class DeviceModelLockOrderTests
             services.AddSingleton<IDeviceHistorySweepSignal>(new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()));
             services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
             services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
-            TelemetryRedisTestSupport.RegisterStore(services, clock);
+            services.AddSingleton<TelemetryLastValues>();
             return new SinkHost(services.BuildServiceProvider());
         }
 

@@ -56,7 +56,7 @@ Only flow steps have this 5 s bound. Other requests wait their whole answer budg
 Two cases are refused rather than supported:
 
 - **A step that runs past the `/api` proxy timeout.** A polling step's single submit may run for up to `ConfigFlow:PollingSubmitTimeoutMs` (180 s), but the `/api` proxies (the frontend image, the Compose balancer and the chart's ingress) cut the request at 120 s. The step then gets a 504 with no error code from the proxy, which the web application does not retry. A plugin keeps each poll short by running a long operation in the background and answering the poll at once.
-- **An exit while fenced.** The library writes `draining` only from `joining` or `active`. A replica that stops or crashes while fenced therefore keeps its `fenced` row, and the row reads as running until the same id joins again. This happens when a pod is replaced while its replica is fenced: on a Deployment `REPLICA_ID` is the pod name, so a new pod is a new id, and a StatefulSet pod removed by a scale-down never returns. Until then the flows it owned answer `FLOW_OWNER_BUSY`. The Cluster tab and the alerts are not
+- **An exit while fenced.** The library writes `draining` only from `joining` or `active`. A replica that stops or crashes while fenced therefore keeps its `fenced` row, and the row reads as running until the same id joins again. This happens when a pod is replaced while its replica is fenced: the chart sets `REPLICA_ID` to the pod name, so a new pod is a new id. Until then the flows it owned answer `FLOW_OWNER_BUSY`. The Cluster tab and the alerts are not
   affected: they follow the backend cluster, which the process has left.
 
   Once the pod is gone, delete the row:
@@ -97,7 +97,7 @@ A config or repair flow runs every submit on the replica that started it, becaus
 
 | Answer | Meaning | Client behaviour |
 |---|---|---|
-| `503` `FLOW_OWNER_BUSY` | The owning replica is stopping, fenced (it continues its flows once readmitted) or not yet serving relayed submits; it did not take the submit within 5 s (crashed inside its lease, or cut off from Redis); the cluster roster could not be read within 2 s; or a step finished on a replica after a peer adopted its flow, in which case the step is not written and does not end the flow. | The web application retries for 249 s, which covers the chart's default 214 s grace period (the longest a stop can last) and the 30 s lease of a replica killed before it wrote `draining`. The window does not grow if you raise the grace period. A start of a flow that answers this code is shown to the person and is not retried; only steps are. Only a `503` the receiving replica decides itself carries `Retry-After`. |
+| `503` `FLOW_OWNER_BUSY` | The owning replica is stopping, fenced (it continues its flows once readmitted) or not yet serving relayed submits; it did not take the submit within 5 s (crashed inside its lease, or cut off from Redis); the cluster roster could not be read within 2 s; or a step finished on a replica after a peer adopted its flow, in which case the step is not written and does not end the flow. | The web application retries for 249 s, which covers the longest grace period (60 s) and the 30 s lease of a replica killed before it wrote `draining`. The window does not grow if you raise the grace period. A start of a flow that answers this code is shown to the person and is not retried; only steps are. Only a `503` the receiving replica decides itself carries `Retry-After`. |
 | `503` `PLUGIN_TYPE_NOT_LOADED` | The replica running the flow does not offer its plugin type: it refuses the installed version. The flow is kept. | Retried the same way. If it persists, the replica's log names the reason; install a version this backend supports. |
 | `504` `FLOW_OWNER_NO_ANSWER` | The owner took the submit and did not answer in time. It may still finish the step.. | Not repeated. |
 | `504` with no error code | From the proxy, for a step that ran past its 120 s. | Not retried. |
@@ -116,7 +116,7 @@ A config or repair flow runs every submit on the replica that started it, becaus
 | Forwarded hops | The balancer appends itself to `X-Forwarded-For`, so the replicas unwind two forwarded hops (the frontend's nginx and the balancer) from `TRUST_SUBNETS`. Unset, that trusts loopback and the private ranges, which also trusts every other container reachable on them (workload sidecars, the Docker gateway). Narrow it to the project network's own subnet if that matters. Every replica carries the same trust. |
 | No Docker workloads | No replica has the Docker socket, the `docker` group or the `reeve-workloads` network. The Docker workloads overlay is for a single backend, so leave it out. Workloads run on the Manual provider with the adapter on the host. |
 | Per-replica state | No replica keeps plugin files on a volume. Every replica carries the same set of Android passkey origins (`AUTHENTICATION__WEBAUTHN__ANDROIDOWNBUILDORIGIN`, generated with `mobile/tools/apk-key-hash.sh`). |
-| Shutdown | Each peer sets `stop_grace_period: 214s` and `Hosting__ShutdownTimeoutSeconds: "204"`, 10 s apart as the chart's grace period is, so a stop that begins saving at the host's deadline finishes before the container is killed. |
+| Shutdown | Each peer sets `stop_grace_period: 55s` and `Hosting__ShutdownTimeoutSeconds: "45"`, so the stop ends before the container is killed. |
 
 ### What trails a change made on another replica
 
@@ -135,7 +135,7 @@ Plugin install and instance changes, config and repair flows, the restart of a n
 | Device source removal notice | When an operator removes a device source or a whole device, the replica that served the DELETE tells the owning plugin (if it implements `IDeviceSourceRemovalHandler`) once the removal has committed, from a detached task bounded to 30 s. A replica that stops between the commit and the call, a timeout or a plugin failure leaves the plugin untold, and nothing retries. |
 | Plugin permission grants | A permission change reaches every replica through the `plugin_grant` generation, in effect on a serving replica when the write is acknowledged. The pool's supervisor reloads the instances of that type, and each replica rebuilds disagreeing plugin alert subscribers. The convergence repeats at doubling intervals (15 seconds up to 5 minutes) until everything agrees. The supervisor retries a start that failed. An unreadable grant row keeps the old grant until the database answers. A start whose grant identity could not be resolved runs on an empty grant until the next generation or restart corrects it. The reload is a stop and start, so a plugin holding work between calls loses it. |
 | Object-storage backend switch | Writes are refused from the moment a switch is accepted, while reads continue from the source through the claim. Cutover changes the active backend only after all storage leases drain, and long leases postpone a drain to a later scan. |
-| Camera viewer budget | Held slots in PostgreSQL, counted inside the statement that grants one, so replicas do not over-admit outside a fence or a rolling update. A database error or an unknown commit still admits the viewer (the limiter degrades open). A replica that is not serving refuses it. |
+| Camera viewer budget | Counted per replica in memory. A camera admits its limit on every replica, so three replicas allow three times as many viewers. |
 
 ## Single-replica ownership costs
 
@@ -275,7 +275,7 @@ The cluster library keeps owned work in its own schema, `reeve_cluster`. Read it
 | Table | Content |
 |---|---|
 | `reeve_cluster.owned` | One row per unit kind, keyed by the kind's name. `owner_replica` and `owner_epoch` name the holder and are null while the kind is free. `token` is the fencing token, drawn anew for every tenure. |
-| `reeve_cluster.slot` | One row per held slot. A mutex is a slot with a limit of one. `key` is the slot's key (`plugin-conn:…`, `WorkflowRunBudget_…`, `workflow-run-slot:…`, `camera-viewer:…`, `camera-event-media:…`, `oidc-refresh:…`). `holder_replica` and `holder_epoch` name the holder, and `expires_at` is its time to live, which each renewal pushes out. A slot counts only while `expires_at` is ahead and the holder's member row, in that epoch, is active or draining. A crashed holder's row stays until the next acquire of that key deletes it. |
+| `reeve_cluster.slot` | One row per held slot. A mutex is a slot with a limit of one. `key` is the slot's key (`plugin-conn:…`, `WorkflowRunBudget_…`, `workflow-run-slot:…`, `oidc-refresh:…`). `holder_replica` and `holder_epoch` name the holder, and `expires_at` is its time to live, which each renewal pushes out. A slot counts only while `expires_at` is ahead and the holder's member row, in that epoch, is active or draining. A crashed holder's row stays until the next acquire of that key deletes it. |
 | `reeve_cluster.member` | One row per replica: epoch, state (`joining`, `active`, `draining`, `fenced`) and lease |
 | `reeve_cluster.member_status` | Each replica's status sections, written once per renew interval |
 
@@ -305,7 +305,7 @@ A type whose load keeps failing keeps its replica in `Loading`. At start-up the 
 
 ### Timings
 
-The values are the same on every replica and sized for a Raspberry Pi 4. The chart renders them from its `cluster` block, and the code carries the same defaults for the `Cluster:*` options. The shutdown pair is set by the chart and the Compose files. The compiled `Hosting:ShutdownTimeoutSeconds` default is 45 s (valid range 5 to 600), so a deployment of your own sets both. Give every replica the same values, because one replica's wait covers its peers' budgets.
+The values are the same on every replica and sized for a Raspberry Pi 4. The chart renders them from its `cluster` block, and the code carries the same defaults for the `Cluster:*` options. The chart and the Compose files set the shutdown timeout and the grace period; a deployment of your own sets the grace period itself. Give every replica the same values, because one replica's wait covers its peers' budgets.
 
 | Option | Value | What it bounds |
 |---|---|---|
@@ -314,9 +314,9 @@ The values are the same on every replica and sized for a Raspberry Pi 4. The cha
 | `ApplyStallLimit`, `AckTimeout` | 30 s, 51 s (derived) | With `ReconcileTimeout`, how long an applier may stall before it fences (45 s), and the longest a write waits |
 | `Cluster:ProxyReadTimeout` | 120 s | The shortest read timeout of any proxy in front of a replica |
 | `Cluster:ActionTimeBudget` | 55 s | The longest a writing handler is declared to take (not enforced). `ReadIndexTimeout` + this + `AckTimeout` must stay below `ProxyReadTimeout`. |
-| `Hosting:ShutdownTimeoutSeconds`, grace period | 204 s, 214 s (Compose); 199 s after a 5 s preStop sleep, 214 s (chart) | Both must cover the member-request drain, 5/16 of the timeout (64 s), and then the library's drain, `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` = 131 s: 195 s in all |
+| `Hosting:ShutdownTimeoutSeconds`, grace period | 45 s, 60 s (chart, a 5 s preStop sleep included); 45 s, 55 s (Compose) | The whole stop, and when the orchestrator kills what is left |
 
-**The shutdown budget must fit the drain.** The member-ask dispatcher drains first, for a quarter of the host shutdown timeout plus a sixteenth of cancel grace, and then the library drains. The host shutdown timeout is one budget shared by every hosted service, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must exceed it. The chart's render-time guard sizes the timeout and the grace period for both. Lowering either below those figures truncates the drain.
+**One shutdown budget.** The member-ask dispatcher drains first, for a quarter of the host shutdown timeout plus a sixteenth of cancel grace, and then the library drains. Every hosted service shares the one timeout, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must be longer. A request that is still running when the budget is spent is cut off.
 
 With a synchronous PostgreSQL standby a commit waits for the standby before it is acknowledged. With an asynchronous one it does not, and every replica logs a warning (readiness is not affected). See [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg). The proxy rules (skip a replica that accepts no connection, resend only a `503`, read for at least `ProxyReadTimeout`) are in [deployment](deployment.md#ingress). A release with a migration upgrades by a [full stop](upgrading.md#the-full-stop). A release without one may replace the replicas [one at a time](upgrading.md#upgrading-one-replica-at-a-time).
 
@@ -362,7 +362,7 @@ An instance that another operation (a permission-grant reload, a configuration r
 
 ## Replica identity and status
 
-**Every process needs a replica id**: `REPLICA_ID`, else `Workflow:Engine:ReplicaId`. The host refuses to start without one, or with one too wide for the workflow column. The same id serves workflow rows, cluster membership and the plugins' `ReplicaId`. A process also draws a process id at start, so a restarted pod that reuses its replica id is a different process. Nothing detects two live processes with one id. The Cluster tab then lists the id twice; give each process its own. On a Deployment the chart sets `REPLICA_ID` to the pod name. On a StatefulSet it is the stable pod name.
+**Every process needs a replica id**: `REPLICA_ID`, else `Workflow:Engine:ReplicaId`. The host refuses to start without one, or with one too wide for the workflow column. The same id serves workflow rows, cluster membership and the plugins' `ReplicaId`. A process also draws a process id at start, so a restarted pod that reuses its replica id is a different process. Nothing detects two live processes with one id. The Cluster tab then lists the id twice; give each process its own. The chart sets `REPLICA_ID` to the pod name.
 
 **MQTT.** The host has no MQTT client. A plugin that talks to a broker opens its own connection and derives its client id from `ReplicaId`, so ids are distinct per replica; the broker disconnects the older of two connections that share an id, so a fixed id across replicas is a permanent reconnect storm. A plugin that has one copy sees the id of the replica that answered the instance's spec at its start, which can change when the instance starts again, and only one connection carries it at a time.
 
@@ -392,36 +392,26 @@ Redis is mandatory on every deployment. Start-up aborts if it does not answer PI
 - the workflow engine's restart and debugger signals, and the member-ask relay
 - OAuth state (15-minute TTL, with the PKCE verifier), repair-flow sessions (sliding TTL), config-flow state and widget preview sessions
 - sign-in challenges, second-factor counters and rate-limit counters
-- telemetry last values and copy claims
 
 Failure behaviour differs by feature:
 
 | Feature | While Redis does not answer |
 |---|---|
 | Rate limits, failed-login gate | Fail closed |
-| Telemetry de-duplication | Fails open: duplicate rows, no lost readings ([below](#telemetry-de-duplication)) |
 | Workload handshake limiter | Fails open |
 | OAuth, repair and config flows | Cannot resume on a peer replica |
 
 Redis Cluster is supported: Reeve avoids multi-key commands. The `redis` health check is degraded-tagged: `Degraded` on a failed ping, `Unhealthy` after three in a row, and it never pulls a replica out of rotation.
 
-**Protect Redis.** It holds sessions, flow state and the last telemetry values. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it and read session ids. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
+**Protect Redis.** It holds sessions and flow state. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it and read session ids. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
 
 ### Telemetry de-duplication
 
-No replica is elected to write telemetry. A row's key is derived from the reading: the device's own timestamp when it lies within `TelemetryIngest:SourceTimeWindow` (two minutes) of capture, plus source, metric and value. A duplicate insert is skipped, so a timestamped reading delivered to several replicas is stored once. A plugin must never time a broadcast reading with its replica's clock, or every replica stores its own row.
+No replica is elected to write telemetry. Each device report reaches one replica, and that replica stores it. A row's key is derived from the reading: the device's own timestamp when it lies within `TelemetryIngest:SourceTimeWindow` (two minutes) of capture, plus source, metric and value. A duplicate insert is skipped, so a timestamped reading that arrives twice is stored once.
 
-Change-only storage compares each reading with the last value the cluster stored for that series, kept in Redis, so a value that returns to an earlier one is stored however delivery was split. The last value moves only after the rows commit. A record nothing has written for half its day-long life is rewritten unchanged, so it cannot expire under a device that keeps re-sending one value (one write per half-life). A replica stopped between the commit and that move leaves it one value behind, so a return to that value is not stored until the series changes again (at most a day).
+Change-only storage compares each reading with the last value the receiving replica stored for that series, which it keeps in memory. The state row of a device source carries a version that grows by one with every write, whichever replica wrote it. When the version is not one above the last one a replica saw for that source, another replica has written in between, and the replica drops what it remembers of that source. A value that returns to an earlier one is therefore stored however the reports were split. The remembered value moves only after the rows commit.
 
-Readings with no usable timestamp are recorded at each replica's capture time, so only the first replica to claim the copy within `TelemetryIngest:CopyDedupWindow` (3 s) stores it.
-
-- The claim is the value together with the value before it in that replica's own ordered stream. A claim owner may re-claim its own key, so every repeat in that replica's stream is stored.
-- A failed batch releases its claims.
-- A claim is held for `TelemetryIngest:CopyClaimCommitWindow` (30 s) while its batch commits, and is shortened afterwards to expire one dedup window after the reading arrived. A replica killed mid-batch holds its claims for that window.
-- A copy arriving after the claim expires may be stored again.
-- A replica starting mid-stream claims against the shared last stored value until its own stream establishes a predecessor.
-
-When Redis fails, the store fails open at once while disconnected and skips Redis for five seconds after a failure (each attempted operation bounded to 500 ms). Ingest continues, repeated change-only values can add rows, and cross-replica copy suppression is unavailable for that time. `reeve_telemetry_dedup_store_failures_total` counts failures and skipped calls.
+A replica that remembers nothing stores the next reading of every series, even when it repeats the last row: one extra row per series after a restart, and per source when its reports move to another replica. A utility meter that sums deltas counts such a row, so a delta the plugin re-sends from its cache right after a restart is counted a second time.
 
 ## Adapter sessions across replicas
 

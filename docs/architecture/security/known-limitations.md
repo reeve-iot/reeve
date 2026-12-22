@@ -513,8 +513,9 @@ time.
 
 These are not security boundaries, but an operator reading the figures they affect should know them.
 
-- **Telemetry duplicates on a Redis outage.** The last-value store fails open, so a Redis failure produces
-  duplicate telemetry rows, never lost readings.
+- **One extra telemetry row after a restart or hand-over.** The last stored values live in the memory of the replica
+  that receives the reports, so the first reading of each series after a restart is stored even when it repeats the
+  last row. A meter that sums deltas counts it.
 - **Discovery on several replicas is partial.** A scan reports success when it completes on the replica that
   ran it; "scan completed" does not mean every device everywhere was looked for.
 - **Inbound Matter bridge frames have no database backstop.** A frame lost in the Redis relay between replicas

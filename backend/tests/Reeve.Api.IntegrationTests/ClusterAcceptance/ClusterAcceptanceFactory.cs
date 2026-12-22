@@ -51,7 +51,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         {
             ReconcilerFaults.Install(services);
             Mutexes.Install(services);
-            ViewerSlots.Install(services);
             FenceSteps.Install(services);
             services.AddSingleton(Journal);
             services.AddReeveTenureUnit<AcceptanceProbeUnit>(UnitJournal.Kind);
@@ -61,8 +60,6 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
     internal UnitJournal Journal { get; } = new();
 
     internal MutexJournal Mutexes { get; } = new();
-
-    internal ViewerSlotJournal ViewerSlots { get; } = new();
 
     internal IReadOnlyList<IServiceProvider> Hosts
     {
