@@ -79,7 +79,7 @@ runs only in its pool, so the walk is how the job reaches it from a replica that
 
 The ingress needs no session affinity. Plain round-robin works, and so does a controller with no cookie persistence at all, such as Cilium's Gateway API implementation. The web application and the companion app open the hub WebSocket directly instead of negotiating a connection id first, so one connection is one request, and the cluster bus carries every group and broadcast to whichever replica holds the socket. The route to the backend must pass WebSocket upgrades, because nothing falls back to server-sent events or long polling.
 
-Everything else a client does across requests (sessions, OIDC, passkey and TOTP challenges, plugin OAuth, widget previews) is held in Redis, PostgreSQL or a signed cookie, whatever the replica count. A config or repair flow is held in the memory of one replica and reachable from all of them. Every second-factor attempt, challenge and one-time token is spent atomically in PostgreSQL. Rate limits count per replica. See [authentication](../architecture/security/authentication.md).
+Everything else a client does across requests (sessions, OIDC, passkey and TOTP challenges, plugin OAuth, widget previews) is held in PostgreSQL or a signed cookie, whatever the replica count. A config or repair flow is held in the memory of one replica and reachable from all of them. Every second-factor attempt, challenge and one-time token is spent atomically in PostgreSQL. Rate limits count per replica. See [authentication](../architecture/security/authentication.md).
 
 ### Clients that negotiate need affinity
 
@@ -165,7 +165,7 @@ A leader the broker cannot reach lets go. Its mutex is released when its link dr
 
 PostgreSQL arbitrates ownership, liveness and held slots, so a partition collapses to one question for each replica: can it reach the database? There is one exception:
 
-- Fire de-duplication, trigger cooldowns and the baby monitor's claims are window claims on the cluster library's Redis claims with the `Grant` policy. While Redis does not answer, each replica that sees an event runs it and a cooldown admits. Rate limits stay on Redis through the host's own store and fail closed.
+- Fire de-duplication, trigger cooldowns and the baby monitor's claims are window claims on the cluster library's Redis claims with the `Grant` policy. While Redis does not answer, each replica that sees an event runs it and a cooldown admits. Rate limits count in the memory of each replica and do not need Redis.
 
 Locks that guard owned work (plugin operations, plugin connections, workflow runs, the workloads engine) are held mutexes. A mutex is a slot with a 30 s time to live (`ClusterMutex:TimeToLive`), renewed every 10 s (`ClusterMutex:RenewInterval`), that fires `Lost` at fence step 0 and at drain start. The time to live minus the cluster safety margin must allow two renewals, or start-up refuses the options.
 

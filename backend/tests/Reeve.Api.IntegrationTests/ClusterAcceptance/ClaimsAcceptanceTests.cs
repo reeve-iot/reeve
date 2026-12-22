@@ -131,7 +131,7 @@ public sealed class ClaimsAcceptanceTests(ClusterAcceptanceFactory factory) : ID
 
     [Fact]
     [Trait("History", "RedisOutage")]
-    public async Task With_Redis_cut_every_replica_admits_its_fire_and_cooldowns_admit_under_Grant_while_slots_and_rate_limits_keep_their_answers()
+    public async Task With_Redis_cut_every_replica_admits_its_fire_and_cooldowns_admit_under_Grant_while_slots_and_rate_limits_keep_working()
     {
         await RunAsync(async () =>
         {
@@ -180,7 +180,7 @@ public sealed class ClaimsAcceptanceTests(ClusterAcceptanceFactory factory) : ID
 
             using (var during = await client.PostAsync(webhook, null))
             {
-                during.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable, "a named rate limit fails closed without Redis and the outage answers 503");
+                during.StatusCode.Should().Be(HttpStatusCode.NotFound, "the limiter counts in memory, so it still admits and the unknown id is not found");
             }
 
             factory.AssertStillServing();
