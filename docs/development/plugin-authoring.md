@@ -156,13 +156,14 @@ library, such as MQTTnet, and connects to the broker the owner types into its co
 that connection: like any raw socket it passes neither the host list nor the address check. A manifest that requests
 `mqtt.outbound` is refused as an unknown code.
 
-The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
-the instance id and the connection's role; for a native plugin, which has one copy, `ReplicaId` is the id of the replica
-that answered the instance's spec, its binding's home, which changes when the instance reloads, and an id derived from it stays unique because there is one copy),
-reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A connection that publishes a retained status topic
-with a will is opened only by the process that holds the instance's connection-ownership lease, so the dropped link of a
-second process does not mark the topic offline.
-[reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this way.
+The client carries what the host does not: a client id unique per replica (build it from
+`IPluginHostServices.ReplicaId`, the instance id and the connection's role; for a native plugin, which has one copy,
+`ReplicaId` is the id of the replica that answered the instance's spec at its start, which can change when the instance
+starts again, and an id derived from it stays unique because there is one copy), reconnects and resubscription, and TLS
+checked with `IHostTlsTrust`. A connection that publishes a retained status topic with a will is opened only by the
+process that holds the instance's connection-ownership lease, so the dropped link of a second process does not mark the
+topic offline. [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this
+way.
 
 A plugin build that still uses `IMqttEgress` is refused with `preflight_host_type_missing`: the pool refuses it when
 it describes the assembly, at the first use of the type on each pool process, and `reeve-plugindev validate` refuses it

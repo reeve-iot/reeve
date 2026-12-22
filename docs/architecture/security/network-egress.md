@@ -180,24 +180,34 @@ and serves the [pools](../plugins.md#the-connection-of-a-pool). It speaks SOCKS5
 username and password authentication only and never selects "no authentication", even when a client offers nothing else.
 Another command is answered `CommandNotSupported`.
 
-The user name is the binding's subject id (format `N`): the instance id, or the subject id of a type scope. The password
-is 32 random bytes, drawn at each start of the instance or open of the scope and kept in memory only. The backend opens
-the credentials before it creates the instance or opens the scope in the pool and sends them with the create or open
-request, together with the proxy's address, the connect timeout and the client's response buffer cap. A binding is sent
-the advertised host and the port of the listener: it dials that address, which the pool does not check and resolves
-itself when it is a name. A binding with an egress gate, on a host without the section, is refused before any
-credentials are made, with the code `egress_proxy_not_configured` and the text "The plugin type '{type}' uses network
-egress and runs in the pool '{pool}', but no egress proxy address is configured (Plugins:Pools:EgressProxy)."; a binding
-with no egress gate is sent no proxy settings. The assignment of such a type to the pool and the reload of an instance
-of it are refused with the same code before anything stops ([a move reports](../plugins.md#a-move-reports)). The
-credentials stop authenticating when the binding is unbound: the instance is disposed or its start fails or is
-cancelled, the scope is closed or its open fails or is cancelled, and when the replica's `Lost` is signalled, which on a
-lost connection or an abandoned replica is after the loss has been confirmed, and the connections opened with them
-are closed at that moment. A restart or an open draws a new password. The credentials are valid on the replica that
-holds the binding: another replica's proxy knows nothing of them. The password of a binding crosses the pools'
-network in clear, as SOCKS5 username and password authentication does, and so do every destination host name and port
-and the whole request and answer of a plain-HTTP target (TLS on the pool's gateway URL does not cover this port); it protects
-one binding and its allowlist, not the backend, and the port is to be reachable from the pools' network only ([known
+The user name is the subject id (format `N`): the instance id, or the subject id of a type scope. The two passwords
+differ:
+
+- **An instance.** The password is the pool id protected with ASP.NET data protection for that instance, so every
+  replica can check it, and it stays the same over a restart of the instance. A replica that gets it serves the instance
+  under the check of a host call: the instance is enabled, its type is not uninstalled and is assigned to the pool the
+  password names. Any failure is answered and logged as wrong credentials. The instance is sent no proxy address: the
+  pool asks for one at each request and takes the proxy of the live replica the instance's calls go to. While no replica
+  is live, the request fails and is not sent.
+- **A type scope.** The password is 32 random bytes, drawn at each open of the scope and kept in memory by the replica
+  that opened it, so it is valid at that replica only. The scope is sent that replica's proxy: the advertised host and
+  the port of the listener. The credentials stop authenticating when the scope is closed or its open fails or is
+  cancelled.
+
+The backend opens the credentials before it answers the spec of an instance or opens a scope in the pool, and sends them
+with the connect timeout and the client's response buffer cap. The pool does not check a proxy address and resolves a
+host name itself. When a scope ends, or when a replica drops the host services it keeps for an instance because its row,
+its grant or its assignment changed, the connections opened with the credentials at that replica are closed. A binding
+with an egress gate, on a host without the section, is refused before any credentials are made, with the code
+`egress_proxy_not_configured` and the text "The plugin type '{type}' uses network egress and runs in the pool '{pool}',
+but no egress proxy address is configured (Plugins:Pools:EgressProxy)."; a binding with no egress gate is sent no proxy
+settings. The assignment of such a type to the pool and the reload of an instance of it are refused with the same code
+before anything stops ([a move reports](../plugins.md#a-move-reports)).
+
+A password crosses the pools' network in clear, as SOCKS5 username and password authentication does, and so do every
+destination host name and port and the whole request and answer of a plain-HTTP target (TLS on the pool's gateway URL
+does not cover this port); it protects one instance or scope and its allowlist, not the backend, and the port is to be
+reachable from the pools' network only ([known
 limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client)).
 
 The section has three keys, which are set together or not at all: `Plugins:Pools:EgressProxy:ListenAddress`,
@@ -209,10 +219,10 @@ IP address literal of at most 253 characters, and a bracketed IPv6 literal such 
 invalid section stops the backend at start with a message that names the key, as every option of `Plugins:Pools` does. A
 bind that fails stops the start of the host with one message that names `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port`, the address and the socket error, and counts as a failed boot toward safe mode. A
-multi-replica host takes the section on every replica, each advertising its own address: a binding's credentials are valid
-on the replica that holds the binding only, so a pool is told the address of the replica the binding is bound at. A host
-without the section refuses a type whose effective grant includes `http.outbound` in such a pool
-(`egress_proxy_not_configured`). The options are read once, so a change needs a restart.
+multi-replica host takes the section on every replica, each advertising its own address, because a scope dials the
+replica that opened it and an instance any live one. A host without the section refuses a type whose effective grant
+includes `http.outbound` in such a pool (`egress_proxy_not_configured`). The options are read once, so a change needs a
+restart.
 
 A connection is judged in this order, and the first failure ends it:
 

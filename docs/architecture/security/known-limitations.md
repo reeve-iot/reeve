@@ -79,20 +79,22 @@ reaches any address the container reaches, and the backend sees nothing of it. M
 firewall around the backend container and around the pool containers.
 
 The unit of isolation is the pool process, not the instance or the scope. The backend authenticates the pool, not the
-binding, so a binding can name any binding of its pool on every `host.*` call. Within the grant of the binding it
-names, that includes reading its tokens and configuration, using its egress grant, taking its leases and setting its
-OAuth refresh context; it can also read the proxy credentials of every binding in the process from memory, so one
-binding can borrow another's egress and file certificate reports for it. The password
-crosses the pools' network in clear, because SOCKS5 username and password authentication is not encrypted, and it
-protects one binding and its allowlist, not the backend. Every destination host name and port and the whole request and
-answer of a plain-HTTP target cross that hop in clear too, and TLS on the pool's gateway URL does not cover the
-proxy's port. When that URL is `http` or `ws`, the session itself is unencrypted as well ([with the Manual
-provider](../../operations/plugin-pools.md#with-the-manual-provider)). Every native type assigned to a pool
-shares that pool's process; no configuration separates two pooled types of one pool from each other. See [the pool
-process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
+binding, so plugin code can name any instance and any binding of its pool on every `host.*` call. Within the grant of
+the one it names, that includes reading its tokens and configuration and using its egress grant; it can also read the proxy credentials of every binding in the process from memory,
+so one binding can borrow another's egress and file certificate reports for it. The password crosses the pools' network
+in clear, because SOCKS5 username and password authentication is not encrypted, and it protects one binding and its
+allowlist, not the backend. Every destination host name and port and the whole request and answer of a plain-HTTP target
+cross that hop in clear too, and TLS on the pool's gateway URL does not cover the proxy's port. When that URL is `http`
+or `ws`, the session itself is unencrypted as well ([with the Manual
+provider](../../operations/plugin-pools.md#with-the-manual-provider)). Every native type assigned to a pool shares that
+pool's process; no configuration separates two pooled types of one pool from each other. See [the pool process is the
+unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
-The proxy credentials are valid on the replica that holds the binding only. They are drawn at each start or scope
-open and kept in memory, and no other replica can check them, so a pool has to dial the proxy of the replica that holds the binding; presented to another replica's proxy, a credential is answered as wrong credentials.
+The proxy password of an instance is its pool id under ASP.NET data protection, which every replica can check and which
+does not change with a restart of the instance. A password that was read off the network therefore stays valid, at every
+replica, for as long as the instance is enabled and its type is assigned to that pool. The password of a type scope is
+random, held in memory by the replica that opened the scope and valid at that replica only; presented to another one it
+is answered as wrong credentials.
 
 Further consequences an operator should know:
 
@@ -586,13 +588,14 @@ These are not security boundaries, but an operator reading the figures they affe
   unpublished port that keeps the backend out runs on its side and is unavailable on the backend's: its types and
   instances fail, and `plugin.pool_not_connected` is raised once that has lasted two minutes
   ([what "not connected" means](../../operations/plugin-pools.md#what-not-connected-means)).
-- **Handles, uploads, egress connections and viewer sessions die with their binding's home replica.** What a binding
-  opens on its home replica (object-storage handles, uploads, egress connections, a viewer's WebRTC session) is held
-  there only, and a binding is not moved under a running instance. When the home replica restarts or leaves, the
-  instances homed on it are reloaded by a live replica and the plugin opens its handles, uploads and connections again.
-- **A backend replica that is replaced reloads its instances.** The instances whose host calls went to a replica that
-  left under another replica id are reloaded by a live replica (drain, stop, start), because a binding is not moved to
-  another replica under a running instance ([plugin pools](../../operations/plugin-pools.md#what-the-backend-does-with-a-pools-gateways)).
+- **Work that lives in one backend process ends with it.** A pooled instance belongs to no backend replica and keeps
+  running when one dies. A workflow run, a wizard step, a live camera view, an open object storage transfer and an open
+  egress connection belong to the replica that serves them: when it dies they end with an error, and nothing continues
+  them on another replica. A command whose answer was lost is reported as timed out, because the plugin may have carried
+  it out ([what an outage costs](../../operations/plugin-pools.md#what-an-outage-costs)).
+- **What a plugin reports while no backend answers is kept in memory only.** The pool keeps the newest state,
+  availability and description of each device, at most 2,000 reports per instance, and sends them when a replica answers
+  again. A button press or a ring in that time is lost, and so is everything kept when the pool process ends first.
 - **A pooled plugin's object reads hold whole objects in the backend's memory.** A read is served to the pool in
   chunks of 256 KiB, but the backend loads the whole object first. A pooled
   binding can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use,
