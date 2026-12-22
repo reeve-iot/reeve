@@ -371,7 +371,15 @@ internal sealed partial class WorkflowRunGrain(
                 break;
             case MachineRunStep.Stopped stopped:
                 var stopping = CloseAsync(Closure.Resend);
-                DeactivateOnIdle();
+                if (stop.Stopping)
+                {
+                    Move();
+                }
+                else
+                {
+                    DeactivateOnIdle();
+                }
+
                 HandOver(stopped.Undelivered, stopped.CancelPending, afterLost: false);
                 await stopping;
                 break;

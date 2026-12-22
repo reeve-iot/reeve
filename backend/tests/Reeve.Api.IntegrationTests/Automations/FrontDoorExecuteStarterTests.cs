@@ -1,3 +1,5 @@
+#pragma warning disable RWMACHINE001
+
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -45,16 +47,16 @@ public sealed class FrontDoorExecuteStarterTests : IDisposable
                 nodes = new object[]
                 {
                     new { id = "in", blockTypeId = "WorkflowInput", configuration = new { } },
-                    new { id = "wait", blockTypeId = "WaitForDuration", configuration = new { DurationMs = 1 } },
+                    new { id = "work", blockTypeId = "Expression", configuration = new { Expression = "expr:1 + 1" } },
                     new { id = "out", blockTypeId = "WorkflowOutput", configuration = new { } },
                 },
                 edges = new object[]
                 {
-                    new { id = "c0", sourceNodeId = "in", targetNodeId = "wait", mappings = new { } },
+                    new { id = "c0", sourceNodeId = "in", targetNodeId = "work", mappings = new { } },
                     new
                     {
                         id = "c1",
-                        sourceNodeId = "wait",
+                        sourceNodeId = "work",
                         targetNodeId = "out",
                         mappings = new { Number = new { type = "literal", literalValue = 7 } },
                     },

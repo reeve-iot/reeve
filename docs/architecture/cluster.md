@@ -281,7 +281,8 @@ for the execute endpoint. No start site uses it yet. A grain says only that a ru
 - A run that sleeps is waited through. A run that parks until something happens, on a trigger or on a recheck, answers
   parked, and goes on without the caller.
 - A silo that stops answers its callers to ask again and moves the grain to another silo, once no step of the run is
-  running or due. The stop does not wait for the run.
+  running or due. The stop does not wait for the run. The stopping silo can still end the caller's next ask, which the
+  caller then gets as a failed call.
 - When a waiting call fails, the row is read once. A finished run answers its outcome. Otherwise the caller gets
   `child_outcome_lost` (504 over HTTP): the run may still be going, so look it up in the history of the workflow and do
   not assume it did nothing. Nothing asks again.
