@@ -13,7 +13,7 @@ internal static class LongBackstopTriggerHost
     public static void Install(IServiceCollection services)
     {
         UnitKinds.Remove(services, kind => kind == TriggerHostOwnedUnit.Key);
-        services.AddReeveUnit<LongBackstopUnit>(TriggerHostOwnedUnit.Key, SafeModeCapability.NotInSafeMode);
+        services.AddReeveUnit<LongBackstopUnit>(TriggerHostOwnedUnit.Key);
     }
 
     internal sealed class LongBackstopUnit(TriggerSyncRunner runner) : IOwnedUnit

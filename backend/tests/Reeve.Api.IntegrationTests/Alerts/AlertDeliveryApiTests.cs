@@ -9,7 +9,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Alerts.Delivery;
+using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
@@ -104,7 +106,47 @@ public sealed class AlertDeliveryApiTests : IDisposable
     }
 
     [Fact]
-    public async Task An_instance_that_is_not_a_running_sink_cannot_be_newly_selected()
+    public async Task A_sink_that_was_seen_running_can_be_selected_while_it_is_down()
+    {
+        var sink = await factory.CreatePluginInstanceAsync("sink-type", "Restarting phone");
+        await SignInAsync("delivery-restarting");
+        using (var host = WithLiveSink(sink))
+        using (var live = host.CreateClient())
+            (await live.GetAsync("/api/alerts/delivery")).EnsureSuccessStatusCode();
+
+        var response = await client.PutAsJsonAsync("/api/alerts/delivery", new AlertDeliverySettingsDto("Error", [sink]));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = (await response.Content.ReadFromJsonAsync<AlertDeliveryResponse>())!;
+        body.AvailableSinks.Should().ContainSingle().Which.Should().Be(new AlertDeliverySinkDto(sink, "Restarting phone", false, false));
+    }
+
+    [Fact]
+    public async Task A_user_notification_that_failed_is_not_a_failed_alert_delivery()
+    {
+        var sink = await factory.CreatePluginInstanceAsync("sink-type", "Phone");
+        var user = await SignInAsync("delivery-user-failure");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            var notification = new UserNotificationRow { UserId = user, Title = "t", Message = "m", Level = "info" };
+            db.UserNotifications.Add(notification);
+            await db.SaveChangesAsync();
+            db.AlertDeliveryOutbox.Add(new AlertDeliveryOutboxRow
+            {
+                UserNotificationId = notification.Id, SinkInstanceId = sink, Title = "t", Message = "m", Level = "info",
+                State = "Failed", CompletedAtUtc = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var body = (await client.GetFromJsonAsync<AlertDeliveryResponse>("/api/alerts/delivery"))!;
+
+        body.LastFailureAtUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_instance_that_was_never_a_running_sink_cannot_be_newly_selected()
     {
         var notASink = await factory.CreatePluginInstanceAsync("not-a-sink", "Thermostat");
         await SignInAsync("delivery-not-a-sink");

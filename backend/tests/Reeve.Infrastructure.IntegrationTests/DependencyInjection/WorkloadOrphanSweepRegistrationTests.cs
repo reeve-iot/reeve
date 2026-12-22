@@ -7,7 +7,6 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Plugins.Workloads;
@@ -42,8 +41,6 @@ public sealed class WorkloadOrphanSweepRegistrationTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-
-        services.AddSingleton<ISafeModeState>(new NotSafeMode());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
@@ -116,15 +113,6 @@ public sealed class WorkloadOrphanSweepRegistrationTests
         options.Enabled.Should().BeTrue();
         options.Interval.Should().Be(TimeSpan.FromMinutes(5));
         options.MaxOrphansPerPass.Should().Be(5);
-    }
-
-    private sealed class NotSafeMode : ISafeModeState
-    {
-        public bool IsActive => false;
-
-        public string? Reason => null;
-
-        public bool IsAutoEngaged => false;
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

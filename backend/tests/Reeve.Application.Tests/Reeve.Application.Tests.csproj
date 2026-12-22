@@ -33,6 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\FixedFleetReports.cs" Link="Shared\FixedFleetReports.cs" />
     <Compile Include="..\Shared\Pools\FixedPoolAlertFacts.cs" Link="Shared\Pools\FixedPoolAlertFacts.cs" />
     <Compile Include="..\..\contracts-codegen\CanonicalModel.cs;..\..\contracts-codegen\FrontendEmitter.cs" LinkBase="ContractsCodegen" />
   </ItemGroup>

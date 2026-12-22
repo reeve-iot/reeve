@@ -10,8 +10,6 @@ public static class AlertDeliveryRetryPolicy
         TimeSpan.FromMinutes(30)
     ];
 
-    public static bool ShouldFail(int attempts) => attempts >= 5;
-
     public static TimeSpan BackoffForAttempt(int attempts)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(attempts, 1);

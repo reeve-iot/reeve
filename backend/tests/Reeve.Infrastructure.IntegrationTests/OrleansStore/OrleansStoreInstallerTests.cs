@@ -320,7 +320,6 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
 
         action.Should().Be(new OrleansStoreAction.Keep());
         (await TableExistsAsync("cluster.marker")).Should().BeTrue();
-        await Installer().VerifyAsync();
     }
 
     [Fact]
@@ -359,33 +358,5 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
         var action = await Installer().EnsureAsync(First);
 
         action.Should().Be(new OrleansStoreAction.Keep());
-    }
-
-    [Fact]
-    public async Task Verifying_an_empty_store_is_refused()
-    {
-        var verify = () => Installer().VerifyAsync(First);
-
-        await verify.Should().ThrowAsync<InvalidOperationException>().WithMessage("*none*");
-    }
-
-    [Fact]
-    public async Task Verifying_a_store_at_another_version_is_refused()
-    {
-        await Installer().EnsureAsync(First);
-
-        var verify = () => Installer().VerifyAsync(Second);
-
-        await verify.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{First.Value}*{Second.Value}*");
-    }
-
-    [Fact]
-    public async Task Verifying_an_installed_store_passes()
-    {
-        await Installer().EnsureAsync(First);
-
-        var verify = () => Installer().VerifyAsync(First);
-
-        await verify.Should().NotThrowAsync();
     }
 }

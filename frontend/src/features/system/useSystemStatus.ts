@@ -7,7 +7,7 @@ import { useAuthStore } from '../auth/authStore'
 
 const REFRESH_MS = 60_000
 
-export function useSystemStatus() {
+export function useSystemStatus(refreshMs = REFRESH_MS) {
   const user = useAuthStore((state) => state.user)
   const queryClient = useQueryClient()
   const enabled = !!user
@@ -15,12 +15,12 @@ export function useSystemStatus() {
     queryKey: queryKeys.systemStatus,
     queryFn: ({ signal }) => apiClient.system.getStatus(signal),
     enabled,
-    refetchInterval: REFRESH_MS,
+    refetchInterval: refreshMs,
   })
   useEffect(() => {
     if (!enabled) return undefined
     const refresh = () => { void queryClient.invalidateQueries({ queryKey: queryKeys.systemStatus }) }
-    return subscribeToAdminHub(['AlertsChanged', 'RecoveryStatusChanged'], refresh, refresh)
+    return subscribeToAdminHub(['AlertsChanged'], refresh, refresh)
   }, [queryClient, enabled])
   return query
 }

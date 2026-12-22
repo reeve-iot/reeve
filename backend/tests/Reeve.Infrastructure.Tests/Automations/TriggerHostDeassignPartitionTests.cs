@@ -50,7 +50,7 @@ public sealed class TriggerHostDeassignPartitionTests
     {
         await using var harness = await TriggerHarness.CreateAsync();
         var host = new ReeveUnit<TriggerHostOwnedUnit>(
-            new TriggerHostOwnedUnit(harness.Runner), new HeldUnitKinds(), TimeProvider.System, NullLogger<ReeveUnit<TriggerHostOwnedUnit>>.Instance);
+            new TriggerHostOwnedUnit(harness.Runner), TimeProvider.System, NullLogger<ReeveUnit<TriggerHostOwnedUnit>>.Instance);
         var context = new TestOwnedContext(TriggerHostOwnedUnit.Key);
         using var stop = new CancellationTokenSource();
 

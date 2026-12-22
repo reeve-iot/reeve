@@ -26,7 +26,7 @@ public static partial class ServiceCollectionExtensions
     private static void RegisterMatterBridge(IServiceCollection services)
     {
         services.AddReeveTenureUnit<Reeve.Infrastructure.Cluster.OwnedUnits.MatterBridgeLinkOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.MatterBridgeLinkOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+            Reeve.Infrastructure.Cluster.OwnedUnits.MatterBridgeLinkOwnedUnit.Key);
         services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeLinkGate>(sp =>
             sp.GetRequiredService<Reeve.Infrastructure.Cluster.OwnedUnits.MatterBridgeLinkOwnedUnit>());
         services.AddClusterAskHandler<Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeLinkAskHandler>(

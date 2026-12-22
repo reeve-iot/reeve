@@ -29,14 +29,7 @@ public static partial class ServiceCollectionExtensions
             .Bind(configuration.GetSection(DemoModeOptions.SectionName));
     }
 
-    private static void RegisterDatabaseStartup(IServiceCollection services, IConfiguration configuration)
-    {
-        services
-            .AddOptions<DatabaseStartupOptions>()
-            .Bind(configuration.GetSection(DatabaseStartupOptions.SectionName));
-    }
-
-    private static void RefuseMissingStartupSettings(IConfiguration configuration, bool migrateOnly)
+    private static void RefuseMissingStartupSettings(IConfiguration configuration)
     {
         var bootstrapAdminOptions = configuration.GetSection(BootstrapAdminOptions.SectionName).Get<BootstrapAdminOptions>();
         if (string.IsNullOrWhiteSpace(bootstrapAdminOptions?.InitialPassword))
@@ -49,14 +42,14 @@ public static partial class ServiceCollectionExtensions
             throw new InvalidOperationException("Connection string 'PrimaryDatabase' is not configured.");
         }
 
-        if (!migrateOnly && string.IsNullOrWhiteSpace(configuration[$"{JwtOptions.SectionName}:SigningKey"]))
+        if (string.IsNullOrWhiteSpace(configuration[$"{JwtOptions.SectionName}:SigningKey"]))
         {
             throw new InvalidOperationException("Authentication:Jwt:SigningKey must be configured.");
         }
 
         var oidcOptions = configuration.GetSection(OidcOptions.SectionName).Get<OidcOptions>() ?? new OidcOptions();
 
-        if (!migrateOnly && string.IsNullOrWhiteSpace(oidcOptions.StateSigningKey))
+        if (string.IsNullOrWhiteSpace(oidcOptions.StateSigningKey))
         {
             throw new InvalidOperationException("Authentication:Oidc:StateSigningKey must be configured.");
         }

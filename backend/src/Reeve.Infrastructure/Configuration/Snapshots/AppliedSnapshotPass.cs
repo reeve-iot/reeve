@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Configuration.Snapshots;
 
 internal sealed partial class AppliedSnapshotPass(
     IEnumerable<IAppliedSnapshotExecution> executions,
-    IReplicaRosterReader rosterReader,
+    IFleetReports fleetReports,
     Func<OwnedContext, AppliedSnapshotTransactionFactory> fence,
     ILogger<AppliedSnapshotPass> logger)
 {
@@ -26,10 +26,10 @@ internal sealed partial class AppliedSnapshotPass(
     {
         var begin = fence(owner);
         var heads = (await store.ReadHeadsAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(item => item.Feature, StringComparer.Ordinal);
-        var roster = await rosterReader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        var fleet = await fleetReports.ReadAsync(cancellationToken).ConfigureAwait(false);
         var features = executions.Keys
             .Concat(heads.Keys)
-            .Concat(AppliedSnapshotFleet.DeclaredFeatures(roster.Agreeing, roster.Reports))
+            .Concat(AppliedSnapshotFleet.DeclaredFeatures(fleet.Active, fleet.Reports))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -51,8 +51,8 @@ internal sealed partial class AppliedSnapshotPass(
     private async Task<AppliedSnapshotFleetView> ReadViewAsync(string feature, AppliedSnapshotStore store, CancellationToken cancellationToken)
     {
         var head = await store.ReadHeadAsync(feature, cancellationToken).ConfigureAwait(false);
-        var roster = await rosterReader.ReadAsync(cancellationToken).ConfigureAwait(false);
-        return new AppliedSnapshotFleetView(head, roster);
+        var fleet = await fleetReports.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return new AppliedSnapshotFleetView(head, fleet);
     }
 
     private async Task RunFeatureAsync(

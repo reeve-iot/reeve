@@ -31,7 +31,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Applications.IWorkloadApplicationService, Reeve.Infrastructure.Applications.WorkloadApplicationService>();
         services.AddSingleton<Reeve.Infrastructure.Applications.PluginPoolFollower>();
         services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+            Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key);
         services.AddScoped<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>();
     }
 
@@ -167,8 +167,7 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Workloads.Update.WorkloadUpdateReviewService>();
         services.AddScoped<Reeve.Infrastructure.Workloads.Update.IWorkloadAutoUpdateParkStore,
             Reeve.Infrastructure.Workloads.Update.WorkloadAutoUpdateParkStore>();
-        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollCensus>(sp =>
-            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollCensus>(sp, TimeProvider.System));
+        services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollCensus, Reeve.Infrastructure.Workloads.PluginRoll.PluginRollCensus>();
         services.AddScoped<Reeve.Application.Workloads.IWorkloadSessionResyncRequester, Reeve.Infrastructure.Workloads.Gateway.WorkloadSessionResyncRequester>();
 
         services.AddScoped<Reeve.Application.Workloads.IWorkloadSelfConfigService, Reeve.Infrastructure.Workloads.WorkloadSelfConfigService>();

@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
-using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.HealthChecks;
 
 namespace Reeve.Api.Registration;
@@ -23,11 +22,20 @@ internal static class HealthRegistration
                     return HealthCheckResult.Unhealthy("PrimaryDatabase connection string is not configured.");
                 }
 
-                await using var connection = new NpgsqlConnection(connectionString);
-                await connection.OpenAsync();
+                try
+                {
+                    await using var connection = new NpgsqlConnection(connectionString);
+                    await connection.OpenAsync();
+                    await using var command = new NpgsqlCommand("SELECT 1", connection);
+                    await command.ExecuteScalarAsync();
+                }
+                catch (Exception exception)
+                {
+                    return HealthCheckResult.Degraded($"PostgreSQL does not answer: {exception.Message}", exception);
+                }
 
                 return HealthCheckResult.Healthy("PostgreSQL connection established.");
-            }, tags: ["ready"])
+            }, tags: [DegradedTag])
             .AddAsyncCheck("postgresql-replica", async () =>
             {
                 var replicaConnectionString = configuration.GetConnectionString("ReplicaDatabase");
@@ -51,7 +59,7 @@ internal static class HealthRegistration
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
             .AddCheck<ResilientRedisHealthCheck>("redis", tags: [DegradedTag])
             .AddCheck<ObservationReplicationHealthCheck>("observation-replication", tags: [DegradedTag])
-            .AddSafeModeReadiness()
+            .AddCheck<HostRunningHealthCheck>(ReadinessResponse.HostCheck, tags: ["ready"])
             .AddReeveClusterReadiness(ReadinessResponse.ClusterCheck, ["ready"]);
     }
 
@@ -71,15 +79,11 @@ internal static class HealthRegistration
         {
             ResponseWriter = async (context, report) =>
             {
-                ReadinessResponse.MarkDetails(context, report);
-                var safeModeStateForHealth = context.RequestServices.GetRequiredService<ISafeModeState>();
                 var secretDiagnostics = context.RequestServices.GetRequiredService<Reeve.Infrastructure.Secrets.SecretDiagnosticsSnapshot>();
                 context.Response.ContentType = "application/json";
                 var response = HealthDetailsResponse.ForCaller(
                     report,
                     await HealthDetailsAccess.MayViewDetailAsync(context),
-                    safeModeStateForHealth.IsActive,
-                    safeModeStateForHealth.Reason,
                     secretDiagnostics.UnresolvedReferenceCount,
                     secretDiagnostics.UnresolvedReferencesAsOf);
                 await context.Response.WriteAsJsonAsync(response, response.GetType());

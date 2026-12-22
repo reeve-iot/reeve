@@ -49,34 +49,10 @@ public sealed class ReplicaRunningTests
         ReplicaRunning.RunningPeers(roster, "a").Should().Equal("b", "c", "f");
     }
 
-    private static readonly DateTimeOffset ReadAt = new(2026, 11, 12, 8, 0, 0, TimeSpan.Zero);
-
-    private static ClusterMemberStatus Ended(string state, TimeSpan agoAtRead, bool leaseValid = false) =>
-        Member("b", state, leaseValid) with { LeaseExpiresAt = ReadAt - agoAtRead };
-
-    [Fact]
-    public void A_fenced_row_whose_lease_ended_exactly_the_grace_ago_still_counts_for_agreement() =>
-        ReplicaRunning.CountsForAgreement(Ended("fenced", ReplicaRunning.FencedAgreementGrace), ReadAt).Should().BeTrue();
-
-    [Fact]
-    public void A_fenced_row_whose_lease_ended_a_millisecond_past_the_grace_does_not_count_for_agreement() =>
-        ReplicaRunning.CountsForAgreement(Ended("fenced", ReplicaRunning.FencedAgreementGrace + TimeSpan.FromMilliseconds(1)), ReadAt).Should().BeFalse();
-
     [Fact]
     public void An_old_fenced_row_still_reads_as_running() =>
-        ReplicaRunning.IsRunning(Ended("fenced", TimeSpan.FromHours(3))).Should().BeTrue();
-
-    [Theory]
-    [InlineData("joining", true, true)]
-    [InlineData("active", true, true)]
-    [InlineData("draining", true, false)]
-    [InlineData("active", false, false)]
-    [InlineData("joining", false, false)]
-    public void Only_a_running_row_counts_for_agreement_and_a_valid_lease_is_never_aged_out(string state, bool leaseValid, bool counts) =>
-        ReplicaRunning.CountsForAgreement(Ended(state, TimeSpan.FromHours(3), leaseValid), ReadAt).Should().Be(counts);
-
-    [Fact]
-    public void A_missing_row_does_not_count_for_agreement() => ReplicaRunning.CountsForAgreement(null, ReadAt).Should().BeFalse();
+        ReplicaRunning.IsRunning(
+            Member("b", "fenced", leaseValid: false) with { LeaseExpiresAt = DateTimeOffset.UnixEpoch - TimeSpan.FromHours(3) }).Should().BeTrue();
 
     internal static ClusterStatusRead Roster(params ClusterMemberStatus[] members) =>
         new() { ReadAt = DateTimeOffset.UnixEpoch, Members = members };

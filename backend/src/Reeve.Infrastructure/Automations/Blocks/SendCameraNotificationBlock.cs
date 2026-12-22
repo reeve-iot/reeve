@@ -141,9 +141,10 @@ public sealed class SendCameraNotificationBlockFactory : IWorkflowBlockFactory
 
     public string Description =>
         "Notifies the automation's owner about one camera detection, carrying the device, the event and the media " +
-        "kind as fields for a client to render. NO CLIENT RENDERS THEM YET, so today this shows the same text-only " +
-        "notification as Send Notification. The node fails when Title, Message or Device is missing or blank, when " +
-        "the event id is missing or malformed, when Media is anything other than snapshot or clip, and when the " +
+        "kind as fields. The web app shows the picture or clip; the Android app and the notification channels get the " +
+        "text only. The step succeeds once the notification is accepted for delivery, like Send Notification. It fails " +
+        "when Title, Message or Device is missing or blank, when the event id is missing or malformed, when Media is " +
+        "anything other than snapshot or clip, when the notification cannot be stored, and when the " +
         "device is not a camera with an active source; a camera you may not view fails with the usual access error. " +
         "The fields are attached whenever this camera's plugin declares it can serve that kind of media, which is " +
         "not proof the file still exists — the plugin's own retention may already have removed it.";

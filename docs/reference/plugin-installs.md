@@ -88,8 +88,8 @@ that left a static, a thread or a subscribed handler behind keeps that context a
 assembly stays loaded in the pool process — records gone, artifact gone, registry entry gone, code still running —
 until the pool process ends. The removal itself is durable across a restart on every replica that deleted the
 artifact: with no installation record, boot self-heal re-pulls nothing and the boot scan finds nothing to register. It
-is the running pool process that may still be holding the plugin, so restart the pool's container when a native
-plugin has to actually stop, which also empties the files directory where the pool keeps what it fetched.
+is the running pool process that may still be holding the plugin, so restart the pool, every replica of it, when
+a native plugin has to actually stop, which also empties the files directories where the pool keeps what it fetched.
 
 ### Auto-update and permissions are addressed by the type
 
@@ -212,8 +212,7 @@ When more than one instance of the type has workload rows, an intercepted type u
 cohort covering every workload-bearing instance. The selected instance is first and receives the submitted
 parameters; the others keep their stored parameters. Members apply and pass their health gates sequentially,
 and the shared plugin version commits only after every member passes. The host refuses a new instance of the
-type while the cohort is open, and refuses to start a cohort while any replica is on a build that cannot walk
-cohorts safely. Abandoning before the version commit rolls back all cohort members. The update view shows a
+type while the cohort is open. Abandoning before the version commit rolls back all cohort members. The update view shows a
 waiting member's `stage.params` Working detail, and its confirmation says the whole cohort will be rolled back.
 
 A halted roll never finishes, and an update at its roll cannot be abandoned, so while a roll is halted every refusal
@@ -271,7 +270,7 @@ these ways:
   rollout that was rolled back, abandoned or whose rollback failed gets the grant from before the update
   back, audited as `plugin.permissions.restored` with the outcome, and the workload consent is enforced again. A
   restore point with no rollout found for an hour is restored the same way, with outcome `NotObserved`. A rollout
-  still running is left for a later pass. A replica in safe mode does not run the job.
+  still running is left for a later pass.
 
 The settle locks the grant row (`FOR UPDATE`) and decides on what it reads under the lock, so an owner edit or a
 staging that commits first is what it judges. When the grant no longer holds what the staging wrote, the restore point is dropped and the grant kept; an owner edit drops the restore point
@@ -308,9 +307,7 @@ endpoints.
 | `artifact_digest_mismatch` | 422 | The bytes handed to the store do not hash to the digest the release declared | Install again. This compares only the downloaded bytes against the key they would be stored under; it says nothing about whether the backend keeps them intact |
 | `artifact_not_stored` | 422 | The write returned successfully, but reading the object back found nothing, or the wrong size | Check the object-storage backend's health, then install again |
 | `artifact_store_migrating` | 503 | An object-storage backend migration is running, and a migration blocks writes for as long as it runs | Wait for the migration to finish, then install again. Nothing is wrong with the plugin |
-| `host_builds_mixed` | 409 | A workload update was requested while live replicas report different host builds | Wait for the host rollout to finish, then install again |
 | `plugin_directory_not_writable` | 409 | The plugin folder of the replica that served the request, named in the detail, cannot be written; nothing was downloaded or installed | The detail carries the system's own error. On a full volume, free or add space. If no writable volume is mounted there with Docker Compose, mount a volume the application user can write and name its folder in `Plugins__CustomPluginsDirectory`. Then install again |
-| `host_membership_unconfirmed` | 503 | Live membership does not contain this replica, so install safety cannot be confirmed | Check cluster membership and retry after this replica appears |
 | `no_plugin_pool` | 409 | No plugin pool exists, so no plugin can be installed or updated | Deploy a pool in Settings > Plugins > Pools and make it the default, then install again |
 | `install_pool_required` | 409 | A native type with no placement was installed and no pool is the default, and the request names none | Name a pool in `poolId`, or make a pool the default in Settings > Plugins > Pools |
 | `install_pool_differs` | 409 | The request names a pool other than the one the native type already runs in | Leave `poolId` out: an update keeps the pool of the type. Move the type in Settings > Plugins > Pools |
@@ -322,9 +319,7 @@ clears when the switch finishes, and storage availability can recover when pool 
 The pool refusals above (`no_plugin_pool`, `install_pool_required`, `install_pool_differs`, `install_pool_unknown`) apply to
 an install and to an update, manual or automatic, and are decided before anything is installed. The request's optional
 `poolId` names the pool a type is placed in when it has no placement; without it the default pool takes the type.
-A type that already runs in a pool keeps it. The artifact-installation errors above are separate from workload update refusals: `host_builds_mixed`
-and `host_membership_unconfirmed` refuse before installation begins because the host state is
-uncertain or unconfigured.
+A type that already runs in a pool keeps it.
 
 ### Two size caps, and they are not the same setting
 
@@ -484,16 +479,11 @@ Directories already on disk are not swept at boot. A plugin's old directories st
 then cuts its history down to three in one pass. The version a replica replaced is the one it ran before the update, so a replica that boots straight onto the
 target, or runs nothing before, prunes nothing.
 
-## Recovery and boot behaviour
-
-Safe mode engages automatically after repeated failed boots, or from a startup flag. It skips all plugin loading,
-repository sync and workflow execution, so the host comes up with no plugins and the operator
-can disable the offending one from the Cluster tab of System status. The health endpoint reports safe mode and its
-reason. Safe mode cannot be toggled at runtime.
+## Boot behaviour
 
 Once a replica first serves, the boot pass records why an enabled instance cannot run in a pool and finishes; it starts no
-instance. The pools' supervisors start the instances when a serving replica sends them the set. The startup watchdog and
-`Hosting:StartupTimeoutSeconds` cover the hosted services' `StartAsync`, not the artifact restore or the instance starts, which begin after it.
+instance. The pools' supervisors start the instances when a serving replica sends them the set.
+`Hosting:StartupTimeoutSeconds` covers the hosted services' `StartAsync`, not the artifact restore or the instance starts, which begin after it.
 
 Installed artifacts live on per-replica storage, so a fresh replica starts empty. Boot self-heal
 restores every installed artifact at the head of the boot pass, after the hosted services have started and

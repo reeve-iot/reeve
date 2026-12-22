@@ -1,13 +1,9 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Alerts;
-using Reeve.Infrastructure.BabyMonitor;
-using Reeve.Infrastructure.Bootstrap;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Repositories;
-using Reeve.Infrastructure.Cluster.ReplicaStatus;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
-using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
 using Reeve.Infrastructure.Helpers;
@@ -26,13 +22,7 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         WorkflowJournalReconcileOwnedUnit.Key,
         HelperTimeTickOwnedUnit.Key,
         TriggerHostOwnedUnit.Key,
-        BabyMonitorEvaluatorOwnedUnit.Key,
         MatterBridgeLinkOwnedUnit.Key,
-        AlertMaintenanceJob.Key,
-        AlertDeliveryJob.Key,
-        ClusterWorkloadAlertJob.Key,
-        ReplicaStatusAlertJob.Key,
-        ReplicaIdConflictAlertJob.Key,
         ConfigFlowReconciliationJob.Key,
         PluginGrantRestoreJob.Key,
         TrustedKeysRevalidationJob.Key,
@@ -46,19 +36,18 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         var hosts = factory.Hosts;
         hosts.Should().HaveCount(3);
 
-        await Waits.UntilAsync(() => Moved.All(kind => Holders(hosts, kind) == 1), "every moved unit is held by one host");
+        await Waits.UntilAsync(() => UnitKinds.RunOnAnyOfAsync(hosts, Moved), "every moved unit is held by one host");
+        var before = await UnitKinds.OwnersAsync(factory.Services);
 
         for (var i = 0; i < 20; i++)
         {
+            var now = await UnitKinds.OwnersAsync(factory.Services);
             foreach (var kind in Moved)
             {
-                Holders(hosts, kind).Should().Be(1, $"{kind} runs on one host at a time");
+                now.Should().ContainKey(kind).WhoseValue.Should().Be(before[kind], $"{kind} stays in the one tenure it has");
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(250));
         }
     }
-
-    private static int Holders(IReadOnlyList<IServiceProvider> hosts, string kind) =>
-        hosts.Count(host => host.GetRequiredService<HeldUnitKinds>().Snapshot().Contains(kind));
 }

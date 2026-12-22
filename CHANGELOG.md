@@ -9,6 +9,18 @@ checked against.
 
 Added:
 
+- **One replica can be restarted by itself.** `POST /api/system/replicas/{id}/restart` with `{"confirm": true}`.
+- **Administrators can keep password sign-in while single sign-on is in use.**
+  `Authentication:Oidc:AdministratorPasswordSignIn` is off by default and read at start.
+- **The web app and the phone show the notifications missed while they were offline**, at most the newest 50.
+- **The phone rings once when the baby monitor has been broken for 5 minutes.** A switch on the phone turns it off.
+
+- **The Cluster tab of System status lists the background work**: each step with its last success, its next run and its
+  last error. A step that fails for more than an hour raises the alert `background.step_failing`
+  ([background steps](docs/operations/running-multiple-replicas.md#background-steps)).
+- **A discovery scan asks every running plugin that finds devices**, on whichever replica the scan runs.
+- **Webhook calls are deleted after 90 days.**
+
 - **`backend.environment` sets the backend's ASP.NET Core environment in the Helm chart.** The default stays `Production`
   ([Helm chart values](docs/operations/configuration.md#helm-chart-values)).
 
@@ -19,6 +31,46 @@ Fixed:
   or a 403.
 
 Upgrading:
+
+- **Stop every replica before this upgrade.** From this release a migration needs every replica stopped; a release
+  without one may replace the replicas one at a time. A build that has to migrate waits up to 2 minutes for the others to
+  stop, then exits and names them. An older build does not start on a newer database: going back is a restore.
+- **Safe mode, the start-up watchdog and the build window are gone**, with:
+  - the flags `--safe-mode`, `--cluster-floor`, `--roll-from-for-testing` and `--migrate-only`, and the Docker build
+    argument `REEVE_ROLL_FROM`;
+  - the settings `Bootstrap:MaxStartupSeconds`, `Bootstrap:AutoEngageThreshold`, `Bootstrap:WatchdogEnabled`,
+    `Database:Startup:RunMigrationsOnStartup` and the whole section `Coordination`;
+  - the routes `/api/admin/recovery/*` and `DELETE /api/system/replicas/{id}`, and `safeMode` and `safeModeReason` in
+    `/health/details`;
+  - the alerts `cluster.safe_mode`, `cluster.replica_id_conflict`, `cluster.boot_failing` and `cluster.start_refused`;
+  - the refusals `host_builds_mixed`, `host_membership_unconfirmed` and `storage_mixed_fleet`.
+- **A failed start exits with code 75** and gives its reason in the last `[start]` line of the log. Code 76 is gone; 78
+  stays for a refused managed configuration. `/health/ready` stays 200 while PostgreSQL or Redis is down, and
+  `Hosting:ShutdownTimeoutSeconds` defaults to 45.
+- **Notifications are stored before they are sent.** A notification step in an automation succeeds once the message is
+  stored, so its error branch no longer runs for a failed channel. A failed delivery is retried for 24 hours.
+- **Update the Frigate events plugin to a release that reports `camera.listening`, before the backend.** Otherwise baby-monitor profiles with sound classes show that
+  nobody listens, and phones ring once for it after 5 minutes. For fast sound alarms set Frigate's `max_not_heard` to 3
+  to 5 seconds.
+- **A baby-monitor alarm that is open during the upgrade is lost.** A camera whose plugin is disabled now shows as
+  offline in the baby monitor.
+- **The jobs `alert-delivery`, `alert-maintenance`, `cluster-workload-alert` and `replica-status-alert` are gone** from
+  the Cluster tab, and `BabyMonitor:EvaluatorTickMilliseconds` and `BabyMonitor:ProfileRefreshSeconds` are no longer read.
+
+- **Periodic work runs once in the home, as background steps.** A daily step has no fixed hour any more. These settings
+  are no longer read: `Plugins:SyncIntervalHours`, `Blueprints:SyncIntervalHours`, `Widgets:SyncIntervalHours`,
+  `Repositories:IndexSyncIntervalHours`, `Blueprints:ValidationHourOfDay`, `Onboarding:Session:SweepIntervalSeconds`,
+  `Plugins:OAuth:MaxTransientRefreshFailures`, `Plugins:OAuth:MinSecondsBetweenRefreshAttempts` and
+  `Database:ObjectStoragePool:MaxSize`. Repositories are synced 6 hours after a success and sooner after a failure.
+- **`Workloads:OrphanSweep:Interval` must be longer than zero**, or the start is refused. To switch the sweep off, set
+  `Workloads:OrphanSweep:Enabled` to `false`.
+- **A plugin's sign-in is renewed when the plugin asks for its token**, and once a week when nobody does.
+- **`POST /api/discovery/scan` and `POST /api/secrets/references/refresh` answer when the work is done**, and name the
+  reason when it failed.
+- **A switch of the object storage copies only after every replica has confirmed that it refuses writes.** A replica that
+  does not answer fails the switch. An interrupted copy starts again from the beginning. A switch that is open during the
+  upgrade may end as failed; start it again. Wait a minute after a switch before you purge the old storage.
+- **The tables `telemetry.integration_events` and `core.object_storage_migration_objects` are dropped.**
 
 - **A pool that runs fewer replicas than configured raises an alert.** `plugin.pool_degraded` (Warning) says "Pool
   'garage' runs 1 of 3 replicas." once the pool has had fewer active silos than its replica count for 2 minutes, and
@@ -38,7 +90,7 @@ Upgrading:
 - **A pool's supervisor and the backend react at once when a replica dies.** The supervisor starts the instances of a
   silo that the membership shows Dead, and a backend replica registers its host observer again and asks for an ensure
   when the pool's membership shows a silo gone, so failover no longer waits for the 30 s ensure
-  ([plugin pools](docs/operations/plugin-pools.md#stopping-a-replica)).
+  ([plugin pools](docs/operations/plugin-pools.md#when-a-replica-dies)).
 
 - **Instances move with a graceful stop of a pool replica.** The plugin instances and the host registry of a pool
   process that stops gracefully move to a surviving replica with their build, generation and drain, and the stopping
@@ -128,9 +180,9 @@ Upgrading:
     lease](docs/architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-in-the-pool)). A type that moves
     to another pool starts its instances there only after the pool it left reports them stopped, or is lost everywhere
     ([the move of a type](docs/architecture/plugins.md#a-type-moved-to-another-pool-waits-for-the-copy-it-left)).
-  - **Limits of this model.** A pool runs as one process, a long backend outage freezes a pool's membership, an
-    instance can briefly run twice during a membership change, and a revoked pool ends on its next call
-    ([known limitations](docs/architecture/security/known-limitations.md#operational-limitations)).
+  - **Limits of this model.** A long backend outage freezes a pool's membership, an instance can briefly run twice
+    during a membership change, and a revoked pool ends on its next call
+    ([known limitations](docs/architecture/security/known-limitations.md#pool-replicas)).
 
 - **Reeve SDK 1.12.0.** The host provides SDK 1.12.0, so a plugin whose manifest requires it installs. SDK 1.11.0 adds
   the `EvCharger` device type, members on channels and several new members of existing types; SDK 1.12.0 removes the

@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Orleans.Runtime;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
@@ -66,7 +65,6 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
         version.InformationalVersion.Returns("2.0.0");
         builder.Services.AddSingleton(version);
         builder.Services.AddSingleton(TimeProvider.System);
-        builder.Services.AddSingleton<ISafeModeState>(new SafeModeState(false, null));
         builder.Services.AddSingleton(cluster.Authority);
         builder.Services.Configure<OrleansDatabaseOptions>(options => options.ConnectionString = cluster.StoreConnectionString);
         builder.Services.AddSingleton<Witness>();

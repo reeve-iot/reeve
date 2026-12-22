@@ -50,21 +50,11 @@ public sealed class SessionOutageRegistrationTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        services.AddSingleton<Reeve.Application.Bootstrap.ISafeModeState>(new NotSafeMode());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.WithFixedBackendSilos();
         services.AddClusterCapture(configuration);
         return services;
-    }
-
-    private sealed class NotSafeMode : Reeve.Application.Bootstrap.ISafeModeState
-    {
-        public bool IsActive => false;
-
-        public string? Reason => null;
-
-        public bool IsAutoEngaged => false;
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

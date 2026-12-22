@@ -70,8 +70,6 @@ public sealed partial class ReeveDatabaseInitializer(
         await MigrateWorkloadsAsync(cancellationToken);
         await Reeve.Infrastructure.Plugins.PluginTypeIdStartupCheck.RunAsync(dbContext, workloadsDbContext, cancellationToken);
 
-        await EnsureReplicaBootStateTableAsync(cancellationToken);
-
         await EnsureReferenceDataAsync(cancellationToken);
         if (await EnsureBootstrapAdministratorAsync(cancellationToken) is { } createdAdministratorId)
         {
@@ -131,22 +129,6 @@ public sealed partial class ReeveDatabaseInitializer(
         }
     }
 
-    internal const string ReplicaBootStateTableSql = """
-        CREATE SCHEMA IF NOT EXISTS bootstrap;
-        CREATE TABLE IF NOT EXISTS bootstrap.replica_boot_state (
-            "ReplicaId" character varying(200) NOT NULL,
-            "ConsecutiveFailures" integer NOT NULL DEFAULT 0,
-            "LastSuccessfulBootUtc" timestamp with time zone NULL,
-            "LastFailureUtc" timestamp with time zone NULL,
-            "LastFailureReason" character varying(500) NULL,
-            "LastSeenLiveUtc" timestamp with time zone NULL,
-            CONSTRAINT "PK_replica_boot_state" PRIMARY KEY ("ReplicaId")
-        );
-        """;
-
-    private async Task EnsureReplicaBootStateTableAsync(CancellationToken cancellationToken) =>
-        await dbContext.Database.ExecuteSqlRawAsync(ReplicaBootStateTableSql, cancellationToken);
-
     private async Task<Guid?> EnsureBootstrapAdministratorAsync(CancellationToken cancellationToken)
     {
         var normalizedUserName = User.NormalizeUserName(bootstrapOptions.UserName);
@@ -191,7 +173,7 @@ public sealed partial class ReeveDatabaseInitializer(
         if (existingUser.Status != UserStatus.Active)
         {
             logger.LogWarning(
-                "The built-in administrator is {Status}, not Active. A safe-mode replica then admits only other administrators that have a password; see the upgrade notes.",
+                "The built-in administrator is {Status}, not Active, so it cannot sign in. Another administrator that has a password still can.",
                 existingUser.Status);
         }
 

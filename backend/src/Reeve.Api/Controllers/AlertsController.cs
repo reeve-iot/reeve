@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Auditing;
 using Reeve.Application.Alerts;
+using Reeve.Application.Notifications;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Reeve.Contracts;
 using Reeve.Domain.Alerts;
@@ -10,10 +11,8 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Alerts.Delivery;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.RuntimeSettings;
-using Reeve.PluginAbstractions;
 
 namespace Reeve.Api.Controllers;
 
@@ -28,7 +27,7 @@ public sealed class AlertsController(
     AlertActionService actions,
     ReeveDbContext db,
     IRuntimeSettingsStore runtimeSettings,
-    IPluginInstanceManager plugins,
+    INotificationSinkCatalog sinkCatalog,
     IAuditWriter auditWriter) : ReeveControllerBase
 {
     private const string InvalidAccessTokenMessage = "Invalid access token.";
@@ -59,12 +58,12 @@ public sealed class AlertsController(
             request.SinkInstanceIds.Distinct().Count() != request.SinkInstanceIds.Count)
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "sinkInstanceIds must contain at most 20 unique ids."));
 
-        var liveSinks = plugins.GetOutputPlugins().Where(pair => PluginCapabilities.Has<INotificationSink>(pair.Plugin)).Select(pair => pair.InstanceId).ToHashSet();
+        var known = (await sinkCatalog.ListAsync(cancellationToken)).Select(sink => sink.InstanceId).ToHashSet();
         var current = await AlertDeliverySettings.ReadAsync(db, cancellationToken);
         var existing = await AlertDeliverySinks.ExistingAsync(db, request.SinkInstanceIds, cancellationToken);
         var kept = request.SinkInstanceIds.Where(id => existing.Contains(id)).ToArray();
         if (request.SinkInstanceIds.Any(id => !existing.Contains(id) && !current.SinkInstanceIds.Contains(id)) ||
-            kept.Any(id => !liveSinks.Contains(id) && !current.SinkInstanceIds.Contains(id)))
+            kept.Any(id => !known.Contains(id) && !current.SinkInstanceIds.Contains(id)))
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Every sink must be a notification sink instance."));
 
         var settings = new AlertDeliverySettings(severity, kept);
@@ -97,17 +96,18 @@ public sealed class AlertsController(
     private async Task<AlertDeliveryResponse> BuildDeliveryResponseAsync(AlertDeliverySettings settings, CancellationToken ct)
     {
         var selectedIds = settings.SinkInstanceIds.ToHashSet();
-        var loaded = plugins.GetOutputPlugins().Where(pair => PluginCapabilities.Has<INotificationSink>(pair.Plugin)).Select(pair => pair.InstanceId).ToHashSet();
+        var known = (await sinkCatalog.ListAsync(ct)).ToDictionary(sink => sink.InstanceId, sink => sink.Running);
+        var listedIds = selectedIds.Union(known.Keys).ToList();
         var instances = await db.PluginInstances.AsNoTracking()
-            .Where(instance => selectedIds.Contains(instance.Id) || loaded.Contains(instance.Id))
+            .Where(instance => listedIds.Contains(instance.Id))
             .OrderBy(instance => instance.DisplayName)
             .ToListAsync(ct);
-        var sinks = instances.Select(instance => new AlertDeliverySinkDto(instance.Id, instance.DisplayName, loaded.Contains(instance.Id), false))
+        var sinks = instances.Select(instance => new AlertDeliverySinkDto(instance.Id, instance.DisplayName, known.GetValueOrDefault(instance.Id), false))
             .Concat(selectedIds.Except(instances.Select(instance => instance.Id))
                 .Select(id => new AlertDeliverySinkDto(id, id.ToString("D"), false, true)))
             .ToArray();
         var lastFailure = await db.AlertDeliveryOutbox.AsNoTracking()
-            .Where(row => row.State == "Failed" && row.CompletedAtUtc != null)
+            .Where(row => row.AlertId != null && row.State == "Failed" && row.CompletedAtUtc != null)
             .MaxAsync(row => row.CompletedAtUtc, ct);
         return new AlertDeliveryResponse(new AlertDeliverySettingsDto(settings.MinSeverity.ToString(), settings.SinkInstanceIds), sinks, lastFailure);
     }
