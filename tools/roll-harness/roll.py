@@ -378,7 +378,8 @@ class Run:
             (w["id"] for w in (s.call(r, "GET", "/api/workloads")[1] or {}).get("instances", [])
              if w.get("pluginTypeId") == POOL_APPLICATION_TYPE), None), 120)
         self.apply_pool(r)
-        log(f"the pool {POOL_ID} is hosted by {self.pool_host()}")
+        self.replica_of_pool_build()
+        log(f"the pool {POOL_ID} is connected on every replica")
 
     def apply_pool(self, replica: str) -> None:
         status, revealed = self.stack.call(replica, "POST", f"/api/workloads/{self.pool_workload_id}/artifacts/reveal?format=env")
@@ -395,14 +396,15 @@ class Run:
         if target is not None:
             self.apply_pool(next(r for r in REPLICAS if self.stack.images[r] == target))
 
-    def pool_host(self) -> str:
-        def hosted() -> str | None:
-            for pool in self.stack.call("backend", "GET", "/api/plugins/pools")[1] or []:
-                if pool.get("id") == POOL_ID and pool.get("connected") and pool.get("hostReplicaId") in REPLICA_IDS:
-                    replica = REPLICAS[REPLICA_IDS.index(pool["hostReplicaId"])]
-                    return replica if self.stack.images[replica] == self.pool_build else None
-            return None
-        return until("the pool to be hosted by a replica of its build", hosted, POOL_CONNECT_SECONDS, 3)
+    def pool_connected_on(self, replica: str) -> bool:
+        pools = self.stack.call_ok(replica, "GET", "/api/plugins/pools") or []
+        return any(pool.get("id") == POOL_ID and pool.get("connected") is True for pool in pools)
+
+    def replica_of_pool_build(self) -> str:
+        same_build = [replica for replica in REPLICAS if self.stack.images[replica] == self.pool_build]
+        for replica in same_build:
+            until(f"the pool to be connected on {replica}", lambda r=replica: self.pool_connected_on(r), POOL_CONNECT_SECONDS, 3)
+        return same_build[0]
 
     def baseline(self) -> None:
         s = self.stack
@@ -430,8 +432,8 @@ class Run:
             "pluginTypeId": SWITCH_PLUGIN, "displayName": "Roll switch", "isEnabled": True, "config": {}})
         if status not in (200, 201, 409):
             raise Fault(f"switch instance: {status} {body}")
-        host = self.pool_host()
-        until(f"the switch endpoint on {host}", lambda: s.call(host, "POST", f"/api/plugins/{SWITCH_PLUGIN}/switch", "OFF")[0] == 204, 180)
+        reporter = self.replica_of_pool_build()
+        until(f"the switch endpoint on {reporter}", lambda: s.call(reporter, "POST", f"/api/plugins/{SWITCH_PLUGIN}/switch", "OFF")[0] == 204, 180)
         self.device_id = until("the switch device", lambda: next(
             (d["id"] for d in s.call(r, "GET", DEVICES_PATH)[1] or [] if d.get("sourceId") == SWITCH_SOURCE), None), 180)
         status, body = s.call(r, "POST", "/api/workflows", {
@@ -578,15 +580,15 @@ class Run:
 
     def check4(self) -> tuple[bool, str]:
         s = self.stack
-        host = self.pool_host()
+        reporter = self.replica_of_pool_build()
         s.redis("EVAL", "for _,k in ipairs(redis.call('KEYS','holder-claim:fire:*')) do redis.call('DEL',k) end return 1", "0")
         for wanted, payload in ((False, "OFF"), (True, "ON")):
             if wanted:
                 time.sleep(TRIGGER_ARM_SECONDS)
                 before = self.executions()
-            status, body = s.call(host, "POST", f"/api/plugins/{SWITCH_PLUGIN}/switch", payload)
+            status, body = s.call(reporter, "POST", f"/api/plugins/{SWITCH_PLUGIN}/switch", payload)
             if status != 204:
-                return False, f"the switch report {payload} through the pool's host {host} answered {status} {str(body)[:200]}"
+                return False, f"the switch report {payload} through {reporter} answered {status} {str(body)[:200]}"
             try:
                 until(f"every replica to show the switch {payload}", lambda w=wanted: self.switch_seen(w) is None, 60, 1)
             except Fault:
@@ -597,7 +599,7 @@ class Run:
         keys = [k for k in s.redis("--scan", "--pattern", "holder-claim:fire:*").splitlines() if k]
         if runs != 1 or len(keys) != 1:
             return False, f"{runs} run(s) and {len(keys)} fire key(s) for one event"
-        return True, f"one run, one fire key (switch reported through {host})"
+        return True, f"one run, one fire key (switch reported through {reporter})"
 
     def check5(self, mixed: bool, leg: str, replica_pair: tuple[str, str]) -> tuple[bool, str]:
         repo = UPDATED_REPOSITORIES[leg]
@@ -913,6 +915,48 @@ def self_test_pool_follows_the_build(failures: list[str]) -> None:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def chosen_replica(sides: dict[str, str], connects_after: dict[str, int]) -> tuple[str | None, set[str], int]:
+    stack = Stack("t", UNUSED_WORKDIR, dict(sides))
+    run = Run(stack, {}, UNUSED_WORKDIR)
+    run.pool_build = "old"
+    asked: set[str] = set()
+    clock = [0.0]
+
+    def call(replica, method, path, body=None, **kwargs):
+        asked.add(replica)
+        connected = replica in connects_after and clock[0] >= connects_after[replica]
+        return 200, [{"id": "other", "connected": True}, {"id": POOL_ID, "connected": connected, "replicas": 1}]
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    stack.call = call
+    real_sleep, real_monotonic = time.sleep, time.monotonic
+    time.sleep, time.monotonic = sleep, lambda: clock[0]
+    try:
+        chosen = run.replica_of_pool_build()
+    except Fault:
+        chosen = None
+    finally:
+        time.sleep, time.monotonic = real_sleep, real_monotonic
+    return chosen, asked, int(clock[0])
+
+
+def self_test_replica_of_pool_build(failures: list[str]) -> None:
+    first, second, third = REPLICAS
+    chosen, asked, waited = chosen_replica({first: "old", second: "old", third: "new"}, {first: 0, second: 30, third: 0})
+    if chosen != first or asked != {first, second}:
+        failures.append(f"the fixture's call goes to {chosen} after asking {sorted(asked)}, wanted {first} after asking the pool's build only")
+    if waited < 30:
+        failures.append("the pool was taken as connected before every replica of its build was connected")
+    chosen, _, _ = chosen_replica({first: "new", second: "new", third: "old"}, {first: 0, second: 0, third: 30})
+    if chosen != third:
+        failures.append(f"the fixture's call goes to {chosen}, wanted {third}, the one replica left of the pool's build")
+    chosen, _, waited = chosen_replica({first: "new", second: "old", third: "old"}, {first: 0, second: 0})
+    if chosen is not None or waited < POOL_CONNECT_SECONDS:
+        failures.append(f"a pool that never connects on a replica of its build gave {chosen} after {waited}s")
+
+
 def self_test_fixture_release(failures: list[str]) -> None:
     work = tempfile.mkdtemp()
     assembly = "Roll.Switch.dll"
@@ -980,6 +1024,7 @@ def self_test() -> int:
     self_test_call_ok(failures)
     self_test_pool_environment(failures)
     self_test_pool_follows_the_build(failures)
+    self_test_replica_of_pool_build(failures)
     self_test_fixture_release(failures)
     for version, expected in (("1.0.0", True), ("1.0.1", True), ("1.0.2", False), ("1.1.0-rc.1", False), ("2.0.0+roll.3", False)):
         if accepts_unauthenticated_asks(version) != expected:

@@ -376,8 +376,10 @@ its workload as an operator of the Manual provider does: it reveals the pool's e
 not hold exactly one `REEVE_POOL_TOKEN` of the token's form, writes its variables to an environment file only its user
 can read, and starts the stack's `roll-pool` service with that file and the pool image of the build that rendered it.
 The pool keeps its build while any replica runs it. Once no replica does, the harness reveals the env artifact again on a
-replica of the build every replica runs and starts the pool on that build's image. Calls between two builds may fail, so
-the harness sends the fixture's endpoint call to a replica of the pool's build.
+replica of the build every replica runs and starts the pool on that build's image. Every replica is a client of the pool,
+but calls between two builds may fail
+([builds that meet in a pool](../architecture/plugins.md#builds-that-meet-in-a-pool)). The harness therefore waits until
+each replica of the pool's build lists the pool as connected, and sends the fixture's endpoint call to the first of them.
 
 The fixtures are native plugins in `tools/roll-harness/plugins/`, built against the SDK packages of
 `Directory.Packages.props`, declared with `reeve-plugindev declare` and pushed unsigned with `oras` to the stack's
