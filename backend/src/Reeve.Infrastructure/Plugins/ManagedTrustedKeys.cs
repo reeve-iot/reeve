@@ -52,8 +52,7 @@ public static partial class ManagedTrustedKeys
     public static IServiceCollection AddTrustedKeys(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSingleton<ITrustedKeysRevalidationLedger, RuntimeSettingsTrustedKeysRevalidationLedger>();
-        services.AddSingleton<ITrustedKeysRevalidationSignal>(sp => new TrustedKeysRevalidationSignal(
-            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IClusterBus>()));
+        services.AddSingleton<ITrustedKeysRevalidationSignal>(sp => new TrustedKeysRevalidationSignal(sp.GetRequiredService<IClusterBus>()));
         if (services.AddManagedSection(configuration, FeatureKeys.TrustedKeys, ManagedTrustedKeysOptions.SectionName))
         {
             services.AddManagedFeatureConfig(FeatureKeys.TrustedKeys, configuration, Binding);

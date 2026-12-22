@@ -1,197 +1,98 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins;
+using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Builds;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 
 namespace Reeve.Infrastructure.Plugins;
 
 internal sealed partial class InstalledSignatureRevalidation(
     ReeveDbContext db,
-    ITrustedKeysSource trustedKeysSource,
-    ILogger<PluginRepositoryService> logger,
-    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
-    PluginsOptions options)
+    IPluginBuilds builds,
+    IHostRuntimeVersion hostRuntime,
+    ILogger<InstalledSignatureRevalidation> logger) : IInstalledSignatureRevalidator
 {
-    internal bool TryEntryPathIn(string manifestJson, string targetDir, out string path)
+    public async Task<RevalidatedSignatures> RevalidateAsync(TrustedKeysConfig trusted, CancellationToken cancellationToken)
     {
-        path = Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, hostRuntime, targetDir).Entry
-            is Reeve.Application.Versioning.PluginEntry.Resolved resolved
-                ? resolved.EntryPath
-                : string.Empty;
-        return path.Length > 0;
-    }
-
-    internal string EntryPathIn(string manifestJson, string targetDir) =>
-        TryEntryPathIn(manifestJson, targetDir, out var path)
-            ? path
-            : throw new PluginInstallFailedException(PluginRepositoryService.InvalidManifestCode, "The plugin manifest names no usable entry.");
-
-    internal async Task<int> RevalidateInstalledSignaturesAsync(
-        PluginRepository repo,
-        CancellationToken cancellationToken,
-        TrustedKeysConfig? trustedKeys = null)
-    {
-        var versionDirs = ListVersionDirs(repo);
-        if (versionDirs.Length == 0) return 0;
-
-        var candidates = PluginSigningKeyResolver.Resolve(
-            repo.PublicKeyMlDsa65,
-            repo.SignedByIdentifier,
-            trustedKeys ?? await trustedKeysSource.ReadAsync(cancellationToken));
-
-        var installedVersions = await RetiredSignatureRelevance.InstalledVersionsAsync(db, repo.Id, cancellationToken);
-        var onDiskByType = await GroupOnDiskByTypeAsync(repo, versionDirs, installedVersions, cancellationToken);
-        if (onDiskByType.Count == 0) return 0;
-
-        var installations = await db.PluginInstallations
-            .Where(i => i.RepositoryId == repo.Id)
-            .ToListAsync(cancellationToken);
-
-        var updated = 0;
-        foreach (var (typeId, forType) in onDiskByType)
+        var total = new RevalidatedSignatures(0, 0);
+        foreach (var repository in await db.PluginRepositories.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false))
         {
-            var installation = PluginInstallationPrecedence.Pick(installations, typeId);
-            if (installation is not null && Revalidate(typeId, forType, installation, candidates))
-                updated++;
+            var revalidated = await RevalidateAsync(repository, trusted, cancellationToken).ConfigureAwait(false);
+            total = new RevalidatedSignatures(total.Changed + revalidated.Changed, total.Unopened + revalidated.Unopened);
         }
 
-        if (updated > 0) await db.SaveChangesAsync(cancellationToken);
-        return updated;
+        return total;
     }
 
-    private string[] ListVersionDirs(PluginRepository repo)
+    public async Task<RevalidatedSignatures> RevalidateAsync(
+        PluginRepository repository, TrustedKeysConfig trusted, CancellationToken cancellationToken)
     {
-        var repoRoot = Path.Combine(PluginRepositoryService.ResolveInstallRoot(options), repo.Id.ToString("D"));
-        try
+        var candidates = PluginSigningKeyResolver.ResolveForRepository(repository, trusted);
+        var installations = await db.PluginInstallations.AsNoTracking()
+            .Where(installation => installation.RepositoryId == repository.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var (changed, unopened) = (0, 0);
+        foreach (var installation in installations)
         {
-            return Directory.Exists(repoRoot) ? Directory.GetDirectories(repoRoot) : [];
+            try
+            {
+                if (await JudgeAsync(installation, candidates, cancellationToken).ConfigureAwait(false) is { } verdict
+                    && await RecordAsync(installation, verdict, cancellationToken).ConfigureAwait(false))
+                {
+                    changed++;
+                }
+            }
+            catch (PluginFilesUnreadableException exception)
+            {
+                unopened++;
+                LogKept(logger, installation.PluginTypeId, installation.InstalledVersion, exception.Message);
+            }
+            catch (PluginInstallFailedException exception)
+            {
+                LogKept(logger, installation.PluginTypeId, installation.InstalledVersion, exception.Message);
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            LogRevalidationRootUnreadable(logger, ex, repo.Id);
-            return [];
-        }
+
+        return new RevalidatedSignatures(changed, unopened);
     }
 
-    private async Task<Dictionary<string, List<OnDiskVersion>>> GroupOnDiskByTypeAsync(
-        PluginRepository repo, string[] versionDirs, IReadOnlySet<string> installedVersions, CancellationToken cancellationToken)
+    private async Task<SignatureVerificationResult?> JudgeAsync(
+        PluginInstallation installation, IReadOnlyList<SigningKeyCandidate> candidates, CancellationToken cancellationToken)
     {
-        var manifestByVersion = (await db.PluginRepositoryReleases.AsNoTracking()
-                .Where(r => r.RepositoryId == repo.Id)
-                .Select(r => new { r.Version, r.ManifestJson })
-                .ToListAsync(cancellationToken))
-            .GroupBy(r => r.Version, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First().ManifestJson, StringComparer.Ordinal);
-
-        var onDiskByType = new Dictionary<string, List<OnDiskVersion>>(StringComparer.Ordinal);
-        foreach (var dir in versionDirs)
+        if (PluginBuildRef.OfManifest(
+                installation.PluginTypeId, installation.ArtifactSha256, installation.RepositoryId, installation.InstalledVersion,
+                installation.ArtifactManifestJson, hostRuntime) is not { } reference)
         {
-            if (ReadOnDiskVersion(repo, dir, manifestByVersion, installedVersions) is not { } onDisk) continue;
-            if (!onDiskByType.TryGetValue(onDisk.Manifest.PluginTypeId, out var forType))
-                onDiskByType[onDisk.Manifest.PluginTypeId] = forType = [];
-            forType.Add(onDisk);
-        }
-
-        return onDiskByType;
-    }
-
-    private OnDiskVersion? ReadOnDiskVersion(PluginRepository repo, string dir, Dictionary<string, string> manifestByVersion, IReadOnlySet<string> installedVersions)
-    {
-        var version = Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        if (!manifestByVersion.TryGetValue(version, out var manifestJson)) return null;
-
-        ManifestDocument manifest;
-        try { manifest = PluginReleaseManifest.ParseManifest(manifestJson); }
-        catch (PluginInstallFailedException ex)
-        {
-            if (ex.Reason == Reeve.Application.Versioning.PluginManifestEra.SignatureRetiredCode)
-                logger.Log(
-                    RetiredSignatureRelevance.Matters(version, installedVersions, null) ? LogLevel.Warning : LogLevel.Debug,
-                    "Signing-key revalidation: version {Version} of repository {RepositoryId} is not revalidated ({Reason}); its signature verdict is left untouched. {Detail}",
-                    version, repo.Id, ex.Reason, ex.Message);
+            LogKept(logger, installation.PluginTypeId, installation.InstalledVersion, "Its installation record names no build this host can run.");
             return null;
         }
 
-        return string.IsNullOrWhiteSpace(manifest.PluginTypeId) ? null : new OnDiskVersion(version, dir, manifest, manifestJson);
+        var manifest = PluginReleaseManifest.ParseManifest(installation.ArtifactManifestJson!);
+        var build = await builds.OpenAsync(reference, cancellationToken).ConfigureAwait(false);
+        return PluginBuildVerifier.Revalidate(
+            installation.ArtifactManifestJson!, build.Directory, manifest.DllAssetName!, manifest.SignedBy, candidates);
     }
 
-    private bool Revalidate(
-        string typeId, List<OnDiskVersion> forType, PluginInstallation installation, IReadOnlyList<SigningKeyCandidate> candidates)
+    private async Task<bool> RecordAsync(
+        PluginInstallation judged, SignatureVerificationResult verdict, CancellationToken cancellationToken)
     {
-        var pinned = PickPinnedVersion(forType, installation.InstalledVersion);
-        if (pinned is null)
+        if (await db.PluginInstallations
+                .SingleOrDefaultAsync(row => row.Id == judged.Id && row.ArtifactSha256 == judged.ArtifactSha256, cancellationToken)
+                .ConfigureAwait(false) is not { } installation
+            || (verdict.Status == installation.SignatureStatus
+                && string.Equals(installation.VerifyingPublicKeyMlDsa65, verdict.VerifyingPublicKeyMlDsa65, StringComparison.Ordinal)))
         {
-            logger.LogWarning(
-                "Signing-key revalidation: '{PluginTypeId}' is pinned at version {Installed}, which this replica "
-                + "does not hold (on disk: [{OnDisk}]). Its signature verdict is left untouched, because the "
-                + "loader refuses that record too.",
-                typeId, installation.InstalledVersion, string.Join(", ", forType.Select(c => c.Version)));
             return false;
         }
 
-        var manifest = pinned.Manifest;
-        if (string.IsNullOrWhiteSpace(manifest.DllAssetName)) return false;
-
-        var result = manifest.Builds is not null
-            ? RevalidateBuilds(typeId, pinned, candidates)
-            : VerifyResolvedEntry(pinned, candidates);
-        if (result is null) return false;
-
-        if (result.Status == installation.SignatureStatus
-            && string.Equals(installation.VerifyingPublicKeyMlDsa65, result.VerifyingPublicKeyMlDsa65, StringComparison.Ordinal))
-            return false;
-
-        installation.SetSignature(result.Status, result.VerifyingPublicKeyMlDsa65);
+        installation.SetSignature(verdict.Status, verdict.VerifyingPublicKeyMlDsa65);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
 
-    private SignatureVerificationResult? RevalidateBuilds(
-        string typeId, OnDiskVersion pinned, IReadOnlyList<SigningKeyCandidate> candidates)
-    {
-        try
-        {
-            return PluginBuildVerifier.Revalidate(pinned.Json, pinned.Dir, pinned.Manifest.DllAssetName!, pinned.Manifest.SignedBy, candidates);
-        }
-        catch (PluginInstallFailedException ex)
-        {
-            logger.LogWarning(
-                "Signing-key revalidation: the builds of '{PluginTypeId}' cannot be judged ({Detail}); its signature verdict is left untouched.",
-                typeId, ex.Message);
-            return null;
-        }
-    }
-
-    private SignatureVerificationResult? VerifyResolvedEntry(OnDiskVersion pinned, IReadOnlyList<SigningKeyCandidate> candidates)
-    {
-        var resolved = Reeve.Application.Versioning.PluginEntryResolver.Resolve(pinned.Json, pinned.Dir, hostRuntime);
-        if (resolved.Entry is not Reeve.Application.Versioning.PluginEntry.Resolved selected) return null;
-        var dllPath = selected.EntryPath;
-        if (!File.Exists(dllPath)) return null;
-
-        return PluginSignatureVerifier.VerifyBuild(
-            dllPath, pinned.Json, selected.Build?.TargetFramework, resolved.Release.Signature, pinned.Manifest.SignedBy, candidates);
-    }
-
-    private static OnDiskVersion? PickPinnedVersion(List<OnDiskVersion> forType, string? installedVersion)
-    {
-        if (string.IsNullOrWhiteSpace(installedVersion))
-            return HighestVersion(forType);
-
-        return forType.Find(candidate => string.Equals(candidate.Version, installedVersion, StringComparison.Ordinal))
-            ?? forType.Find(candidate => string.Equals(candidate.Manifest.Version, installedVersion, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static OnDiskVersion HighestVersion(List<OnDiskVersion> forType)
-    {
-        var highest = forType[0];
-        foreach (var candidate in forType)
-            if (PluginRepositorySynchronizer.IsHigherVersion(candidate.Version, highest.Version)) highest = candidate;
-        return highest;
-    }
-
-    private sealed record OnDiskVersion(string Version, string Dir, ManifestDocument Manifest, string Json);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Signing-key revalidation: plugins root for repository {RepoId} is unreadable; skipping.")]
-    private static partial void LogRevalidationRootUnreadable(ILogger logger, Exception exception, Guid repoId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The signature of the plugin '{PluginTypeId}' {Version} was not checked again; its recorded verdict stays. {Reason}")]
+    private static partial void LogKept(ILogger logger, string pluginTypeId, string version, string reason);
 }

@@ -21,8 +21,7 @@ internal sealed class TrustedSigningKeyAdministration(
     IAuditWriter auditWriter,
     ISystemClock clock,
     ILogger<PluginRepositoryService> logger,
-    ITrustedKeysRevalidationSignal trustedKeysRevalidation,
-    InstalledSignatureRevalidation signatureRevalidation)
+    ITrustedKeysRevalidationSignal trustedKeysRevalidation)
 {
     public async Task<IReadOnlyCollection<TrustedSigningKeyDto>> ListTrustedSigningKeysAsync(
         Guid actorUserId, CancellationToken cancellationToken = default)
@@ -143,18 +142,7 @@ internal sealed class TrustedSigningKeyAdministration(
         {
             logger.LogWarning(
                 exception,
-                "Waking the trusted-keys revalidation job failed; its periodic check revalidates the stored signatures.");
+                "Announcing the change of the trusted signing keys failed; the plugin upkeep still checks the installed signatures again.");
         }
-    }
-
-    internal async Task<int> RevalidateAllInstalledSignaturesAsync(TrustedKeysConfig trustedKeys, CancellationToken cancellationToken)
-    {
-        var repos = await db.PluginRepositories.AsNoTracking().ToListAsync(cancellationToken);
-
-        var total = 0;
-        foreach (var repo in repos)
-            total += await signatureRevalidation.RevalidateInstalledSignaturesAsync(repo, cancellationToken, trustedKeys);
-
-        return total;
     }
 }

@@ -352,15 +352,13 @@ its files are removed, so a half-finished or hand-copied drop never runs; an unr
 boot. Directories already on disk are not swept at boot, because a boot cannot tell a replaced version from an
 old one.
 
-### Installed artifacts missing from the artifact store are stored by a leader-owned pass
+### An installed artifact missing from the artifact store is fetched when it is needed
 
-An installation record whose digest names an object no backend holds is repaired by one leader-owned pass that runs when
-its unit is assigned and every six hours. It obtains the artifact (from this replica's disk where the artifact is the
-entry asset, from the repository otherwise) and stores it; it is leader-owned because it downloads. The pass never
-rewrites a record: a record is never re-pointed, even where its release row names other bytes, because the record is the
-only witness of what was installed. A version move the orchestrator commits against a release row without a valid digest
-is refused, so a record never loses its snapshot at runtime. For an OCI plugin whose repository has been deleted no copy
-is possible, because the artifact is the layer blob and cannot be rebuilt from its extracted directory.
+A replica that opens a build whose object the store does not hold downloads the recorded release, checks it against the
+recorded digest and puts the object back. A record is never re-pointed, even where its release row names other bytes,
+because the record is the only witness of what was installed. A version move the orchestrator commits against a release row
+without a valid digest is refused, so a record never loses its snapshot at runtime. For an OCI plugin whose repository has
+been deleted no copy is possible, because the artifact is the layer blob and cannot be rebuilt from its extracted directory.
 
 ### An install reports one blocked outcome, and *Requires restart* only when a restart could help
 
@@ -4133,7 +4131,7 @@ updated together through `api/plugins/pools/update` ([updating the pools](../ope
 nothing is to update), and `POST` with each pool's `applicationId` and
 `requirementsFingerprint` starts it for `workloads.approve` as well (202 with the `cohortId`, 400 for a pool named twice,
 409 for a pool deployed or removed since the review, a stopped pool, a pending provider switch or a fingerprint that
-does not match). The cluster unit `plugin-pool-follower` starts the update itself when it widens nothing and the active replicas run one build. A pool's image
+does not match). The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) starts the update itself when it widens nothing and the active replicas run one build. A pool's image
 follows the backend's version at every reconcile, so the update is needed only when the built-in manifest changes. The audit entry of a delete and of a rotation is written in the same save as the change.
 
 ### A pool that is not connected raises one alert

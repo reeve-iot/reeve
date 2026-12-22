@@ -193,7 +193,7 @@ the running Reeve version, computed again at every reconcile. An update is neede
 version per type, so the update of the type `plugin-pool` is one cohort of every pool's application, never one pool on
 its own.
 
-The cluster unit `plugin-pool-follower` (one replica, not in safe mode) checks at its start and every minute. It does
+The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) (one replica, not in safe mode) checks every minute. It does
 nothing while the active replicas run different builds, so a replica of the older build never moves the pools back. A pool
 without workloads is left out of the update. With no
 update of the pools running, when every pool is enabled, its consent is in order and it has a requirements

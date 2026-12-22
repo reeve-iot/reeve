@@ -1609,8 +1609,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     internal static readonly IReadOnlySet<string> UnitsThisSuiteMustNotRun = new HashSet<string>(StringComparer.Ordinal)
     {
         Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOwnedUnit.Key,
-        Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit.Key,
-        Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key,
     };
 
     private sealed class NeverWinningLeaderElection : Reeve.Workloads.Abstractions.IWorkloadLeaderElection

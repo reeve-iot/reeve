@@ -57,8 +57,6 @@ public sealed class MovedUnitsTests(ClusterAcceptanceFactory factory)
         MediaPlanePathSweepJob.Key,
         DeviceHistoryOrphanSweepJob.Key,
         WorkloadStorageClassSeedJob.Key,
-        PluginGrantRestoreJob.Key,
-        TrustedKeysRevalidationJob.Key,
         DemoContentSeedRuns.Kind,
     ];
 

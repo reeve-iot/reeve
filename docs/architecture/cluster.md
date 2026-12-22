@@ -428,10 +428,10 @@ read `integration.trusted_signing_keys` on every call, so a trust or revoke reac
 replica that has not started serving can still verify an artifact it restores at boot. When the deployment declares
 `Managed:TrustedKeys`, the list is answered from the validated configuration snapshot instead and writes to it are refused.
 
-The `trusted-keys-revalidation` job revalidates the installed signatures on one replica when the hash of the effective
-lists differs from the one it last revalidated (runtime setting `plugins` / `trusted_keys_revalidated`). A key write through
-the API wakes it, locally and through the hint channel `trusted_keys_revalidation_requested`. A lost hint costs at most one
-30 s check. A pass that keeps failing on the same list is retried after a delay doubling from 30 s to 15 minutes.
+The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) checks the installed signatures again when the hash
+of the effective lists differs from the one of its last check (runtime setting `plugins` / `trusted_keys_revalidated`). A
+changed verdict is a change of the aggregate `plugin_type`. A key write also makes every replica forget the verdicts it kept
+from earlier starts, locally and through the hint channel `trusted_keys_revalidation_requested`.
 
 **Managed home.** When the deployment manages the home (`Managed:Home`), the `home` reconciler reads no rows and the record
 comes from the managed snapshot on every replica. A changed `TimeZoneId` reaches the next device-access check on each

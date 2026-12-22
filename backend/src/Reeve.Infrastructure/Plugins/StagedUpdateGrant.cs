@@ -28,6 +28,7 @@ internal static partial class StagedUpdateGrant
         IActivePluginUpdates updates,
         IDeploymentConsentStore consent,
         DateTimeOffset now,
+        TimeSpan unobservedLimit,
         CancellationToken cancellationToken)
     {
         if (grant.UpdateRestorePointJson is null) return new(StagedUpdateGrantSettlement.Pending, null, null);
@@ -44,7 +45,7 @@ internal static partial class StagedUpdateGrant
 
         var outcome = await updates.RolloutOutcomeAsync(grant.PluginTypeId, point.ToVersion, point.TakenAtUtc, cancellationToken);
         if (outcome?.State == PluginUpdateOutcomeState.InProgress
-            || (outcome is null && now - point.TakenAtUtc < UnobservedRolloutLimit))
+            || (outcome is null && now - point.TakenAtUtc < unobservedLimit))
             return new(StagedUpdateGrantSettlement.Pending, point.ToVersion, outcome?.State.ToString());
 
         if (outcome?.State == PluginUpdateOutcomeState.Completed)

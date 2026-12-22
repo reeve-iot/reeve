@@ -30,8 +30,6 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Applications.IApplicationConsentEnforcer, Reeve.Infrastructure.Applications.ApplicationConsentEnforcer>();
         services.AddScoped<Reeve.Infrastructure.Applications.IWorkloadApplicationService, Reeve.Infrastructure.Applications.WorkloadApplicationService>();
         services.AddSingleton<Reeve.Infrastructure.Applications.PluginPoolFollower>();
-        services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.PluginPoolFollowerOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
         services.AddScoped<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>();
     }
 

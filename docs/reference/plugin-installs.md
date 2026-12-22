@@ -265,13 +265,14 @@ these ways:
   back before it returns, and audits `plugin.permissions.restored` with outcome `not_staged`. When a rollout did
   start (the failure came after it, or another cohort member's intent runs), the restore point stays for the
   settle. A lost install lock is the exception: another install may own the grant by then, so it is left alone.
-- Ended without committing. The workload library has no completion callback, so the cluster job
-  `plugin-grant-restore` settles every restore point every 15 seconds, on one replica, independent of repository
+- Ended without committing. The workload library has no completion callback, so the
+  [plugin upkeep](#the-plugin-upkeep) settles every restore point every 15 seconds, independent of repository
   syncs. While any rollout of the plugin type is open, whatever its version, the restore point waits. Otherwise a
   rollout that was rolled back, abandoned or whose rollback failed gets the grant from before the update
   back, audited as `plugin.permissions.restored` with the outcome, and the workload consent is enforced again. A
-  restore point with no rollout found for an hour is restored the same way, with outcome `NotObserved`. A rollout
-  still running is left for a later pass. A replica in safe mode does not run the job.
+  restore point with no rollout found is restored the same way, with outcome `NotObserved`: when the upkeep ends the
+  operation that staged it, or after an hour when no operation of the type is open. A rollout still running is left for a
+  later pass.
 
 The settle locks the grant row (`FOR UPDATE`) and decides on what it reads under the lock, so an owner edit or a
 staging that commits first is what it judges. When the grant no longer holds what the staging wrote, the restore point is dropped and the grant kept; an owner edit drops the restore point
@@ -279,6 +280,34 @@ outright. The consented deployment profile the staging recorded is not restored 
 
 A rolled-back approved auto-update is restored like any other. The next pass retries the release from the
 restored grant and parks it again for the same anomalies, so it needs a new approval.
+
+## The plugin upkeep
+
+One [home singleton](../architecture/constraints.md#exactly-one-in-the-home-is-a-home-singleton) runs the upkeep of the
+installed plugins, on one replica at a time and never in safe mode. Each piece of work is logged and repeated on its own
+when it fails, and is cut off after two minutes.
+
+| Work | Every | What it does |
+|---|---|---|
+| Plugin operations | 15 seconds | Ends the open rows of `integration.plugin_operations` that no replica ends anymore, and settles the restore points of staged updates |
+| Consents after updates | 15 seconds | Enforces the workload consent of a type once after each update that ended within the last hour |
+| Installed signatures | 15 seconds | Checks the installed builds again when the trusted or revoked keys differ from those of the last check |
+| Held consents | Minute | Retries the workload consent of held plugin instances |
+| Plugin pools | Minute | Starts the pools' update when it widens nothing ([updating the pools](../operations/plugin-pools.md#updating-the-pools)) |
+
+An open operation ends in one of these ways:
+
+- **Its replica is gone or restarted.** The replica that began it is not among the active ones, or runs since a later time
+  than the operation, at two looks in a row. A staged grant goes back and the operation fails with the code `interrupted`:
+  "The server restarted during this operation. Nothing is half installed. Start it again." An uninstall says "Uninstall
+  it again." The type can be installed again at once. An operation of a replica that still runs is left to that replica.
+- **It waits for its containers.** When the containers' update ended, the operation is done, or it fails with the
+  update's own detail and the code `update_rolled_back`, `update_rollback_failed` or `update_abandoned`. When no update
+  of the containers exists, it ends as `interrupted`.
+
+The signature check opens each installed build and records the new verdict on its installation. A build that cannot be
+opened keeps its verdict, is named in the log and is checked again after 15 minutes; a changed list of keys is checked at
+once.
 
 ## Where an installed artifact lives
 
@@ -382,30 +411,10 @@ on that replica. A replica with no copy has the plugin unloaded until the versio
 
 ### Filling the store
 
-One single-owner pass, the `plugin-artifact-store` unit kind the cluster library places, runs when the unit is assigned and
-every six hours after. It is idempotent: a converged cluster costs one query
-and one metadata read per installed plugin. It never writes an installation record; it stores an artifact for a
-record that names a digest.
-
-The pass gives the cluster a copy of every artifact a record names and no backend holds.
-The bytes come from this replica's own disk when the artifact **is** the entry asset — which the
-recorded digest equalling the manifest's own identifies, the streaming arm's case — and from the
-repository otherwise, through the same verified download an install performs, into a staging directory
-that is deleted again. It never writes into the install root: a loaded plugin is running from those
-files. An OCI artifact is the layer blob and cannot be rebuilt from the directory it extracted to, so
-for an OCI plugin whose repository has been deleted there is no source and no copy is possible.
-
-The put happens under the install lock for that plugin identity, after re-reading that a record still
-names the digest — uninstall commits its record removal *before* it reclaims the object, so a put
-decided earlier would leave an object nothing reclaims again. The download runs outside
-that lock: retention waits for the same key, and holding it across a download would make a
-retention pass wait for the download.
-
-The signature gate does not run in this pass, and nothing is loaded from what it stores. The bytes
-are hashed against the digest the record names — on the streaming arm twice, since the download verifies
-that digest too — and every read of a stored copy re-runs the gate before anything is registered. A
-release row that no longer names the recorded digest is skipped rather than stored, so the pass cannot
-introduce bytes the install did not verify.
+The install puts the artifact into the store. A replica that needs an artifact the store does not hold, or whose object
+does not hash to its digest, downloads the recorded release again, checks it against the recorded digest and puts the
+object back. An OCI artifact is the layer blob, so for an OCI plugin whose repository has been deleted no new copy is
+possible.
 
 ### What an uninstall reclaims
 
@@ -602,7 +611,7 @@ A `Reeve.Plugins.*.dll` without a manifest is not a typed install and is left to
 A recorded uninstall is positive evidence. The operator uninstall opens a row of kind *Uninstall* in
 `integration.plugin_operations` before it removes the installation rows, and closes it as done or as failed with a
 reason. While an install, update or uninstall of the type is open, a further uninstall answers `409` with the reason
-`install_in_progress`. A replica's recovery
+`install_in_progress`; the [plugin upkeep](#the-plugin-upkeep) ends an operation its replica can no longer end. A replica's recovery
 pass considers only a loaded registration whose manifest is under the reportable install root and
 whose type has an uninstall operation but no installation row. The plugin_type generation hands every such type to the
 sweep, and the sweep re-reads the operation and the installation rows under the locks before it deletes. A failed read changes nothing. If the install root

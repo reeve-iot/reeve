@@ -1,231 +1,183 @@
+using System.Formats.Tar;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using NSubstitute;
-using Reeve.Application.Abstractions;
-using Reeve.Application.Auditing;
-using Reeve.Application.Authorization;
 using Reeve.Application.Plugins;
-using Reeve.Application.Repositories;
+using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster.Mutex;
-using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Providers;
-using Reeve.Infrastructure.Repositories;
-using Xunit;
+using Reeve.Infrastructure.Plugins.Builds;
+using Reeve.Infrastructure.Plugins.Pools.Files;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginPackaging;
+using Reeve.Plugins.Testing;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginEntrySignatureRevalidationTests
+public sealed class PluginEntrySignatureRevalidationTests : IAsyncLifetime
 {
-    [Fact]
-    public async Task Sweep_updates_resolved_flat_entry_and_leaves_newer_runtime_refusal_untouched()
+    private const string Dll = "Plugin.dll";
+    private static readonly int RuntimeMajor = HostRuntimeVersion.Current.Major;
+
+    private readonly TestPluginArtifactStore store = new();
+    private readonly MLDsa key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
+    private readonly PluginRepository repository;
+    private readonly ServiceProvider services;
+    private readonly PluginBuilds builds;
+    private ReeveDbContext db = null!;
+
+    public PluginEntrySignatureRevalidationTests()
     {
-        var db = await TestDbContextFactory.CreateAsync();
         var repositoryId = Guid.NewGuid();
-        var root = Path.Combine(Path.GetTempPath(), "reeve-revalidate-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        var runtimeMajor = Reeve.Application.Versioning.HostRuntimeVersion.Current.Major;
-        try
-        {
-            db.PluginRepositories.Add(new PluginRepository(repositoryId, $"registry.example/revalidate-{repositoryId:N}",
-                "Revalidate", null, true, PluginRepositoryProvider.Oci, Guid.NewGuid(), DateTimeOffset.UnixEpoch));
-            AddInstall(db, repositoryId, root, "accepted", "1.0.0", "Accepted.dll", null);
-            AddInstall(db, repositoryId, root, "future", "2.0.0", "Future.dll",
-                $".NETCoreApp,Version=v{runtimeMajor + 1}.0");
-            await db.SaveChangesAsync();
+        repository = new PluginRepository(repositoryId, $"registry.example/revalidate-{repositoryId:N}",
+            "Revalidate", null, true, PluginRepositoryProvider.Oci, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        repository.SetSigningKey(Convert.ToBase64String(key.ExportMLDsaPublicKey()), null);
+        services = new ServiceCollection()
+            .AddScoped<IPluginArtifactStore>(_ => store)
+            .AddScoped<IRecordedRelease, NoRelease>()
+            .BuildServiceProvider();
+        builds = new PluginBuilds(
+            services.GetRequiredService<IServiceScopeFactory>(),
+            new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
+            new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache()),
+            Options.Create(new PluginsOptions()),
+            TimeProvider.System,
+            NullLogger<PluginBuilds>.Instance);
+    }
 
-            var service = CreateService(db, root, runtimeMajor);
+    public async ValueTask InitializeAsync()
+    {
+        db = await TestDbContextFactory.CreateAsync();
+        db.PluginRepositories.Add(repository);
+        await db.SaveChangesAsync();
+    }
 
-            var changed = await service.RevalidateInstalledSignaturesAsync(
-                await db.PluginRepositories.SingleAsync(), CancellationToken.None, TrustedKeysConfig.Empty);
-
-            changed.Should().Be(1);
-            db.ChangeTracker.Clear();
-            var statuses = await db.PluginInstallations.AsNoTracking().ToDictionaryAsync(row => row.PluginTypeId, row => row.SignatureStatus);
-            statuses["accepted"].Should().Be(SignatureStatus.Unsigned);
-            statuses["future"].Should().Be(SignatureStatus.Verified);
-        }
-        finally
-        {
-            await db.DisposeAsync();
-            Directory.Delete(root, recursive: true);
-        }
+    public async ValueTask DisposeAsync()
+    {
+        await db.DisposeAsync();
+        builds.Dispose();
+        await services.DisposeAsync();
+        key.Dispose();
     }
 
     [Fact]
-    public async Task Sweep_records_failed_for_a_list_layer_whose_build_was_replaced_after_install_and_verified_for_an_intact_one()
+    public async Task Every_installed_build_that_opens_is_judged_against_the_keys_and_the_others_keep_their_status()
     {
-        var db = await TestDbContextFactory.CreateAsync();
-        var repositoryId = Guid.NewGuid();
-        var root = Path.Combine(Path.GetTempPath(), "reeve-revalidate-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        var runtimeMajor = Reeve.Application.Versioning.HostRuntimeVersion.Current.Major;
-        using var key = System.Security.Cryptography.MLDsa.GenerateKey(System.Security.Cryptography.MLDsaAlgorithm.MLDsa65);
-        var publicKey = Convert.ToBase64String(key.ExportMLDsaPublicKey());
+        await InstallAsync("intact", RuntimeMajor);
+        await InstallAsync("enlarged", RuntimeMajor, addedAfterSigning: "net" + RuntimeMajor + ".0/Extra.dll");
+        await InstallAsync("future", RuntimeMajor + 1);
+        await store.DeleteAsync(await InstallAsync("lost", RuntimeMajor));
+        await InstallFlatAsync("flat");
+
+        var revalidated = await RevalidateAsync();
+
+        revalidated.Should().Be(new RevalidatedSignatures(Changed: 3, Unopened: 1));
+        db.ChangeTracker.Clear();
+        (await db.PluginInstallations.AsNoTracking().ToDictionaryAsync(row => row.PluginTypeId, row => row.SignatureStatus))
+            .Should().BeEquivalentTo(new Dictionary<string, SignatureStatus>
+            {
+                ["intact"] = SignatureStatus.Verified,
+                ["enlarged"] = SignatureStatus.VerificationFailed,
+                ["future"] = SignatureStatus.Unknown,
+                ["lost"] = SignatureStatus.Unknown,
+                ["flat"] = SignatureStatus.Unsigned,
+            });
+        (await RevalidateAsync()).Changed.Should().Be(0);
+    }
+
+    private Task<RevalidatedSignatures> RevalidateAsync() =>
+        new InstalledSignatureRevalidation(db, builds, HostRuntimeVersion.Current, NullLogger<InstalledSignatureRevalidation>.Instance)
+            .RevalidateAsync(TrustedKeysConfig.Empty, CancellationToken.None);
+
+    private async Task<string> InstallAsync(string typeId, int major, string? addedAfterSigning = null)
+    {
+        var framework = $"net{major}.0";
+        var assembly = ManagedAssembly(typeId, major);
+        var unsigned = $$"""{"pluginTypeId":"{{typeId}}","version":"1.0.0","displayName":"{{typeId}}","dllAssetName":"{{Dll}}","builds":[{"targetFramework":"{{framework}}","sha256":"{{Sha256(assembly)}}","minSdkVersion":"1.4.0"}]}""";
+        var manifest = JsonNode.Parse(unsigned)!.AsObject();
+        manifest["builds"]![0]!["signature"] = Sign(unsigned, framework, assembly);
+        List<(string, byte[])> files = [($"{framework}/{Dll}", assembly)];
+        if (addedAfterSigning is not null)
+        {
+            files.Add((addedAfterSigning, ManagedAssembly("Added", major)));
+        }
+
+        return await RecordAsync(typeId, manifest.ToJsonString(), Tar(files));
+    }
+
+    private Task<string> InstallFlatAsync(string typeId)
+    {
+        var assembly = ManagedAssembly(typeId, RuntimeMajor);
+        return RecordAsync(
+            typeId,
+            $$"""{"pluginTypeId":"{{typeId}}","version":"1.0.0","displayName":"{{typeId}}","sha256":"{{Sha256(assembly)}}","minSdkVersion":"1.4.0","dllAssetName":"{{Dll}}"}""",
+            assembly);
+    }
+
+    private async Task<string> RecordAsync(string typeId, string manifest, byte[] artifact)
+    {
+        await store.PutAsync(Sha256(artifact), artifact);
+        var installation = new PluginInstallation(repository.Id, typeId, "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        installation.SetArtifactSnapshot(Sha256(artifact), manifest);
+        db.PluginInstallations.Add(installation);
+        await db.SaveChangesAsync();
+        return Sha256(artifact);
+    }
+
+    private string Sign(string manifest, string framework, byte[] assembly)
+    {
+        var directory = Directory.CreateTempSubdirectory("reeve-signed-build-");
         try
         {
-            var repo = new PluginRepository(repositoryId, $"registry.example/revalidate-{repositoryId:N}",
-                "Revalidate", null, true, PluginRepositoryProvider.Oci, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
-            repo.SetSigningKey(publicKey, null);
-            db.PluginRepositories.Add(repo);
-            AddListInstall(db, repositoryId, root, "intact", "1.0.0", runtimeMajor, key, tamper: false);
-            AddListInstall(db, repositoryId, root, "tampered", "2.0.0", runtimeMajor, key, tamper: true);
-            await db.SaveChangesAsync();
-
-            var service = CreateService(db, root, runtimeMajor);
-
-            await service.RevalidateInstalledSignaturesAsync(await db.PluginRepositories.SingleAsync(), CancellationToken.None, TrustedKeysConfig.Empty);
-
-            db.ChangeTracker.Clear();
-            var statuses = await db.PluginInstallations.AsNoTracking().ToDictionaryAsync(row => row.PluginTypeId, row => row.SignatureStatus);
-            statuses["intact"].Should().Be(SignatureStatus.Verified);
-            statuses["tampered"].Should().Be(SignatureStatus.VerificationFailed);
+            File.WriteAllBytes(Path.Combine(directory.FullName, Dll), assembly);
+            return Convert.ToBase64String(key.SignData(PluginBuildDigest.Payload(
+                PluginBuildDigest.Compute(directory.FullName, Dll).Digest, PluginManifestDigest.Compute(manifest, framework))));
         }
         finally
         {
-            await db.DisposeAsync();
-            Directory.Delete(root, recursive: true);
+            directory.Delete(recursive: true);
         }
+    }
+
+    private static string Sha256(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
+
+    private static byte[] Tar(IEnumerable<(string Path, byte[] Content)> files)
+    {
+        using var output = new MemoryStream();
+        using (var writer = new TarWriter(output, leaveOpen: true))
+        {
+            foreach (var (path, content) in files)
+            {
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, path) { DataStream = new MemoryStream(content, writable: false) });
+            }
+        }
+
+        return output.ToArray();
     }
 
     private static byte[] ManagedAssembly(string name, int major)
     {
-        var builder = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName(name), typeof(object).Assembly);
-        var constructor = typeof(System.Runtime.Versioning.TargetFrameworkAttribute).GetConstructor([typeof(string)])!;
-        builder.SetCustomAttribute(new System.Reflection.Emit.CustomAttributeBuilder(constructor, [$".NETCoreApp,Version=v{major}.0"]));
+        var builder = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+        builder.SetCustomAttribute(new CustomAttributeBuilder(
+            typeof(TargetFrameworkAttribute).GetConstructor([typeof(string)])!, [$".NETCoreApp,Version=v{major}.0"]));
         builder.DefineDynamicModule("main");
         using var stream = new MemoryStream();
         builder.Save(stream);
         return stream.ToArray();
     }
 
-    private static void AddListInstall(
-        ReeveDbContext db, Guid repositoryId, string root, string typeId, string version, int runtimeMajor,
-        System.Security.Cryptography.MLDsa key, bool tamper)
+    private sealed class NoRelease : IRecordedRelease
     {
-        var installDir = Path.Combine(root, repositoryId.ToString("D"), version);
-        var builds = new List<string>();
-        foreach (var major in new[] { runtimeMajor - 1, runtimeMajor })
-        {
-            var bytes = ManagedAssembly(typeId, major);
-            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
-            builds.Add($"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{hash}\",\"minSdkVersion\":\"1.4.0\"}}");
-            Directory.CreateDirectory(Path.Combine(installDir, $"net{major}.0"));
-            File.WriteAllBytes(Path.Combine(installDir, $"net{major}.0", "Plugin.dll"), bytes);
-        }
-
-        var unsigned = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","dllAssetName":"Plugin.dll","builds":[{{string.Join(",", builds)}}]}""";
-        var manifestNode = System.Text.Json.Nodes.JsonNode.Parse(unsigned)!.AsObject();
-        for (var i = 0; i < 2; i++)
-        {
-            var framework = $"net{(i == 0 ? runtimeMajor - 1 : runtimeMajor)}.0";
-            var payload = Reeve.PluginPackaging.PluginBuildDigest.Payload(
-                Reeve.PluginPackaging.PluginBuildDigest.Compute(Path.Combine(installDir, framework), "Plugin.dll").Digest,
-                Reeve.PluginPackaging.PluginManifestDigest.Compute(unsigned, framework));
-            manifestNode["builds"]![i]!["signature"] = Convert.ToBase64String(key.SignData(payload));
-        }
-
-        if (tamper)
-            File.WriteAllBytes(Path.Combine(installDir, $"net{runtimeMajor}.0", "Plugin.dll"), ManagedAssembly("Replaced", runtimeMajor));
-
-        var manifest = manifestNode.ToJsonString();
-        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repositoryId, version, DateTimeOffset.UnixEpoch, manifest,
-            $"registry.example/revalidate:{version}", new string('a', 64), false, DateTimeOffset.UnixEpoch));
-        var installation = new PluginInstallation(repositoryId, typeId, version, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
-        installation.SetSignature(SignatureStatus.Unknown, null);
-        db.PluginInstallations.Add(installation);
-    }
-
-    private static void AddInstall(
-        ReeveDbContext db, Guid repositoryId, string root, string typeId, string version, string dllName,
-        string? targetFramework)
-    {
-        var installDir = Path.Combine(root, repositoryId.ToString("D"), version);
-        Directory.CreateDirectory(installDir);
-        if (targetFramework is null)
-        {
-            File.Copy(typeof(PluginRepositoryService).Assembly.Location, Path.Combine(installDir, dllName));
-        }
-        else
-        {
-            var builder = new System.Reflection.Emit.PersistedAssemblyBuilder(
-                new System.Reflection.AssemblyName("FuturePlugin"), typeof(object).Assembly);
-            var constructor = typeof(System.Runtime.Versioning.TargetFrameworkAttribute).GetConstructor([typeof(string)])!;
-            builder.SetCustomAttribute(new System.Reflection.Emit.CustomAttributeBuilder(constructor, [targetFramework]));
-            builder.DefineDynamicModule("main");
-            using var stream = File.Create(Path.Combine(installDir, dllName));
-            builder.Save(stream);
-        }
-
-        var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.Combine(installDir, dllName)))).ToLowerInvariant();
-        var manifest = $$"""{"pluginTypeId":"{{typeId}}","version":"{{version}}","displayName":"{{typeId}}","sha256":"{{sha256}}","minSdkVersion":"{{DeclaredManifests.MinSdkVersion}}","dllAssetName":"{{dllName}}"}""";
-        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repositoryId, version, DateTimeOffset.UnixEpoch, manifest,
-            $"registry.example/revalidate:{version}", new string('a', 64), false, DateTimeOffset.UnixEpoch));
-        var installation = new PluginInstallation(repositoryId, typeId, version, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
-        installation.SetSignature(SignatureStatus.Verified, "prior-key");
-        db.PluginInstallations.Add(installation);
-    }
-
-    private static PluginRepositoryService CreateService(ReeveDbContext db, string pluginsRoot, int runtimeMajor)
-    {
-        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
-        var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["registry.example"] }));
-        var httpFactory = Substitute.For<IHttpClientFactory>();
-        var hostRuntime = new Reeve.Application.Versioning.HostRuntimeVersion(runtimeMajor);
-        var nativeRegistrar = Substitute.For<INativePluginTypeRegistrar>();
-        return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
-            Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
-            Substitute.For<IAuthorizationService>(),
-            Substitute.For<IAuditWriter>(),
-            Substitute.For<IPluginInstanceManager>(),
-            Substitute.For<IInstanceConfigReader>(),
-            Substitute.For<IInstanceConfigWriter>(),
-            Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
-            Substitute.For<IClusterMutexProvider>(),
-            pluginsOptions,
-            Substitute.For<ISystemClock>(),
-            new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
-            new GitLabPluginProvider(httpFactory, hostPolicy, pluginsOptions, NullLogger<GitLabPluginProvider>.Instance),
-            Substitute.For<IOciArtifactClient>(),
-            Substitute.For<IRepositoryCredentialStore>(),
-            hostPolicy,
-            Substitute.For<IPluginSensitiveConfigMigrationRunner>(),
-            nativeRegistrar,
-            new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
-            Substitute.For<IClusterBus>(),
-            Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
-            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),
-            new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("test")),
-            NullLogger<PluginRepositoryService>.Instance,
-            Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
-            Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
-            Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
-            new Reeve.Plugins.Testing.TestPluginArtifactStore(),
-            new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            hostBuilds: Substitute.For<IHostBuildConsensus>(),
-            activeUpdates: Substitute.For<IActivePluginUpdates>(),
-            typeActivationGate: new PluginTypeActivationGate(),
-            consentEnforcer: null,
-            workloadRequirements: null,
-            updateReview: null,
-            autoUpdatePark: null,
-            configWriteCoordinator: Substitute.For<IInstanceConfigWriteCoordinator>(),
-            rejectedOciTags: new RejectedOciTagMemo(),
-            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
-            pluginInstallGate: new PluginInstallInFlight(),
-            hostRuntime: hostRuntime,
-            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
-            indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
-            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
+        public Task<byte[]> DownloadAsync(PluginBuildRef.Artifact artifact, CancellationToken cancellationToken) =>
+            Task.FromException<byte[]>(new PluginInstallFailedException("release_not_found", "The release is gone."));
     }
 }

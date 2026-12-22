@@ -42,7 +42,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.RejectedOciTagMemo>();
         services.AddScoped<PluginRepositoryService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginRepositoryService>(sp => sp.GetRequiredService<PluginRepositoryService>());
-        services.AddScoped<Reeve.Infrastructure.Plugins.IInstalledSignatureRevalidator>(sp => sp.GetRequiredService<PluginRepositoryService>());
         services.AddScoped<Reeve.Infrastructure.Plugins.IPluginInstalledArtifactDeleter>(
             sp => sp.GetRequiredService<PluginRepositoryService>());
     }

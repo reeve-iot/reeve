@@ -1,7 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Npgsql;
 using Reeve.Application.Abstractions;
@@ -9,13 +9,14 @@ using Reeve.Application.Auditing;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Infrastructure.Workloads.Consent;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
-namespace Reeve.Infrastructure.IntegrationTests.Plugins;
+namespace Reeve.Infrastructure.IntegrationTests.Plugins.Operations;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginGrantRestoreJobTests
+public sealed class PluginUpkeepGrantsTests
 {
     private const string FromVersion = "1.0.0";
     private const string ToVersion = "2.0.0";
@@ -37,25 +38,11 @@ public sealed class PluginGrantRestoreJobTests
         return grant;
     }
 
-    private ServiceProvider Provider(ReeveDbContext db)
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton(db);
-        services.AddSingleton(updates);
-        services.AddSingleton(audit);
-        services.AddSingleton(bus);
-        services.AddSingleton(consent);
-        services.AddScoped<IDeploymentConsentStore>(sp => new GrantDeploymentConsentStore(sp.GetRequiredService<ReeveDbContext>()));
-        return services.BuildServiceProvider();
-    }
-
-    private static PluginGrantRestoreJob Job(ServiceProvider provider)
-    {
-        var clock = Substitute.For<ISystemClock>();
-        clock.UtcNow.Returns(StagedAt.AddMinutes(5));
-        return new PluginGrantRestoreJob(provider.GetRequiredService<IServiceScopeFactory>(), clock,
-            NullLogger<PluginGrantRestoreJob>.Instance);
-    }
+    private Task<StagedUpdateGrantSettled> SettleAsync(ReeveDbContext db, Guid grantId) =>
+        new PluginUpkeepGrants(
+                db, updates, new GrantDeploymentConsentStore(db), consent, audit, bus, new FakeTimeProvider(StagedAt.AddMinutes(5)),
+                NullLogger<PluginUpkeepGrants>.Instance)
+            .SettleAsync(grantId, StagedUpdateGrant.UnobservedRolloutLimit, CancellationToken.None);
 
     [Fact]
     public async Task A_rolled_back_update_gets_the_grant_in_force_before_it_and_announces_the_change()
@@ -65,9 +52,8 @@ public sealed class PluginGrantRestoreJobTests
         var grant = await SeedStagedAsync(db, pluginTypeId);
         updates.RolloutOutcomeAsync(pluginTypeId, ToVersion, StagedAt, Arg.Any<CancellationToken>())
             .Returns(new PluginUpdateOutcome(PluginUpdateOutcomeState.RolledBack, FromVersion, ToVersion, null));
-        await using var provider = Provider(db);
 
-        await Job(provider).RunOnceAsync(new TestOwnedContext(PluginGrantRestoreJob.Key), CancellationToken.None);
+        await SettleAsync(db, grant.Id);
 
         db.ChangeTracker.Clear();
         var stored = await db.PluginGrants.AsNoTracking().SingleAsync(g => g.Id == grant.Id);
@@ -86,7 +72,6 @@ public sealed class PluginGrantRestoreJobTests
         var grant = await SeedStagedAsync(db, pluginTypeId);
         updates.RolloutOutcomeAsync(pluginTypeId, ToVersion, StagedAt, Arg.Any<CancellationToken>())
             .Returns(new PluginUpdateOutcome(PluginUpdateOutcomeState.RolledBack, FromVersion, ToVersion, null));
-        await using var provider = Provider(db);
         await using var ownerConnection = new NpgsqlConnection(db.Database.GetConnectionString());
         await ownerConnection.OpenAsync();
         await using var ownerTransaction = await ownerConnection.BeginTransactionAsync();
@@ -97,7 +82,7 @@ public sealed class PluginGrantRestoreJobTests
             await hold.ExecuteScalarAsync();
         }
 
-        var settle = Job(provider).SettleAsync(new TestOwnedContext(PluginGrantRestoreJob.Key), grant.Id, CancellationToken.None);
+        var settle = SettleAsync(db, grant.Id);
         await using (var observer = new NpgsqlConnection(db.Database.GetConnectionString()))
         {
             await observer.OpenAsync();
@@ -113,7 +98,7 @@ public sealed class PluginGrantRestoreJobTests
         await ownerTransaction.CommitAsync();
         var settled = await settle.WaitAsync(TimeSpan.FromSeconds(30));
 
-        settled.Settlement.Should().Be(StagedUpdateGrantSettlement.Pending);
+        settled.Settlement.Should().Be(StagedUpdateGrantSettlement.Dropped);
         db.ChangeTracker.Clear();
         (await db.PluginGrants.AsNoTracking().SingleAsync(g => g.Id == grant.Id)).GrantedHosts().Should().Equal(["api.example.com"]);
         await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);

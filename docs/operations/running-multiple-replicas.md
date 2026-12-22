@@ -187,12 +187,11 @@ These unit kinds are registered on every replica and placed by the cluster libra
 | Group | Kinds |
 |---|---|
 | Workloads and devices | the presence sweep (which also keeps the session-outage streaks), the observation sweep, the orphan sweep, `device-history-orphan-sweep`, `workload-storage-class-seed` |
-| Plugins and repositories | the plugin artifact store repair, the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
+| Plugins and repositories | the blueprint and widget repository syncs, `plugin-repository-sync`, `resource-index-sync`, the OAuth token refresh, `demo-content-seed` |
 | Automations | the workflow journal reconcile, the helper time tick, the trigger host, the baby monitor |
 | Matter | the Matter bridge link (`matter-bridge-link`) |
-| Applications | `plugin-pool-follower`, which starts the plugin pools' update ([updating the pools](plugin-pools.md#updating-the-pools)) |
 | Alerts and status (leader jobs) | `alert-maintenance`, `alert-delivery`, `cluster-workload-alert`, `replica-status-alert`, `replica-id-conflict-alert` |
-| Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `command-cleanup`, `device-model-retention`, `onboarding-session-maintenance`, `plugin-grant-restore`, `secret-reference-refresh`, `trusted-keys-revalidation` |
+| Maintenance and secrets (leader jobs) | `config-flow-reconciliation`, `command-cleanup`, `device-model-retention`, `onboarding-session-maintenance`, `secret-reference-refresh` |
 | Periodic (leader jobs) | `discovery-cleanup`, `blueprint-validation`, `media-plane-path-sweep` |
 | Storage | `object-storage-migration` |
 | Configuration (leader jobs) | `applied-snapshots`, `applied-snapshot-retention` |
@@ -209,15 +208,12 @@ Each job asks the library whether the replica still owns the kind immediately be
 |---|---|
 | `config-flow-reconciliation`, `onboarding-session-maintenance` | One interval after the owner takes the kind, then every interval |
 | `command-cleanup`, `device-model-retention` | Once at the start of the tenure, then every minute |
-| `plugin-grant-restore` | Once at the start of the tenure, then every 15 seconds |
-| `trusted-keys-revalidation` | Once at the start of the tenure, then every 30 seconds. It revalidates the installed signatures only when the hash of the trusted and revoked keys differs from the last one it revalidated, and is the only writer of that hash. A key write through the API wakes it (a hint on the cluster bus), so the recorded verdicts follow within seconds. A failing pass is retried on the same list after 30 seconds, then after twice as long, to at most 15 minutes, and a changed list runs at once. |
 | `secret-reference-refresh` | One pass when the owner takes the kind, then its interval pass and every requested pass |
 | `discovery-cleanup` (daily), `media-plane-path-sweep` (hourly) | Once at the start of the tenure, then on the interval. The media-plane sweep also wakes when its owner applies a `media_plane` change. |
 | `resource-index-sync` | 25 s after the tenure starts, then on the interval |
 | `plugin-repository-sync` | 20 s after the tenure starts, then every `Plugins:SyncIntervalHours` (6 h) |
 | `device-history-orphan-sweep` | One minute after the tenure starts, then on the interval. A device removal on any replica publishes a hint on the cluster bus. |
 | `blueprint-validation` | At its configured hour of the day, so a hand-over does not repeat it |
-| `plugin-pool-follower` | Once at the start of the tenure, then every minute. It starts the plugin pools' update when it widens nothing ([updating the pools](plugin-pools.md#updating-the-pools)) |
 | `workload-storage-class-seed` | Once per tenure. It offers `workloads.defaultStorageClassName` to the workload settings, which take it only while they have never been saved. |
 
 **Secret reference refresh on demand.** `POST /api/secrets/references/refresh` on any replica is run by the owner.
@@ -354,7 +350,8 @@ With a synchronous PostgreSQL standby a commit waits for the standby before it i
 | Plugin workflow blocks per replica | Each replica swaps or retires a native plugin's blocks itself. The plugin's admin page lists every counted replica with the block outcome of its last update (*Swapped live*, *Not swapped*, and *After restart*, which only a replica of the previous release reports) and of the uninstall (*Waiting for live runs*, *Blocks removed*, *Kept until restart*, with the count of runs still going). These come from the serving replica's records and the peers' last state reports. *No report* means the peer recorded nothing for the plugin, or runs an older build. When the members cannot be read, only the serving replica is shown. *Runs that use this plugin* opens the executions list filtered to the plugin's live runs, where each can be cancelled. Once none is left, a replica that kept the blocks still needs its restart to drop them. |
 | A replica that missed an uninstall | Uninstall records itself as a plugin operation before it deletes the installation rows, and every replica's `plugin_type` generation carries it. The replica's sweep matches factory registrations to a manifest in the reportable install root, re-reads the uninstall under the type's locks and deletes the artifact before eviction. A reinstall that lands first wins, unreadable state changes nothing, and a removal that meets a busy lock or fails is retried. It keeps directories newer than the start of the uninstall. It does nothing when the install root is missing or overlaps the bundled one. Both log a warning, and the directory is then removed by hand with a restart. |
 | An uninstall interrupted midway | The uninstall is recorded before the installation rows are removed, so every replica can finish local artifact deletion and type eviction if the origin crashes after the commit. The cluster's stored object copy is deleted after local files. A crash before that cleanup strands the object, because object storage has no uninstall sweep. A retry can answer 404 because the installation rows are already gone. |
-| Plugin artifacts | Per-replica storage self-heals at boot from the recorded installed set, reading the cluster's own copy in object storage before the plugin's repository and re-populating that copy whenever it falls back. An unreachable source costs a plugin only when there is no usable object either, which includes an installation record that carries no digest. A plugin neither source can produce is absent, never a failed boot. The repair of an artifact the cluster holds no copy of runs every 6 hours on the owner of `plugin-artifact-store` and skips an artifact whose install lock is held. A drain whose put outlasts the stop budget leaves the lock held until the old owner disposes, so the new owner's first pass skips that artifact (an Information line names it). A fence between the owner's lock check and its put can leave one stray object after a peer's uninstall, which nothing reads. |
+| Plugin artifacts | Per-replica storage self-heals at boot from the recorded installed set, reading the cluster's own copy in object storage before the plugin's repository and re-populating that copy whenever it falls back. An unreachable source costs a plugin only when there is no usable object either, which includes an installation record that carries no digest. A plugin neither source can produce is absent, never a failed boot. |
+| An install, update or uninstall whose replica went away | The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) ends it as `interrupted` within about half a minute after the cluster drops the replica, and the type can be installed again. |
 | Config, options, action and repair flows | Every submit runs on the process that started the flow, whichever replica receives it ([config and repair flows](#config-and-repair-flows-across-replicas)). |
 | Automations | Schedule-driven and inbound trigger types fire once cluster-wide, only from the replica that holds the `trigger-host` kind, armed on its own 30 s cycle. While no replica holds the kind, none runs them. Feed-driven triggers (state change, device event, geofence) run on every replica's own 30 s cycle and fire from whichever replica sees the event. The trigger types of a pooled plugin are armed by the replica that holds the `trigger-host` kind, in a scope of the plugin's pool, on the same 30 s cycle and at once when the pool connects to it; the pass also asks each armed trigger's scope whether it is still open and arms it again when it is not ([the lanes](../architecture/automation.md#triggers-lie-in-two-lanes-feed-and-leader)). The trigger-scoped claim collapses duplicate fires using the armed trigger identity, at every replica count. |
 | Egress allowlist | A committed edit is loaded by the `egress` reconciler on every replica. |
@@ -686,8 +683,8 @@ A replica in safe mode is fenced on the host side. `/health/ready` answers 503, 
 
 - It does not take the workloads-engine mutex. It advertises the `safe-mode` capability before it joins, and the placer
   gives it no kind that forbids it. The trigger host, alert delivery, the OAuth refresh, the secret rotation, the
-  blueprint, widget and resource-index syncs, the artifact-store repair, the Matter bridge link, the config-flow
-  reconciliation, the baby monitor and `plugin-pool-follower` run on a peer. A lone replica in safe mode leaves those unowned and keeps running
+  blueprint, widget and resource-index syncs, the Matter bridge link, the config-flow
+  reconciliation, the baby monitor and the plugin upkeep run on a peer. A lone replica in safe mode leaves those unowned and keeps running
   the database-only kinds.
 - It runs no plugins, so a request that needs a plugin type loaded (starting a flow, creating an instance) is refused.
 - OIDC answers 503 on the sign-in routes it still serves, so a federated sign-in whose challenge or callback lands there (Compose) fails and has to be retried. A login page loaded from it shows the password form and no provider button until a reload lands elsewhere. With local login disabled it accepts a password only from an account holding the Administrator role.

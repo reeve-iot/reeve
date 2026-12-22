@@ -31,7 +31,6 @@ internal sealed class PluginInstallAdmission(
     IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions,
     ILogger<PluginRepositoryService> logger,
     PluginsOptions options,
-    InstalledSignatureRevalidation signatureRevalidation,
     PluginArtifactDownloader downloader,
     PluginInstallWorkloadGates workloadGates)
 {
@@ -530,7 +529,7 @@ internal sealed class PluginInstallAdmission(
         if (attempt.IsList)
             return;
 
-        if (!signatureRevalidation.TryEntryPathIn(release.ManifestJson, targetDir, out var targetPath))
+        if (!PluginEntryPath.TryIn(release.ManifestJson, targetDir, hostRuntime, out var targetPath))
         {
             await auditWriter.WriteAsync(
                 attempt.Failed(new { repo.Slug, release.Version, reason = PluginRepositoryService.InvalidManifestCode }),

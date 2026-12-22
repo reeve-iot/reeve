@@ -14,8 +14,7 @@ using Reeve.Infrastructure.Secrets;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginArtifactRePull, IPluginInstalledArtifactDeleter,
-    IInstalledSignatureRevalidator, IPluginStoredArtifactPopulator
+public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginArtifactRePull, IPluginInstalledArtifactDeleter
 {
     internal const string RepositoryReleaseEntityType = "PluginRepositoryRelease";
 
@@ -53,7 +52,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
 
     internal const string ComponentImageRefusal = "image.component is not accepted; pin the image with image.ref and image.digest.";
 
-    private readonly InstalledSignatureRevalidation signatureRevalidation;
     private readonly PluginInstallLocks locks;
     private readonly PluginUpdateSnapshots snapshots;
     private readonly PluginWorkloadUpdateStager stager;
@@ -123,15 +121,14 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         IOptionsMonitor<SecretReferenceOptions>? secretReferenceOptions = null,
         IPluginVersionPruner? versionPruner = null,
         IPluginArtifactRetention? artifactRetention = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IInstalledSignatureRevalidator? signatureRevalidation = null)
     {
         this.logger = logger;
         options = pluginsOptions.Value;
         var time = timeProvider ?? TimeProvider.System;
         var installGate = pluginInstallGate;
         InstallGate = pluginInstallGate;
-        signatureRevalidation = new InstalledSignatureRevalidation(
-            db, trustedKeysSource, logger, hostRuntime, options);
         var downloader = new PluginArtifactDownloader(
             gitHubProvider, gitLabProvider, ociClient, artifactStore, options, logger);
         locks = new PluginInstallLocks(
@@ -146,7 +143,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         installer = new PluginReleaseInstaller(
             db, authorizationService, auditWriter, logger, typeActivationGate, capabilities, versionPruner, artifactRetention, options, installGate, downloader, locks,
             new PluginInstallAdmission(
-                db, authorizationService, auditWriter, hostPolicy, secretProviderRegistry, workloadInstanceRepository, workloadParameterSecretCodec, hostRuntime, providerSwitchGate, capabilities, secretReferenceOptions, logger, options, signatureRevalidation, downloader, workloadGates),
+                db, authorizationService, auditWriter, hostPolicy, secretProviderRegistry, workloadInstanceRepository, workloadParameterSecretCodec, hostRuntime, providerSwitchGate, capabilities, secretReferenceOptions, logger, options, downloader, workloadGates),
             new PluginArtifactStaging(
                 trustedKeysSource, auditWriter, credentialStore, partsDescriber, hostRuntime, options, downloader, snapshots),
             new PluginInstanceConfigMerge(
@@ -165,9 +162,9 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         repositories = new PluginRepositoryAdministration(
             db, trustedKeysSource, authorizationService, auditWriter, clock, hostPolicy, activeUpdates, indexesConfig, capabilities, signatureRevalidation, synchronizer);
         trustedKeys = new TrustedSigningKeyAdministration(
-            db, trustedKeysSource, trustedKeysConfig, authorizationService, auditWriter, clock, logger, trustedKeysRevalidation, signatureRevalidation);
+            db, trustedKeysSource, trustedKeysConfig, authorizationService, auditWriter, clock, logger, trustedKeysRevalidation);
         rePuller = new PluginArtifactRePuller(
-            db, trustedKeysSource, lockProvider, credentialStore, logger, artifactStore, options, signatureRevalidation, downloader);
+            db, trustedKeysSource, credentialStore, logger, artifactStore, options, hostRuntime, downloader);
     }
 
     internal IPluginInstallGate InstallGate { get; }
@@ -218,13 +215,6 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
     public Task<TrustedSigningKeyDto> RevokeTrustedSigningKeyAsync(Guid actorUserId, Guid trustedKeyId, CancellationToken cancellationToken = default)
         => trustedKeys.RevokeTrustedSigningKeyAsync(actorUserId, trustedKeyId, cancellationToken);
 
-    Task<int> IInstalledSignatureRevalidator.RevalidateAsync(TrustedKeysConfig trusted, CancellationToken cancellationToken) =>
-        trustedKeys.RevalidateAllInstalledSignaturesAsync(trusted, cancellationToken);
-
-    internal Task<int> RevalidateInstalledSignaturesAsync(
-        PluginRepository repo, CancellationToken cancellationToken, TrustedKeysConfig? trustedKeys = null)
-        => signatureRevalidation.RevalidateInstalledSignaturesAsync(repo, cancellationToken, trustedKeys);
-
     public Task SyncWithLockAsync(Guid repositoryId, Guid? actorUserId, CancellationToken cancellationToken, bool waitForLock = false)
         => synchronizer.SyncWithLockAsync(repositoryId, actorUserId, cancellationToken, waitForLock);
 
@@ -252,7 +242,4 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
 
     public Task<string> EnsureArtifactPresentAsync(Guid repositoryId, string version, CancellationToken cancellationToken)
         => rePuller.EnsureArtifactPresentAsync(repositoryId, version, cancellationToken);
-
-    public Task<bool> TryPopulateStoredArtifactAsync(Guid repositoryId, string version, CancellationToken cancellationToken)
-        => rePuller.TryPopulateStoredArtifactAsync(repositoryId, version, cancellationToken);
 }

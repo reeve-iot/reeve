@@ -114,11 +114,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstallationRecords,
             Reeve.Infrastructure.Plugins.EfPluginInstallationRecords>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginOrphanArtifactBootReporter>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginStoredArtifactPopulator>(
-            sp => new Reeve.Infrastructure.Plugins.ScopedStoredArtifactPopulator(sp.GetRequiredService<IServiceScopeFactory>()));
-        services.AddSingleton<Reeve.Infrastructure.Plugins.PluginArtifactStoreReconciler>();
-        services.AddReeveUnit<Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit>(
-            Reeve.Infrastructure.Cluster.OwnedUnits.PluginArtifactStoreOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
         services.AddSingleton<PluginGrantReconciler>();
         services.AddSingleton<IPluginInstanceRowStore, GenerationPluginInstanceRowStore>();
         services.AddSingleton<IPluginInstanceRowReconciler, PluginInstanceRowReconciler>();
@@ -163,8 +158,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<PluginManagementService>();
         services.AddScoped<IPluginManagementService>(sp => sp.GetRequiredService<PluginManagementService>());
         services.AddScoped<IActivePluginUpdates, ActivePluginUpdates>();
-        services.AddReeveJob<PluginGrantRestoreJob>(PluginGrantRestoreJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-        services.AddReeveJob<TrustedKeysRevalidationJob>(TrustedKeysRevalidationJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
+        Reeve.Infrastructure.Plugins.Operations.PluginUpkeepRegistration.AddPluginUpkeep(services);
         services.AddScoped<PluginDiagnosticsService>();
         services.AddScoped<PluginViewService>();
 
