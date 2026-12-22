@@ -99,7 +99,7 @@ internal sealed class ScriptHostEndpoints(HostEndpoints endpoints, IScriptHostSe
 
         var run = binding.Run ?? throw new PoolCallException(
             ScriptHostCodes.NoRunContext,
-            "The script host serves a block only while it executes in a workflow run. This scope carries no run: it belongs to a trigger, an alert subscriber or a flow, and a script host call is not served there.");
+            "The script host serves a block only while it executes in a workflow run. This scope carries no run: it belongs to an alert subscriber or a flow, and a script host call is not served there.");
         return new ScriptCall(run, binding.Ended, scripts.Create(run.OwnerUserId, run.ExecutionId, logger, cancellationToken));
     }
 

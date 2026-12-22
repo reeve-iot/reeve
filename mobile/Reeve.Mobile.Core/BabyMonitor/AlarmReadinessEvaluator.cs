@@ -85,7 +85,7 @@ public static class AlarmReadinessEvaluator
             QuietProblemsId,
             ReadinessLight.Info,
             "Quiet problems",
-            "Only a detected cry or movement rings. Connection and camera problems are quiet notifications that follow silent mode and Do Not Disturb.",
+            "Connection and camera problems are quiet notifications that follow silent mode and Do Not Disturb. One that lasts 5 minutes also chimes once, unless the alarm settings turn that off.",
             null));
         items.Add(new ReadinessItem(
             NotMedicalId,

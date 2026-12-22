@@ -6,7 +6,6 @@ using NSubstitute;
 using Reeve.Api.Controllers;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authentication;
-using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Configuration.Managed;
 using Xunit;
@@ -24,7 +23,6 @@ public sealed class AuthControllerLogoutAllTests
             Substitute.For<IAuthService>(),
             _sessionStore,
             Substitute.For<IAuditWriter>(),
-            Substitute.For<ISafeModeState>(),
             Substitute.For<IOidcHandoffStore>(),
             capabilities)
         {

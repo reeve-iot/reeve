@@ -7,9 +7,8 @@ public enum PluginPartKinds
 {
     None = 0,
     WorkflowBlocks = 2,
-    Triggers = 4,
     AlertSubscribers = 8,
-    Registrations = WorkflowBlocks | Triggers | AlertSubscribers,
+    Registrations = WorkflowBlocks | AlertSubscribers,
 }
 
 public sealed class RegisteredParts
@@ -17,7 +16,6 @@ public sealed class RegisteredParts
     private static readonly PluginPartKinds[] SingleKinds =
     [
         PluginPartKinds.WorkflowBlocks,
-        PluginPartKinds.Triggers,
         PluginPartKinds.AlertSubscribers,
     ];
 

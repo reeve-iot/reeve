@@ -5,7 +5,6 @@ using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Abstractions;
 using Reeve.Contracts.Serialization;
 using Reeve.Infrastructure.Integrations.MatterBridge;
-using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Cluster;
 
@@ -18,7 +17,6 @@ public sealed partial class MatterBridgeInboundFrameRelay : IMatterBridgeInbound
     private readonly IClusterBus _clusterBus;
     private readonly ILogger<MatterBridgeInboundFrameRelay> _logger;
 
-    [SingleNodeState("Local delegate table for this process's subscribers (the bridge host's forwarded-frame ingest hook). What crosses replicas is the frame on ClusterChannels.MatterBridgeInboundFrame, not the handler table.")]
     private readonly ConcurrentDictionary<Guid, Func<SessionEnvelope, CancellationToken, Task>> _subscribers = new();
     private readonly IDisposable? _busSubscription;
 

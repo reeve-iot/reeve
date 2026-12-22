@@ -25,37 +25,42 @@ export function stopOnClusterRefusal(connection: HubConnection, error: unknown):
   }
 }
 
+export const IMMEDIATE_RECONNECT = [0]
+
+const RESTART_INTERVAL_MS = 5_000
+const RESTART_SPREAD_MS = 1_000
+
 export interface RestartLoop {
   schedule(): void
-  reset(): void
   cancel(): void
 }
 
 export function createRestartLoop(restart: () => void): RestartLoop {
   let timer: ReturnType<typeof setTimeout> | null = null
-  let attempt = 0
   let cancelled = false
+
+  const disarm = () => {
+    if (timer === null) return
+    clearTimeout(timer)
+    timer = null
+    window.removeEventListener('online', restartNow)
+  }
+  const restartNow = () => {
+    disarm()
+    restart()
+  }
+
   return {
     schedule() {
       if (cancelled || timer !== null) {
         return
       }
-      const delay = Math.min(2_000 * 2 ** attempt, 30_000)
-      attempt += 1
-      timer = setTimeout(() => {
-        timer = null
-        restart()
-      }, delay)
-    },
-    reset() {
-      attempt = 0
+      timer = setTimeout(restartNow, RESTART_INTERVAL_MS + Math.random() * RESTART_SPREAD_MS)
+      window.addEventListener('online', restartNow)
     },
     cancel() {
       cancelled = true
-      if (timer !== null) {
-        clearTimeout(timer)
-        timer = null
-      }
+      disarm()
     },
   }
 }
